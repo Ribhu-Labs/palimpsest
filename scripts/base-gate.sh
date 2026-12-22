@@ -4,15 +4,8 @@
 # does not cover is in docs/verification.md, "Keep the checks honest".
 #
 # CI runs the base branch's copy of this script from the repository root, with
-# the base branch checked out at $1. It:
-#   - fails if a file under a golden/ directory was deleted, or lost or changed
-#     a line: golden data is append-only;
-#   - fails if the change has a .env: scripts/gate.sh sources it;
-#   - fails if the change commits a symlink: one that points into the base
-#     checkout would have the base branch compared with itself;
-#   - if the change touched scripts/ or any tests/acceptance/ directory, puts
-#     back the base branch's versions of them and runs the base branch's gate
-#     against the change.
+# the base branch checked out at $1. What it fails on and what it puts back is
+# listed in docs/verification.md, "The base gate".
 # It rewrites the working tree, so it runs in CI only.
 set -uo pipefail
 
