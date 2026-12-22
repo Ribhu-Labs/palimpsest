@@ -88,11 +88,12 @@ apply on top. Read `VISION.md` first and use the words in `CONTEXT.md`.
     gate step or its configuration").
 12. **Decide, do not wait.** Where `VISION.md` leaves a choice open, the
     research team makes it and records it in an ADR under `docs/adr/`. Only a
-    conflict with `VISION.md`, a change to an acceptance test on main, a
-    change to a file under `.forgejo/`, `.gitea/` or `.github/workflows/`, or a
-    change to an existing golden line or save that a new line under a new
-    generator version cannot make, becomes a `needs-discussion` Issue. A new
-    file under `golden/`, such as rule 7's save in a new format, does not.
+    conflict with `VISION.md`, a change of Godot version, a change to an
+    acceptance test on main, a change to a file under `.forgejo/`, `.gitea/` or
+    `.github/workflows/`, or a change to an existing golden line or save that a
+    new line under a new generator version cannot make, becomes a
+    `needs-discussion` Issue. A new file under `golden/`, such as rule 7's save
+    in a new format, does not.
 13. **Original work only.** No names, places, characters, factions, lore,
     text, art, audio, interface layouts, ship designs or logos from Starfield,
     The Elder Scrolls, X4 or any other game or mod.
