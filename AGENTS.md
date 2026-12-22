@@ -20,6 +20,10 @@ apply on top. Read `VISION.md` first and use the words in `CONTEXT.md`.
   use its Issues, PRs or CI.
 - The run is unattended. The human approves the first plan and answers
   escalations; nothing else.
+- Verification is in `docs/verification.md`: which tests prove a change, and
+  how the checks stay honest. Read it before you write or review a test, or
+  change a check (`scripts/`, `tests/acceptance/`, `golden/`, lint
+  configuration, `.forgejo/`).
 
 ## Hard rules
 
@@ -30,9 +34,9 @@ apply on top. Read `VISION.md` first and use the words in `CONTEXT.md`.
    that a save needs. The client changes game state only through the core's
    API.
 3. **The core never depends on Godot**, directly or through another crate.
-4. **Determinism.** Generators and the macro simulation give bit-identical
-   output for the same seed, facts and generator versions, on x86_64 and
-   aarch64:
+4. **Determinism.** A save keeps only decisions and computes the rest again,
+   so generators and the macro simulation give bit-identical output for the
+   same seed, facts and generator versions, on x86_64 and aarch64:
    - Random numbers come from a named, pinned algorithm, never `rand`'s
      `StdRng` or `thread_rng` (their output may change between versions).
    - Float functions such as `sin`, `exp` and `pow` come from the `libm` crate,
@@ -40,12 +44,15 @@ apply on top. Read `VISION.md` first and use the words in `CONTEXT.md`.
    - No iteration over `HashMap` or `HashSet` where order changes output; use
      `BTreeMap` or sort first.
    - No wall-clock time in the core. Game time comes from the core's clock.
-5. **Generated IDs come from slots, never spawn order.**
+5. **Generated IDs come from slots, never spawn order**, so a thing gets the
+   same ID each time it is generated and a save can name it.
 6. **Generator versions.** A change that alters a generator's output bumps
-   that generator's version and updates the stored hashes of A1 in the same
-   PR.
+   that generator's version and adds the new version's A1 hashes in the same
+   PR. Files under `golden/` are append-only: a change adds lines and keeps
+   every existing one.
 7. **Saves are versioned.** A change to the save format includes a migration
-   from the previous format and a test that loads an older save.
+   from the previous format and adds a save in the new format under
+   `golden/saves/`; a test loads every save there.
 8. **Every fact has a cause.** No state changes outside a fact, except state
    that is computed (lazy or derived) and never stored. A fact whose cause is
    not the player changes macro state only, never an individual entity.
@@ -54,18 +61,25 @@ apply on top. Read `VISION.md` first and use the words in `CONTEXT.md`.
    Every narrator use has a fallback. No narrator call on the frame path or
    during load. The gate never reaches the network: tests use the recorded
    fake or a local test server. The endpoint and model are configuration.
-10. **Tests first.** Red, then green, for every behavior. A scenario test
-    drives the core through its command API the way the client would.
+10. **Tests first, and hard to fool.** Red, then green, for every behavior. A
+    scenario test drives the core through its command API the way the client
+    would. Each acceptance criterion gets an acceptance test; once on main,
+    it changes only by the owner's decision. A flaky test is a bug: find its
+    cause and fix it.
 11. **The gate grows with the code.** The PR that creates the Rust workspace
     adds `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
-    `cargo test` and the A13 dependency check to `scripts/gate.sh`, and the
+    `cargo test -- --include-ignored` and the A13 dependency check to
+    `scripts/gate.sh`, and the
     pinned Rust install to the CI workflow. The PR that adds the Godot project
     adds its headless test and the pinned Godot install the same way. The PR
     that adds the editors adds their browser test the same way. No gate
-    step is skipped, made conditional, or allowed to fail.
+    step is skipped, made conditional, or allowed to fail. CI also runs the
+    base branch's gate and acceptance tests against every PR
+    (`scripts/base-gate.sh`), so a PR cannot weaken the checks that judge it.
 12. **Decide, do not wait.** Where `VISION.md` leaves a choice open, the
     research team makes it and records it in an ADR under `docs/adr/`. Only a
-    conflict with `VISION.md` becomes a `needs-discussion` Issue.
+    conflict with `VISION.md`, or a change to an acceptance test on main,
+    becomes a `needs-discussion` Issue.
 13. **Original work only.** No names, places, characters, factions, lore,
     text, art, audio, interface layouts, ship designs or logos from Starfield,
     The Elder Scrolls, X4 or any other game or mod.
