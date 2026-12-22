@@ -50,6 +50,12 @@ run.
   dependencies, and the x86_64 run. The self-test exists because clippy ignores
   a misspelled method path without a word, and `rand` is checked by dependency
   because a clippy path into a crate outside the graph matches nothing (run).
+  The banned clock methods go beyond the list in #23, which had only the two
+  `now` methods and the two clock types. `std::time::UNIX_EPOCH.elapsed()` and
+  a comparison of `UNIX_EPOCH` with a file's times read the clock and name
+  neither, and both passed the bans; the first also passed the whole gate (run
+  by the implementer). So `elapsed`, `duration_since` and `Metadata`'s
+  `modified`, `accessed` and `created` are banned too.
 - **D8. The gate is offline.** `scripts/ci-install.sh` runs
   `cargo fetch --locked`. The gate sets `CARGO_NET_OFFLINE=true` and
   `RUSTUP_AUTO_INSTALL=0`, and passes `--locked` to cargo.
@@ -95,6 +101,12 @@ run.
   `cfg(not(debug_assertions))` or `cfg(target_arch = "x86_64")` that calls
   `f64::sin` passed the whole gate when the implementer tried it. Until a step
   covers it, review reads every `cfg` in the core.
+- **The bans cover the clock methods of `std::time` and `std::fs::Metadata`, not
+  every way to learn the time.** These passed the bans step when the
+  implementer tried them: `mtime` from `std::os::unix::fs::MetadataExt`, reading
+  `/proc/uptime`, running a program such as `date`, calling C's `time`, and a
+  channel's `recv_timeout`. Review looks for files, processes, foreign
+  functions and timeouts in the core.
 
 ## Not verified
 

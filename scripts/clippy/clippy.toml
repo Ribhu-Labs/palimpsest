@@ -5,7 +5,12 @@
 
 disallowed-methods = [
     # std does not specify these results, so they can differ between platforms.
-    # Use the function of the same name in `libm`, or a comparison.
+    # `libm` has most of them, under C's names: `ln` is `log`, `powf` and `powi`
+    # are `pow`, `exp_m1` is `expm1`, `ln_1p` is `log1p`, `sin_cos` is `sincos`,
+    # `abs_sub` is `fdim`. The f32 version of each ends in `f`: `sinf`, `powf`.
+    # `libm::log` takes no base: for `x.log(b)`, divide `log(x)` by `log(b)`.
+    # For `min`, `max` and `clamp`, compare. For `to_degrees` and `to_radians`,
+    # multiply by a constant. For `algebraic_*`, use the plain operator.
     "f64::powi",
     "f64::powf",
     "f64::exp",
@@ -80,9 +85,17 @@ disallowed-methods = [
     "f32::algebraic_mul",
     "f32::algebraic_div",
     "f32::algebraic_rem",
-    # Wall-clock time. Game time comes from the core's clock.
+    # Wall-clock time. Game time comes from the core's clock. `UNIX_EPOCH` is a
+    # `SystemTime` that names no banned type, and a file's times are clock
+    # readings, so `now` alone is not enough. What still passes is in the ADR.
     "std::time::Instant::now",
+    "std::time::Instant::elapsed",
     "std::time::SystemTime::now",
+    "std::time::SystemTime::elapsed",
+    "std::time::SystemTime::duration_since",
+    "std::fs::Metadata::modified",
+    "std::fs::Metadata::accessed",
+    "std::fs::Metadata::created",
 ]
 
 disallowed-types = [
