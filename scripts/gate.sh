@@ -50,6 +50,8 @@ shell_syntax() {
 step "shell scripts parse" shell_syntax
 
 # -- project checks: add lint, type-check, tests, coverage here ---------------
+# CI's base gate keeps the other checks honest, so it is checked too.
+step "base gate self-test" scripts/test-base-gate.sh
 # step "lint" <command>
 # step "tests" <command>
 

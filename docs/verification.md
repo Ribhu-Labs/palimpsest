@@ -1,0 +1,275 @@
+# Verification
+
+How a palimpsest change proves it works, and how the checks that judge it
+stay honest.
+
+A check is worth what it takes to fool it. A test that drives a public
+surface the way a player would is hard to fool. A unit test written alongside
+its code checks what its author believed, and is easy to fool. So the tests
+that prove a criterion are the hard ones, and a change to the checks
+themselves gets extra scrutiny (see [below](#keep-the-checks-honest)).
+
+## Acceptance tests
+
+An **acceptance test** proves one acceptance criterion of a milestone: A1 to
+A14 in `VISION.md` for milestone 1, and the tracking Issue's criteria after
+that.
+
+- It lives in the `tests/acceptance/` directory of the crate or project it
+  checks. In a Rust crate, `tests/acceptance/main.rs` declares one module per
+  criterion (`a2_persistence.rs`), so cargo builds one test target named
+  `acceptance`.
+- It drives a public surface the way a player or a modder would: the core's
+  command API, the headless client run, the editors in a browser. It asserts
+  on what that surface shows (queries, the fact log, files written), so a
+  refactor that keeps behaviour keeps it green.
+- It checks everything its criterion says. One that checks less is a `major`
+  review finding.
+- It lands in the PR that makes it pass, and that PR shows it red without the
+  change.
+- The gate runs it by name (`cargo test -p <crate> --test acceptance`), so a
+  change that stops it from building fails instead of skipping it.
+- Once on main, it is the owner's contract: a PR that edits or deletes it is
+  judged by main's copy (see the base gate below). A change that needs to
+  alter, move or delete one is a `needs-discussion` Issue.
+
+**Changing an acceptance test on main.** The base gate puts the old test back,
+so code that needs a different test cannot land together with it. Once the
+owner has said yes in the Issue, the change lands as two PRs, and both link
+that decision:
+
+1. The first removes the old test and changes no product code. To move or
+   delete a crate or project, it removes all of its acceptance tests. When no
+   acceptance test is left there, their gate step goes too.
+2. The second makes the change and adds the new test. It follows at once:
+   until it lands, nothing on main checks that criterion. Until the first PR
+   is on main, the second goes red, also when it is stacked on the first.
+
+**Correcting golden data.** A line is never edited. A correction is a new line
+under a new generator version (rule 6). Any other change to an existing line
+or save is escalated to the owner (rule 12). A new file, such as the sample
+save of a new format (rule 7), needs no decision.
+
+## Which test proves what
+
+Pick the hardest test to fool that fits.
+
+1. **Scenario tests** drive a public surface. Every acceptance test is one.
+2. **Property tests** (`proptest`, pinned) state a law for all inputs and
+   search for a counterexample. Write each one with the system it covers:
+
+   | Property | Example |
+   | --- | --- |
+   | Round trip | save, load, save gives the same bytes; a pack parses, writes and parses equal |
+   | Lazy equals stepped | a lazy system at time t matches a test-only reference that steps every tick (A6, A7) |
+   | Split waits | waiting a, then b, ends where waiting a + b ends |
+   | Replay | replaying the fact log from the start rebuilds the same state (A9) |
+   | Same seed | generating twice from one seed gives the same hash (A1) |
+   | Invariants | stock never goes negative; a trade conserves money; untouched entities stay out of the save (A3) |
+
+   The gate runs them with a fixed seed and case count, so a red reproduces.
+   Commit `proptest-regressions/`: each counterexample found stays a test.
+3. **Golden and differential tests** compare with data recorded earlier, or
+   on another architecture. The base gate fails a PR that removes or changes a
+   line of a golden file. It lets a PR add lines anywhere, and an added line
+   can change what the data proves (see "The base gate does not catch"):
+   - **Generator hashes** (A1, rule 6) live under `golden/`, one line per
+     generator, version and seed: `terrain 3 seed=7 9f8e…`. A change to a
+     generator's output bumps its version and adds lines; the lines of
+     earlier versions stay.
+   - **Saves** (A4, rule 7): every save format keeps a sample save, in its
+     own file under `golden/saves/`, and a test loads each one.
+   - **Architectures** (rule 4): CI runs aarch64 only. Until an x86_64 runner
+     exists, run the determinism tests for `x86_64-unknown-linux-gnu` under
+     qemu-user, through cargo's `target.<triple>.runner`.
+   - **Narrator transcripts** for the recorded fake are fixtures, not golden
+     data: a PR that changes a prompt records them again and says why.
+4. **Unit tests** cover local logic while you build. They are not evidence
+   for an acceptance criterion.
+
+Look at every change the player would see. The PR that adds the Godot
+project adds `.claude/skills/verify/SKILL.md`: how to run a scripted client
+session and write its frames with Godot's Movie Maker mode (`--write-movie`,
+under a virtual display). Look at the frames, and attach those that show the
+change to the PR.
+
+## Keep the checks honest
+
+A change that can weaken the check that judges it can pass while it is broken.
+The base gate catches part of that in CI. The rest is left to review.
+
+**The base gate.** On a PR, CI runs the PR's `scripts/gate.sh`, then main's
+`scripts/base-gate.sh`. It compares the PR with main, whatever branch the PR
+targets, and:
+
+- fails the PR if a file under any `golden/` directory was deleted, or lost
+  or changed a line: golden data is append-only by line, and lines can be
+  added anywhere;
+- fails the PR if it commits a `.env`, which `scripts/gate.sh` would source;
+- fails the PR if it commits a symlink anywhere: a symlink can make the base
+  gate compare main with itself;
+- fails the PR if the crate or project that holds acceptance tests on main is
+  gone;
+- if `scripts/` or a `tests/acceptance/` directory differs from main's, puts
+  back main's copies and runs main's gate against the PR.
+
+So broken code does not pass just because its PR weakened a gate step or an
+acceptance test, and a PR that adds one passes both runs.
+`scripts/test-base-gate.sh` tests each case, and the gate runs it.
+
+A stacked PR is judged against main too, not against the PR below it. If its
+code needs the PR below it to change or remove a check, it stays red until
+that PR is on main and main is merged into it.
+
+The base gate does not catch:
+
+- **the weakening itself.** With correct code, a PR that removes a gate step
+  or an acceptance test passes CI. Once merged, the weaker copy judges the
+  next PR.
+- **an edit to any other file that decides what a check runs or reads**, such
+  as a test target in `Cargo.toml` or a runner in `.cargo/config.toml`. It
+  neither compares nor restores those files.
+- **what the PR's own code does to the tree.** The PR's gate, build scripts
+  and tests run first, in the same tree. They can rewrite a file or git's
+  index, or make a symlink that was never committed.
+- **a line added to existing golden data.** Every old line is still there, but
+  the file can mean something else. A line inserted into a sample save can
+  make it a different save, and a second line for the same generator, version
+  and seed can let a changed output pass. No PR needs either: a new save
+  format is a new file, and a changed output has a new version. The PR that
+  adds the hash test must also make it fail on a repeated generator, version
+  and seed; that test does not exist yet.
+- **a check that reached main after the run.** CI uses main as it is when the
+  run starts, and the status stays when main moves on. Merging main into the
+  branch starts a new run.
+- **the workflow.** A PR's CI runs the PR's copy of
+  `.forgejo/workflows/gate.yml`.
+
+Today, only review stops these: see [Review](#review).
+
+The base gate rewrites the tree it runs in, so it runs only with `CI=true`. To
+reproduce a failure, commit, then run it on a copy, from the repository root:
+
+```sh
+git fetch origin main && d="$(mktemp -d)" && git clone -q . "$d" &&
+  mkdir "$d/.base" &&
+  git archive origin/main | tar -x -C "$d/.base" &&
+  (cd "$d" && CI=true .base/scripts/base-gate.sh .base)
+```
+
+It exits with the base gate's own code: 0 is a pass. The copy stays in `$d`.
+
+**Check configuration lives in `scripts/`**, where the base gate covers it:
+clippy reads its configuration through `CLIPPY_CONF_DIR=scripts/clippy`,
+cargo-deny through `--config scripts/deny.toml`, and lint levels go on the
+gate's command line.
+
+**Changing a gate step or its configuration.** One PR is enough when its code
+also passes main's `scripts/`: a new step, or a stricter check. Otherwise the
+base gate puts main's `scripts/` back and the PR goes red, for example when
+the code needs a licence that main's `scripts/deny.toml` does not allow. Such a
+change lands as separate PRs for the same Issue, and the last one closes it.
+It needs no owner's decision:
+
+1. **The check.** The first PR changes only files under `scripts/`. The check
+   now accepts what the next PR needs and nothing more: one licence, not all
+   of them. The PR body says what the next PR does and why it needs this.
+2. **The code.** The second PR makes the change the first one named, and
+   follows at once. Until the first PR is on main, the second goes red, also
+   when it is stacked on the first. If it is dropped, the first PR is reverted.
+
+When the old code fails the new check and the new code fails the old one, as
+when a crate that a step names is renamed, the first PR makes the step accept
+both: it checks the new name if that exists, and the old name if not. A third
+PR, after the rename, removes the old name. The step still runs every time,
+and fails when neither name is there, so it is not a conditional step
+(rule 11).
+
+The first PR never loosens what a hard rule, an acceptance test or golden data
+requires. A rename that moves acceptance tests also follows the route for
+those (see Acceptance tests).
+
+**Rules become checks.** A rule a check enforces holds every time; a rule an
+agent must remember holds most times. Give each hard rule a check where one
+can catch it, and prove the check once: break the rule on purpose and watch
+the gate go red.
+
+| Rule | Check |
+| --- | --- |
+| 3 | the core crate's dependency graph has no Godot crate (A13) |
+| 4 | clippy `disallowed-methods` and `disallowed-types` in the core: std float functions, wall-clock time, `HashMap` and `HashSet`, `rand`'s `StdRng` and `thread_rng`. Run with `-F clippy::disallowed_methods -F clippy::disallowed_types`, so no `#[allow]` can turn them off |
+| 5 | an ID has one constructor, which takes a slot path |
+| 8 | state fields are private to the code that applies facts, so a change without a fact does not compile; a fact type whose cause is not the player can carry only macro-state changes, which include an NPC's own life, relationships, memories and goals |
+| 9 | the narrator returns a proposal type; only the validator makes a fact from one |
+
+**Skipped is not passed.** Once the Rust workspace exists, the gate's test step
+must run ignored tests too (`cargo test -- --include-ignored`, rule 11), so
+that ignoring a test does not take it out of the gate.
+
+**A flaky test is a bug.** In a deterministic core, a test that passes and
+fails on the same code has found nondeterminism (rule 4) or is itself wrong.
+Find the cause and fix it; a retry, a sleep or a skip only hides it. While the
+cause is unknown, the test stays, and an Issue records what was seen. Removing
+or weakening the test instead is graded like any weaker check (see
+[Review](#review)), and an acceptance test on main changes only by the owner's
+decision (rule 10).
+
+## Working
+
+- Run the tests for what you changed, once per change. Run the full gate
+  once, before you open the PR.
+- Every claim in a PR, a review or an Issue points at its evidence: a
+  file:line, a command and its output, a frame. Check another agent's claim
+  against the code before you act on it.
+
+## Evidence in a PR
+
+The PR template lists what every PR shows. A palimpsest PR also shows:
+
+- each acceptance test it turns from red to green, with the red run;
+- for a change the player would see, the frames you looked at;
+- for a change made for speed, timings before and after, on the same
+  machine;
+- under "Not verified", every check that did not run, such as x86_64.
+
+## Review
+
+- Read every change to a check line by line, also when CI is green. A weaker
+  check is a `major` finding, like a weakened pre-existing test. The one
+  exception is a first PR that keeps to its route: "Changing an acceptance
+  test on main", which needs the owner's decision, or "Changing a gate step or
+  its configuration", which does not. A first PR that loosens more than its
+  next PR needs is `major`. Read:
+  - `scripts/`, `tests/acceptance/` and `golden/`, added lines included;
+  - `.forgejo/`, `gate.yml` most of all;
+  - in every `Cargo.toml`: `[lints]`, `[[test]]` targets, `autotests`,
+    `build` and `[profile]`;
+  - `build.rs`, `.cargo/`, `rust-toolchain.toml` and lint configuration;
+  - test helpers and fixtures outside `tests/acceptance/`;
+  - any `.env` or symlink, which must not be committed.
+- Read for the rules no check covers yet: 2 (game state held in Godot
+  nodes), 9 (a narrator call on the frame path or during load) and 13
+  (original work).
+- When you find a bug, name its class and search for its siblings; report
+  them together.
+
+## Learn from misses
+
+A miss is a bug that reached main: a revert, a fix PR, a reopened Issue.
+
+1. The fix starts with a test that is red on the bug.
+2. Name the bug's class and search for its siblings; fix them or file them.
+3. When a class misses twice, give it a check: a lint, a gate step, golden
+   data, or a type that makes it impossible. Where no check can catch it,
+   add one line to this file, and delete a line that no longer changes what
+   agents do.
+
+## Sources
+
+Drawn from six posts on the claude.dev blog, read on 2026-12-22:
+[How the Claude Code team does code review](https://claude.dev/blog/solving-code-review-at-anthropic/),
+[How the Claude Code team thinks about verification](https://claude.dev/blog/how-the-claude-code-team-thinks-about-verification/),
+[Unhobbling agent harnesses](https://claude.dev/blog/unhobbling-agent-harnesses/),
+[Our PRs doubled every 45 days](https://claude.dev/blog/our-prs-doubled-every-45-days/),
+[Rethinking Claude Code best practices](https://claude.dev/blog/rethinking-claude-code-best-practices/)
+and [Getting the most out of Opus 5.6](https://claude.dev/blog/getting-the-most-out-of-opus-5-6/).

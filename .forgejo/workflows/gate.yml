@@ -41,3 +41,25 @@ jobs:
       # Install the project's toolchain here, pinned like the action above.
       - name: Run the gate
         run: ./scripts/gate.sh
+      # Every PR also runs main's checks, whatever branch it targets, so broken
+      # code does not pass just because the PR weakened the gate or an acceptance
+      # test. What this does not catch is in docs/verification.md. Only a PR is
+      # compared with main.
+      - name: Check out main
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          path: .base
+          persist-credentials: false
+      - name: Run main's checks against this change
+        if: github.event_name == 'pull_request'
+        env:
+          CI: "true"
+        # Until base-gate.sh is on main, this change's copy runs.
+        run: |
+          if [ -f .base/scripts/base-gate.sh ]; then
+            bash .base/scripts/base-gate.sh .base
+          else
+            bash scripts/base-gate.sh .base
+          fi
