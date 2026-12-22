@@ -79,9 +79,11 @@ Pick the hardest test to fool that fits.
      earlier versions stay.
    - **Saves** (A4, rule 7): every save format keeps a sample save, in its
      own file under `golden/saves/`, and a test loads each one.
-   - **Architectures** (rule 4): CI runs aarch64 only. Until an x86_64 runner
-     exists, run the determinism tests for `x86_64-unknown-linux-gnu` under
-     qemu-user, through cargo's `target.<triple>.runner`.
+   - **Architectures** (rule 4): the CI runner is aarch64. The gate also runs
+     the core's test target `determinism`, and only that one, for
+     `x86_64-unknown-linux-gnu` under qemu. `scripts/gate.sh` sets the linker
+     and runner in the environment, which overrides `.cargo/config.toml`
+     ([ADR 0002](adr/0002-rust-workspace-determinism-and-ci-installs.md), D10).
    - **Narrator transcripts** for the recorded fake are fixtures, not golden
      data: a PR that changes a prompt records them again and says why.
 4. **Unit tests** cover local logic while you build. They are not evidence
@@ -251,9 +253,9 @@ the gate go red.
 | 8 | state fields are private to the code that applies facts, so a change without a fact does not compile; a fact type whose cause is not the player can carry only macro-state changes, which include an NPC's own life, relationships, memories and goals |
 | 9 | the narrator returns a proposal type; only the validator makes a fact from one |
 
-**Skipped is not passed.** Once the Rust workspace exists, the gate's test step
-must run ignored tests too (`cargo test -- --include-ignored`, rule 11), so
-that ignoring a test does not take it out of the gate.
+**Skipped is not passed.** The gate's two test steps, on aarch64 and for x86_64,
+pass `--include-ignored` to the tests (rule 11), so ignoring a test does not
+take it out of the gate.
 
 **A flaky test is a bug.** In a deterministic core, a test that passes and
 fails on the same code has found nondeterminism (rule 4) or is itself wrong.
@@ -279,7 +281,8 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
 - for a change the player would see, the frames you looked at;
 - for a change made for speed, timings before and after, on the same
   machine;
-- under "Not verified", every check that did not run, such as x86_64.
+- under "Not verified", every check that did not run. The gate's x86_64 step
+  runs under qemu, so it is no evidence of a run on real x86_64 hardware.
 
 ## Review
 
@@ -297,9 +300,11 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
   - `build.rs`, `.cargo/`, `rust-toolchain.toml` and lint configuration;
   - test helpers and fixtures outside `tests/acceptance/`;
   - any `.env` or symlink, which must not be committed.
-- Read for the rules no check covers yet: 2 (game state held in Godot
-  nodes), 9 (a narrator call on the frame path or during load) and 13
-  (original work).
+- Read for what no check covers yet, by rule: 2 (game state held in Godot
+  nodes), 4 (every `cfg` in the core, because the bans see only code that
+  clippy compiles; and files, processes, foreign functions and timeouts there,
+  which can tell the time), 9 (a narrator call on the frame path or during
+  load) and 13 (original work).
 - When you find a bug, name its class and search for its siblings; report
   them together.
 
