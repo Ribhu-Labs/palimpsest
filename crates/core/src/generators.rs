@@ -102,7 +102,8 @@ pub enum Content {
 }
 
 impl Content {
-    /// The content hash that golden data holds.
+    /// The hash of this content alone. It is not the hash in golden data, which also
+    /// covers the inputs (ADR 0003, D9 and D10).
     pub fn hash(&self) -> Result<String, NonFinite> {
         let mut hasher = ContentHasher::default();
         match self {
@@ -592,7 +593,11 @@ impl Generator for SiteGenerator {
             params.container_chance,
             params.item_chance,
         ])?;
-        let slots = building_slots(*kind)
+        let slots = building_slots(*kind);
+        // The lots lie in rows of four, around the site's centre.
+        let lots: u32 = slots.iter().map(|(_, count)| count).sum();
+        let (columns, rows) = (lots.min(4), lots.div_ceil(4));
+        let slots = slots
             .iter()
             .flat_map(|&(kind, count)| (1..=count).map(move |k| (kind, k)));
 
@@ -604,7 +609,10 @@ impl Generator for SiteGenerator {
                 continue;
             }
             let id = parent.child(&slot)?;
-            let lot = [f64::from(lot % 4) - 1.5, f64::from(lot / 4) - 1.0];
+            let lot = [
+                f64::from(lot % 4) - f64::from(columns - 1) / 2.0,
+                f64::from(lot / 4) - f64::from(rows - 1) / 2.0,
+            ];
             let footprint = [(); 2].map(|()| 6.0 + 6.0 * rng.unit());
             let position = [0, 1].map(|axis| {
                 let room = LOT - GAP - footprint[axis];
@@ -722,7 +730,6 @@ impl Generator for ResidentGenerator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::golden;
     use proptest::{prop_assert, prop_assert_eq, prop_oneof, proptest, strategy::Just};
 
     const BODY: Body = Body {
@@ -782,6 +789,45 @@ mod tests {
         }
     }
 
+    /// An input for each generator.
+    fn inputs() -> [(PathId, Params); 4] {
+        let region = Region {
+            face: 3,
+            i: 4,
+            j: 5,
+        };
+        let site = id("gen:/prime/site-0");
+        let building = |slot, kind| (site.child(slot).unwrap(), kind);
+        let terrain = Params::Terrain {
+            body: BODY,
+            params: TerrainParams::default(),
+        };
+        let sites = Params::Region {
+            body: BODY,
+            params: RegionParams::default(),
+        };
+        let settlement = Params::Site {
+            kind: SiteKind::Settlement,
+            params: site_params(0.5, 0.5, 0.5),
+        };
+        let residents = Params::Resident {
+            buildings: vec![
+                building("house-1", BuildingKind::House),
+                building("house-2", BuildingKind::House),
+                building("store-1", BuildingKind::Store),
+            ],
+            params: ResidentParams::default(),
+        };
+        let planet = id("auth:/prime/sol/planet");
+        let region = planet.child(&region.slot()).unwrap();
+        [
+            (planet, terrain),
+            (region, sites),
+            (site.clone(), settlement),
+            (site.clone(), residents),
+        ]
+    }
+
     fn any_site_kind() -> impl proptest::strategy::Strategy<Value = SiteKind> {
         prop_oneof![
             Just(SiteKind::Settlement),
@@ -816,10 +862,13 @@ mod tests {
         let mut set = GeneratorSet::standard();
         set.insert(Box::new(Empty));
         assert_eq!(set.iter().count(), 4);
-        // The golden input for a seed of 0 is a settlement, which is never empty.
-        let (parent, params) = golden::sample("site", 0).unwrap();
+        // A settlement, which the standard generator never leaves empty.
+        let settlement = Params::Site {
+            kind: SiteKind::Settlement,
+            params: site_params(1.0, 1.0, 1.0),
+        };
         assert_eq!(
-            set.generate(0, &parent, &params),
+            set.generate(0, &id("gen:/prime/site-0"), &settlement),
             Ok(Content::Site(Vec::new()))
         );
     }
@@ -921,80 +970,10 @@ mod tests {
 
     #[test]
     fn a_generator_refuses_the_parameters_of_another() {
-        let set = GeneratorSet::standard();
-        for generator in set.iter() {
-            for other in set.iter().filter(|other| other.name() != generator.name()) {
-                let (parent, params) = golden::sample(other.name(), 7).unwrap();
-                assert!(generator.generate(7, &parent, &params).is_err());
-            }
-        }
-    }
-
-    #[test]
-    fn a_golden_hash_has_every_input_in_it() {
-        let body = |radius, region_grid| Body {
-            radius,
-            region_grid: NonZeroU32::new(region_grid).unwrap(),
-        };
-        let terrain = |body, amplitude, wavelength, octaves| Params::Terrain {
-            body,
-            params: TerrainParams {
-                amplitude,
-                wavelength,
-                octaves,
-            },
-        };
-        let region = |body, settlement, ruin, cave, wild| Params::Region {
-            body,
-            params: RegionParams {
-                settlement,
-                ruin,
-                cave,
-                wild,
-            },
-        };
-        let site = |kind, item_kinds: &[&str], building, container, item| Params::Site {
-            kind,
-            params: SiteParams {
-                item_kinds: item_kinds.iter().map(|kind| kind.to_string()).collect(),
-                ..site_params(building, container, item)
-            },
-        };
-        let resident = |slot, kind, residents| Params::Resident {
-            buildings: vec![(id(slot), kind)],
-            params: ResidentParams { residents },
-        };
-        let (cave, ruin) = (SiteKind::Cave, SiteKind::Ruin);
-        let inputs = [
-            terrain(body(9.0, 2), 1.0, 2.0, 3),
-            terrain(body(8.0, 2), 1.0, 2.0, 3),
-            terrain(body(9.0, 3), 1.0, 2.0, 3),
-            terrain(body(9.0, 2), 1.5, 2.0, 3),
-            terrain(body(9.0, 2), 1.0, 2.5, 3),
-            terrain(body(9.0, 2), 1.0, 2.0, 4),
-            region(body(9.0, 2), 0.1, 0.1, 0.1, 0.1),
-            region(body(8.0, 2), 0.1, 0.1, 0.1, 0.1),
-            region(body(9.0, 3), 0.1, 0.1, 0.1, 0.1),
-            region(body(9.0, 2), 0.2, 0.1, 0.1, 0.1),
-            region(body(9.0, 2), 0.1, 0.2, 0.1, 0.1),
-            region(body(9.0, 2), 0.1, 0.1, 0.2, 0.1),
-            region(body(9.0, 2), 0.1, 0.1, 0.1, 0.2),
-            site(cave, &["a"], 0.1, 0.1, 0.1),
-            site(ruin, &["a"], 0.1, 0.1, 0.1),
-            site(cave, &[], 0.1, 0.1, 0.1),
-            site(cave, &["b"], 0.1, 0.1, 0.1),
-            site(cave, &["a"], 0.2, 0.1, 0.1),
-            site(cave, &["a"], 0.1, 0.2, 0.1),
-            site(cave, &["a"], 0.1, 0.1, 0.2),
-            resident("gen:/a", BuildingKind::House, 1),
-            resident("gen:/b", BuildingKind::House, 1),
-            resident("gen:/a", BuildingKind::Store, 1),
-            resident("gen:/a", BuildingKind::House, 2),
-        ];
-        for (k, one) in inputs.iter().enumerate() {
-            for other in &inputs[..k] {
-                let (a, b) = (golden::inputs_hash(one), golden::inputs_hash(other));
-                assert_ne!(a, b, "{one:?} {other:?}");
+        for generator in GeneratorSet::standard().iter() {
+            for (parent, params) in inputs() {
+                let made = generator.generate(7, &parent, &params);
+                assert_eq!(made.is_ok(), params.generator() == generator.name());
             }
         }
     }
@@ -1073,12 +1052,12 @@ mod tests {
     proptest! {
         #[test]
         fn the_same_seed_gives_the_same_hash(seed: u64) {
-            let set = GeneratorSet::standard();
-            for generator in set.iter() {
-                let (parent, params) = golden::sample(generator.name(), seed).unwrap();
-                let once = generator.generate(seed, &parent, &params).unwrap();
-                let again = set.generate(seed, &parent, &params).unwrap();
-                prop_assert_eq!(once.hash().unwrap(), again.hash().unwrap());
+            for (parent, params) in inputs() {
+                let hash = || {
+                    let made = GeneratorSet::standard().generate(seed, &parent, &params);
+                    made.unwrap().hash().unwrap()
+                };
+                prop_assert_eq!(hash(), hash());
             }
         }
 
@@ -1198,6 +1177,21 @@ mod tests {
         }
 
         #[test]
+        fn a_site_is_around_its_centre(seed: u64) {
+            for kind in [SiteKind::Settlement, SiteKind::Ruin, SiteKind::Cave] {
+                let buildings = buildings(seed, kind, site_params(1.0, 0.0, 0.0));
+                for axis in 0..2 {
+                    // A building is at most this far from the middle of its lot, so
+                    // the mean of all buildings is that near to the mean of all lots.
+                    let most = (LOT - GAP - 6.0) / 2.0;
+                    let sum: f64 = buildings.iter().map(|b| b.position[axis]).sum();
+                    let mean = sum / buildings.len() as f64;
+                    prop_assert!(mean.abs() <= most, "{kind:?}: {mean}");
+                }
+            }
+        }
+
+        #[test]
         fn a_resident_has_a_home_a_work_and_a_shift(seed: u64, chance in 0.0..=1.0) {
             let site = id("gen:/prime/site-0");
             let buildings = buildings(seed, SiteKind::Settlement, site_params(chance, 0.0, 0.0));
@@ -1235,10 +1229,9 @@ mod tests {
 
         #[test]
         fn worlds_differ_by_seed(seed: u64) {
-            for generator in GeneratorSet::standard().iter() {
-                // The golden input for a seed of 0: a site is a settlement.
-                let (parent, params) = golden::sample(generator.name(), 0).unwrap();
-                let content = |seed| generator.generate(seed, &parent, &params).unwrap();
+            let set = GeneratorSet::standard();
+            for (parent, params) in inputs() {
+                let content = |seed| set.generate(seed, &parent, &params).unwrap();
                 prop_assert!((1..9).any(|k| content(seed) != content(seed ^ k)));
             }
         }

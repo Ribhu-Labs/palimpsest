@@ -106,15 +106,19 @@ building it. "Run" and "read" mean what they mean in
       of slots and the name of a kind.
   - Implementer: what it cannot promise. A constant in the code is seen only
     through the content of the golden seeds, so a change that none of them
-    reaches passes. And an edit to `crates/core/src/golden.rs` can hide a change,
-    because the base gate does not put that file back: review reads an edit to
-    an input or to the hash there like an edit to a golden line.
-  - Implementer: the inputs are in `golden.rs` and not in the acceptance test. An
-    acceptance test on main does not change (rule 10), and milestone 2 adds
-    generators that need an input. What counts as a failure is in the acceptance
-    test. The file is test code: the unit tests and the acceptance test include
-    it, the acceptance test by path, and the core's public API does not have it.
-    Its path is as permanent as the acceptance test.
+    reaches passes. And an edit to `crates/core/tests/support/golden_inputs.rs`
+    can hide a change, because the base gate does not put that file back: review
+    reads an edit to an input or to the hash there like an edit to a golden line.
+  - Implementer: the inputs are in `golden_inputs.rs` and not in the acceptance
+    test. An acceptance test on main does not change (rule 10), and milestone 2
+    adds generators that need an input. What counts as a failure is in the
+    acceptance test, which includes the file by path. That path,
+    `crates/core/tests/support/golden_inputs.rs`, is as permanent as the
+    acceptance test.
+  - Implementer: a line whose generator is not in the standard set fails too, so
+    a mistyped name does not take a line out of the comparison. To retire a
+    generator, its name goes into `RETIRED` in `golden_inputs.rs`, and its lines
+    stay.
   - Implementer: the inputs use the default parameters, except `item_kinds`,
     whose default is empty. For `site`, the seed picks the kind of site, so that
     the lines cover all four kinds. A wild site is empty for every seed, so it
@@ -134,7 +138,7 @@ rows "in the code". A change to any of them here needs a new generator version.
 | site: `item_kinds` | none | Packs define items. Without a kind there are no items. |
 | resident: `residents` | 12 | |
 | in the code: building slots | settlement: 8 houses, 3 workshops, 1 store; ruin: 4 ruins; cave: 1 shelter; wild: none | |
-| in the code: other slots and sizes | 2 containers in a building; 3 items in a building and in a container; footprints of 6 to 12 m on lots of 24 m, at least 4 m apart; shifts of 6 to 10 hours that start from 5 to 14 | Each building slot has its own lot, so buildings never overlap although no slot knows of another |
+| in the code: other slots and sizes | 2 containers in a building; 3 items in a building and in a container; footprints of 6 to 12 m on lots of 24 m, in rows of four around the site's centre, at least 4 m apart; shifts of 6 to 10 hours that start from 5 to 14 | Each building slot has its own lot, so buildings never overlap although no slot knows of another |
 
 ## Considered options
 
@@ -148,7 +152,7 @@ rows "in the code". A change to any of them here needs a new generator version.
 - To change a generator's output: bump its version and add at least three lines.
   The A1 test prints the new hashes. The old lines stay and are no longer
   compared.
-- A new generator adds its input to `golden.rs` and its lines. The A1 test fails
+- A new generator adds its input to `golden_inputs.rs` and its lines. The A1 test fails
   until both are there.
 - A new parameter is part of the golden hash, so it needs a new version, also when
   its default changes no content.

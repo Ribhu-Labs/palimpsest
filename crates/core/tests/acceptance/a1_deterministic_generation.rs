@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 
 use palimpsest_core::{determinism::ContentHasher, generators::GeneratorSet};
 
-#[path = "../../src/golden.rs"]
-mod golden;
+#[path = "../support/golden_inputs.rs"]
+mod golden_inputs;
 
 const GOLDEN: &str = include_str!("../../../../golden/generator-hashes.txt");
 
@@ -30,9 +30,17 @@ fn parse(line: &str) -> Option<((&str, u32, u64), &str)> {
 fn problems(golden: &str) -> Vec<String> {
     let mut problems = Vec::new();
     let mut hashes = BTreeMap::new();
+    let set = GeneratorSet::standard();
+    let known = |name| {
+        set.iter().any(|generator| generator.name() == name)
+            || golden_inputs::RETIRED.contains(&name)
+    };
     for line in golden.lines() {
         match parse(line) {
             None => problems.push(format!("malformed: {line:?}")),
+            Some(((name, ..), _)) if !known(name) => {
+                problems.push(format!("unknown generator: {line:?}"));
+            }
             Some((key, hash)) => {
                 if hashes.insert(key, hash).is_some() {
                     problems.push(format!("repeated: {line}"));
@@ -40,7 +48,7 @@ fn problems(golden: &str) -> Vec<String> {
             }
         }
     }
-    for generator in GeneratorSet::standard().iter() {
+    for generator in set.iter() {
         let (name, version) = (generator.name(), generator.version());
         let mut seeds = 0;
         for (&(_, _, seed), &stored) in hashes
@@ -48,11 +56,11 @@ fn problems(golden: &str) -> Vec<String> {
             .filter(|((n, v, _), _)| (*n, *v) == (name, version))
         {
             seeds += 1;
-            let (parent, params) = golden::sample(name, seed).expect("a sample input");
+            let (parent, params) = golden_inputs::sample(name, seed).expect("a sample input");
             let content = generator.generate(seed, &parent, &params).unwrap();
             // With the inputs in it: a changed chance may change no content here.
             let mut hasher = ContentHasher::default();
-            hasher.str(&golden::inputs_hash(&params));
+            hasher.str(&golden_inputs::inputs_hash(&params));
             hasher.str(&content.hash().unwrap());
             let hash = hasher.finish();
             if hash != stored {
@@ -144,4 +152,29 @@ fn a_line_of_another_version_only_has_to_parse() {
     ] {
         assert_eq!(with(line), [format!("malformed: {line:?}")]);
     }
+}
+
+#[test]
+fn a_line_of_a_generator_that_nobody_knows_is_a_problem() {
+    for name in [
+        "terain",
+        "Terrain",
+        "terra\u{457}n",
+        "\u{feff}terrain",
+        "terrain:",
+    ] {
+        for version in [0, 1] {
+            let line = format!("{name} {version} seed=7 0123456789abcdef");
+            assert_eq!(
+                problems(&format!("{GOLDEN}{line}\n")),
+                [format!("unknown generator: {line:?}")]
+            );
+        }
+    }
+    // A byte order mark must not take the first line out of the comparison.
+    let line = GOLDEN.lines().next().unwrap();
+    assert_eq!(
+        problems(&format!("\u{feff}{GOLDEN}"))[0],
+        format!("unknown generator: {:?}", format!("\u{feff}{line}"))
+    );
 }

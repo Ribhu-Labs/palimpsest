@@ -1,6 +1,5 @@
-//! The inputs of the golden hashes in `golden/generator-hashes.txt`. Test code: the
-//! core's unit tests and the A1 acceptance test each include this file, and no
-//! build of the core has it.
+//! The inputs of the golden hashes in `golden/generator-hashes.txt`. The A1
+//! acceptance test includes this file by path.
 //!
 //! It is not in `tests/acceptance/`, because a new generator adds its input here
 //! and an acceptance test on main does not change. An edit to what is here already
@@ -18,6 +17,9 @@ use palimpsest_core::{
     },
     path_id::PathId,
 };
+
+/// Generators that golden data has lines for and the standard set no longer has.
+pub const RETIRED: &[&str] = &[];
 
 /// The hash of everything in `params`, and of the defaults of their generator.
 ///
@@ -162,4 +164,75 @@ pub fn sample(generator: &str, seed: u64) -> Option<(PathId, Params)> {
         }
         _ => return None,
     })
+}
+
+#[test]
+fn a_golden_hash_has_every_input_in_it() {
+    let body = |radius, region_grid| Body {
+        radius,
+        region_grid: NonZeroU32::new(region_grid).unwrap(),
+    };
+    let terrain = |body, amplitude, wavelength, octaves| Params::Terrain {
+        body,
+        params: TerrainParams {
+            amplitude,
+            wavelength,
+            octaves,
+        },
+    };
+    let region = |body, settlement, ruin, cave, wild| Params::Region {
+        body,
+        params: RegionParams {
+            settlement,
+            ruin,
+            cave,
+            wild,
+        },
+    };
+    let site = |kind, item_kinds: &[&str], building, container, item| Params::Site {
+        kind,
+        params: SiteParams {
+            item_kinds: item_kinds.iter().map(|kind| kind.to_string()).collect(),
+            building_chance: building,
+            container_chance: container,
+            item_chance: item,
+        },
+    };
+    let resident = |slot: &str, kind, residents| Params::Resident {
+        buildings: vec![(slot.parse().unwrap(), kind)],
+        params: ResidentParams { residents },
+    };
+    let (cave, ruin) = (SiteKind::Cave, SiteKind::Ruin);
+    let inputs = [
+        terrain(body(9.0, 2), 1.0, 2.0, 3),
+        terrain(body(8.0, 2), 1.0, 2.0, 3),
+        terrain(body(9.0, 3), 1.0, 2.0, 3),
+        terrain(body(9.0, 2), 1.5, 2.0, 3),
+        terrain(body(9.0, 2), 1.0, 2.5, 3),
+        terrain(body(9.0, 2), 1.0, 2.0, 4),
+        region(body(9.0, 2), 0.1, 0.1, 0.1, 0.1),
+        region(body(8.0, 2), 0.1, 0.1, 0.1, 0.1),
+        region(body(9.0, 3), 0.1, 0.1, 0.1, 0.1),
+        region(body(9.0, 2), 0.2, 0.1, 0.1, 0.1),
+        region(body(9.0, 2), 0.1, 0.2, 0.1, 0.1),
+        region(body(9.0, 2), 0.1, 0.1, 0.2, 0.1),
+        region(body(9.0, 2), 0.1, 0.1, 0.1, 0.2),
+        site(cave, &["a"], 0.1, 0.1, 0.1),
+        site(ruin, &["a"], 0.1, 0.1, 0.1),
+        site(cave, &[], 0.1, 0.1, 0.1),
+        site(cave, &["b"], 0.1, 0.1, 0.1),
+        site(cave, &["a"], 0.2, 0.1, 0.1),
+        site(cave, &["a"], 0.1, 0.2, 0.1),
+        site(cave, &["a"], 0.1, 0.1, 0.2),
+        resident("gen:/a", BuildingKind::House, 1),
+        resident("gen:/b", BuildingKind::House, 1),
+        resident("gen:/a", BuildingKind::Store, 1),
+        resident("gen:/a", BuildingKind::House, 2),
+    ];
+    for (k, one) in inputs.iter().enumerate() {
+        for other in &inputs[..k] {
+            let (a, b) = (inputs_hash(one), inputs_hash(other));
+            assert_ne!(a, b, "{one:?} {other:?}");
+        }
+    }
 }
