@@ -1,17 +1,17 @@
-# teamflow gate in CI on Forgejo: copy to .forgejo/workflows/gate.yml when
-# adopting forge: forgejo (Forgejo reads the first of .forgejo/workflows,
-# .gitea/workflows and .github/workflows that exists, and only that one).
+# teamflow gate in CI on Forgejo. Forgejo reads the first of .forgejo/workflows,
+# .gitea/workflows and .github/workflows that exists, and only that one.
 #
 # The status context this reports on a pull request is
 # `gate / gate (pull_request)` (<workflow name> / <job name> (<event>)). The
-# branch protection (templates/forgejo-branch-protection.json) names it, so
-# keep the workflow name `gate` and the job name `gate`.
+# branch protection template names it (templates/forgejo-branch-protection.json
+# in the teamflow plugin, not in this repository), so keep the workflow name
+# `gate` and the job name `gate`.
 #
-# `runs-on` must match a label of a runner your instance has; otherwise the
-# job waits forever. Change it to one of yours.
+# `runs-on` must match a label of a runner the Forgejo instance has; otherwise
+# the job waits forever.
 #
-# Whether `actions/checkout` below resolves depends on your instance's
-# DEFAULT_ACTIONS_URL (https://data.forgejo.org by default); check it on yours.
+# `actions/checkout` below resolves through the instance's DEFAULT_ACTIONS_URL
+# (https://data.forgejo.org by default).
 #
 # One job keeps the required status honest. If you split the gate into several
 # jobs, add an aggregate `gate` job with `if: always()` and `needs:` on all of
