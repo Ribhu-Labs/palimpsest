@@ -25,6 +25,20 @@ building it. "Run" and "read" mean what they mean in
   because only generators name things by slot; a pack writes its IDs in full.
   Keeping the parent's layer would have said that a pack made the regions of
   every authored body.
+  - Invariant: **in one world, only one entity at a path has generated
+    children.** `child` gives `gen:/a/b` and `auth:/a/b` the same child IDs, and
+    their content differs, because the parent's full ID is in the seed. Both can
+    be named, but they are never both in the world: an authored entity replaces
+    the generated one at its path, with everything under it. #25 (D6) decides
+    this for sites; this ADR makes it the rule for every entity. So code
+    that generates what is under a path first finds which layer the parent comes
+    from, and runs the generator for that one only. Under an authored site
+    nothing is generated in milestone 1. Nothing in the code enforces this yet:
+    the layered lookup of #25 and #26 has to.
+  - A pack that is added to or removed from a game can change which of the two is
+    in the world, and so what is generated under it. For a save this is the same
+    as a new generator version: a touched entity was promoted with its full
+    state, and only the untouched ones change.
 - **D3. A generator** is a pure function of the world seed, the parent's path
   ID and the parameters, with a `name` and a `version`. Each slot in the parent
   draws from its own child seed (ADR 0002, D4), never from a stream shared with
@@ -76,14 +90,35 @@ building it. "Run" and "read" mean what they mean in
   version and seed, with at least three seeds for each current version. The A1
   acceptance test compares them, and the target `determinism` includes that
   test, so it also runs for x86_64.
-  - Implementer: the parent and the parameters of each line are constants in
-    `crates/core/src/golden.rs`, not in the acceptance test. An acceptance test
-    on main does not change (rule 10), and milestone 2 adds generators that need
-    an input there. A changed input cannot pass unseen: the hashes would differ.
-    What counts as a failure is in the acceptance test.
-  - Implementer: the inputs use the default parameters, so a changed default
-    needs a new version too. For `site`, the seed picks the kind of site, so
-    that the lines cover all four kinds.
+  - Implementer: a golden hash covers the content hash of D9, the parameters it
+    was made with, and the generator's default parameters. It is therefore not
+    the content hash itself. With the content alone, a changed chance passed
+    when no golden seed drew near it: `wild` from 0.2 to 0.3 did (run, in
+    review). More seeds make that less likely and cannot rule it out.
+  - Implementer: what the A1 test catches without a new version (run, one change
+    at a time):
+    - a change to the default of each parameter tried: the four chances of
+      `region`, the three chances and the `item_kinds` of `site`, `residents`,
+      and terrain's `amplitude`;
+    - a changed default where the golden input was edited to keep the old value:
+      `wild`, `item_chance`, `residents` and `octaves`;
+    - 12 changes to constants in the code, such as the size of a lot, the number
+      of slots and the name of a kind.
+  - Implementer: what it cannot promise. A constant in the code is seen only
+    through the content of the golden seeds, so a change that none of them
+    reaches passes. And an edit to `crates/core/src/golden.rs` can hide a change,
+    because the base gate does not put that file back: review reads an edit to
+    an input or to the hash there like an edit to a golden line.
+  - Implementer: the inputs are in `golden.rs` and not in the acceptance test. An
+    acceptance test on main does not change (rule 10), and milestone 2 adds
+    generators that need an input. What counts as a failure is in the acceptance
+    test. The file is test code: the unit tests and the acceptance test include
+    it, the acceptance test by path, and the core's public API does not have it.
+    Its path is as permanent as the acceptance test.
+  - Implementer: the inputs use the default parameters, except `item_kinds`,
+    whose default is empty. For `site`, the seed picks the kind of site, so that
+    the lines cover all four kinds. A wild site is empty for every seed, so it
+    has one line.
 - **D11. Severity** medium, for the reasons in #24.
 
 ## First values
@@ -113,8 +148,10 @@ rows "in the code". A change to any of them here needs a new generator version.
 - To change a generator's output: bump its version and add at least three lines.
   The A1 test prints the new hashes. The old lines stay and are no longer
   compared.
-- A new generator adds its input to `golden::sample` and its lines. The A1 test
-  fails until both are there.
+- A new generator adds its input to `golden.rs` and its lines. The A1 test fails
+  until both are there.
+- A new parameter is part of the golden hash, so it needs a new version, also when
+  its default changes no content.
 - A site's position is a direction from the body's centre. What is in a site has
   a position in metres on the plane at the site's centre, without a height: the
   ground comes from `terrain`.

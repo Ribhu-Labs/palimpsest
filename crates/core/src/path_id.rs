@@ -38,7 +38,9 @@ impl PathId {
     }
 
     /// The ID of what a generator makes in `slot` of this entity. Its layer is
-    /// `gen`, also when a pack made the parent: a pack writes its IDs in full.
+    /// `gen`, also when a pack made the parent: a pack writes its IDs in full. An
+    /// authored parent replaces the generated one at its path, so only one of the
+    /// two may have children (ADR 0003, D2).
     pub fn child(&self, slot: &str) -> Result<Self, InvalidPathId> {
         let path = format!("{}/{slot}", self.path());
         if slot.contains('/') {
