@@ -42,7 +42,8 @@ that decision:
    delete a crate or project, it removes all of its acceptance tests. When no
    acceptance test is left there, their gate step goes too.
 2. The second makes the change and adds the new test. It follows at once:
-   until it lands, nothing on main checks that criterion.
+   until it lands, nothing on main checks that criterion. Until the first PR
+   is on main, the second goes red, also when it is stacked on the first.
 
 **Correcting golden data.** A line is never edited. A correction is a new line
 under a new generator version (rule 6). Any other change to an existing line
@@ -97,23 +98,28 @@ change to the PR.
 A change that can weaken the check that judges it can pass while it is broken.
 The base gate catches part of that in CI. The rest is left to review.
 
-**The base gate.** On a PR, CI runs the PR's `scripts/gate.sh`, then the base
-branch's `scripts/base-gate.sh`, which:
+**The base gate.** On a PR, CI runs the PR's `scripts/gate.sh`, then main's
+`scripts/base-gate.sh`. It compares the PR with main, whatever branch the PR
+targets, and:
 
 - fails the PR if a file under any `golden/` directory was deleted, or lost
   or changed a line: golden data is append-only by line, and lines can be
   added anywhere;
 - fails the PR if it commits a `.env`, which `scripts/gate.sh` would source;
 - fails the PR if it commits a symlink anywhere: a symlink can make the base
-  gate compare the base branch with itself;
-- fails the PR if the crate or project that holds acceptance tests on the
-  base branch is gone;
-- if the PR touched `scripts/` or a `tests/acceptance/` directory, puts back
-  the base branch's copies and runs the base branch's gate against the PR.
+  gate compare main with itself;
+- fails the PR if the crate or project that holds acceptance tests on main is
+  gone;
+- if `scripts/` or a `tests/acceptance/` directory differs from main's, puts
+  back main's copies and runs main's gate against the PR.
 
 So broken code does not pass just because its PR weakened a gate step or an
 acceptance test, and a PR that adds one passes both runs.
 `scripts/test-base-gate.sh` tests each case, and the gate runs it.
+
+A stacked PR is judged against main too, not against the PR below it. If its
+code needs the PR below it to change or remove a check, it stays red until
+that PR is on main and main is merged into it.
 
 The base gate does not catch:
 
@@ -133,6 +139,9 @@ The base gate does not catch:
   format is a new file, and a changed output has a new version. The PR that
   adds the hash test must also make it fail on a repeated generator, version
   and seed; that test does not exist yet.
+- **a check that reached main after the run.** CI uses main as it is when the
+  run starts, and the status stays when main moves on. Merging main into the
+  branch starts a new run.
 - **the workflow.** A PR's CI runs the PR's copy of
   `.forgejo/workflows/gate.yml`.
 
@@ -166,7 +175,8 @@ It needs no owner's decision:
    now accepts what the next PR needs and nothing more: one licence, not all
    of them. The PR body says what the next PR does and why it needs this.
 2. **The code.** The second PR makes the change the first one named, and
-   follows at once. If it is dropped, the first PR is reverted.
+   follows at once. Until the first PR is on main, the second goes red, also
+   when it is stacked on the first. If it is dropped, the first PR is reverted.
 
 When the old code fails the new check and the new code fails the old one, as
 when a crate that a step names is renamed, the first PR makes the step accept
