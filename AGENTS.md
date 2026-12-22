@@ -14,7 +14,8 @@ apply on top. Read `VISION.md` first and use the words in `CONTEXT.md`.
   `0d9b5588338eec74d190e0b48f2c5667a67dbfc6571be2ef1372a1363fdda8eb`. A change of
   Godot version is a `needs-discussion` Issue.
 - The CI runner is Linux aarch64 in a Docker container. CI installs every
-  toolchain it needs in the workflow, pinned to an exact version.
+  toolchain it needs through `scripts/ci-install.sh`, pinned to an exact
+  version.
 - Forgejo is the forge: Issues, PRs, CI and merges. GitHub is a mirror only:
   Forgejo pushes every change to it. Agents never push to GitHub, and never
   use its Issues, PRs or CI.
@@ -72,9 +73,11 @@ apply on top. Read `VISION.md` first and use the words in `CONTEXT.md`.
     adds `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
     `cargo test -- --include-ignored` and the A13 dependency check to
     `scripts/gate.sh`, and the
-    pinned Rust install to the CI workflow. The PR that adds the Godot project
-    adds its headless test and the pinned Godot install the same way. The PR
-    that adds the editors adds their browser test the same way. No gate
+    pinned Rust install to `scripts/ci-install.sh`. The PR that adds the Godot
+    project adds its headless test and the pinned Godot install the same way.
+    The PR that adds the editors adds their browser test and its pinned
+    installs the same way. No PR changes a file under `.forgejo/`, `.gitea/`
+    or `.github/workflows/` without the owner's decision (rule 12). No gate
     step is skipped, made conditional, or allowed to fail. CI also runs main's
     `scripts/base-gate.sh` on every PR, whatever branch it targets, so broken
     code does not pass just because the PR edited `scripts/` or
@@ -85,7 +88,8 @@ apply on top. Read `VISION.md` first and use the words in `CONTEXT.md`.
     gate step or its configuration").
 12. **Decide, do not wait.** Where `VISION.md` leaves a choice open, the
     research team makes it and records it in an ADR under `docs/adr/`. Only a
-    conflict with `VISION.md`, a change to an acceptance test on main, or a
+    conflict with `VISION.md`, a change to an acceptance test on main, a
+    change to a file under `.forgejo/`, `.gitea/` or `.github/workflows/`, or a
     change to an existing golden line or save that a new line under a new
     generator version cannot make, becomes a `needs-discussion` Issue. A new
     file under `golden/`, such as rule 7's save in a new format, does not.

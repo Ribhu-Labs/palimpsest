@@ -129,9 +129,10 @@ The base gate does not catch:
 - **an edit to any other file that decides what a check runs or reads**, such
   as a test target in `Cargo.toml` or a runner in `.cargo/config.toml`. It
   neither compares nor restores those files.
-- **what the PR's own code does to the tree.** The PR's gate, build scripts
-  and tests run first, in the same tree. They can rewrite a file or git's
-  index, or make a symlink that was never committed.
+- **what the PR's own code does to the tree or the machine.** The PR's
+  `scripts/ci-install.sh`, gate, build scripts and tests run first, in the
+  same job. They can rewrite a file or git's index, make a symlink that was
+  never committed, or install a tool that reports a false pass.
 - **a line added to existing golden data.** Every old line is still there, but
   the file can mean something else. A line inserted into a sample save can
   make it a different save, and a second line for the same generator, version
@@ -143,9 +144,17 @@ The base gate does not catch:
   run starts, and the status stays when main moves on. Merging main into the
   branch starts a new run.
 - **the workflow.** A PR's CI runs the PR's copy of
-  `.forgejo/workflows/gate.yml`.
+  `.forgejo/workflows/gate.yml`, so its green status can come from an edited
+  workflow. What stops the merge is the server's protected file patterns, once
+  the owner has set them (see "The workflow files" below). Until then, only
+  review does.
+- **a forged status.** Any login or same-repository job with write access can
+  post any commit status, `gate / gate (pull_request)` and
+  `teamflow/code-review` included. The agents' shared login is one. This was
+  read in the Forgejo source, not run on this server.
 
-Today, only review stops these: see [Review](#review).
+Nothing here stops a forged status. Apart from the pattern for the workflow,
+only review stops the rest: see [Review](#review).
 
 The base gate rewrites the tree it runs in, so it runs only with `CI=true`. To
 reproduce a failure, commit, then run it on a copy, from the repository root:
@@ -188,6 +197,46 @@ and fails when neither name is there, so it is not a conditional step
 The first PR never loosens what a hard rule, an acceptance test or golden data
 requires. A rename that moves acceptance tests also follows the route for
 those (see Acceptance tests).
+
+**The workflow files.** They are the files under `.forgejo/`, `.gitea/` and
+`.github/workflows/`. No PR changes one without the owner's yes (rule 11).
+Installs go in `scripts/ci-install.sh`, so the gate can grow without such a
+change. The owner can make the server enforce this with one setting, the
+"Protected file patterns" of the branch rule for `main`:
+
+```text
+.forgejo/**;.gitea/**;.github/workflows/**
+```
+
+All of the following was read in the Forgejo source (tag `v15.0.14`), not run
+on this server:
+
+- The server refuses a direct push, and the merge of a PR in any merge style,
+  when the diff changes a file that matches.
+- `;` separates patterns. A pattern with a leading slash matches nothing.
+- Forgejo runs the first of `.forgejo/workflows`, `.gitea/workflows` and
+  `.github/workflows` that exists, and the server sees a moved file under its
+  new path only. With one directory in the pattern, a PR could move the
+  workflow to another, so all three are in it.
+- When the rule applies to administrators, only an instance administrator can
+  force such a merge. A repository owner clears the pattern, lets the PR merge
+  the normal way, and sets it again.
+
+Agents cannot read the branch rule, so they cannot tell whether the pattern is
+set. The sign of it is a merge that the server refuses because of changed
+protected files: `tf pr merge` exits 3 and prints the server's reason (read in
+`tf`, not seen). It also exits 3 for other reasons, so read the message. Report
+the refusal; do not work around it. Why this was chosen is in
+[ADR 0001](adr/0001-protect-workflow-files-on-the-server.md).
+
+**Changing a workflow file.**
+
+1. File a `needs-discussion` Issue that says what changes and why it cannot go
+   in `scripts/`.
+2. With the owner's yes in the Issue, open the PR, link that decision, and take
+   it through normal review.
+3. The owner clears the pattern, the PR merges, and the owner sets the pattern
+   again at once: while it is clear, only review protects these files.
 
 **Rules become checks.** A rule a check enforces holds every time; a rule an
 agent must remember holds most times. Give each hard rule a check where one
@@ -241,7 +290,8 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
   its configuration", which does not. A first PR that loosens more than its
   next PR needs is `major`. Read:
   - `scripts/`, `tests/acceptance/` and `golden/`, added lines included;
-  - `.forgejo/`, `gate.yml` most of all;
+  - `.forgejo/`, `.gitea/` and `.github/workflows/`. A PR that changes a file
+    there and links no owner's decision is a `blocker`: it breaks rule 11;
   - in every `Cargo.toml`: `[lints]`, `[[test]]` targets, `autotests`,
     `build` and `[profile]`;
   - `build.rs`, `.cargo/`, `rust-toolchain.toml` and lint configuration;
