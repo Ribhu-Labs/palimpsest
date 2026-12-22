@@ -1,0 +1,11 @@
+[package]
+name = "palimpsest-core"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+libm.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

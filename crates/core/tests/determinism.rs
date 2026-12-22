@@ -1,0 +1,65 @@
+//! What must be the same on every architecture. The gate runs this target
+//! natively and for x86_64, under qemu.
+
+use palimpsest_core::determinism::{ContentHasher, Rng, SplitMix64, child_seed, siphash24};
+
+#[test]
+fn random_numbers_match_their_reference_vectors() {
+    let mut splitmix = SplitMix64::new(1_234_567);
+    assert_eq!(splitmix.next_u64(), 6457827717110365317);
+    assert_eq!(splitmix.next_u64(), 3203168211198807973);
+
+    let mut xoshiro = Rng::from_state([1, 2, 3, 4]);
+    assert_eq!(
+        [(); 10].map(|()| xoshiro.next_u64()),
+        [
+            11520,
+            0,
+            1509978240,
+            1215971899390074240,
+            1216172134540287360,
+            607988272756665600,
+            16172922978634559625,
+            8476171486693032832,
+            10595114339597558777,
+            2904607092377533576,
+        ]
+    );
+}
+
+#[test]
+fn hashes_match_their_reference_vectors() {
+    let input: Vec<u8> = (0..15).collect();
+    let paper = siphash24(0x0706050403020100, 0x0f0e0d0c0b0a0908, &input);
+    assert_eq!(paper, 0xa129ca6149be45e5);
+    assert_eq!(
+        child_seed(7, "gen:/prime", "system", "sol-7"),
+        0xf2444a32f0edec56
+    );
+}
+
+/// A change here means that a new `libm` or compiler changes generated worlds.
+#[test]
+fn libm_gives_the_recorded_results() {
+    let mut hasher = ContentHasher::default();
+    for i in -500..500 {
+        // Between grid points that are round numbers, where errors hide.
+        let x = f64::from(i) * 0.037 + 0.011;
+        let positive = x * x + 0.001;
+        for value in [
+            libm::sin(x),
+            libm::cos(x),
+            libm::tan(x),
+            libm::atan2(x, 1.7 - x),
+            libm::exp(x),
+            libm::log(positive),
+            libm::pow(positive, x * 0.25),
+            libm::sqrt(positive),
+            libm::cbrt(x),
+            libm::hypot(x, positive),
+        ] {
+            hasher.f64(value).unwrap();
+        }
+    }
+    assert_eq!(hasher.finish(), "0acf1a8c01cba4d1");
+}
