@@ -26,6 +26,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | system | A star system within a realm. |
 | body | A star, planet, moon, station or asteroid field within a system. |
 | region | A part of a body's surface. |
+| region grid | How many regions a body has along each side of each of its six faces. |
 | site | A place within a region: a settlement, ruin, cave or wild area. |
 | frame | A coordinate space (system, body or surface) with 64-bit coordinates, nested in its parent. |
 | on rails | Moving by a formula of game time (orbits, rotation), never by stepping a simulation. |
@@ -37,6 +38,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | --- | --- |
 | content pack | Authored data written by the GM. Read-only at play time. Applied in load order, merged field by field. |
 | generator | A function that makes part of the world from a seed. Has a name and a version. |
+| generator set | The generators in use, by name. One can be replaced by another with the same name. |
 | layer | One of three sources of an entity's state, each overriding the one before: generated, authored, saved. |
 | entity | Anything in the world with an identity: body, region, building, NPC, item, ship, quest, faction, market. |
 | path ID | An entity's ID, made from where it sits in the hierarchy, for example `gen:/prime/sol-7/planet-3/region-12/site-3/tavern/table-2`. |

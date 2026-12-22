@@ -80,6 +80,8 @@ no_cfg_clippy() {
 step "no cfg(clippy) in the core" no_cfg_clippy
 step "core dependencies (A13, rules 3 and 4)" scripts/check-core-deps.sh
 step "tests" cargo test --workspace --locked -- --include-ignored
+# By name, so that a target that no longer builds or exists fails here.
+step "acceptance tests of the core" cargo test --locked -p palimpsest-core --test acceptance -- --include-ignored
 
 # The linker and runner are set here, not in .cargo/config.toml: the base gate
 # does not cover that file, and the environment overrides it.
