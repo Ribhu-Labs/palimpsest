@@ -67,14 +67,16 @@ Pick the hardest test to fool that fits.
 
    The gate runs them with a fixed seed and case count, so a red reproduces.
    Commit `proptest-regressions/`: each counterexample found stays a test.
-3. **Golden and differential tests** compare with data the change cannot
-   rewrite:
+3. **Golden and differential tests** compare with data recorded earlier, or
+   on another architecture. The base gate fails a PR that removes or changes a
+   line of a golden file. It lets a PR add lines anywhere, and an added line
+   can change what the data proves (see "The base gate does not catch"):
    - **Generator hashes** (A1, rule 6) live under `golden/`, one line per
      generator, version and seed: `terrain 3 seed=7 9f8e…`. A change to a
      generator's output bumps its version and adds lines; the lines of
      earlier versions stay.
-   - **Saves** (A4, rule 7): every save format keeps a sample save under
-     `golden/saves/`, and a test loads each one.
+   - **Saves** (A4, rule 7): every save format keeps a sample save, in its
+     own file under `golden/saves/`, and a test loads each one.
    - **Architectures** (rule 4): CI runs aarch64 only. Until an x86_64 runner
      exists, run the determinism tests for `x86_64-unknown-linux-gnu` under
      qemu-user, through cargo's `target.<triple>.runner`.
@@ -98,7 +100,8 @@ The base gate catches part of that in CI. Review catches the rest.
 branch's `scripts/base-gate.sh`, which:
 
 - fails the PR if a file under any `golden/` directory was deleted, or lost
-  or changed a line: golden data is append-only;
+  or changed a line: golden data is append-only by line, and lines can be
+  added anywhere;
 - fails the PR if it commits a `.env`, which `scripts/gate.sh` would source;
 - fails the PR if it commits a symlink anywhere: a symlink can make the base
   gate compare the base branch with itself;
@@ -122,10 +125,17 @@ The base gate does not catch:
 - **what the PR's own code does to the tree.** The PR's gate, build scripts
   and tests run first, in the same tree. They can rewrite a file or git's
   index, or make a symlink that was never committed.
+- **a line added to existing golden data.** Every old line is still there, but
+  the file can mean something else. A line inserted into a sample save can
+  make it a different save, and a second line for the same generator, version
+  and seed can let a changed output pass. No PR needs either: a new save
+  format is a new file, and a changed output has a new version. The PR that
+  adds the hash test must also make it fail on a repeated generator, version
+  and seed; that test does not exist yet.
 - **the workflow.** A PR's CI runs the PR's copy of
   `.forgejo/workflows/gate.yml`.
 
-Only review stops these: see [Review](#review).
+Today, only review stops these: see [Review](#review).
 
 The base gate rewrites the tree it runs in, so it runs only with `CI=true`. To
 reproduce a failure, commit, then run it on a copy, from the repository root:
@@ -217,7 +227,7 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
   test on main", which needs the owner's decision, or "Changing a gate step or
   its configuration", which does not. A first PR that loosens more than its
   next PR needs is `major`. Read:
-  - `scripts/`, `tests/acceptance/` and `golden/`;
+  - `scripts/`, `tests/acceptance/` and `golden/`, added lines included;
   - `.forgejo/`, `gate.yml` most of all;
   - in every `Cargo.toml`: `[lints]`, `[[test]]` targets, `autotests`,
     `build` and `[profile]`;

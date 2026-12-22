@@ -47,8 +47,10 @@ apply on top. Read `VISION.md` first and use the words in `CONTEXT.md`.
 5. **Generated IDs come from slots, never spawn order.**
 6. **Generator versions.** A change that alters a generator's output bumps
    that generator's version and adds the new version's A1 hashes in the same
-   PR. Files under `golden/` are append-only: a change adds lines and keeps
-   every existing one. A correction is a new line under a new version.
+   PR. Files under `golden/` are append-only by line: a change may add lines,
+   and removes or changes none. An added line can still change what the data
+   proves, so review reads each one (`docs/verification.md`). A correction is
+   a new line under a new version.
 7. **Saves are versioned.** A change to the save format includes a migration
    from the previous format and adds a save in the new format under
    `golden/saves/`; a test loads every save there.
