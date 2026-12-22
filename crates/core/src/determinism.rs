@@ -272,21 +272,47 @@ mod tests {
         Rng::from_state([0; 4]);
     }
 
+    // The next two tests expect exact fractions of the four numbers above, worked
+    // out outside this code. A formula that rounds or drops a bit differs.
     #[test]
     fn unit_is_the_top_53_bits() {
         let mut rng = Rng::from_seed(42);
         assert_eq!(
-            rng.unit(),
-            (1546998764402558742u64 >> 11) as f64 / 9007199254740992.0
+            [(); 4].map(|()| rng.unit().to_bits()),
+            [
+                0x3fb5780b2e0c2ec0,
+                0x3fd84136619b444e,
+                0x3fe5c2ea66473c93,
+                0x3fed9715a8e0766c,
+            ]
         );
     }
 
     #[test]
     fn below_is_the_high_half_of_the_product() {
-        let mut rng = Rng::from_seed(42);
+        let draws = |n| {
+            let mut rng = Rng::from_seed(42);
+            [(); 4].map(|()| rng.below(n))
+        };
+        assert_eq!(draws(1_000), [83, 378, 680, 924]);
+        // A version that rejects draws to remove the bias would skip all four.
         assert_eq!(
-            rng.below(1_000),
-            (1546998764402558742u128 * 1_000 / (1 << 64)) as u64
+            draws((1 << 63) + 1),
+            [
+                773499382201279371,
+                3495475846482271551,
+                6272293381124279505,
+                8528787054591062097,
+            ]
+        );
+        assert_eq!(
+            draws(u64::MAX),
+            [
+                1546998764402558741,
+                6990951692964543101,
+                12544586762248559008,
+                17057574109182124192,
+            ]
         );
     }
 

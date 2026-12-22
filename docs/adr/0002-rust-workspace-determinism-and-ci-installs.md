@@ -91,7 +91,9 @@ run.
 ## Consequences
 
 - A change to `crates/core/src/determinism.rs` that changes a result changes
-  every world. The reference vectors in its tests are what stops it.
+  every world. The fixed values in its tests are what stops it: published
+  vectors for SplitMix64, xoshiro256** and SipHash-2-4, and, for everything
+  built on them, values worked out by other code for a few inputs each.
 - `scripts/ci-install.sh` and `scripts/gate.sh` work on aarch64 Linux only,
   like the CI runner and the development host.
 - The core's library may not use a banned function, clock or map even where it

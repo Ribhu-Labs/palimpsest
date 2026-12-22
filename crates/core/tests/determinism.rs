@@ -27,6 +27,32 @@ fn random_numbers_match_their_reference_vectors() {
     );
 }
 
+/// The unit tests of `determinism` say where these values come from.
+#[test]
+fn unit_and_below_give_the_recorded_results() {
+    let mut rng = Rng::from_seed(42);
+    assert_eq!(
+        [(); 4].map(|()| rng.unit().to_bits()),
+        [
+            0x3fb5780b2e0c2ec0,
+            0x3fd84136619b444e,
+            0x3fe5c2ea66473c93,
+            0x3fed9715a8e0766c,
+        ]
+    );
+
+    let mut rng = Rng::from_seed(42);
+    assert_eq!(
+        [(); 4].map(|()| rng.below((1 << 63) + 1)),
+        [
+            773499382201279371,
+            3495475846482271551,
+            6272293381124279505,
+            8528787054591062097,
+        ]
+    );
+}
+
 #[test]
 fn hashes_match_their_reference_vectors() {
     let input: Vec<u8> = (0..15).collect();
