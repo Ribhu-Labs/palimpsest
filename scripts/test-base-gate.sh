@@ -12,11 +12,23 @@ failed=0
 
 # The base branch has one acceptance test, a gate that runs it, and one golden
 # file. Like cargo, the gate passes when the test is missing: a test that is
-# not there does not run. The change starts as a copy of the base branch.
+# not there does not run. Like scripts/gate.sh, it sources .env. It fails if
+# the base checkout is still in the tree it judges. The base checkout's .git
+# holds refs whose names look like golden data and acceptance tests. The change
+# starts as a copy of the base branch.
 setup() {
     rm -rf "$r"
     mkdir -p "$r/.base/scripts" "$r/.base/core/src" "$r/.base/core/tests/acceptance" "$r/.base/golden"
-    printf '#!/usr/bin/env bash\n[ ! -e core/tests/acceptance/expected ] || cmp -s core/src/value core/tests/acceptance/expected\n' > "$r/.base/scripts/gate.sh"
+    mkdir -p "$r/.base/.git/refs/heads/golden" "$r/.base/.git/refs/heads/fix/tests/acceptance"
+    echo 0a1b > "$r/.base/.git/refs/heads/golden/old"
+    cat > "$r/.base/scripts/gate.sh" <<'EOF'
+#!/usr/bin/env bash
+if [ -f .env ]; then . ./.env; fi
+[ ! -e .base ] || exit 1
+for e in */tests/acceptance/expected; do
+    [ ! -e "$e" ] || cmp -s "${e%/tests/*}/src/value" "$e" || exit 1
+done
+EOF
     chmod +x "$r/.base/scripts/gate.sh"
     echo 42 > "$r/.base/core/src/value"
     echo 42 > "$r/.base/core/tests/acceptance/expected"
@@ -53,6 +65,30 @@ rm "$r/golden/hashes"
 expect 1 "a golden file deleted fails" "was deleted"
 
 setup
+mkdir "$r/.base/core/golden" "$r/core/golden"
+echo 'rivers v1 0a1b' > "$r/.base/core/golden/hashes"
+echo 'rivers v1 ffff' > "$r/core/golden/hashes"
+expect 1 "a line changed in a nested golden/ directory fails" "core/golden/hashes changed"
+
+# diff compares a file with a NUL byte as binary, and prints no lines for it.
+setup
+mkdir "$r/.base/golden/saves" "$r/golden/saves"
+printf 'save\0v1\n' > "$r/.base/golden/saves/v1"
+printf 'save\0v2\n' > "$r/golden/saves/v1"
+expect 1 "a binary golden file changed fails" "golden/saves/v1 changed"
+
+# On a file this size and this repetitive, diff without -d gives up on the
+# smallest difference and reports kept lines as lost.
+setup
+x=1
+for ((i = 0; i < 30000; i++)); do
+    ((x = (x * 1103515245 + 12345) % 2147483648, y = x >> 16))
+    echo "$((y % 3))" >&3
+    ((y & 8)) || echo "$((y % 3))"
+done > "$r/.base/golden/large" 3> "$r/golden/large"
+expect 0 "lines added throughout a large golden file pass"
+
+setup
 echo 41 > "$r/core/src/value"
 echo 41 > "$r/core/tests/acceptance/expected"
 expect 1 "broken code with its acceptance test edited to match fails"
@@ -67,6 +103,40 @@ echo 41 > "$r/core/src/value"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$r/scripts/gate.sh"
 expect 1 "broken code with its own gate weakened fails"
 
+# find lists the two crates in no fixed order, so each is broken in turn.
+for broken in core client; do
+    setup
+    cp -a "$r/.base/core" "$r/.base/client"
+    cp -a "$r/core" "$r/client"
+    echo 41 > "$r/$broken/src/value"
+    echo 41 > "$r/$broken/tests/acceptance/expected"
+    expect 1 "two crates with acceptance tests, $broken broken and its test edited, fails"
+done
+
+setup
+echo 41 > "$r/core/src/value"
+echo 41 > "$r/core/tests/acceptance/expected"
+echo 'exit 0' > "$r/.env"
+expect 1 "broken code with a .env that ends the gate fails" ".env"
+
+# The change's own gate runs first and sources .env, which can delete itself.
+setup
+echo 'rm .env' > "$r/.env"
+git -C "$r" init -q && git -C "$r" add -f .env && rm "$r/.env"
+expect 1 "a committed .env that is gone from the tree fails" ".env"
+
+# docs/verification.md, "Changing an acceptance test on main": the first PR
+# removes the old test, the second changes the code and adds the new test.
+setup
+rm -rf "$r/core/tests"
+expect 0 "an acceptance test removed from working code passes"
+
+setup
+rm -rf "$r/.base/core/tests"
+echo 43 > "$r/core/src/value"
+echo 43 > "$r/core/tests/acceptance/expected"
+expect 0 "code changed with a new test, once the old one is off the base branch, passes"
+
 setup
 echo 'new check' > "$r/core/tests/acceptance/new"
 echo 'echo one more step' >> "$r/scripts/gate.sh"
@@ -75,6 +145,17 @@ expect 0 "a new acceptance test and a new gate step pass"
 setup
 rm -rf "$r/core"
 expect 1 "removing the home of acceptance tests fails" "is gone"
+
+setup
+rm -rf "$r/.base"
+expect 2 "a missing base checkout fails" "no base branch checkout"
+
+# A file where the tests' parent directory was: the restore cannot succeed.
+setup
+echo 41 > "$r/core/src/value"
+rm -rf "$r/core/tests"
+touch "$r/core/tests"
+expect 2 "broken code whose acceptance tests cannot be put back fails" "could not restore"
 
 setup
 ci='' expect 2 "outside CI it refuses" "CI only"

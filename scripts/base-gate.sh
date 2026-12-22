@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
-# Runs the base branch's checks against a change, so that no change can weaken
-# the checks that judge it (docs/verification.md, "Keep the checks honest").
+# Runs the base branch's checks against a change, so that broken code cannot
+# pass by editing scripts/ or an acceptance test. What it does not cover is in
+# docs/verification.md, "Keep the checks honest".
 #
 # CI runs the base branch's copy of this script from the repository root, with
 # the base branch checked out at $1. It:
 #   - fails if a file under a golden/ directory was deleted, or lost or changed
 #     a line: golden data is append-only;
+#   - fails if the change has a .env: scripts/gate.sh sources it;
 #   - if the change touched scripts/ or any tests/acceptance/ directory, puts
 #     back the base branch's versions of them and runs the base branch's gate
 #     against the change.
-# It rewrites the working tree and deletes the base checkout, so it runs in CI
-# only.
+# It rewrites the working tree, so it runs in CI only.
 set -uo pipefail
 
 base="${1:?usage: scripts/base-gate.sh <base branch checkout>}"
@@ -37,6 +38,13 @@ while IFS= read -r -d '' f; do
     fi
 done < <(find "$base" -path "$base/.git" -prune -o -type f -path '*/golden/*' -print0)
 
+# The change's own gate ran first and sourced .env, which can delete itself, so
+# ask git too. Without a repository, only the file is checked.
+if [ -f .env ] || git ls-files --error-unmatch .env >/dev/null 2>&1; then
+    echo "base-gate: the change has a .env, which scripts/gate.sh would source; remove it" >&2
+    fail=1
+fi
+
 same=1
 diff -rq "$base/scripts" scripts >/dev/null 2>&1 || same=0
 acceptance=()
@@ -54,7 +62,6 @@ done < <(find "$base" -path "$base/.git" -prune -o -type d -path '*/tests/accept
 [ "$fail" -eq 0 ] || exit 1
 
 if [ "$same" -eq 1 ]; then
-    rm -rf "$base"
     echo "base-gate: scripts/ and the acceptance tests match the base branch, and the gate already ran them"
     exit 0
 fi
