@@ -52,8 +52,46 @@ step "shell scripts parse" shell_syntax
 # -- project checks: add lint, type-check, tests, coverage here ---------------
 # CI's base gate keeps the other checks honest, so it is checked too.
 step "base gate self-test" scripts/test-base-gate.sh
-# step "lint" <command>
-# step "tests" <command>
+
+# Rust. scripts/ci-install.sh puts everything these steps need under $HOME; they
+# never reach the network. Why each step is as it is:
+# docs/adr/0002-rust-workspace-determinism-and-ci-installs.md
+export PATH="$PATH:$HOME/.cargo/bin" CARGO_NET_OFFLINE=true RUSTUP_AUTO_INSTALL=0 PROPTEST_CASES=512 PROPTEST_RNG_SEED=20261222
+
+step "format" cargo fmt --all --check
+# Lint levels go after `--`, never in RUSTFLAGS: a set RUSTFLAGS replaces the
+# flags that the x86_64 step links with.
+step "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
+# --lib: tests may use a clock or a HashMap. -F: no #[allow] can turn it off.
+step "core bans (rule 4)" env CLIPPY_CONF_DIR=scripts/clippy \
+    cargo clippy -p palimpsest-core --lib --locked -- \
+    -D warnings -F clippy::disallowed_methods -F clippy::disallowed_types
+step "core bans self-test" scripts/test-determinism-bans.sh
+
+# Code under cfg(not(clippy)) is code that clippy never sees. Any `clippy` that
+# does not start a lint's name (`clippy::...`) fails, so no spelling or line
+# break of the cfg gets past.
+no_cfg_clippy() {
+    local rc=0
+    grep -rnP '\bclippy\b(?!\s*::)' crates/core || rc=$?
+    # 1 is "no match"; 2 is a grep that could not read, which is not a pass.
+    [ "$rc" -eq 1 ] || { echo "gate: crates/core names clippy outside a lint name, or could not be read" >&2; return 1; }
+}
+step "no cfg(clippy) in the core" no_cfg_clippy
+step "core dependencies (A13, rules 3 and 4)" scripts/check-core-deps.sh
+step "tests" cargo test --workspace --locked -- --include-ignored
+
+# The linker and runner are set here, not in .cargo/config.toml: the base gate
+# does not cover that file, and the environment overrides it.
+x86_64_tests() {
+    local x86="$HOME/.cache/palimpsest/x86_64" lib
+    lib="$x86/usr/x86_64-linux-gnu/lib"
+    CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=rust-lld \
+    CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-Clinker-flavor=ld.lld -Clink-arg=--sysroot=$x86 -Clink-arg=-L$lib -Clink-arg=$lib/Scrt1.o -Clink-arg=$lib/crti.o -Clink-arg=$lib/crtn.o -Clink-arg=--dynamic-linker=/lib/ld-linux-x86-64.so.2" \
+    CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$x86/usr/bin/qemu-x86_64-static -L $x86/usr/x86_64-linux-gnu" \
+        cargo test --locked --target x86_64-unknown-linux-gnu "$@"
+}
+step "determinism on x86_64" x86_64_tests --release -p palimpsest-core --test determinism -- --include-ignored
 
 # -- summary: paste this table into the PR body / review ----------------------
 

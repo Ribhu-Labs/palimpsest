@@ -246,7 +246,7 @@ the gate go red.
 | Rule | Check |
 | --- | --- |
 | 3 | the core crate's dependency graph has no Godot crate (A13) |
-| 4 | clippy `disallowed-methods` and `disallowed-types` in the core: std float functions, wall-clock time, `HashMap` and `HashSet`, `rand`'s `StdRng` and `thread_rng`. Run with `-F clippy::disallowed_methods -F clippy::disallowed_types`, so no `#[allow]` can turn them off |
+| 4 | in the core's library, clippy `disallowed-methods` and `disallowed-types` ban std float functions, the clock methods of `std::time` and `std::fs::Metadata`, `HashMap`, `HashSet` and std's hashers (`scripts/clippy/clippy.toml`). Run with `-F clippy::disallowed_methods -F clippy::disallowed_types`, so no `#[allow]` can turn them off; `scripts/test-determinism-bans.sh` proves that every ban fires, and a search of `crates/core/` fails on `cfg(clippy)`, which would hide code from them. `scripts/check-core-deps.sh` keeps `rand` out of the core's normal and build dependencies. The determinism tests also run for x86_64. Left to review: code under another `cfg` that clippy does not compile, and time learned another way, such as from a file, a process or a foreign function ([ADR 0002](adr/0002-rust-workspace-determinism-and-ci-installs.md)) |
 | 5 | an ID has one constructor, which takes a slot path |
 | 8 | state fields are private to the code that applies facts, so a change without a fact does not compile; a fact type whose cause is not the player can carry only macro-state changes, which include an NPC's own life, relationships, memories and goals |
 | 9 | the narrator returns a proposal type; only the validator makes a fact from one |
