@@ -4,7 +4,10 @@
 
 use std::collections::BTreeMap;
 
-use palimpsest_core::{generators::GeneratorSet, golden};
+use palimpsest_core::{determinism::ContentHasher, generators::GeneratorSet};
+
+#[path = "../../src/golden.rs"]
+mod golden;
 
 const GOLDEN: &str = include_str!("../../../../golden/generator-hashes.txt");
 
@@ -47,7 +50,11 @@ fn problems(golden: &str) -> Vec<String> {
             seeds += 1;
             let (parent, params) = golden::sample(name, seed).expect("a sample input");
             let content = generator.generate(seed, &parent, &params).unwrap();
-            let hash = content.hash().unwrap();
+            // With the inputs in it: a changed chance may change no content here.
+            let mut hasher = ContentHasher::default();
+            hasher.str(&golden::inputs_hash(&params));
+            hasher.str(&content.hash().unwrap());
+            let hash = hasher.finish();
             if hash != stored {
                 problems.push(format!(
                     "{name} {version} seed={seed} gives {hash}, not {stored}"
