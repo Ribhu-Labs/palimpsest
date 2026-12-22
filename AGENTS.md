@@ -1,0 +1,63 @@
+# Agents
+
+Project facts and hard rules for every agent. The teamflow workflow rules
+apply on top. Read `VISION.md` first and use the words in `CONTEXT.md`.
+
+## Project facts
+
+- Rust workspace. The toolchain is pinned in `rust-toolchain.toml`.
+- Crates: the core (no engine dependencies) and a separate gdext crate that
+  binds it to Godot. The Godot project lives in its own directory.
+- The CI runner is Linux aarch64 in a Docker container. CI installs every
+  toolchain it needs in the workflow, pinned to an exact version.
+- The run is unattended. The human approves the first plan and answers
+  escalations; nothing else.
+
+## Hard rules
+
+1. **One milestone at a time.** Build only the milestone the goal names. No
+   code for a later milestone's systems; an interface exists only if the
+   current milestone uses it.
+2. **No game truth outside the core.** Godot nodes and scripts hold no state
+   that a save needs. The client changes game state only through the core's
+   API.
+3. **The core never depends on Godot**, directly or through another crate.
+4. **Determinism.** Generators and the macro simulation give bit-identical
+   output for the same seed, facts and generator versions, on x86_64 and
+   aarch64:
+   - Random numbers come from a named, pinned algorithm, never `rand`'s
+     `StdRng` or `thread_rng` (their output may change between versions).
+   - Float functions such as `sin`, `exp` and `pow` come from the `libm` crate,
+     never `std`, whose results can differ between platforms.
+   - No iteration over `HashMap` or `HashSet` where order changes output; use
+     `BTreeMap` or sort first.
+   - No wall-clock time in the core. Game time comes from the core's clock.
+5. **Generated IDs come from slots, never spawn order.**
+6. **Generator versions.** A change that alters a generator's output bumps
+   that generator's version and updates the stored hashes of A1 in the same
+   PR.
+7. **Saves are versioned.** A change to the save format includes a migration
+   from the previous format and a test that loads an older save.
+8. **Every fact has a cause.** No state changes outside a fact, except state
+   that is computed (lazy or derived) and never stored. A fact whose cause is
+   not the player changes macro state only, never an individual entity.
+9. **The narrator proposes; the core decides.** Narrator output is parsed
+   into the fixed proposal types and validated before it becomes a fact.
+   Every narrator use has a fallback. No narrator call on the frame path or
+   during load. The gate never reaches the network: tests use the recorded
+   fake or a local test server. The endpoint and model are configuration.
+10. **Tests first.** Red, then green, for every behavior. A scenario test
+    drives the core through its command API the way the client would.
+11. **The gate grows with the code.** The PR that creates the Rust workspace
+    adds `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
+    `cargo test` and the A13 dependency check to `scripts/gate.sh`, and the
+    pinned Rust install to the CI workflow. The PR that adds the Godot project
+    adds its headless test and the pinned Godot install the same way. The PR
+    that adds the editors adds their browser test the same way. No gate
+    step is skipped, made conditional, or allowed to fail.
+12. **Decide, do not wait.** Where `VISION.md` leaves a choice open, the
+    research team makes it and records it in an ADR under `docs/adr/`. Only a
+    conflict with `VISION.md` becomes a `needs-discussion` Issue.
+13. **Original work only.** No names, places, characters, factions, lore,
+    text, art, audio, interface layouts, ship designs or logos from Starfield,
+    The Elder Scrolls, X4 or any other game or mod.

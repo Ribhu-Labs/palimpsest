@@ -1,0 +1,76 @@
+# Context
+
+The project's words. Agents use these words with these meanings in code,
+Issues, PRs and documents. `VISION.md` governs where this file differs.
+
+## Parts and people
+
+| Word | Meaning |
+| --- | --- |
+| core | The Rust library that holds all game truth and runs every simulation. Has no game engine in it. |
+| client | The Godot front end. Shows the core's world and sends player commands to it. Holds no game truth. |
+| narrator | A language model reached through one interface in the core. Proposes; never decides. The game works without it. |
+| provider | One implementation of the narrator interface: an HTTP endpoint, or the recorded fake used in tests. |
+| editors | The local web app for GMs and modders: pack editor, generator preview, universe inspector, graph views. Built on the core. |
+| mod | A content pack that is not part of the base game. Same format and loader as every pack. |
+| GM | The game, quest and world designer. Writes content packs before play; never acts during play. |
+| player | The one human playing. |
+| milestone | One numbered stage of `VISION.md`, built by one teamflow run. |
+
+## The universe
+
+| Word | Meaning |
+| --- | --- |
+| setting | One game, made from a set of content packs. Has its own saves. |
+| realm | A separate universe within one setting, with the shared timeline and save. The root of the path ID hierarchy. |
+| system | A star system within a realm. |
+| body | A star, planet, moon, station or asteroid field within a system. |
+| region | A part of a body's surface. |
+| site | A place within a region: a settlement, ruin, cave or wild area. |
+| frame | A coordinate space (system, body or surface) with 64-bit coordinates, nested in its parent. |
+| on rails | Moving by a formula of game time (orbits, rotation), never by stepping a simulation. |
+| floating origin | The client's practice of rendering around the player, moving the world instead of the camera far from zero. |
+
+## State
+
+| Word | Meaning |
+| --- | --- |
+| content pack | Authored data written by the GM. Read-only at play time. Applied in load order, merged field by field. |
+| generator | A function that makes part of the world from a seed. Has a name and a version. |
+| layer | One of three sources of an entity's state, each overriding the one before: generated, authored, saved. |
+| entity | Anything in the world with an identity: body, region, building, NPC, item, ship, quest, faction, market. |
+| path ID | An entity's ID, made from where it sits in the hierarchy, for example `gen:/prime/sol-7/planet-3/region-12/site-3/tavern/table-2`. |
+| slot | The named place a generator gives an entity within its parent. Part of a generated path ID; never a spawn order number. |
+| decision | A choice made by the player, an NPC, the narrator or a simulation rule. |
+| macro state | Markets, production, factions, relations, territory, laws, settlements, populations, the transport network, and NPCs' own lives, relationships, memories and goals. The only state that NPCs, the narrator and simulation rules change. |
+| fact | A stored record of a decision or its outcome, with its cause. |
+| cause | Who or what made a fact: the player, an NPC's path ID, the narrator, or a simulation rule. |
+| fact log | All facts in order: the universe's history. |
+| touch | A player fact that changes an individual entity's state. Looking is not a touch. Only the player touches. |
+| promotion | Copying a touched generated entity's full state into the save, so that generator changes cannot change it. |
+| compaction | Merging aged facts not caused by the player into summaries, to bound save growth. |
+| derived consequence | A result computed from facts by a rule when needed, never stored. |
+
+## Simulation
+
+| Word | Meaning |
+| --- | --- |
+| live | The simulation level of entities near the player: updated every frame. |
+| macro tick | One step of the macro level: notable NPCs, traders, markets, factions and settlements, at a fixed game-time interval across the realm. |
+| lazy | The simulation level of everything else: computed directly from stored state, facts and elapsed game time. |
+| notable | An NPC that acts on its goals at each macro tick. |
+| resident | An NPC that follows a schedule and is computed lazily. |
+| population | A count of people or animals in a place, not individuals. |
+| schedule | A resident's daily plan: where it is at each game time. |
+| proposal | A structured action the narrator suggests; becomes a fact only if the core accepts it. |
+| life | An NPC's home, household, job, education, time off, relationships and life events. Macro state. |
+| life event | A change in an NPC's life: birth, graduating, hiring, losing a job, moving, marriage, children, retirement, death. |
+| transport network | The lines, stations, vehicles, timetables, fares and capacity that everyone travels by. Macro state. |
+| trip | One journey over the transport network or by own means, with route, time and cost. |
+| sim-first | The fast-travel flavour where the core computes the trip and runs the elapsed time. |
+| world-grounded | The fast-travel flavour where fast travel exists only through in-world transport. |
+| conflict report | The loader's list of which pack set each field of each record. |
+| fallback | The rule- or template-based behavior used when the narrator is unavailable, late or rejected. |
+| hydrate | Make engine objects in the client from the core's state. |
+| dehydrate | Write a client object's state back into the core and remove the object. |
+| gate | `scripts/gate.sh`: the checks every PR passes before merge. |
