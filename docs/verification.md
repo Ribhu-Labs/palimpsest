@@ -6,8 +6,8 @@ stay honest.
 A check is worth what it takes to fool it. A test that drives a public
 surface the way a player would is hard to fool. A unit test written alongside
 its code checks what its author believed, and is easy to fool. So the tests
-that prove a criterion are the hard ones, and CI and review keep a change
-from passing by weakening the checks that judge it.
+that prove a criterion are the hard ones, and a change to the checks
+themselves gets extra scrutiny (see [below](#keep-the-checks-honest)).
 
 ## Acceptance tests
 
@@ -45,8 +45,9 @@ that decision:
    until it lands, nothing on main checks that criterion.
 
 **Correcting golden data.** A line is never edited. A correction is a new line
-under a new generator version (rule 6). Anything else is escalated to the
-owner.
+under a new generator version (rule 6). Any other change to an existing line
+or save is escalated to the owner (rule 12). A new file, such as the sample
+save of a new format (rule 7), needs no decision.
 
 ## Which test proves what
 
@@ -94,7 +95,7 @@ change to the PR.
 ## Keep the checks honest
 
 A change that can weaken the check that judges it can pass while it is broken.
-The base gate catches part of that in CI. Review catches the rest.
+The base gate catches part of that in CI. The rest is left to review.
 
 **The base gate.** On a PR, CI runs the PR's `scripts/gate.sh`, then the base
 branch's `scripts/base-gate.sh`, which:
@@ -191,9 +192,9 @@ the gate go red.
 | 8 | state fields are private to the code that applies facts, so a change without a fact does not compile; a fact type whose cause is not the player can carry only macro-state changes, which include an NPC's own life, relationships, memories and goals |
 | 9 | the narrator returns a proposal type; only the validator makes a fact from one |
 
-**Skipped is not passed.** The gate runs ignored tests too
-(`cargo test -- --include-ignored`), so ignoring a test does not take it out
-of the gate.
+**Skipped is not passed.** Once the Rust workspace exists, the gate's test step
+must run ignored tests too (`cargo test -- --include-ignored`, rule 11), so
+that ignoring a test does not take it out of the gate.
 
 **A flaky test is a bug.** In a deterministic core, a test that passes and
 fails on the same code has found nondeterminism (rule 4) or is itself wrong.

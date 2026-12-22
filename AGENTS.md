@@ -78,15 +78,16 @@ apply on top. Read `VISION.md` first and use the words in `CONTEXT.md`.
     step is skipped, made conditional, or allowed to fail. CI also runs the
     base branch's `scripts/base-gate.sh` on every PR, so broken code does not
     pass just because the PR edited `scripts/` or `tests/acceptance/`. It does
-    not cover every check, or a weakening with correct code: review does. It
-    fails any PR that commits a symlink or a `.env`. Code that main's
+    not cover every check, or a weakening with correct code: those are left to
+    review. It fails any PR that commits a symlink or a `.env`. Code that main's
     `scripts/` rejects lands after a first PR that changes only the check
     (`docs/verification.md`, "Changing a gate step or its configuration").
 12. **Decide, do not wait.** Where `VISION.md` leaves a choice open, the
     research team makes it and records it in an ADR under `docs/adr/`. Only a
     conflict with `VISION.md`, a change to an acceptance test on main, or a
-    change to golden data that a new line under a new generator version cannot
-    make, becomes a `needs-discussion` Issue.
+    change to an existing golden line or save that a new line under a new
+    generator version cannot make, becomes a `needs-discussion` Issue. A new
+    file under `golden/`, such as rule 7's save in a new format, does not.
 13. **Original work only.** No names, places, characters, factions, lore,
     text, art, audio, interface layouts, ship designs or logos from Starfield,
     The Elder Scrolls, X4 or any other game or mod.
