@@ -3,6 +3,10 @@
 
 use palimpsest_core::determinism::{ContentHasher, Rng, SplitMix64, child_seed, siphash24};
 
+/// The golden comparison of generated content: the acceptance test itself.
+#[path = "acceptance/a1_deterministic_generation.rs"]
+mod a1_deterministic_generation;
+
 #[test]
 fn random_numbers_match_their_reference_vectors() {
     let mut splitmix = SplitMix64::new(1_234_567);
