@@ -458,8 +458,8 @@ consoles, VR, and client-side mod tools. Agents make no art or audio assets (see
 ## Open for the research team to decide
 
 Within the decisions above, the research team decides and records each in an
-ADR under `docs/adr/`: the content pack and save file formats, the Godot and
-gdext versions, the noise and random number algorithms, world scale, the
+ADR under `docs/adr/`: the content pack and save file formats, the gdext version (it must
+support Godot 4.8, which is pinned), the noise and random number algorithms, world scale, the
 macro tick length and budget, the flight model's numbers, the palette values,
 the mod script language, the editors' front-end technology, and how the
 client is tested headless.

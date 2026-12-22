@@ -1,0 +1,43 @@
+# teamflow gate in CI on Forgejo: copy to .forgejo/workflows/gate.yml when
+# adopting forge: forgejo (Forgejo reads the first of .forgejo/workflows,
+# .gitea/workflows and .github/workflows that exists, and only that one).
+#
+# The status context this reports on a pull request is
+# `gate / gate (pull_request)` (<workflow name> / <job name> (<event>)). The
+# branch protection (templates/forgejo-branch-protection.json) names it, so
+# keep the workflow name `gate` and the job name `gate`.
+#
+# `runs-on` must match a label of a runner your instance has; otherwise the
+# job waits forever. Change it to one of yours.
+#
+# Whether `actions/checkout` below resolves depends on your instance's
+# DEFAULT_ACTIONS_URL (https://data.forgejo.org by default); check it on yours.
+#
+# One job keeps the required status honest. If you split the gate into several
+# jobs, add an aggregate `gate` job with `if: always()` and `needs:` on all of
+# them that fails unless every need's result is `success`: a skipped or
+# cancelled job must not count as a pass.
+name: gate
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    name: gate
+    runs-on: spark
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Install the project's toolchain here, pinned like the action above.
+      - name: Run the gate
+        run: ./scripts/gate.sh

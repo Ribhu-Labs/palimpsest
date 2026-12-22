@@ -1,0 +1,12 @@
+{
+  "enabledPlugins": {
+    "teamflow@teamflow": true,
+    "ponytail@ponytail": true,
+    "mattpocock-skills@mattpocock": true
+  },
+  "permissions": {
+    "allow": [
+      "Bash(tf *)"
+    ]
+  }
+}

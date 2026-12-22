@@ -8,8 +8,16 @@ apply on top. Read `VISION.md` first and use the words in `CONTEXT.md`.
 - Rust workspace. The toolchain is pinned in `rust-toolchain.toml`.
 - Crates: the core (no engine dependencies) and a separate gdext crate that
   binds it to Godot. The Godot project lives in its own directory.
+- Godot is pinned to 4.8-stable, the official build. CI installs it from
+  `https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.arm64.zip`
+  and checks SHA-256
+  `0d9b5588338eec74d190e0b48f2c5667a67dbfc6571be2ef1372a1363fdda8eb`. A change of
+  Godot version is a `needs-discussion` Issue.
 - The CI runner is Linux aarch64 in a Docker container. CI installs every
   toolchain it needs in the workflow, pinned to an exact version.
+- Forgejo is the forge: Issues, PRs, CI and merges. GitHub is a mirror only:
+  Forgejo pushes every change to it. Agents never push to GitHub, and never
+  use its Issues, PRs or CI.
 - The run is unattended. The human approves the first plan and answers
   escalations; nothing else.
 
