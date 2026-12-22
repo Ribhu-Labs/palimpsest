@@ -56,7 +56,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | Word | Meaning |
 | --- | --- |
 | live | The simulation level of entities near the player: updated every frame. |
-| macro tick | One step of the macro level: notable NPCs, traders, markets, factions and settlements, at a fixed game-time interval across the realm. |
+| macro tick | One step of the macro level: notable NPCs, traders, markets, factions, settlements and the transport network, at a fixed game-time interval across the realm. |
 | lazy | The simulation level of everything else: computed directly from stored state, facts and elapsed game time. |
 | notable | An NPC that acts on its goals at each macro tick. |
 | resident | An NPC that follows a schedule and is computed lazily. |
