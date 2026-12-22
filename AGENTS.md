@@ -16,6 +16,9 @@ apply on top. Read `VISION.md` first and use the words in `CONTEXT.md`.
 - The CI runner is Linux aarch64 in a Docker container. CI installs every
   toolchain it needs through `scripts/ci-install.sh`, pinned to an exact
   version.
+- On a new machine, run `./scripts/ci-install.sh` once before
+  `./scripts/gate.sh`, and again when that script, `rust-toolchain.toml` or
+  `Cargo.lock` changes. Both scripts work on aarch64 Linux only.
 - Forgejo is the forge: Issues, PRs, CI and merges. GitHub is a mirror only:
   Forgejo pushes every change to it. Agents never push to GitHub, and never
   use its Issues, PRs or CI.
