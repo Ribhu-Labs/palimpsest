@@ -4,7 +4,8 @@
 use crate::determinism::SplitMix64;
 
 /// Smooth noise between about -1 and 1, which is 0 at every whole-number point.
-/// `at` must stay within 2^53 of zero.
+/// `at` must stay within 2^53 of zero. `seed` must come from a hash, as a child seed
+/// does: seeds that differ in few bits give the same gradients in other places.
 pub(crate) fn noise(seed: u64, at: [f64; 3]) -> f64 {
     let low = at.map(f64::floor);
     let [x, y, z] = [0, 1, 2].map(|axis| at[axis] - low[axis]);
@@ -98,8 +99,9 @@ mod tests {
         #[test]
         fn seeds_give_different_noise(seed: u64, at in uniform3(-1_000i32..1_000)) {
             let near = |seed, x: f64| noise(seed, at.map(|k| f64::from(k) + x));
+            // In several cells: one cell can have the same gradients by chance.
             let differs = (1..8).any(|k| {
-                let x = 0.13 * f64::from(k);
+                let x = 1.13 * f64::from(k);
                 near(seed, x) != near(seed ^ 1, x)
             });
             prop_assert!(differs);

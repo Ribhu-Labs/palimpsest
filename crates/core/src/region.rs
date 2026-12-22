@@ -82,6 +82,8 @@ impl Region {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::f64::consts::PI;
+
     use proptest::{array::uniform3, prop_assert, prop_assert_eq, prop_assume, proptest};
 
     fn grid(n: u32) -> NonZeroU32 {
@@ -90,6 +92,36 @@ mod tests {
 
     fn length([x, y, z]: [f64; 3]) -> f64 {
         (x * x + y * y + z * z).sqrt()
+    }
+
+    /// How far `direction` is from the middle of its region, on a sphere of radius 1.
+    fn from_middle(direction: [f64; 3], n: u32) -> f64 {
+        let middle = Region::at(direction, grid(n)).direction(grid(n), [0.5, 0.5]);
+        let unit = direction.map(|x| x / length(direction));
+        length([0, 1, 2].map(|axis| unit[axis] - middle[axis]))
+    }
+
+    /// The farthest that can be: half the longer diagonal of a region at a corner of
+    /// the cube, where regions are skewed the most. Half a region is a quarter turn
+    /// over 2n wide, and that diagonal is the square root of 8/3 times as long.
+    fn farthest(n: u32) -> f64 {
+        PI / 6f64.sqrt() / f64::from(n) + 1e-15
+    }
+
+    #[test]
+    fn a_direction_at_a_corner_of_the_cube_is_near_the_middle_of_its_region() {
+        for (direction, n) in [
+            // Found by a run without a fixed seed.
+            (
+                [-0.892911688990171, 0.9136424626297641, 0.7487773741168682],
+                2_876,
+            ),
+            ([1.0, 1.0, 1.0], 4_999),
+            ([-1.0, 1.0, -1.0], 4_999),
+        ] {
+            let far = from_middle(direction, n);
+            assert!(far <= farthest(n), "{direction:?} {n}: {far}");
+        }
     }
 
     #[test]
@@ -169,16 +201,13 @@ mod tests {
         }
 
         #[test]
-        fn a_direction_is_near_its_region(
+        fn a_direction_is_near_the_middle_of_its_region(
             direction in uniform3(-1.0..1.0),
             n in 1u32..5_000,
         ) {
             prop_assume!(length(direction) > 1e-3);
-            let middle = Region::at(direction, grid(n)).direction(grid(n), [0.5, 0.5]);
-            let unit = direction.map(|x| x / length(direction));
-            // Half the diagonal of a region; a face is a quarter turn wide.
-            let far = length([0, 1, 2].map(|axis| unit[axis] - middle[axis]));
-            prop_assert!(far <= 1.2 / f64::from(n), "{far}");
+            let far = from_middle(direction, n);
+            prop_assert!(far <= farthest(n), "{far}");
         }
     }
 }
