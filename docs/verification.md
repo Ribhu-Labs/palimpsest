@@ -6,8 +6,8 @@ stay honest.
 A check is worth what it takes to fool it. A test that drives a public
 surface the way a player would is hard to fool. A unit test written alongside
 its code checks what its author believed, and is easy to fool. So the tests
-that prove a criterion are the hard ones, and the checks that judge a change
-sit where the change cannot reach them.
+that prove a criterion are the hard ones, and CI and review keep a change
+from passing by weakening the checks that judge it.
 
 ## Acceptance tests
 
@@ -29,9 +29,24 @@ that.
   change.
 - The gate runs it by name (`cargo test -p <crate> --test acceptance`), so a
   change that stops it from building fails instead of skipping it.
-- Once on main, it is the owner's contract: CI runs main's copy against every
-  later PR (see the base gate below). A change that needs to alter, move or
-  delete one is a `needs-discussion` Issue.
+- Once on main, it is the owner's contract: a PR that edits or deletes it is
+  judged by main's copy (see the base gate below). A change that needs to
+  alter, move or delete one is a `needs-discussion` Issue.
+
+**Changing an acceptance test on main.** The base gate puts the old test back,
+so code that needs a different test cannot land together with it. Once the
+owner has said yes in the Issue, the change lands as two PRs, and both link
+that decision:
+
+1. The first removes the old test and changes no product code. To move or
+   delete a crate or project, it removes all of its acceptance tests. When no
+   acceptance test is left there, their gate step goes too.
+2. The second makes the change and adds the new test. It follows at once:
+   until it lands, nothing on main checks that criterion.
+
+**Correcting golden data.** A line is never edited. A correction is a new line
+under a new generator version (rule 6). Anything else is escalated to the
+owner.
 
 ## Which test proves what
 
@@ -76,30 +91,50 @@ change to the PR.
 
 ## Keep the checks honest
 
-If a change can modify the check that judges it, the check is broken.
+A change that can weaken the check that judges it can pass while it is broken.
+The base gate catches part of that in CI. Review catches the rest.
 
 **The base gate.** On a PR, CI runs the PR's `scripts/gate.sh`, then the base
 branch's `scripts/base-gate.sh`, which:
 
 - fails the PR if a file under any `golden/` directory was deleted, or lost
   or changed a line: golden data is append-only;
+- fails the PR if it commits a `.env`, which `scripts/gate.sh` would source;
 - fails the PR if the crate or project that holds acceptance tests on the
   base branch is gone;
 - if the PR touched `scripts/` or a `tests/acceptance/` directory, puts back
   the base branch's copies and runs the base branch's gate against the PR.
 
-A PR that adds a gate step or an acceptance test passes both runs; a PR that
-weakens one fails the second. `scripts/test-base-gate.sh` proves each case,
-and the gate runs it. The base gate rewrites the tree it runs in, so it runs
-only with `CI=true`. To reproduce a failure, run it in a throwaway worktree,
-as one command:
+So broken code does not pass just because its PR weakened a gate step or an
+acceptance test, and a PR that adds one passes both runs.
+`scripts/test-base-gate.sh` tests each case, and the gate runs it.
+
+The base gate does not catch:
+
+- **the weakening itself.** With correct code, a PR that removes a gate step
+  or an acceptance test passes CI. Once merged, the weaker copy judges the
+  next PR.
+- **an edit to any other file that decides what a check runs or reads**, such
+  as a test target in `Cargo.toml` or a runner in `.cargo/config.toml`. It
+  neither compares nor restores those files.
+- **what the PR's own code does to the tree.** The PR's gate, build scripts
+  and tests run first, in the same tree.
+- **the workflow.** A PR's CI runs the PR's copy of
+  `.forgejo/workflows/gate.yml`.
+
+Only review stops these: see [Review](#review).
+
+The base gate rewrites the tree it runs in, so it runs only with `CI=true`. To
+reproduce a failure, commit, then run it on a copy, from the repository root:
 
 ```sh
-d="$(mktemp -d)" && git worktree add --detach "$d" HEAD &&
-  mkdir "$d/.base" && git archive origin/main | tar -x -C "$d/.base" &&
-  (cd "$d" && CI=true .base/scripts/base-gate.sh .base);
-  git worktree remove --force "$d"
+git fetch origin main && d="$(mktemp -d)" && mkdir "$d/.base" &&
+  git archive HEAD | tar -x -C "$d" &&
+  git archive origin/main | tar -x -C "$d/.base" &&
+  (cd "$d" && CI=true .base/scripts/base-gate.sh .base)
 ```
+
+It exits with the base gate's own code: 0 is a pass. The copy stays in `$d`.
 
 **Check configuration lives in `scripts/`**, where the base gate covers it:
 clippy reads its configuration through `CLIPPY_CONF_DIR=scripts/clippy`,
@@ -116,7 +151,7 @@ the gate go red.
 | 3 | the core crate's dependency graph has no Godot crate (A13) |
 | 4 | clippy `disallowed-methods` and `disallowed-types` in the core: std float functions, wall-clock time, `HashMap` and `HashSet`, `rand`'s `StdRng` and `thread_rng`. Run with `-F clippy::disallowed_methods -F clippy::disallowed_types`, so no `#[allow]` can turn them off |
 | 5 | an ID has one constructor, which takes a slot path |
-| 8 | state fields are private to the code that applies facts, so a change without a fact does not compile; a fact type whose cause is not the player has no field that names an individual entity |
+| 8 | state fields are private to the code that applies facts, so a change without a fact does not compile; a fact type whose cause is not the player can carry only macro-state changes, which include an NPC's own life, relationships, memories and goals |
 | 9 | the narrator returns a proposal type; only the validator makes a fact from one |
 
 **Skipped is not passed.** The gate runs ignored tests too
@@ -149,12 +184,17 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
 
 ## Review
 
-- Read every change to a check line by line: `scripts/`,
-  `tests/acceptance/`, `golden/`, lint configuration, `Cargo.toml`
-  `[lints]`, `rust-toolchain.toml` and `.forgejo/`. A weaker check is a
-  `major` finding, like a weakened pre-existing test.
-  `.forgejo/workflows/gate.yml` needs this most: a PR's CI runs the PR's copy
-  of the workflow, so the base gate cannot protect it.
+- Read every change to a check line by line, also when CI is green. A weaker
+  check is a `major` finding, like a weakened pre-existing test, unless the
+  PR is the first of the two that the owner's decision allows (see
+  Acceptance tests). Read:
+  - `scripts/`, `tests/acceptance/` and `golden/`;
+  - `.forgejo/`, `gate.yml` most of all;
+  - in every `Cargo.toml`: `[lints]`, `[[test]]` targets, `autotests`,
+    `build` and `[profile]`;
+  - `build.rs`, `.cargo/`, `rust-toolchain.toml` and lint configuration;
+  - test helpers and fixtures outside `tests/acceptance/`;
+  - any `.env`, which must not be committed.
 - Read for the rules no check covers yet: 2 (game state held in Godot
   nodes), 9 (a narrator call on the frame path or during load) and 13
   (original work).

@@ -34,9 +34,9 @@ apply on top. Read `VISION.md` first and use the words in `CONTEXT.md`.
    that a save needs. The client changes game state only through the core's
    API.
 3. **The core never depends on Godot**, directly or through another crate.
-4. **Determinism.** A save keeps only decisions and computes the rest again,
-   so generators and the macro simulation give bit-identical output for the
-   same seed, facts and generator versions, on x86_64 and aarch64:
+4. **Determinism.** Generators and the macro simulation give bit-identical
+   output for the same seed, facts and generator versions, on x86_64 and
+   aarch64:
    - Random numbers come from a named, pinned algorithm, never `rand`'s
      `StdRng` or `thread_rng` (their output may change between versions).
    - Float functions such as `sin`, `exp` and `pow` come from the `libm` crate,
@@ -44,12 +44,11 @@ apply on top. Read `VISION.md` first and use the words in `CONTEXT.md`.
    - No iteration over `HashMap` or `HashSet` where order changes output; use
      `BTreeMap` or sort first.
    - No wall-clock time in the core. Game time comes from the core's clock.
-5. **Generated IDs come from slots, never spawn order**, so a thing gets the
-   same ID each time it is generated and a save can name it.
+5. **Generated IDs come from slots, never spawn order.**
 6. **Generator versions.** A change that alters a generator's output bumps
    that generator's version and adds the new version's A1 hashes in the same
    PR. Files under `golden/` are append-only: a change adds lines and keeps
-   every existing one.
+   every existing one. A correction is a new line under a new version.
 7. **Saves are versioned.** A change to the save format includes a migration
    from the previous format and adds a save in the new format under
    `golden/saves/`; a test loads every save there.
@@ -64,8 +63,9 @@ apply on top. Read `VISION.md` first and use the words in `CONTEXT.md`.
 10. **Tests first, and hard to fool.** Red, then green, for every behavior. A
     scenario test drives the core through its command API the way the client
     would. Each acceptance criterion gets an acceptance test; once on main,
-    it changes only by the owner's decision. A flaky test is a bug: find its
-    cause and fix it.
+    it changes only by the owner's decision, and in two PRs: the first removes
+    the old test, the second makes the change (`docs/verification.md`). A
+    flaky test is a bug: find its cause and fix it.
 11. **The gate grows with the code.** The PR that creates the Rust workspace
     adds `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
     `cargo test -- --include-ignored` and the A13 dependency check to
@@ -74,12 +74,15 @@ apply on top. Read `VISION.md` first and use the words in `CONTEXT.md`.
     adds its headless test and the pinned Godot install the same way. The PR
     that adds the editors adds their browser test the same way. No gate
     step is skipped, made conditional, or allowed to fail. CI also runs the
-    base branch's gate and acceptance tests against every PR
-    (`scripts/base-gate.sh`), so a PR cannot weaken the checks that judge it.
+    base branch's `scripts/base-gate.sh` on every PR, so broken code does not
+    pass just because the PR edited `scripts/` or `tests/acceptance/`. It does
+    not cover every check, or a weakening with correct code: review does
+    (`docs/verification.md`).
 12. **Decide, do not wait.** Where `VISION.md` leaves a choice open, the
     research team makes it and records it in an ADR under `docs/adr/`. Only a
-    conflict with `VISION.md`, or a change to an acceptance test on main,
-    becomes a `needs-discussion` Issue.
+    conflict with `VISION.md`, a change to an acceptance test on main, or a
+    change to golden data that a new line under a new generator version cannot
+    make, becomes a `needs-discussion` Issue.
 13. **Original work only.** No names, places, characters, factions, lore,
     text, art, audio, interface layouts, ship designs or logos from Starfield,
     The Elder Scrolls, X4 or any other game or mod.
