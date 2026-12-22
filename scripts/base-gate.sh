@@ -8,6 +8,8 @@
 #   - fails if a file under a golden/ directory was deleted, or lost or changed
 #     a line: golden data is append-only;
 #   - fails if the change has a .env: scripts/gate.sh sources it;
+#   - fails if the change commits a symlink: one that points into the base
+#     checkout would have the base branch compared with itself;
 #   - if the change touched scripts/ or any tests/acceptance/ directory, puts
 #     back the base branch's versions of them and runs the base branch's gate
 #     against the change.
@@ -24,7 +26,25 @@ if [ ! -f "$base/scripts/gate.sh" ]; then
     exit 2
 fi
 
+# What the change commits comes from git's index, not from the tree: the change's
+# own gate ran first, and may have removed a file or a link it had used.
+if ! index="$(git ls-files -s)"; then
+    echo "base-gate: cannot read the change's git index" >&2
+    exit 2
+fi
+
 fail=0
+
+if links="$(grep '^120000 ' <<<"$index")"; then
+    echo "base-gate: the change commits a symlink, which can redirect a check; commit the file itself:" >&2
+    echo "$links" >&2
+    fail=1
+fi
+
+if [ -f .env ] || grep -q $'\t\\.env$' <<<"$index"; then
+    echo "base-gate: the change has a .env, which scripts/gate.sh would source; remove it" >&2
+    fail=1
+fi
 
 while IFS= read -r -d '' f; do
     rel="${f#"$base"/}"
@@ -37,13 +57,6 @@ while IFS= read -r -d '' f; do
         fail=1
     fi
 done < <(find "$base" -path "$base/.git" -prune -o -type f -path '*/golden/*' -print0)
-
-# The change's own gate ran first and sourced .env, which can delete itself, so
-# ask git too. Without a repository, only the file is checked.
-if [ -f .env ] || git ls-files --error-unmatch .env >/dev/null 2>&1; then
-    echo "base-gate: the change has a .env, which scripts/gate.sh would source; remove it" >&2
-    fail=1
-fi
 
 same=1
 diff -rq "$base/scripts" scripts >/dev/null 2>&1 || same=0

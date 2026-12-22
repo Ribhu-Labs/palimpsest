@@ -15,7 +15,8 @@ failed=0
 # not there does not run. Like scripts/gate.sh, it sources .env. It fails if
 # the base checkout is still in the tree it judges. The base checkout's .git
 # holds refs whose names look like golden data and acceptance tests. The change
-# starts as a copy of the base branch.
+# starts as a copy of the base branch, in a git repository that ignores .env and
+# .base, so a case that commits one of them adds it itself.
 setup() {
     rm -rf "$r"
     mkdir -p "$r/.base/scripts" "$r/.base/core/src" "$r/.base/core/tests/acceptance" "$r/.base/golden"
@@ -34,11 +35,16 @@ EOF
     echo 42 > "$r/.base/core/tests/acceptance/expected"
     echo 'terrain v1 0a1b' > "$r/.base/golden/hashes"
     cp -a "$r/.base/scripts" "$r/.base/core" "$r/.base/golden" "$r/"
+    git -C "$r" init -q
+    printf '.env\n.base\n' > "$r/.git/info/exclude"
 }
 
 # [ci=<value of CI>] expect <exit code> <case> [<text the error output must contain>]
 expect() {
     local out got
+    # The change as CI checks it out: in git's index. A path that a case added
+    # and then removed from the tree stays there.
+    [ ! -d "$r/.git" ] || git -C "$r" add --ignore-removal .
     out="$(cd "$r" && CI="${ci-true}" "$base_gate" .base 2>&1 >/dev/null)"
     got=$?
     if [ "$got" -eq "$1" ] && { [ -z "${3:-}" ] || grep -qF -- "$3" <<<"$out"; }; then
@@ -122,8 +128,37 @@ expect 1 "broken code with a .env that ends the gate fails" ".env"
 # The change's own gate runs first and sources .env, which can delete itself.
 setup
 echo 'rm .env' > "$r/.env"
-git -C "$r" init -q && git -C "$r" add -f .env && rm "$r/.env"
+git -C "$r" add -f .env && rm "$r/.env"
 expect 1 "a committed .env that is gone from the tree fails" ".env"
+
+# CI puts the base checkout in .base, inside the tree the change controls. A
+# symlink into it makes the base gate compare the base branch with itself.
+for link in scripts scripts/gate.sh golden golden/hashes core/tests/acceptance core/tests/acceptance/expected; do
+    setup
+    echo 41 > "$r/core/src/value"
+    rm -rf "${r:?}/$link"
+    ln -sr "$r/.base/$link" "$r/$link"
+    expect 1 "broken code with $link a symlink into the base checkout fails" "symlink"
+done
+
+# find does not follow a symlink it is given as its start.
+setup
+echo 41 > "$r/core/src/value"
+echo 41 > "$r/core/tests/acceptance/expected"
+echo 'terrain v1 ffff' > "$r/golden/hashes"
+mv "$r/.base" "$r/elsewhere"
+ln -s elsewhere "$r/.base"
+git -C "$r" add -f .base
+expect 1 "broken code with .base a symlink fails" "symlink"
+
+setup
+ln -s elsewhere "$r/link"
+git -C "$r" add link && rm "$r/link"
+expect 1 "a committed symlink that is gone from the tree fails" "symlink"
+
+setup
+rm -rf "$r/.git"
+expect 2 "a change whose git index cannot be read fails" "git index"
 
 # docs/verification.md, "Changing an acceptance test on main": the first PR
 # removes the old test, the second changes the code and adds the new test.
