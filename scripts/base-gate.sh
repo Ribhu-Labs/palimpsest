@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Runs the base branch's checks against a change, so that broken code cannot
-# pass by editing scripts/ or an acceptance test. What it does not cover is in
-# docs/verification.md, "Keep the checks honest".
+# Runs the base branch's checks against a change, so that broken code does not
+# pass just because the change edited scripts/ or an acceptance test. What it
+# does not cover is in docs/verification.md, "Keep the checks honest".
 #
 # CI runs the base branch's copy of this script from the repository root, with
 # the base branch checked out at $1. It:
