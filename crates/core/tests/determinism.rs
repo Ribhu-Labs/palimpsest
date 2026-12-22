@@ -68,6 +68,21 @@ fn hashes_match_their_reference_vectors() {
     );
 }
 
+/// The unit tests of `determinism` say where this value comes from.
+#[test]
+fn content_hash_keeps_every_bit_and_length() {
+    let mut hasher = ContentHasher::default();
+    hasher.u64(0x0123_4567_89ab_cdef);
+    hasher.i64(i64::MIN + 1);
+    hasher.f64(-0.0).unwrap();
+    hasher.str("grå malm");
+    hasher.str("");
+    hasher.len(2);
+    hasher.str("tin");
+    hasher.str("zinc");
+    assert_eq!(hasher.finish(), "63a4680e8288f06f");
+}
+
 /// A change here means that a new `libm` or compiler changes generated worlds.
 #[test]
 fn libm_gives_the_recorded_results() {

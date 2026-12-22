@@ -140,8 +140,11 @@ const KEY: (u64, u64) = (0x7061_6c69_6d70_7365, 0x7374_2d73_6565_6421);
 
 /// The seed for what `generator` makes in `slot` of the entity `parent`, which
 /// is a path ID. The generator's version is left out, so a new version changes
-/// only what its code changed. No name may hold a NUL: it separates them.
+/// only what its code changed. Panics if a name holds a NUL: it separates them.
 pub fn child_seed(world_seed: u64, parent: &str, generator: &str, slot: &str) -> u64 {
+    for name in [parent, generator, slot] {
+        assert!(!name.contains('\0'), "a name holds a NUL: {name:?}");
+    }
     let mut sip = Sip::new(KEY.0, KEY.1);
     sip.write(&world_seed.to_le_bytes());
     sip.write(parent.as_bytes());
@@ -354,6 +357,49 @@ mod tests {
         assert_eq!(child_seed(7, "p", "ab", "c"), 0x4d49d705564b7d4c);
         assert_eq!(child_seed(7, "p", "a", "bc"), 0x45fd06b1223ff6d9);
         assert_eq!(child_seed(7, "pa", "b", "c"), 0x5e4028c671418902);
+    }
+
+    #[test]
+    #[should_panic(expected = r#"holds a NUL: "p\0a""#)]
+    fn a_nul_in_the_parent_is_refused() {
+        child_seed(7, "p\0a", "b", "c");
+    }
+
+    #[test]
+    #[should_panic(expected = r#"holds a NUL: "a\0b""#)]
+    fn a_nul_in_the_generator_is_refused() {
+        child_seed(7, "p", "a\0b", "c");
+    }
+
+    #[test]
+    #[should_panic(expected = r#"holds a NUL: "b\0c""#)]
+    fn a_nul_in_the_slot_is_refused() {
+        child_seed(7, "p", "a", "b\0c");
+    }
+
+    // The expected value comes from a SipHash-2-4 in Python over bytes packed there.
+    #[test]
+    fn content_hash_keeps_every_bit_and_length() {
+        let mut hasher = ContentHasher::default();
+        hasher.u64(0x0123_4567_89ab_cdef);
+        hasher.i64(i64::MIN + 1);
+        hasher.f64(-0.0).unwrap();
+        hasher.str("grå malm");
+        hasher.str("");
+        hasher.len(2);
+        hasher.str("tin");
+        hasher.str("zinc");
+        assert_eq!(hasher.finish(), "63a4680e8288f06f");
+    }
+
+    #[test]
+    fn zero_and_negative_zero_hash_differently() {
+        let hash = |value| {
+            let mut hasher = ContentHasher::default();
+            hasher.f64(value).unwrap();
+            hasher.finish()
+        };
+        assert_ne!(hash(0.0), hash(-0.0));
     }
 
     #[test]
