@@ -48,7 +48,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | fact log | All facts in order: the universe's history. |
 | touch | A player fact that changes an individual entity's state. Looking is not a touch. Only the player touches. |
 | promotion | Copying a touched generated entity's full state into the save, so that generator changes cannot change it. |
-| compaction | Merging aged facts not caused by the player into summaries, to bound save growth. |
+| compaction | Merging aged minor facts not caused by the player into summaries, to bound save growth. |
 | derived consequence | A result computed from facts by a rule when needed, never stored. |
 
 ## Simulation
@@ -61,16 +61,19 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | notable | An NPC that acts on its goals at each macro tick. |
 | resident | An NPC that follows a schedule and is computed lazily. |
 | population | A count of people or animals in a place, not individuals. |
-| schedule | A resident's daily plan: where it is at each game time. |
+| schedule | A notable's or resident's daily plan: where it is at each game time. |
 | proposal | A structured action the narrator suggests; becomes a fact only if the core accepts it. |
-| life | An NPC's home, household, job, education, time off, relationships and life events. Macro state. |
-| life event | A change in an NPC's life: birth, graduating, hiring, losing a job, moving, marriage, children, retirement, death. |
+| life | An NPC's home, household and family, job, education, time off, relationships and life events. Macro state. |
+| life event | A change in an NPC's life: birth, growing up, graduating, hiring, losing a job, moving, marriage, children, retirement, death. |
 | transport network | The lines, stations, vehicles, timetables, fares and capacity that everyone travels by. Macro state. |
 | trip | One journey over the transport network or by own means, with route, time and cost. |
-| sim-first | The fast-travel flavour where the core computes the trip and runs the elapsed time. |
+| sim-first | The fast-travel flavour where the core computes the trip, runs the elapsed time and resolves what happens on the way. |
 | world-grounded | The fast-travel flavour where fast travel exists only through in-world transport. |
 | conflict report | The loader's list of which pack set each field of each record. |
 | fallback | The rule- or template-based behavior used when the narrator is unavailable, late or rejected. |
 | hydrate | Make engine objects in the client from the core's state. |
 | dehydrate | Write a client object's state back into the core and remove the object. |
-| gate | `scripts/gate.sh`: the checks every PR passes before merge. |
+| gate | `scripts/gate.sh`: the checks every PR passes before merge. A PR must also pass the base gate. |
+| base gate | `scripts/base-gate.sh`: main's check of every PR, run by CI after the PR's own gate. Compares the PR with main, and runs main's gate against the PR if `scripts/` or a `tests/acceptance/` directory differs from main's. |
+| acceptance test | A test in `tests/acceptance/` that proves one acceptance criterion of a milestone by driving a public surface the way a player or a modder would. Once on main, it changes only by the owner's decision. |
+| golden data | Data recorded earlier that tests compare with, in files under `golden/`: generator hashes and a sample save of each save format. Append-only by line. |
