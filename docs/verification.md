@@ -192,14 +192,16 @@ the gate go red.
 | 9 | the narrator returns a proposal type; only the validator makes a fact from one |
 
 **Skipped is not passed.** The gate runs ignored tests too
-(`cargo test -- --include-ignored`). A test that should not run is deleted,
-with the reason in the commit.
+(`cargo test -- --include-ignored`), so ignoring a test does not take it out
+of the gate.
 
 **A flaky test is a bug.** In a deterministic core, a test that passes and
 fails on the same code has found nondeterminism (rule 4) or is itself wrong.
-Find the cause and fix it; a retry, a sleep or a skip only hides it. If the
-cause stays hidden, delete the test with the reason in the commit, and file
-an Issue to replace it.
+Find the cause and fix it; a retry, a sleep or a skip only hides it. While the
+cause is unknown, the test stays, and an Issue records what was seen. Removing
+or weakening the test instead is graded like any weaker check (see
+[Review](#review)), and an acceptance test on main changes only by the owner's
+decision (rule 10).
 
 ## Working
 
