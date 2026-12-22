@@ -9,7 +9,8 @@ on aarch64 and, under qemu, on x86_64.
 The research team decided this on 2026-12-22 under AGENTS.md rule 12 (#23).
 "Run" below means run by the research team that day on an aarch64 host or in a
 `node:24-bookworm` container, unless it says otherwise. "Read" means read, not
-run.
+run. #50 tightened the rule 4 check the same day: it changed D6, D7, D9 and the
+consequences about the bans.
 
 ## Decisions
 
@@ -38,29 +39,65 @@ run.
   float that is not finite is an error, because NaN's bits differ between the
   two architectures (run). Printed as 16 lower-case hex digits.
 - **D6. Floats.** Allowed: `+ - * /`, `sqrt`, `mul_add`, `floor`, `ceil`,
-  `trunc`, `round`, `round_ties_even`, `abs`, `copysign`, `to_bits`. Everything
-  else comes from `libm`. The banned std methods are listed in
-  `scripts/clippy/clippy.toml`; std's documentation calls their results
-  unspecified or non-deterministic (read). 29 `libm` functions, hashed over
-  300,000 inputs each, were identical on both architectures, with `libm`'s
-  `arch` feature on and off (run).
-- **D7. The rule 4 check** is five gate steps: clippy with the bans at `-F`, a
-  self-test that proves every ban fires, a search for `cfg(clippy)`, a
-  dependency check that keeps `rand` out of the core's normal and build
-  dependencies, and the x86_64 run. The self-test exists because clippy ignores
-  a misspelled method path without a word, and `rand` is checked by dependency
-  because a clippy path into a crate outside the graph matches nothing (run).
+  `trunc`, `round`, `round_ties_even`, `abs`, `copysign`, `to_bits`. The std
+  methods listed in `scripts/clippy/clippy.toml` are banned: std's
+  documentation calls their results unspecified or non-deterministic (read).
+  The comments there say what to use instead, mostly `libm`. The gate does not
+  catch a std float method that is on neither list, such as `fract`,
+  `rem_euclid` or the operator `%`. Such a method is allowed only where std's
+  documentation specifies its result exactly, and review decides that. 29
+  `libm` functions, hashed over 300,000 inputs each, were identical on both
+  architectures, with `libm`'s `arch` feature on and off (run).
+  - A float is clamped by comparing, and `clippy::manual_clamp` rejects that in
+    favour of the banned `clamp` (run). So the workspace clippy step and the bans
+    command both pass `-A clippy::manual_clamp`. An `#[allow]` at each clamp was
+    rejected, because every author would meet a red gate first. Lifting the ban
+    on `clamp` was rejected too: that is #23's decision.
+- **D7. The rule 4 check** is nine gate steps.
+  - *The bans* are four of them: the dev and the release profile, each for this
+    host and for x86_64. Two runs would miss code under
+    `cfg(all(debug_assertions, target_arch = "x86_64"))`. `scripts/core-bans.sh`
+    is the only definition of the command, for the gate and for the self-test:
+    clippy on the core's library, with the methods and types of
+    `scripts/clippy/clippy.toml` at `-F`, so that no `#[allow]` turns them off.
+    `-F unsafe_code` is there because a foreign function, such as C's `time`,
+    cannot be called without `unsafe`.
+  - *The self-test* runs that command on a scratch crate. It proves that every
+    entry of `clippy.toml` fires, because clippy ignores a misspelled method path
+    without a word (run). It proves that an `#[allow]` of each forbidden lint is
+    refused, and that `min`, `max` and a clamp written as comparisons pass.
+  - *The search* keeps code from hiding under `cfg(not(clippy))`. It fails on any
+    bare word `clippy`, one that is not followed by `::`, so also in a comment,
+    in prose and in a `[lints.clippy]` table. It reads every file under
+    `crates/core`, and every `.rs` file of the repository that git does not
+    ignore, because the core can include a file from anywhere with `#[path]`.
+  - *No build script.* The step fails when `crates/core/build.rs` exists or
+    `crates/core/Cargo.toml` has a `build` key. A build script can see that
+    clippy is running, and can set a cfg that hides code.
+  - *The dependency check*, `scripts/check-core-deps.sh`. The core's direct
+    normal and build dependencies are an allow-list: `libm`, `serde`,
+    `serde_json` and `toml`, the pins of D2 that milestone 1 gives the core. Each
+    must come from crates.io. A helper crate in the workspace is refused, because
+    it opens the ways around the search and the build script step again. Tests
+    may use other crates. In the whole normal and build tree, no crate may be
+    named `rand`, `rand_*`, `getrandom` or `fastrand`. This is checked by
+    dependency because a clippy path into a crate outside the graph matches
+    nothing (run).
+  - *The x86_64 run* of the determinism tests (D10).
+
   The banned clock methods go beyond the list in #23, which had only the two
   `now` methods and the two clock types. `std::time::UNIX_EPOCH.elapsed()` and
   a comparison of `UNIX_EPOCH` with a file's times read the clock and name
   neither, and both passed the bans; the first also passed the whole gate (run
-  by the implementer). So `elapsed`, `duration_since` and `Metadata`'s
-  `modified`, `accessed` and `created` are banned too.
+  by the implementer of #23). So `elapsed`, `duration_since` and `Metadata`'s
+  `modified`, `accessed` and `created` are banned too. `std::process::Command`
+  is banned because it can run `date`.
 - **D8. The gate is offline.** `scripts/ci-install.sh` runs
   `cargo fetch --locked`. The gate sets `CARGO_NET_OFFLINE=true` and
   `RUSTUP_AUTO_INSTALL=0`, and passes `--locked` to cargo.
 - **D9. Installs.** `scripts/ci-install.sh` needs no root, is safe to run
-  again, and is what a developer runs once before the gate. It installs to
+  again. A developer runs it before the first gate, and again whenever
+  `Cargo.lock`, `rust-toolchain.toml` or the script changes. It installs to
   paths without a version: cargo in `$HOME/.cargo/bin`, unless rustup is
   already on the `PATH`, and the x86_64 files in
   `$HOME/.cache/palimpsest/x86_64`. The base gate can run main's gate after a
@@ -98,17 +135,34 @@ run.
   like the CI runner and the development host.
 - The core's library may not use a banned function, clock or map even where it
   would do no harm. Its tests may.
-- **The bans see only code that clippy compiles:** this host's architecture, in
-  the dev profile, with default features. Code under
-  `cfg(not(debug_assertions))` or `cfg(target_arch = "x86_64")` that calls
-  `f64::sin` passed the whole gate when the implementer tried it. Until a step
-  covers it, review reads every `cfg` in the core.
-- **The bans cover the clock methods of `std::time` and `std::fs::Metadata`, not
-  every way to learn the time.** These passed the bans step when the
-  implementer tried them: `mtime` from `std::os::unix::fs::MetadataExt`, reading
-  `/proc/uptime`, running a program such as `date`, calling C's `time`, and a
-  channel's `recv_timeout`. Review looks for files, processes, foreign
-  functions and timeouts in the core.
+- **The bans see only code that clippy compiles:** the dev and release profiles,
+  each for this host's architecture and for x86_64, with default features.
+  `f64::sin` under `cfg(not(debug_assertions))`, under
+  `cfg(target_arch = "x86_64")`, and under `cfg(all(debug_assertions,
+  target_arch = "x86_64"))` fails the gate (run by the implementer of #50).
+  Review reads every other `cfg` in the core: a cargo feature (the core declares
+  none), another architecture or operating system, and a cfg set from outside
+  the code, for example in `.cargo/config.toml`.
+- **The search does not see everything.** Left to review: a file outside
+  `crates/core` whose name does not end in `.rs`, brought in with `include!` or
+  `#[path]`, and a macro that builds the cfg from the two halves of `clippy::x`.
+- **The bans do not cover every way to learn the time.** The clock methods of
+  `std::time` and `std::fs::Metadata`, foreign functions and running a program
+  are closed. These passed the bans step when the implementer of #23 tried
+  them, and a list of methods cannot close their class: `mtime` from
+  `std::os::unix::fs::MetadataExt`, reading `/proc/uptime`, and a channel's
+  `recv_timeout`. Review looks for files and timeouts in the core.
+- **Not every value that changes from run to run is a clock.** No step catches
+  the ID of a thread or of the process, the address of a value, or an
+  environment variable. Each passed the bans step (run by the implementer of
+  #50). Review looks for them.
+- **A registry crate's code is not linted.** `num_traits::Float::sin`, called
+  from the core, passed the bans step (run by the implementer of #50). The
+  allow-list does not make a dependency safe. It only makes review read each new
+  one, because a new one takes a PR of its own first (`docs/verification.md`,
+  "Changing a gate step or its configuration"). It lists direct dependencies
+  only, so review also reads a `[patch]` in `Cargo.toml` and what an allowed
+  crate brings with it.
 
 ## Not verified
 

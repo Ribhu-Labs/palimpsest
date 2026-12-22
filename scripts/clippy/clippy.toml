@@ -9,8 +9,9 @@ disallowed-methods = [
     # are `pow`, `exp_m1` is `expm1`, `ln_1p` is `log1p`, `sin_cos` is `sincos`,
     # `abs_sub` is `fdim`. The f32 version of each ends in `f`: `sinf`, `powf`.
     # `libm::log` takes no base: for `x.log(b)`, divide `log(x)` by `log(b)`.
-    # For `min`, `max` and `clamp`, compare. For `to_degrees` and `to_radians`,
-    # multiply by a constant. For `algebraic_*`, use the plain operator.
+    # For `min`, `max` and `clamp`, compare: `if a < b { a } else { b }`, and for
+    # a clamp `if x < lo { lo } else if x > hi { hi } else { x }`. For
+    # `to_degrees` and `to_radians`, multiply by a constant. For `algebraic_*`, use the plain operator.
     "f64::powi",
     "f64::powf",
     "f64::exp",
@@ -107,4 +108,6 @@ disallowed-types = [
     "std::hash::DefaultHasher",
     "std::time::Instant",
     "std::time::SystemTime",
+    # It can run `date`.
+    "std::process::Command",
 ]
