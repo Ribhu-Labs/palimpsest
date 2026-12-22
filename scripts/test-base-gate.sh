@@ -55,6 +55,24 @@ expect() {
     fi
 }
 
+# <case>: the change's own gate passes, and then the base gate, as in CI.
+lands() {
+    rm -rf "$tmp/base"
+    mv "$r/.base" "$tmp/base"
+    if ! (cd "$r" && scripts/gate.sh) >/dev/null 2>&1; then
+        echo "FAIL: $1 (its own gate fails)" >&2
+        failed=1
+    fi
+    mv "$tmp/base" "$r/.base"
+    expect 0 "$1"
+}
+
+# <commands>: runs them in the base branch and in the change.
+in_both() {
+    (cd "$r/.base" && eval "$1")
+    (cd "$r" && eval "$1")
+}
+
 setup
 expect 0 "an unchanged change passes"
 
@@ -164,13 +182,61 @@ expect 2 "a change whose git index cannot be read fails" "git index"
 # removes the old test, the second changes the code and adds the new test.
 setup
 rm -rf "$r/core/tests"
-expect 0 "an acceptance test removed from working code passes"
+lands "an acceptance test removed from working code passes"
 
 setup
 rm -rf "$r/.base/core/tests"
 echo 43 > "$r/core/src/value"
 echo 43 > "$r/core/tests/acceptance/expected"
-expect 0 "code changed with a new test, once the old one is off the base branch, passes"
+lands "code changed with a new test, once the old one is off the base branch, passes"
+
+# docs/verification.md, "Changing a gate step or its configuration": a licence
+# list that has to grow before the code can use a new licence.
+licences() {
+    setup
+    in_both 'echo MIT > scripts/allowed; echo MIT > core/licence
+        echo "grep -qxFf scripts/allowed core/licence || exit 1" >> scripts/gate.sh'
+}
+
+licences
+echo Zlib >> "$r/scripts/allowed"
+echo Zlib > "$r/core/licence"
+expect 1 "a check loosened together with the code that needs it fails"
+
+licences
+echo Zlib >> "$r/scripts/allowed"
+lands "loosening a check, first PR: only the check changes, passes"
+
+licences
+in_both 'echo Zlib >> scripts/allowed'
+echo Zlib > "$r/core/licence"
+lands "loosening a check, second PR: the code uses it, passes"
+
+# The same section: a gate step names a crate, and the crate is renamed.
+old='grep -qx ok tool/status || exit 1'
+either='if [ -d kit ]; then c=kit; else c=tool; fi; grep -qx ok "$c/status" || exit 1'
+new='grep -qx ok kit/status || exit 1'
+# <crate on base> <step on base> <crate in the change> <step in the change>
+rename() {
+    setup
+    mkdir "$r/.base/$1" "$r/$3"
+    echo ok > "$r/.base/$1/status"
+    echo ok > "$r/$3/status"
+    echo "$2" >> "$r/.base/scripts/gate.sh"
+    echo "$4" >> "$r/scripts/gate.sh"
+}
+
+rename tool "$old" kit "$new"
+expect 1 "a crate renamed together with its gate step fails"
+
+rename tool "$old" tool "$either"
+lands "renaming a crate, first PR: the step accepts both names, passes"
+
+rename tool "$either" kit "$either"
+lands "renaming a crate, second PR: the crate is renamed, passes"
+
+rename kit "$either" kit "$new"
+lands "renaming a crate, third PR: the step accepts only the new name, passes"
 
 setup
 echo 'new check' > "$r/core/tests/acceptance/new"

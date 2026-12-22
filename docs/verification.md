@@ -100,6 +100,8 @@ branch's `scripts/base-gate.sh`, which:
 - fails the PR if a file under any `golden/` directory was deleted, or lost
   or changed a line: golden data is append-only;
 - fails the PR if it commits a `.env`, which `scripts/gate.sh` would source;
+- fails the PR if it commits a symlink anywhere: a symlink can make the base
+  gate compare the base branch with itself;
 - fails the PR if the crate or project that holds acceptance tests on the
   base branch is gone;
 - if the PR touched `scripts/` or a `tests/acceptance/` directory, puts back
@@ -118,7 +120,8 @@ The base gate does not catch:
   as a test target in `Cargo.toml` or a runner in `.cargo/config.toml`. It
   neither compares nor restores those files.
 - **what the PR's own code does to the tree.** The PR's gate, build scripts
-  and tests run first, in the same tree.
+  and tests run first, in the same tree. They can rewrite a file or git's
+  index, or make a symlink that was never committed.
 - **the workflow.** A PR's CI runs the PR's copy of
   `.forgejo/workflows/gate.yml`.
 
@@ -128,8 +131,8 @@ The base gate rewrites the tree it runs in, so it runs only with `CI=true`. To
 reproduce a failure, commit, then run it on a copy, from the repository root:
 
 ```sh
-git fetch origin main && d="$(mktemp -d)" && mkdir "$d/.base" &&
-  git archive HEAD | tar -x -C "$d" &&
+git fetch origin main && d="$(mktemp -d)" && git clone -q . "$d" &&
+  mkdir "$d/.base" &&
   git archive origin/main | tar -x -C "$d/.base" &&
   (cd "$d" && CI=true .base/scripts/base-gate.sh .base)
 ```
@@ -140,6 +143,30 @@ It exits with the base gate's own code: 0 is a pass. The copy stays in `$d`.
 clippy reads its configuration through `CLIPPY_CONF_DIR=scripts/clippy`,
 cargo-deny through `--config scripts/deny.toml`, and lint levels go on the
 gate's command line.
+
+**Changing a gate step or its configuration.** One PR is enough when its code
+also passes main's `scripts/`: a new step, or a stricter check. Otherwise the
+base gate puts main's `scripts/` back and the PR goes red, for example when
+the code needs a licence that main's `scripts/deny.toml` does not allow. Such a
+change lands as separate PRs for the same Issue, and the last one closes it.
+It needs no owner's decision:
+
+1. **The check.** The first PR changes only files under `scripts/`. The check
+   now accepts what the next PR needs and nothing more: one licence, not all
+   of them. The PR body says what the next PR does and why it needs this.
+2. **The code.** The second PR makes the change the first one named, and
+   follows at once. If it is dropped, the first PR is reverted.
+
+When the old code fails the new check and the new code fails the old one, as
+when a crate that a step names is renamed, the first PR makes the step accept
+both: it checks the new name if that exists, and the old name if not. A third
+PR, after the rename, removes the old name. The step still runs every time,
+and fails when neither name is there, so it is not a conditional step
+(rule 11).
+
+The first PR never loosens what a hard rule, an acceptance test or golden data
+requires. A rename that moves acceptance tests also follows the route for
+those (see Acceptance tests).
 
 **Rules become checks.** A rule a check enforces holds every time; a rule an
 agent must remember holds most times. Give each hard rule a check where one
@@ -185,16 +212,18 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
 ## Review
 
 - Read every change to a check line by line, also when CI is green. A weaker
-  check is a `major` finding, like a weakened pre-existing test, unless the
-  PR is the first of the two that the owner's decision allows (see
-  Acceptance tests). Read:
+  check is a `major` finding, like a weakened pre-existing test. The one
+  exception is a first PR that keeps to its route: "Changing an acceptance
+  test on main", which needs the owner's decision, or "Changing a gate step or
+  its configuration", which does not. A first PR that loosens more than its
+  next PR needs is `major`. Read:
   - `scripts/`, `tests/acceptance/` and `golden/`;
   - `.forgejo/`, `gate.yml` most of all;
   - in every `Cargo.toml`: `[lints]`, `[[test]]` targets, `autotests`,
     `build` and `[profile]`;
   - `build.rs`, `.cargo/`, `rust-toolchain.toml` and lint configuration;
   - test helpers and fixtures outside `tests/acceptance/`;
-  - any `.env`, which must not be committed.
+  - any `.env` or symlink, which must not be committed.
 - Read for the rules no check covers yet: 2 (game state held in Godot
   nodes), 9 (a narrator call on the frame path or during load) and 13
   (original work).

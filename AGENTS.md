@@ -76,8 +76,10 @@ apply on top. Read `VISION.md` first and use the words in `CONTEXT.md`.
     step is skipped, made conditional, or allowed to fail. CI also runs the
     base branch's `scripts/base-gate.sh` on every PR, so broken code does not
     pass just because the PR edited `scripts/` or `tests/acceptance/`. It does
-    not cover every check, or a weakening with correct code: review does
-    (`docs/verification.md`).
+    not cover every check, or a weakening with correct code: review does. It
+    fails any PR that commits a symlink or a `.env`. Code that main's
+    `scripts/` rejects lands after a first PR that changes only the check
+    (`docs/verification.md`, "Changing a gate step or its configuration").
 12. **Decide, do not wait.** Where `VISION.md` leaves a choice open, the
     research team makes it and records it in an ADR under `docs/adr/`. Only a
     conflict with `VISION.md`, a change to an acceptance test on main, or a
