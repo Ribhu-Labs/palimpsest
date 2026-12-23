@@ -3,6 +3,7 @@
 use std::{
     fs::{self, File},
     io::{self, Write},
+    ops::Range,
     path::Path,
 };
 
@@ -40,32 +41,35 @@ pub fn values<'a>(text: &'a str, key: Key, paths: &[&str]) -> Option<Vec<&'a str
     Some(paths.iter().map(|p| value(p).unwrap_or("")).collect())
 }
 
+/// Where the name of a field and its value are in the text that `record` was read from.
+fn spans(record: &Item, path: &str) -> Option<(Range<usize>, Range<usize>)> {
+    let (table, name) = table(record, path);
+    let (name, value) = table?.as_table_like()?.get_key_value(name)?;
+    Some((name.span()?, value.span()?))
+}
+
 /// `text`, that of a record file, with this value for a field of a record, or without the
-/// field. `None` if more than that would change.
+/// field. `None` if anything else would change. What belongs to the field is in
+/// `docs/adr/0014-editors-front-end-and-browser-test.md`, "Changing a field", D1.
 pub fn with_field(text: &str, key: Key, path: &str, value: Option<Value>) -> Option<String> {
     let parsed = Document::parse(text).ok()?;
     let (list, number) = (key.0.name(), find(&parsed, key)?);
     let record = &parsed[list][number];
     let (found, name) = table(record, path);
-    let old = found.and_then(|t| t.as_table_like()?.get_key_value(name));
-    if value.is_none() {
-        let Some((name, old)) = old else {
+    let old = spans(record, path);
+    let typed = value.as_ref().map(Value::to_string);
+    if typed.is_none() {
+        let Some((name, old)) = &old else {
             return Some(text.to_owned());
         };
         if !record.is_inline_table() && !found?.is_inline_table() {
             // For `toml_edit` the comments above a field are a part of it. Only the lines
             // of the field go.
-            let (start, end) = (name.span()?.start, old.span()?.end);
-            let start = text[..start].rfind('\n').map_or(0, |n| n + 1);
-            let end = text[end..].find('\n').map_or(text.len(), |n| end + n + 1);
-            return Some([&text[..start], &text[end..]].concat());
+            return Some(without_lines(text, name.start..old.end));
         }
     }
 
     let mut file = parsed.clone().into_mut();
-    if written(&file, text) != text {
-        return None;
-    }
     let mut table = file[list][number].as_table_like_mut()?;
     if let Some((outer, _)) = path.split_once('.') {
         if !table.contains_key(outer) {
@@ -83,7 +87,55 @@ pub fn with_field(text: &str, key: Key, path: &str, value: Option<Value>) -> Opt
         (Some(new), None) => _ = table.insert(name, new.into()),
         (None, _) => _ = table.remove(name),
     }
-    Some(written(&file, text))
+    let new = written(&file, text);
+    // It can take hundreds of MB, and so can the next one.
+    drop(file);
+    let kept = match (old, typed) {
+        (Some((_, old)), Some(typed)) => new
+            .strip_prefix(&text[..old.start])
+            .and_then(|rest| rest.strip_suffix(&text[old.end..]))
+            .is_some_and(|value| value.replace('\r', "") == typed),
+        (Some(_), None) => differ_in(text, &new, key, path)?,
+        (None, _) => differ_in(&new, text, key, path)?,
+    };
+    kept.then_some(new)
+}
+
+/// `text` without the lines that `span` is on.
+fn without_lines(text: &str, span: Range<usize>) -> String {
+    let start = text[..span.start].rfind('\n').map_or(0, |n| n + 1);
+    let end = text[span.end..].find('\n');
+    let end = end.map_or(text.len(), |n| span.end + n + 1);
+    [&text[..start], &text[end..]].concat()
+}
+
+/// Whether a field is all that the text `with` has and the text `without` does not: its own
+/// lines, or in braces on one line the field with spaces and a comma.
+fn differ_in(with: &str, without: &str, key: Key, path: &str) -> Option<bool> {
+    let file = Document::parse(with).ok()?;
+    let record = &file[key.0.name()][find(&file, key)?];
+    let (name, value) = spans(record, path)?;
+    let mut rest = without_lines(with, name.start..value.end);
+    end_like(with, &mut rest);
+    if rest == without {
+        return Some(true);
+    }
+
+    let tables = [table(record, path).0?, record];
+    let mut braces = tables.iter().filter_map(|table| table.as_inline_table());
+    let Some(braces) = braces.find(|table| !table.is_dotted()) else {
+        return Some(false);
+    };
+    // The start of a dotted key is not in the span of its last part.
+    let start = with[..name.start].rfind([' ', '\t', ',', '{'])? + 1;
+    let space = [' ', '\t', ','];
+    let before = with[..start].trim_end_matches(space);
+    let after = with[value.end..].trim_start_matches(space);
+    let between = without
+        .strip_prefix(before)
+        .and_then(|t| t.strip_suffix(after));
+    let same = between.is_some_and(|text| text.trim_matches(space).is_empty());
+    Some(same && !with[braces.span()?].contains('\n'))
 }
 
 /// The text of `file` in the form of `old`: `toml_edit` writes no byte order mark, ends
@@ -94,14 +146,19 @@ fn written(file: &DocumentMut, old: &str) -> String {
         // Strings of several lines keep theirs.
         text = text.replace("\r\n", "\n").replace('\n', "\r\n");
     }
-    if !old.ends_with('\n') && text.ends_with('\n') {
-        text.pop();
-        text.truncate(text.trim_end_matches('\r').len());
-    }
+    end_like(old, &mut text);
     if old.starts_with('\u{feff}') {
         text.insert(0, '\u{feff}');
     }
     text
+}
+
+/// Takes the last line end from `text` if `old` has none.
+fn end_like(old: &str, text: &mut String) {
+    if !old.ends_with('\n') && text.ends_with('\n') {
+        text.pop();
+        text.truncate(text.trim_end_matches('\r').len());
+    }
 }
 
 /// Writes `new` in place of `old`, the text that `file` in the directory of a pack had when
