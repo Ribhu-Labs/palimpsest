@@ -3,8 +3,8 @@
 `VISION.md` binds the core to Godot through gdext and leaves open which version, and how
 the client is tested. We use gdext 0.5.6 at the 4.7 API level in one small crate, and the
 gate runs scripted sessions of the project in the pinned headless Godot. Godot's exit code
-does not show every failure, so a session passes only if its log shows no error and has a
-line that the session prints when all its checks held.
+does not show every failure, so a session passes only if no line of its log starts like an
+error and one is the line that the session prints when all its checks held.
 
 The research team made decisions D1 to D9 on 2026-12-22 and 2026-12-23 under AGENTS.md
 rule 12 (#39 and its comments). The points marked "implementer" were settled while building
@@ -33,33 +33,51 @@ by the implementer on the branch of #39.
 - **D3. Install.** `scripts/ci-install.sh` puts the official build that AGENTS.md pins at
   `$HOME/.cache/palimpsest/godot/godot`, by the same swap and lock as the other installs
   (ADR 0002, D9). It checks the SHA-256 of the archive before it unpacks it. With another
-  hash in the script it stopped there and installed nothing in that place (seen).
+  hash in the script it stopped there: a machine without Godot got none, and one that had it
+  kept what it had (both seen).
 - **D4. The runner,** `scripts/godot-session.sh <res:// path of a session script>`.
   - It checks its argument, then Godot's version, before it builds anything.
   - It builds the library with `--target` and `--target-dir` on the command line, where
     they win over the environment. With both removed and `CARGO_TARGET_DIR` set, a broken
     binding passed, because Godot loaded the library of an earlier build (seen).
   - It writes the extension's path to `godot/.godot/extension_list.cfg` before the import.
-    A first import without that file crashed with exit code 134 in each of 3 runs, and with
-    it did not (seen). It is an open bug of the engine, Godot issue 111645 (read).
+    Without that file the import crashed with exit code 134: in each of 3 runs of a project
+    that was never imported, and in each of 3 of one that was. With it, neither crashed
+    (seen). It is an open bug of the engine, Godot issue 111645 (read).
   - It imports the project and then runs the session with `--fixed-fps 60`, each for at
     most 120 s, and judges both. Without `--fixed-fps` the length of a frame varied from
     run to run (run).
   - Godot runs with a home directory of its own, which the runner removes. Every worktree
     would share the user's.
   - It takes a lock before it builds and holds it to the end, because all runs in a
-    worktree share `godot/.godot/`.
+    worktree share `godot/.godot/`. A process that a session starts and leaves running keeps
+    the lock after that, until it ends (seen).
   - No option, and no variable of its own, changes what it runs or how it judges.
 - **D5. The judge.** The import and the session each pass only if Godot exits with 0 in
   time, no line of the log starts with `ERROR:`, `SCRIPT ERROR:` or `USER ERROR:`, and none
   has `Error loading extension` or `leaked at exit`. The log of the session must also have
   the line `SESSION-OK` once. The exit code is not enough:
-  - a script error in a frame, and then `quit(0)`, exits with 0 (seen);
-  - gdext catches a Rust panic in a bound method, logs it as a line `ERROR: [panic ...]`,
-    gives the script a default value and lets it go on, so the session can still print the
-    line and exit with 0 (seen). A session that checks the value fails by itself, and else
-    the pattern `ERROR:` catches the panic (both seen). No session panics on purpose, so
-    these two trials are made again when the pin of gdext changes.
+  - a script error in a function that a frame calls, and then `quit(0)`, exits with 0
+    (seen). An error in `_initialize` itself, before its `quit`, aborted that function, and
+    the session ran into the limit of 120 s (seen);
+  - gdext catches a Rust panic in a bound method and logs it as a line
+    `ERROR: [panic ...]`. What the script does next depends on how it made the call. Both
+    forms were run with a panic in `wait`, by a reviewer of #115 and then by the implementer
+    (seen):
+    - Through a local variable of static type `Core`, the script got the default value of
+      the return type and went on. The session printed the line and exited with 0, and the
+      `ERROR:` line failed it.
+    - Through a `Variant`, or chained on `Core.new_game(...)`, Godot also logged
+      `SCRIPT ERROR: Bug: Invalid call error code 1337.` and aborted the function that made
+      the call. That function was the one that quits, so the session did not end, and the
+      limit failed it. Such a panic can take 120 s to show red. With the call in a function
+      that `_initialize` calls, `_initialize` went on to print the line and quit, and the
+      logged lines failed the session (this one by the implementer only).
+
+    The default value of a command's answer is an empty `String`, which reads as "done". The
+    smoke session failed by itself all the same, because it asks for the time after a wait
+    (seen). No session panics on purpose, so both forms are tried again when the pin of
+    gdext changes.
 
   `SCRIPT ERROR:` and `ERROR:` each have a red session in `godot/tests/judge/`.
   `USER ERROR:`, `Error loading extension` and `leaked at exit` have none.
@@ -82,6 +100,7 @@ by the implementer on the branch of #39.
     none starts as a `String`.
   - A command answers with an empty `String` if it was done, or with the reason. It does
     not log an error, because a refused command is no fault of the program.
+  - A command's events do not reach Godot yet: `Core` drops those that the core returns.
   - A position is a body's path ID and a `PackedFloat64Array` of three coordinates. A
     `Vector3` of the standard Godot build has 32 bits for each.
   - An `int` of Godot is signed and the core's numbers are not. A negative seed stands for
@@ -90,8 +109,8 @@ by the implementer on the branch of #39.
     4.9 billion years. That was seen with a check that is not committed: it needs a wait
     longer than #32 is to let the core take.
 - **D9. Frames.** `.claude/skills/verify/SKILL.md` has the commands that write the frames
-  of a session, in a container with a virtual display. `--headless --write-movie` crashed
-  (seen).
+  of a session, in a container with a virtual display. `--headless --write-movie` crashed,
+  with the main scene and with a session (both seen).
 
 ## Licence
 
@@ -104,8 +123,7 @@ the source of those crates. This is the research team's reading, not legal advic
 - The x86_64 lines of `godot/palimpsest.gdextension`.
 - The client on a machine with a display: it was opened under a virtual one, with a
   software renderer.
-- No test pins the limit of 120 s or the judging of the import. Each was seen once by a
-  trial: a session that never ends, a first import that crashes, and an import with the
-  library gone.
+- No test pins the limit of 120 s or the judging of the import. They were seen in trials
+  only: sessions that never end, imports that crash, and an import with the library gone.
 - No test shows where in a run the lock is taken, only that it is held while the session
   runs.
