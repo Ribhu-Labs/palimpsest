@@ -6,7 +6,7 @@ takes is copied into the saved layer, and a save is a text file of what is store
 header, the promoted entities, and the fact log.
 
 The research team made decisions D1 to D10 on 2026-12-22 under AGENTS.md rule 12 (#27), and
-D11 to D15 on 2026-12-23 (its comments R8 to R12). The points marked "implementer" were left
+D11 to D15 on 2026-12-23 (R8 to R12 in its comments, where R14 and R15 changed D9 and D7). The points marked "implementer" were left
 open there and settled while building it. "Run" and "read" mean what they mean in
 [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
@@ -69,7 +69,9 @@ are now four. Its "An entity is on the ground" holds for every entity but a prom
 - **D7. What a new format is.** A change to the lines, or to what an existing field means, is a
   new format, with a migration (AGENTS.md, rule 7). A new kind of entity or fact is not. A
   loader that does not know a kind, or a field, stops and names it. There is no code for a
-  migration while there is one format.
+  migration while there is one format. A PR that adds a kind of entity line or of fact to
+  format 1 adds a new sample file under `golden/saves/` that holds it, with a test that loads it,
+  and never adds a line to `v1.jsonl` (R15).
 - **D8. `Core::save()` gives bytes,** and `Core::load(setting, bytes)` gives the game and a load
   report. The caller decides where the bytes live. Neither calls the narrator. Implementer:
   - The report is empty for now. A save whose setting, generators or packs are not the same
@@ -79,8 +81,11 @@ are now four. Its "An entity is on the ground" holds for every entity but a prom
     header and the entity lines say. A save that contradicts itself does not load.
 - **D9. The sample save,** `golden/saves/v1.jsonl`, comes from a session in
   `crates/core/tests/saves.rs`: a new game, a teleport into a generated building, two takes from
-  a container, a drop, and a wait of 30 days. So it has a carried item and one that lies
-  somewhere. It was written once. No test writes it.
+  one container, a teleport within the building, a drop, a wait of 30 standard days, and a
+  teleport to another body (R14). So it has a carried item and one that lies somewhere, the
+  player, the item and the first move are in three places, and one fact has a time after 0. A
+  loader that takes one for the other does not get the state that the tests expect. No test
+  writes the file.
 - **D10. Severity** medium, for the reasons in #27.
 - **D11. A replay checks a take and a drop as the game does** (R8). `Core::replay` turns every
   fact into its command and sends it through `Core::command`.

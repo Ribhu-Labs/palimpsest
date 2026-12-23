@@ -546,8 +546,18 @@ fn good_place(facts: &[Fact]) -> Position {
 
 const BUILDING: &str = "gen:/rim/lode/pebble/r5-0-2/site-1/house-4";
 
+/// Where the player is at the end of the session.
+fn elsewhere() -> Position {
+    Position {
+        body: id(OTHER_MOON),
+        coordinates: [1_000.5, -250.25, 1_100.125],
+    }
+}
+
 /// The session that made `golden/saves/v1.jsonl`: a new game, a teleport into a generated
-/// building, two items taken from a container there, one of them dropped, and a wait.
+/// building, two items taken from a container there, a teleport within the building, one
+/// item dropped, a wait of 30 days, and a teleport to another body. So the player and the
+/// item are in different places, and the facts have different times.
 fn sample_session() -> Core {
     let mut core = new_game(7);
     let spot = entity(&core, &id(BUILDING)).position;
@@ -556,8 +566,10 @@ fn sample_session() -> Core {
     for item in [&first, &second] {
         take(&mut core, item).unwrap();
     }
+    go(&mut core, &moved_by(&spot, [-1.0, 0.0, 0.5]));
     put(&mut core, &first).unwrap();
     wait(&mut core, 30 * GameTime::DAY.0);
+    go(&mut core, &elsewhere());
     core
 }
 
@@ -572,41 +584,54 @@ fn the_sample_save_loads_and_holds_the_session() {
     let month = GameTime(155_520_000);
     assert_eq!(core.time(), month);
 
-    let spot = Position {
+    let on_moon = |coordinates| Position {
         body: id(MOON),
-        coordinates: [-729.9983421514362, -52.26656261702015, -1390.2158595276856],
+        coordinates,
     };
+    let centre = on_moon([-729.9983421514362, -52.26656261702015, -1390.2158595276856]);
+    let aside = on_moon([-730.9983421514362, -52.26656261702015, -1389.7158595276856]);
     let [first, second] = in_locker();
     let player = core.player();
-    assert_eq!((player.id.as_str(), &player.position), (PLAYER, &spot));
+    let here = (PLAYER, &elsewhere());
+    assert_eq!((player.id.as_str(), &player.position), here);
     assert_eq!(player.carried, BTreeSet::from([second.clone()]));
     let wire = entity(&core, &first);
     assert_eq!(wire.kind, EntityKind::Item("wire".to_owned()));
-    assert_eq!((wire.parent.as_str(), &wire.position), (BUILDING, &spot));
+    assert_eq!((wire.parent.as_str(), &wire.position), (BUILDING, &aside));
     let lamp = entity(&core, &second);
     assert_eq!(lamp.kind, EntityKind::Item("hand-lamp".to_owned()));
-    assert_eq!((lamp.parent.as_str(), &lamp.position), (PLAYER, &spot));
+    assert_eq!((lamp.parent.as_str(), &lamp.position), here);
 
+    let start = GameTime(0);
     let kinds = [
-        PlayerFact::Moved { to: spot.clone() },
-        PlayerFact::Took {
-            item: first.clone(),
-        },
-        PlayerFact::Took { item: second },
-        PlayerFact::Dropped {
-            item: first.clone(),
-            parent: id(BUILDING),
-            position: spot,
-        },
-        PlayerFact::Waited { duration: month },
+        (start, PlayerFact::Moved { to: centre }),
+        (
+            start,
+            PlayerFact::Took {
+                item: first.clone(),
+            },
+        ),
+        (start, PlayerFact::Took { item: second }),
+        (start, PlayerFact::Moved { to: aside.clone() }),
+        (
+            start,
+            PlayerFact::Dropped {
+                item: first.clone(),
+                parent: id(BUILDING),
+                position: aside.clone(),
+            },
+        ),
+        (start, PlayerFact::Waited { duration: month }),
+        (month, PlayerFact::Moved { to: elsewhere() }),
     ];
     let facts: Vec<_> = (0..)
         .zip(kinds)
-        .map(|(seq, kind)| Fact::by_player(seq, GameTime(0), kind))
+        .map(|(seq, (time, kind))| Fact::by_player(seq, time, kind))
         .collect();
     assert_eq!(core.facts(), facts);
 
     // And the game goes on.
+    go(&mut core, &aside);
     take(&mut core, &first).unwrap();
     assert_eq!(core.player().carried.len(), 2);
 }
@@ -784,15 +809,15 @@ fn a_line_that_is_no_line_of_a_save_is_named() {
         (3, "{}", "expected value"),
         (3, r#"{"smell":{}}"#, "unknown variant `smell`"),
         (3, r#"{"entity":{}}"#, "missing field `id`"),
-        (9, r#"{"fact":{}}"#, "missing field `seq`"),
+        (10, r#"{"fact":{}}"#, "missing field `seq`"),
     ] {
         assert_wrong(sample_with_line(line, &[text]), line, message);
     }
     // Two values in a line, and one in two lines.
-    let twice = format!("{0}{0}", sample_line(9));
-    assert_wrong(sample_with_line(9, &[&twice]), 9, "trailing");
-    let (start, end) = sample_line(9).split_at(20);
-    assert_wrong(sample_with_line(9, &[start, end]), 9, "EOF");
+    let twice = format!("{0}{0}", sample_line(10));
+    assert_wrong(sample_with_line(10, &[&twice]), 10, "trailing");
+    let (start, end) = sample_line(10).split_at(20);
+    assert_wrong(sample_with_line(10, &[start, end]), 10, "EOF");
     let mut bytes = GOLDEN.as_bytes().to_vec();
     bytes[GOLDEN.find("hand-lamp").unwrap()] = 0xff;
     assert_wrong(bytes, 4, "invalid unicode");
@@ -845,7 +870,7 @@ fn a_wrong_value_is_named() {
     wrong(2, "auth:/rim/player", "rim", r#""rim" is not a path ID"#);
     wrong(
         2,
-        "/pebble",
+        "/pebble-2",
         "/gone",
         "no body with regions has the ID auth:/rim/lode/gone",
     );
@@ -883,7 +908,7 @@ fn a_wrong_value_is_named() {
         r#""cause":"narrator""#,
         "unknown variant `narrator`",
     );
-    wrong(9, r#""duration":"#, r#""duration":-"#, "invalid value");
+    wrong(10, r#""duration":"#, r#""duration":-"#, "invalid value");
 }
 
 #[test]
@@ -933,14 +958,14 @@ fn a_fact_that_cannot_follow_those_before_it_is_named() {
     assert_wrong(with(&[moved(0, 0), moved(1, 0)]), 6, follow);
     assert_wrong(with(&[moved(0, 0), moved(0, 0)]), 6, follow);
     assert_wrong(with(&[moved(0, 0), waited(1, 0), moved(2, 5)]), 7, follow);
-    let late = line(9).replace("155520000", "18446744073709551615");
-    let too_long = sample_with_line(9, &[line(9), &late]);
-    assert_wrong(too_long, 10, "cannot count so far");
+    let late = line(10).replace("155520000", "18446744073709551615");
+    let too_long = sample_with_line(10, &[line(10), &late]);
+    assert_wrong(too_long, 11, "cannot count so far");
 
     // Taken twice, not taken, and in no line of an entity.
     assert_wrong(sample_with_line(6, &[line(6); 2]), 7, "already carries");
-    assert_wrong(sample_with_line(8, &[line(8); 2]), 9, "does not carry");
-    assert_wrong(sample_changed(8, "item-1", "item-3"), 8, "does not carry");
+    assert_wrong(sample_with_line(9, &[line(9); 2]), 10, "does not carry");
+    assert_wrong(sample_changed(9, "item-1", "item-3"), 9, "does not carry");
     assert_wrong(
         sample_changed(6, "item-1", "item-3"),
         6,
@@ -952,10 +977,12 @@ fn a_fact_that_cannot_follow_those_before_it_is_named() {
 #[test]
 fn a_state_that_the_facts_do_not_lead_to_does_not_load() {
     let untouched = sample_line(4).replace("item-2", "item-3");
+    let before_the_wait: String = (1..=9).map(|k| format!("{}\n", sample_line(k))).collect();
     for (save, what) in [
         (sample_changed(1, "155520000", "155520001"), "time"),
-        (sample_with_line(9, &[]), "time"),
-        (sample_changed(2, "[-", "[-1"), "place of the player"),
+        (before_the_wait, "time"),
+        (sample_with_line(11, &[]), "place of the player"),
+        (sample_changed(2, "[", "[1"), "place of the player"),
         (sample_changed(3, "[-", "[-1"), "items"),
         (sample_changed(3, r#"house-4","#, r#"house-5","#), "items"),
         (sample_with_line(4, &[sample_line(4), &untouched]), "items"),
@@ -972,12 +999,12 @@ fn a_save_that_is_too_long_or_too_deep_is_refused() {
     assert_eq!(error, Some(LoadError::TooLong));
 
     let padded = |length| {
-        let last = sample_line(9);
+        let last = sample_line(11);
         let line = format!("{last}{}", " ".repeat(length - last.len()));
-        sample_with_line(9, &[&line])
+        sample_with_line(11, &[&line])
     };
     loaded(padded(MOST_LINE).as_bytes());
-    assert_wrong(padded(MOST_LINE + 1), 9, "has more than 1048576 bytes");
+    assert_wrong(padded(MOST_LINE + 1), 11, "has more than 1048576 bytes");
 
     for (open, close) in [("[", "]"), (r#"{"a":"#, "}")] {
         let count = MOST_LINE / 8;
@@ -1067,9 +1094,10 @@ fn the_state_hash_covers_the_items() {
     let hash = |save: &str| loaded(save.as_bytes()).state_hash();
     let parent = |id: &str| format!(r#""parent":"{id}""#);
     let mut both = sample_session();
-    take(&mut both, &in_locker()[0]).unwrap();
+    fetch(&mut both, &in_locker()[0]);
+    go(&mut both, &elsewhere());
     let line = |k| sample_line(k).replacen("[-", "[-1", 1);
-    let farther = sample_with_line(3, &[&line(3)]).replace(sample_line(8), &line(8));
+    let farther = sample_with_line(3, &[&line(3)]).replace(sample_line(9), &line(9));
     let hashes = [
         hash(GOLDEN),
         // Another kind of item, in another building, somewhere else, and carried.
@@ -1230,8 +1258,13 @@ proptest! {
         }
     }
 
+    /// Alone, as a line, and as a line after a good header.
     #[test]
     fn bytes_that_are_no_save_are_an_error(bytes: Vec<u8>) {
         prop_assert!(load(&bytes).is_err());
+        let line = [&bytes[..], b"\n"].concat();
+        prop_assert!(load(&line).is_err());
+        let header = format!("{}\n", sample_line(1));
+        prop_assert!(load(&[header.as_bytes(), &line].concat()).is_err());
     }
 }
