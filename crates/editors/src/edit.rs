@@ -1,0 +1,213 @@
+//! Changes a field of a record in the text of a pack's file, and writes that file.
+
+use std::{
+    fs::{self, File},
+    io::{self, Write},
+    path::Path,
+};
+
+use palimpsest_core::record::RecordType;
+use toml_edit::{Document, DocumentMut, InlineTable, Item, Table, Value};
+
+use crate::http::Reason;
+
+/// The type and the ID of a record.
+pub type Key<'a> = (RecordType, &'a str);
+
+/// Which one of the records of its type it is in the file.
+fn find(file: &Table, (record_type, id): Key) -> Option<usize> {
+    let list = file.get(record_type.name())?;
+    let mut records = (0..).map_while(|k| list.get(k));
+    records.position(|record| record.get("id").and_then(Item::as_str) == Some(id))
+}
+
+/// The table that a field is in, if there is one, and the name of the field there.
+fn table<'a, 'b>(record: &'a Item, path: &'b str) -> (Option<&'a Item>, &'b str) {
+    match path.split_once('.') {
+        Some((table, name)) => (record.get(table), name),
+        None => (Some(record), path),
+    }
+}
+
+/// The value of each field as `text`, that of a record file, has it: with the author's own
+/// digits and comments. It is empty if the record does not have the field.
+pub fn values<'a>(text: &'a str, key: Key, paths: &[&str]) -> Option<Vec<&'a str>> {
+    let file = Document::parse(text).ok()?;
+    let record = &file[key.0.name()][find(&file, key)?];
+    let value = |path: &&str| {
+        let (table, name) = table(record, path);
+        let span = table?.get(name)?.span()?;
+        text.get(span)
+    };
+    Some(paths.iter().map(|p| value(p).unwrap_or("")).collect())
+}
+
+/// `text`, that of a record file, with this value for a field of a record, or without the
+/// field. `None` if more than that would change.
+pub fn with_field(text: &str, key: Key, path: &str, value: Option<Value>) -> Option<String> {
+    let parsed = Document::parse(text).ok()?;
+    let (list, number) = (key.0.name(), find(&parsed, key)?);
+    let record = &parsed[list][number];
+    let (found, name) = table(record, path);
+    let old = found.and_then(|t| t.as_table_like()?.get_key_value(name));
+    if value.is_none() {
+        let Some((name, old)) = old else {
+            return Some(text.to_owned());
+        };
+        if !record.is_inline_table() && !found?.is_inline_table() {
+            // For `toml_edit` the comments above a field are a part of it. Only the lines
+            // of the field go.
+            let (start, end) = (name.span()?.start, old.span()?.end);
+            let start = text[..start].rfind('\n').map_or(0, |n| n + 1);
+            let end = text[end..].find('\n').map_or(text.len(), |n| end + n + 1);
+            return Some([&text[..start], &text[end..]].concat());
+        }
+    }
+
+    let mut file = parsed.clone().into_mut();
+    if written(&file, text) != text {
+        return None;
+    }
+    let mut table = file[list][number].as_table_like_mut()?;
+    if let Some((outer, _)) = path.split_once('.') {
+        if !table.contains_key(outer) {
+            let mut dotted = InlineTable::new();
+            dotted.set_dotted(true);
+            table.insert(outer, Item::Value(dotted.into()));
+        }
+        table = table.get_mut(outer)?.as_table_like_mut()?;
+    }
+    match (value, table.get_mut(name)) {
+        (Some(mut new), Some(old)) => {
+            *new.decor_mut() = old.as_value()?.decor().clone();
+            *old = new.into();
+        }
+        (Some(new), None) => _ = table.insert(name, new.into()),
+        (None, _) => _ = table.remove(name),
+    }
+    Some(written(&file, text))
+}
+
+/// The text of `file` in the form of `old`: `toml_edit` writes no byte order mark, ends
+/// every line with a bare LF, and the last one too.
+fn written(file: &DocumentMut, old: &str) -> String {
+    let mut text = file.to_string();
+    if old.contains("\r\n") {
+        // Strings of several lines keep theirs.
+        text = text.replace("\r\n", "\n").replace('\n', "\r\n");
+    }
+    if !old.ends_with('\n') && text.ends_with('\n') {
+        text.pop();
+        text.truncate(text.trim_end_matches('\r').len());
+    }
+    if old.starts_with('\u{feff}') {
+        text.insert(0, '\u{feff}');
+    }
+    text
+}
+
+/// Writes `new` in place of `old`, the text that `file` in the directory of a pack had when
+/// it was read. The reasons are in `docs/adr/0014-editors-front-end-and-browser-test.md`,
+/// "Changing a field".
+pub fn write(directory: &Path, file: &str, old: &str, new: &str) -> Result<(), Reason> {
+    let failed = |error: io::Error| (500, format!("cannot write `{file}`: {error}"));
+    let path = directory.join(file);
+    let parent = path.parent().unwrap_or(directory);
+    let parent = parent.canonicalize().map_err(failed)?;
+    if !parent.starts_with(directory.canonicalize().map_err(failed)?) {
+        return Err(failed(io::Error::other("it is not in the pack")));
+    }
+    let path = parent.join(path.file_name().unwrap_or_default());
+    let mut temporary = path.clone().into_os_string();
+    temporary.push(".tmp");
+
+    // Never one that is there: it can be a link that leads out of the pack.
+    let mut made = File::create_new(&temporary).map_err(|error| match error.kind() {
+        io::ErrorKind::AlreadyExists => {
+            let why = format!(
+                "`{file}.tmp` is in the way: a save makes a file with this name first. Another \
+                 save is at work, or something left it there. Take it away if nothing needs it."
+            );
+            (409, why)
+        }
+        _ => failed(error),
+    })?;
+    let mut replace = || {
+        // Read again now, because no other save can be at work.
+        if fs::read(&path).map_err(failed)? != old.as_bytes() {
+            let why = format!("`{file}` has changed since it was read. Open the form again.");
+            return Err((409, why));
+        }
+        let permissions = fs::metadata(&path).map_err(failed)?.permissions();
+        made.set_permissions(permissions).map_err(failed)?;
+        made.write_all(new.as_bytes()).map_err(failed)?;
+        made.sync_all().map_err(failed)?;
+        fs::rename(&temporary, &path).map_err(failed)
+    };
+    let replaced = replace();
+    if replaced.is_err() {
+        _ = fs::remove_file(&temporary);
+    }
+    replaced
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{env, os::unix::fs::symlink, process};
+
+    use super::*;
+
+    /// A pack with one record file, in a directory of this run's own.
+    fn with_pack(test: &str, work: impl FnOnce(&Path)) {
+        let name = format!("palimpsest-editors-{test}-{}", process::id());
+        let directory = env::temp_dir().join(name);
+        _ = fs::remove_dir_all(&directory);
+        fs::create_dir_all(directory.join("pack/records")).unwrap();
+        fs::write(directory.join("pack/records/world.toml"), "old").unwrap();
+        work(&directory);
+        fs::remove_dir_all(&directory).unwrap();
+    }
+
+    fn entries(directory: &Path) -> Vec<String> {
+        let entries = fs::read_dir(directory).unwrap();
+        let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+        names.collect()
+    }
+
+    /// Two saves at the same time: the second one would undo the first.
+    #[test]
+    fn a_file_that_has_changed_since_it_was_read_is_not_written() {
+        with_pack("changed-file", |directory| {
+            let pack = directory.join("pack");
+            let file = "records/world.toml";
+            let (status, why) = write(&pack, file, "older", "new").unwrap_err();
+            assert_eq!(status, 409);
+            assert!(why.contains("`records/world.toml`"), "{why}");
+            assert_eq!(fs::read_to_string(pack.join(file)).unwrap(), "old");
+            // The file that it made first is gone.
+            assert_eq!(entries(&pack.join("records")), ["world.toml"]);
+            write(&pack, file, "old", "new").unwrap();
+            assert_eq!(fs::read_to_string(pack.join(file)).unwrap(), "new");
+        });
+    }
+
+    /// The loader takes no such pack, so no request comes this far.
+    #[test]
+    fn a_link_that_leads_out_of_the_pack_is_not_followed() {
+        with_pack("link-out", |directory| {
+            let pack = directory.join("linked");
+            fs::create_dir(&pack).unwrap();
+            symlink("../pack/records", pack.join("records")).unwrap();
+            let refused = write(&pack, "records/world.toml", "old", "new");
+            assert_eq!(refused.unwrap_err().0, 500);
+            let there = directory.join("pack/records");
+            assert_eq!(fs::read_to_string(there.join("world.toml")).unwrap(), "old");
+            assert_eq!(entries(&there), ["world.toml"]);
+            // The pack itself can be a link.
+            symlink("pack", directory.join("link")).unwrap();
+            let file = "records/world.toml";
+            write(&directory.join("link"), file, "old", "new").unwrap();
+            assert_eq!(fs::read_to_string(there.join("world.toml")).unwrap(), "new");
+        });
+    }
+}

@@ -97,8 +97,19 @@ impl Browser {
 
     /// Clicks the link with this text.
     pub fn click_link(&self, text: &str) {
-        let link = self.find(&format!("//a[normalize-space()='{text}']"));
-        self.post(&format!("/element/{link}/click"), json!({}));
+        self.click(&format!("//a[normalize-space()='{text}']"));
+    }
+
+    pub fn click(&self, xpath: &str) {
+        let element = self.find(xpath);
+        self.post(&format!("/element/{element}/click"), json!({}));
+    }
+
+    /// Types this text into the field at `xpath`, in place of what is there.
+    pub fn fill(&self, xpath: &str, text: &str) {
+        let field = self.find(xpath);
+        self.post(&format!("/element/{field}/clear"), json!({}));
+        self.post(&format!("/element/{field}/value"), json!({ "text": text }));
     }
 
     /// Waits until the element at `xpath` has exactly this text.
