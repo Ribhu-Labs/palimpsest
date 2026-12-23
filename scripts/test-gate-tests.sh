@@ -88,9 +88,9 @@ expect() {
     fi
 }
 
-# <text> <case>: the gate run of the last `expect` printed the text.
+# <text> <case>: the gate run of the last `expect` printed the text, as a whole line.
 says() {
-    if grep -qF -- "$1" <<<"$out"; then
+    if grep -qxF -- "$1" <<<"$out"; then
         echo "ok: $2"
     else
         echo "FAIL: $2 (the gate did not print: $1)" >&2
@@ -147,8 +147,9 @@ expect "pass pass pass FAIL FAIL FAIL pass" "crates with no test but a unit test
 setup "$passing"
 echo 'fn main() { println!("cargo::rustc-env=CLIPPY_ARGS="); }' > "$editors/build.rs"
 expect "pass FAIL pass pass pass pass pass" "tests that pass, with clippy's arguments replaced by a build script"
-says "it can take clippy's lint flags away or hide code from clippy (ADR 0002, D13)" "the message for a build script says why and where to read"
-says "crates/editors/build.rs" "the message for a build script names its file"
+says "gate: no crate of the workspace may have a build script: it can take clippy's lint flags away or hide code from clippy (ADR 0002, D13). cargo lists:" "the message for a build script says why and where to read"
+# cargo prints the path with no symlink in it.
+says "$(realpath "$editors/build.rs")" "the message for a build script names its file"
 
 # TOML reads this key as `build`.
 setup "$passing"
