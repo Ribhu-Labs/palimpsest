@@ -28,8 +28,11 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | region | A part of a body's surface. |
 | region grid | How many regions a body has along each side of each of its six faces. |
 | site | A place within a region: a settlement, ruin, cave or wild area. |
-| frame | A coordinate space (system, body or surface) with 64-bit coordinates, nested in its parent. |
+| frame | A coordinate space (system, body or surface) with 64-bit coordinates, nested in its parent. The frame of a system holds that of every body in it, also of a moon, and the frame of a body holds the surface frames of its regions. |
 | on rails | Moving by a formula of game time (orbits, rotation), never by stepping a simulation. |
+| epoch | Game time 0, the start of the game. Where a body is then is part of its orbit. |
+| axial tilt | The angle between the north pole of a body and the third axis of the frame of its system. Not the angle to the plane of its orbit ([ADR 0007](docs/adr/0007-frames-and-celestial-motion.md), D1). |
+| sky | What a place of the player has around it at a game time: each other body of the system, with its direction along east, north and up of the player's region, and its angular radius. Bodies below the horizon are in it. |
 | floating origin | The client's practice of rendering around the player, moving the world instead of the camera far from zero. |
 
 ## State
