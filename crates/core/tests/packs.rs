@@ -1090,6 +1090,43 @@ fn a_cycle_of_parents_is_reported_once_with_its_bodies() {
     assert_parent_refused(loaded, "lode/b", message);
 }
 
+/// The walk along the parents ends after eight steps. By then it has met every body of a cycle of
+/// nine, and not of a longer one.
+#[test]
+fn a_cycle_of_more_than_nine_bodies_is_reported_by_the_limit_on_steps() {
+    let dir = scratch("parent-long-cycle");
+    let cycle = |length: usize| {
+        let name = |k: usize| format!("lode/b{}", k % length);
+        let parents: Vec<_> = (0..length).map(|k| name(k + 1)).collect();
+        let bodies = (0..length).map(|k| (name(k), Some(parents[k].as_str())));
+        load_records(&dir, &with_parents(bodies))
+    };
+    let ids: Vec<_> = (0..10)
+        .map(|k| format!("auth:/rim/lode/b{}", k % 9))
+        .collect();
+    let message = format!("a cycle of parents: {}", ids.join(", "));
+    assert_parent_refused(cycle(9), "lode/b0", &message);
+
+    let Err(Problems(problems)) = cycle(10) else {
+        panic!("it loads");
+    };
+    let found: Vec<_> = problems
+        .iter()
+        .map(|p| (p.record.clone().unwrap(), p.field.as_deref(), &*p.message))
+        .collect();
+    let message = "is more than 8 steps of `parent` from a body without one";
+    let expected: Vec<_> = (0..10)
+        .map(|k| {
+            (
+                format!("body \"auth:/rim/lode/b{k}\""),
+                Some("parent"),
+                message,
+            )
+        })
+        .collect();
+    assert_eq!(found, expected);
+}
+
 #[test]
 fn a_parent_is_in_the_same_system() {
     let dir = scratch("parent-outside");
