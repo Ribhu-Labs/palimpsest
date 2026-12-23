@@ -144,8 +144,8 @@ so is that `parent` and an item's `kind` name a record.
 - **A `serde` struct for each record type (rejected by the implementer).** Every field
   would be optional, because a pack sets only some, and the merge works on paths
   anyway. An error of `toml` has the field only in its text. A table of fields
-  gives each wrong field its own problem. The manifest and the setting's file, which do
-  not merge, are structs.
+  gives each wrong field its own problem, up to the limit of a report. The manifest and
+  the setting's file, which do not merge, are structs.
 
 ## Consequences
 
