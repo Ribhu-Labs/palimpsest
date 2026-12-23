@@ -23,9 +23,6 @@ const MOST_SKIPPED: u64 = 64 << 20;
 /// A status, and for a person why it is not 200.
 pub type Refusal = (u16, &'static str);
 
-/// A status, and what a save was refused for.
-pub type Reason = (u16, String);
-
 const MALFORMED: Refusal = (400, "This is not a request that the editors can read.");
 
 /// What the server sends.

@@ -9,8 +9,6 @@ use std::{
 use palimpsest_core::record::RecordType;
 use toml_edit::{Document, DocumentMut, InlineTable, Item, Table, Value};
 
-use crate::http::Reason;
-
 /// The type and the ID of a record.
 pub type Key<'a> = (RecordType, &'a str);
 
@@ -108,8 +106,8 @@ fn written(file: &DocumentMut, old: &str) -> String {
 
 /// Writes `new` in place of `old`, the text that `file` in the directory of a pack had when
 /// it was read. The reasons are in `docs/adr/0014-editors-front-end-and-browser-test.md`,
-/// "Changing a field".
-pub fn write(directory: &Path, file: &str, old: &str, new: &str) -> Result<(), Reason> {
+/// "Changing a field". An error has the status of the answer, and why.
+pub fn write(directory: &Path, file: &str, old: &str, new: &str) -> Result<(), (u16, String)> {
     let failed = |error: io::Error| (500, format!("cannot write `{file}`: {error}"));
     let path = directory.join(file);
     let parent = path.parent().unwrap_or(directory);

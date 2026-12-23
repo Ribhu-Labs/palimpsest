@@ -7,7 +7,7 @@ use palimpsest_core::{
     record::RecordType,
     setting::Setting,
 };
-use toml_edit::{TomlError, Value};
+use toml_edit::Value;
 
 use crate::{
     edit::{self, Key},
@@ -204,27 +204,28 @@ impl<'a> Source<'a> {
         Some(page_with(&title, &merged, &body))
     }
 
-    /// Writes the fields that `typed` changes, if the setting at `path` loads with them.
+    /// Writes the fields that `typed` has, if the setting at `path` loads with them.
     fn save(&self, path: &Path, typed: &Query) -> Result<(), (u16, Vec<String>)> {
-        // A browser sends every line end as CR LF.
-        let plain = |value: &str| value.replace("\r\n", "\n").trim().to_owned();
         let mut problems = Vec::new();
         let mut text = Some(self.text.clone());
-        let values = edit::values(&self.text, self.key, &self.fields).unwrap_or_default();
-        for (field, old) in self.fields.iter().zip(values) {
-            let Some(new) = typed.get(*field).map(|new| plain(new)) else {
+        for field in &self.fields {
+            let Some(value) = typed.get(*field) else {
                 continue;
             };
-            if new == plain(old) {
-                continue;
-            }
-            let value = (!new.is_empty()).then(|| new.parse::<Value>()).transpose();
-            match value {
-                Ok(value) => {
-                    text = text.and_then(|text| edit::with_field(&text, self.key, field, value));
-                }
-                Err(error) => problems.push(syntax(field, &error)),
-            }
+            // A browser sends every line end as CR LF.
+            let value = value.replace("\r\n", "\n");
+            let value = match value.trim() {
+                "" => None,
+                value => match value.parse::<Value>() {
+                    Ok(value) => Some(value),
+                    Err(error) => {
+                        let why = error.to_string();
+                        problems.push(format!("field `{field}`: {}", why.trim_end()));
+                        continue;
+                    }
+                },
+            };
+            text = text.and_then(|text| edit::with_field(&text, self.key, field, value));
         }
         if !problems.is_empty() {
             return Err((422, problems));
@@ -243,10 +244,6 @@ impl<'a> Source<'a> {
         edit::write(self.directory, self.file, &self.text, &text)
             .map_err(|(status, why)| (status, vec![why]))
     }
-}
-
-fn syntax(field: &str, error: &TomlError) -> String {
-    format!("field `{field}`: {}", error.to_string().trim_end())
 }
 
 /// The form for a record in one pack.
