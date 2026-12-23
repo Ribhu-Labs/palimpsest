@@ -996,8 +996,7 @@ fn a_part_of_an_orbit_or_of_a_rotation_is_not_enough() {
 #[test]
 fn an_axis_that_divided_by_the_gm_is_no_number_is_reported() {
     let dir = scratch("no-period");
-    let gm = "1e-291";
-    let text = ORBIT.replace("4.0e13", gm);
+    let text = ORBIT.replace("4.0e13", "1e-291");
     load_records(&dir, &text).unwrap_or_else(|e| panic!("{e}"));
     let text = text.replace(
         "orbit.semi_major_axis = 3.0e8",
@@ -1007,7 +1006,8 @@ fn an_axis_that_divided_by_the_gm_is_no_number_is_reported() {
     let record = r#"body "auth:/rim/lode/orbiting""#;
     let field = "orbit.semi_major_axis";
     assert_eq!(place, ["pack", "records/a.toml", record, field]);
-    assert!(message.contains(gm), "{message}");
+    let expected = "divided by the `gm` of its parent, 1e-291, is too large for a number";
+    assert_eq!(message, expected);
 }
 
 #[test]

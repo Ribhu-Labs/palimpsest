@@ -512,9 +512,9 @@ impl Setting {
     }
 
     /// Complete records that cannot be used: a parent that a body cannot have, an axis of an
-    /// orbit that is too large for the `gm` it goes with, a site or the start of the player outside every region, and
-    /// parameters that a standard generator refuses. The generators know their own limits, and
-    /// so does the motion, so this runs each of them once.
+    /// orbit that is too large for the `gm` it goes with, a site or the start of the player
+    /// outside every region, and parameters that a standard generator refuses. The generators
+    /// know their own limits, and so does the motion, so this runs each of them once.
     fn unusable(&self) -> Problems {
         let mut problems = Problems::default();
         for (id, body) in self.records(RecordType::Body) {
@@ -529,7 +529,8 @@ impl Setting {
             if let Some((orbit, gm)) = self.orbit(body)
                 && orbit.position(gm, GameTime(0)).is_none()
             {
-                let message = format!("gives no period around a parent with a gm of {gm:?}");
+                let message =
+                    format!("divided by the `gm` of its parent, {gm:?}, is too large for a number");
                 add("orbit.semi_major_axis", message);
             }
             if let Some(rotation) = self.rotation(body)
