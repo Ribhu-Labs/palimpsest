@@ -71,7 +71,12 @@ Pick the hardest test to fool that fits.
    | Invariants | stock never goes negative; a trade conserves money; untouched entities stay out of the save (A3) |
 
    The gate runs them with a fixed seed and case count, so a red reproduces.
-   Commit `proptest-regressions/`: each counterexample found stays a test.
+   Commit the file that proptest saves a counterexample in, so that each one
+   found stays a test. The failing run prints its path. In the crate's directory
+   it is `proptest-regressions/<module>.txt` for a module in `src/`,
+   `tests/<name>.proptest-regressions` for the integration test
+   `tests/<name>.rs`, and `tests/proptest-regressions/<module>.txt` for a module
+   in `tests/acceptance/`.
 3. **Golden and differential tests** compare with data recorded earlier, or
    on another architecture. The base gate fails a PR that removes or changes a
    line of a golden file. It lets a PR add lines anywhere, and an added line
