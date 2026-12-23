@@ -452,7 +452,8 @@ const SITE: &str = "site";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct SiteParams {
-    /// What an item can be. With none, there are no items.
+    /// What an item can be. With none, there are no items. A kind with a NUL is
+    /// refused.
     pub item_kinds: Vec<String>,
     /// How likely it is that a building slot, a container slot and an item slot is
     /// filled. A site's first building of each kind always stands.
@@ -593,6 +594,9 @@ impl Generator for SiteGenerator {
             params.container_chance,
             params.item_chance,
         ])?;
+        if let Some(kind) = params.item_kinds.iter().find(|kind| kind.contains('\0')) {
+            return Err(GenerateError(format!("an item kind holds a NUL: {kind:?}")));
+        }
         let slots = building_slots(*kind);
         // The lots lie in rows of four, around the site's centre.
         let lots: u32 = slots.iter().map(|(_, count)| count).sum();
@@ -965,6 +969,25 @@ mod tests {
                     params,
                 },
             );
+        }
+    }
+
+    #[test]
+    fn an_item_kind_with_a_nul_is_refused() {
+        for kind in [
+            SiteKind::Settlement,
+            SiteKind::Ruin,
+            SiteKind::Cave,
+            SiteKind::Wild,
+        ] {
+            let params = SiteParams {
+                item_kinds: vec!["rope".into(), "la\0mp".into()],
+                ..SiteParams::default()
+            };
+            let params = Params::Site { kind, params };
+            let made = GeneratorSet::standard().generate(7, &id("gen:/prime/site-0"), &params);
+            let error = made.unwrap_err().to_string();
+            assert!(error.contains(r#""la\0mp""#), "{kind:?}: {error}");
         }
     }
 
