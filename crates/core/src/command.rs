@@ -147,9 +147,11 @@ impl Core {
         for (seq, fact) in (0..).zip(facts) {
             match fact.kind() {
                 FactKind::Player(kind) => {
-                    // The same place in the log, and the same time.
+                    // The same place in the log, and the same time. Its number too: a fact
+                    // that takes the place of the one before it is the last one as well.
                     let done = core.act(kind.clone());
-                    if done.is_err() || core.facts().last() != Some(fact) {
+                    let made = core.facts().last();
+                    if done.is_err() || made != Some(fact) || fact.seq() != seq {
                         return Err(ReplayError::Fact { seq });
                     }
                 }
@@ -203,7 +205,8 @@ impl Core {
         self.state.player()
     }
 
-    /// The fact log, in order.
+    /// The fact log, in order. A command can change the moves and waits at its end: with
+    /// no other fact in between, they are at most a wait, a move and a wait.
     pub fn facts(&self) -> &[Fact] {
         self.state.facts()
     }

@@ -58,6 +58,12 @@ step "base gate self-test" scripts/test-base-gate.sh
 # docs/adr/0002-rust-workspace-determinism-and-ci-installs.md
 export PATH="$PATH:$HOME/.cargo/bin" CARGO_NET_OFFLINE=true RUSTUP_AUTO_INSTALL=0 PROPTEST_CASES=512 PROPTEST_RNG_SEED=20261222
 
+# A cargo config can take the lint flags away from clippy, and not only through an
+# [env] table: build.rustflags can too. The gate sets what it needs itself.
+no_cargo_dir() {
+    [ ! -e .cargo ] || { echo "gate: the repository may not have a .cargo directory: its cargo config can change what the checks below run" >&2; return 1; }
+}
+step "no .cargo directory" no_cargo_dir
 step "format" cargo fmt --all --check
 # Lint levels go after `--`, never in RUSTFLAGS: a set RUSTFLAGS replaces the
 # flags that the x86_64 step links with. manual_clamp asks for the `clamp` that
@@ -97,10 +103,10 @@ no_core_build_script() {
 step "no build script in the core (rule 4)" no_core_build_script
 step "core dependencies (A13, rules 3 and 4)" scripts/check-core-deps.sh
 
-# cargo passes a test binary that exits 0 and ran nothing, and a file such as
-# .cargo/config.toml can bring that about in many ways. So a test step passes only
-# if every test binary that cargo ran reported its result, and a test passed. A doc
-# test does not count: rustdoc calls it passed when its runner only exits 0.
+# cargo passes a test binary that exits 0 and ran nothing, and a cargo config can
+# bring that about in many ways. So a test step passes only if every test binary
+# that cargo ran reported its result, and a test passed. A doc test does not count:
+# rustdoc calls it passed when its runner only exits 0.
 cargo_tests() {
     cargo test --color never --locked "$@" 2>&1 | awk '
         { print }
@@ -113,9 +119,9 @@ cargo_tests() {
         }'
 }
 
-# The target and runner set here override .cargo/config.toml. The runner has to be
-# a program: `nice -n 0` runs the test binary unchanged. Its path is absolute,
-# because an [env] table in that file can change the PATH that cargo finds it by.
+# The target and runner set here override those of a cargo config. The runner has
+# to be a program: `nice -n 0` runs the test binary unchanged. Its path is absolute,
+# because an [env] table in a cargo config can change the PATH that cargo finds it by.
 native_tests() {
     CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER="/usr/bin/nice -n 0" \
         cargo_tests --target aarch64-unknown-linux-gnu "$@"
@@ -126,8 +132,8 @@ step "tests" native_tests --workspace -- --include-ignored
 step "acceptance tests of the core" native_tests -p palimpsest-core --test acceptance -- --include-ignored
 step "browser test of the editors" native_tests -p palimpsest-editors --test browser -- --include-ignored
 
-# The linker and runner are set here, not in .cargo/config.toml: the base gate
-# does not cover that file, and the environment overrides it.
+# The linker and runner are set here, because the repository may have no .cargo
+# directory.
 x86_64_tests() {
     local x86="$HOME/.cache/palimpsest/x86_64" lib
     lib="$x86/usr/x86_64-linux-gnu/lib"
