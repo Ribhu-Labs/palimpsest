@@ -14,8 +14,11 @@ settled while building it. "Run" and "read" mean what they mean in
 ## Decisions
 
 - **D1. TOML,** parsed with the `toml` crate. It has comments, a duplicate key is
-  an error, and `toml_edit` lets the editors change one field and leave the rest of
-  the file as it is, byte for byte (run).
+  an error, and `toml_edit` lets the editors change one field. By itself it leaves the
+  rest of some files as it is, byte for byte, but not of every file (run by the
+  implementer of #116). What it writes in another way, and what the editors do about
+  that, is in [ADR 0014](0014-editors-front-end-and-browser-test.md), Changing a field,
+  D1.
 - **D2. A pack is a directory:** the manifest `pack.toml`, and record files
   `records/*.toml`, read in the order of their names. The manifest has an `id`, a
   `version` (`major.minor.patch`) and `[[dependencies]]`, each with an `id` and the
