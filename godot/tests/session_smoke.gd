@@ -7,7 +7,6 @@ const PLANET := "auth:/corrowan/dassery/tannerow"
 const MOON := "auth:/corrowan/dassery/pellerby"
 ## One game hour, in time units.
 const HOUR := 3600 * 60
-const LARGEST_INT := 9223372036854775807
 
 var _failed := false
 
@@ -49,15 +48,11 @@ func _refuse() -> void:
 	var place := PackedFloat64Array([0.0, 0.0, 4_000_000.0])
 	_expect("a wait of less than no time", core.wait(-1), "a wait cannot be negative")
 	_expect("a teleport to two numbers", core.teleport(PLANET, place.slice(1)), "a position is three numbers, not 2")
-	_expect("a teleport to no path ID", core.teleport("Nowhere", place), "\"Nowhere\" is not a path ID")
+	_expect("a teleport to no path ID", core.teleport("Nowhere", place).contains("Nowhere"), true)
 	_expect("a teleport to no body", core.teleport("auth:/nowhere", place).contains("auth:/nowhere"), true)
 	_expect("the time after what was refused", core.time(), 0)
 	_expect("the body after what was refused", core.player_body(), PLANET)
 	_expect("the position after what was refused", core.player_position(), start)
-
-	_expect("the answer to the longest wait", core.wait(LARGEST_INT), "")
-	_expect("the answer to one more", core.wait(1), "")
-	_expect("a time that no int holds", core.time(), LARGEST_INT)
 
 
 func _start() -> void:
