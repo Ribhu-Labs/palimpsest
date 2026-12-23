@@ -229,14 +229,16 @@ pub struct Body {
 const TERRAIN: &str = "terrain";
 
 /// Noise in octaves. Each has half the height and half the wavelength of the one
-/// before.
+/// before. The generator refuses a value outside the range that its field names.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TerrainParams {
     /// The most that the first octave raises or lowers the ground. All octaves
-    /// together stay within about twice this.
+    /// together stay within about twice this. From 0 to the body's radius.
     pub amplitude: f64,
-    /// The size of the largest features.
+    /// The size of the largest features. Above 0, and the body's radius is at most
+    /// 2^20 times this.
     pub wavelength: f64,
+    /// How many octaves there are, from 0 to 32. With 0 the ground is flat.
     pub octaves: u32,
 }
 
