@@ -262,6 +262,9 @@ gate_env
 check "a variable of a .env does not reach cargo" absent PALIMPSEST_CANARY
 rm "$r/.env"
 
+gate_env PALIMPSEST_CANARY=x name=x names=x allowed=x left=x
+check "variables called like those of the helper do not stop the gate" absent PALIMPSEST_CANARY
+
 # What the loops leave. bash cannot hold a name with a dot, and hands it on.
 gate_env 'palimpsest.canary=x'
 check "a gate that cannot cut a name ends with 2 and runs no cargo" stopped
