@@ -151,6 +151,24 @@ x86_64_tests() {
 }
 step "determinism on x86_64" x86_64_tests --release -p palimpsest-core --test determinism -- --include-ignored
 
+# The client in a headless Godot. A session passes only if the runner exits with 0 and its
+# output has the line SESSION-OK once: a runner that ran nothing prints none.
+client_session() {
+    scripts/godot-session.sh "$1" 2>&1 | awk '{ print } $0 == "SESSION-OK" { ok++ } END { exit ok != 1 }'
+}
+client_sessions() {
+    local s n=0 rc=0
+    for s in godot/tests/session_*.gd; do
+        [ -f "$s" ] || continue
+        n=$((n + 1))
+        client_session "res://${s#godot/}" || { echo "gate: $s did not pass" >&2; rc=1; }
+    done
+    [ "$n" -gt 0 ] || { echo "gate: no godot/tests/session_*.gd, so no session ran" >&2; return 1; }
+    return "$rc"
+}
+step "client session runner self-test" scripts/test-godot-session.sh
+step "client sessions" client_sessions
+
 # -- summary: paste this table into the PR body / review ----------------------
 
 printf '\n\033[1m── gate summary ─────────────────────────────\033[0m\n\n'
