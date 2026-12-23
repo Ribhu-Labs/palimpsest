@@ -32,14 +32,30 @@ pub struct OnOrbit {
 
 impl Orbit {
     /// The time of one revolution in seconds, by Kepler's third law. `gm` is the
-    /// gravitational parameter of the parent, in m^3/s^2.
+    /// gravitational parameter of the parent, in m^3/s^2. `None` if the axis or `gm` is not
+    /// a finite number above 0, or if the period is too long or too short for one.
     pub fn period(&self, gm: f64) -> Option<f64> {
         // The cube of a large axis would be too large for a number.
-        Some(TAU * self.semi_major_axis * libm::sqrt(self.semi_major_axis / gm))
+        let period = TAU * self.semi_major_axis * libm::sqrt(self.semi_major_axis / gm);
+        // A wrong axis or `gm` gives 0, less, an infinity or NaN.
+        (f64::MIN_POSITIVE..f64::INFINITY)
+            .contains(&period)
+            .then_some(period)
     }
 
-    /// Where the body is at `time`. `gm` is that of the parent, as for the period.
+    /// Where the body is at `time`. `gm` is that of the parent, as for the period. `None` if
+    /// there is no period, if the eccentricity is not at least 0 and below 1, or if an angle
+    /// is not finite.
     pub fn position(&self, gm: f64, time: GameTime) -> Option<OnOrbit> {
+        let angles = [
+            self.inclination,
+            self.ascending_node,
+            self.argument_of_periapsis,
+            self.mean_anomaly_at_epoch,
+        ];
+        if !(0.0..1.0).contains(&self.eccentricity) || !angles.iter().all(|x| x.is_finite()) {
+            return None;
+        }
         let turned = turns(time, self.period(gm)?);
         let mean = libm::fmod(
             libm::fmod(self.mean_anomaly_at_epoch, TAU) + TAU * turned,
@@ -260,6 +276,107 @@ mod tests {
             assert_eq!(at(time).iterations, first.iterations);
         }
         assert_eq!(at(0), first);
+    }
+
+    const NOT_FINITE: [f64; 3] = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY];
+
+    #[test]
+    fn an_axis_or_a_gm_that_gives_no_period_has_none() {
+        let [nan, inf, less] = NOT_FINITE;
+        for (axis, gm) in [
+            (0.0, 1.0),
+            (-1.0, 1.0),
+            (-1.0, -1.0),
+            (nan, 1.0),
+            (inf, 1.0),
+            (less, 1.0),
+            (1.0, 0.0),
+            (1.0, -0.0),
+            (1.0, -1.0),
+            (1.0, nan),
+            (1.0, inf),
+            (1.0, less),
+            (0.0, 0.0),
+            (inf, inf),
+            // Too long and too short for a number.
+            (1e300, 1.0),
+            (1e-200, 1e200),
+        ] {
+            assert_eq!(circle(axis).period(gm), None, "{axis} {gm}");
+            let found = circle(axis).position(gm, GameTime(60));
+            assert_eq!(found, None, "{axis} {gm}");
+        }
+    }
+
+    #[test]
+    fn an_eccentricity_outside_its_range_has_no_position() {
+        for eccentricity in [-0.1, 1.0, 1.5, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            let orbit = Orbit {
+                eccentricity,
+                ..circle(1e9)
+            };
+            let found = orbit.position(1e15, GameTime(60));
+            assert_eq!(found, None, "{eccentricity}");
+        }
+    }
+
+    #[test]
+    fn an_angle_that_is_not_finite_has_no_position() {
+        for angle in NOT_FINITE {
+            for orbit in [
+                Orbit {
+                    inclination: angle,
+                    ..circle(1e9)
+                },
+                Orbit {
+                    ascending_node: angle,
+                    ..circle(1e9)
+                },
+                Orbit {
+                    argument_of_periapsis: angle,
+                    ..circle(1e9)
+                },
+                Orbit {
+                    mean_anomaly_at_epoch: angle,
+                    ..circle(1e9)
+                },
+            ] {
+                let found = orbit.position(1e15, GameTime(60));
+                assert_eq!(found, None, "{orbit:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_farthest_values_that_an_orbit_takes_give_a_place_on_it() {
+        for (axis, gm) in [
+            (1e-90, 1e-60),
+            (1.0, 1e-300),
+            (1e200, 1.0),
+            (5e307, 1.7e308),
+        ] {
+            for eccentricity in [-0.0, 0.5, 1.0f64.next_down()] {
+                for angle in [0.0, -1e300, f64::MAX] {
+                    let orbit = Orbit {
+                        semi_major_axis: axis,
+                        eccentricity,
+                        inclination: angle,
+                        ascending_node: angle,
+                        argument_of_periapsis: angle,
+                        mean_anomaly_at_epoch: angle,
+                    };
+                    for time in [0, 1, u64::MAX] {
+                        let found = orbit.position(gm, GameTime(time)).unwrap();
+                        // Divided first: the square of the axis can be too large.
+                        let [x, y, z] = found.position.map(|x| x / axis);
+                        let from_parent = (x * x + y * y + z * z).sqrt();
+                        let (near, far) = (1.0 - eccentricity, 1.0 + eccentricity);
+                        let within = near - 1e-9..=far + 1e-9;
+                        assert!(within.contains(&from_parent), "{orbit:?} {time}: {found:?}");
+                    }
+                }
+            }
+        }
     }
 
     /// `vector` turned by `angle` about an axis, the way that the next axis turns to the one
