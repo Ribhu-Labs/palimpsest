@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Self-test for four parts of scripts/gate.sh, run by the gate: no test step may
 # pass when the tests did not run, a .cargo directory fails the gate, and so does a
-# build script of a workspace crate, or a cargo that fails when asked for one. The
-# step of the client sessions may not pass when a session did not say that it passed,
-# or when there is none. Runs the real gate on two scratch crates, with the other
-# scripts replaced by empty ones, but for the session runner, which has a stand-in, and
-# reads the results of those seven steps from the summary. The tests still run when the
-# .cargo step or the build script step fails, so each step is judged on its own.
+# build script of a workspace crate, with a message that says why, or a cargo that
+# fails when asked for one. The step of the client sessions may not pass when a session
+# did not say that it passed, or when there is none. Runs the real gate on two scratch
+# crates, with the other scripts replaced by empty ones, but for the session runner,
+# which has a stand-in, and reads the results of those seven steps from the summary. The
+# tests still run when the .cargo step or the build script step fails, so each step is
+# judged on its own.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -25,15 +26,6 @@ done
 cp scripts/gate.sh "$r/scripts/gate.sh"
 cp rust-toolchain.toml "$r/"
 printf '[workspace]\nresolver = "3"\nmembers = ["crates/*"]\n' > "$r/Cargo.toml"
-# rustdoc calls a doc test passed when its runner only exits 0, so the crate has
-# one: it must not count as a test that ran.
-cat > "$core/src/lib.rs" <<'RS'
-//! ```
-//! assert_eq!(1 + 1, 2);
-//! ```
-#[test]
-fn unit() {}
-RS
 : > "$editors/src/lib.rs"
 
 # A runner that claims a result, so only its path can keep it out of the gate.
@@ -52,12 +44,21 @@ runner() {
 }
 
 # <body of all integration tests>: resets the crates, the session and its runner, and
-# removes .cargo and what the cases with a build script add.
+# removes .cargo and what the cases for the build script step add. rustdoc calls a doc
+# test passed when its runner only exits 0, so the core has one: it must not count as a
+# test that ran.
 setup() {
+    cat > "$core/src/lib.rs" <<'RS'
+//! ```
+//! assert_eq!(1 + 1, 2);
+//! ```
+#[test]
+fn unit() {}
+RS
     printf '[package]\nname = "palimpsest-core"\nversion = "0.0.0"\nedition = "2024"\n' > "$core/Cargo.toml"
     printf '[package]\nname = "palimpsest-editors"\nversion = "0.0.0"\nedition = "2024"\n' > "$editors/Cargo.toml"
     echo "$1" | tee "$core/tests/determinism.rs" "$editors/tests/browser.rs" > "$core/tests/acceptance/main.rs"
-    rm -rf "$r/.cargo" "$r/helper" "$editors/build.rs" "$core/script.rs" "$r/godot"
+    rm -rf "$r/.cargo" "$r/helper" "$editors/build.rs" "$editors/tests/custom-build.rs" "$core/script.rs" "$r/godot"
     mkdir -p "$r/godot/tests"
     : > "$r/godot/tests/session_a.gd"
     runner <<< 'echo SESSION-OK'
@@ -75,7 +76,7 @@ config() {
 # <results of the steps .cargo, build script, tests, acceptance, browser,
 # determinism and client sessions> <case>
 expect() {
-    local out got
+    local got
     out="$("$r/scripts/gate.sh" 2>&1)" || true
     got="$(awk -F ' *[|] *' '$2 ~ /^(no [.]cargo directory|no build script in the workspace [(]rules 4 and 11[)]|tests|acceptance tests of the core|browser test of the editors|determinism on x86_64|client sessions)$/ { printf "%s ", $3 }' <<<"$out")"
     if [ "$got" = "$1 " ]; then
@@ -83,6 +84,16 @@ expect() {
     else
         echo "$out" >&2
         echo "FAIL: $2 (got $got, expected $1)" >&2
+        failed=1
+    fi
+}
+
+# <text> <case>: the gate run of the last `expect` printed the text, as a whole line.
+says() {
+    if grep -qxF -- "$1" <<<"$out"; then
+        echo "ok: $2"
+    else
+        echo "FAIL: $2 (the gate did not print: $1)" >&2
         failed=1
     fi
 }
@@ -128,10 +139,17 @@ setup ''
 sed -i '/^#\[test\]/,$d' "$core/src/lib.rs"
 expect "pass pass FAIL FAIL FAIL FAIL pass" "crates with no test but a doc test"
 
+# The case above deletes this unit test, so `setup` has to bring it back.
+setup ''
+expect "pass pass pass FAIL FAIL FAIL pass" "crates with no test but a unit test of the core"
+
 # cargo finds a build.rs that no key names.
 setup "$passing"
 echo 'fn main() { println!("cargo::rustc-env=CLIPPY_ARGS="); }' > "$editors/build.rs"
 expect "pass FAIL pass pass pass pass pass" "tests that pass, with clippy's arguments replaced by a build script"
+says "gate: no crate of the workspace may have a build script: it can take clippy's lint flags away or hide code from clippy (ADR 0002, D13). cargo lists:" "the message for a build script says why and where to read"
+# cargo prints the path with no symlink in it.
+says "$(realpath "$editors/build.rs")" "the message for a build script names its file"
 
 # TOML reads this key as `build`.
 setup "$passing"
@@ -156,6 +174,18 @@ mkdir "$tmp/no-metadata"
 printf '#!/bin/sh\n[ "$1" = metadata ] || exec "%s" "$@"\nexit 101\n' "$(command -v cargo)" > "$tmp/no-metadata/cargo"
 chmod +x "$tmp/no-metadata/cargo"
 PATH="$tmp/no-metadata:$PATH" expect "pass FAIL pass pass pass pass pass" "tests that pass, with a cargo that fails for metadata"
+
+# cargo's output holds the absolute path of the repository.
+setup "$passing"
+mv "$r" "$tmp/fix-custom-build"
+r="$tmp/fix-custom-build" expect "pass pass pass pass pass pass pass" "tests that pass, in a directory with custom-build in its name"
+mv "$tmp/fix-custom-build" "$r"
+
+# A false red that ADR 0002, D13, accepts: cargo names a test target after its file.
+setup "$passing"
+echo "$passing" > "$editors/tests/custom-build.rs"
+expect "pass FAIL pass pass pass pass pass" "tests that pass, with a test target named custom-build and no build script"
+says 'no build script target, but its output holds "custom-build" in another string' "the message says so when cargo lists no build script"
 
 # From here on only the client sessions can fail.
 setup "$passing"

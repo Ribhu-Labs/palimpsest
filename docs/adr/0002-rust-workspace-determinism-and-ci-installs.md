@@ -12,7 +12,8 @@ The research team decided this on 2026-12-22 under AGENTS.md rule 12 (#23).
 run. #50 tightened the rule 4 check the same day: it changed D6, D7, D9 and the
 consequences about the bans. It also recorded here what #48 (D4) and #49 (D9)
 decided. #73 added D12 on 2026-12-23. #94 added D13 and changed D7 on
-2026-12-23.
+2026-12-23. #110 changed D9 and D13 the same day, and added the point on building
+the docs under "Considered options".
 
 ## Decisions
 
@@ -129,7 +130,9 @@ decided. #73 added D12 on 2026-12-23. #94 added D13 and changed D7 on
     take it.
   - The swap is two renames, so for an instant the path is missing, and a gate
     that reads it then goes red, never falsely green. We accept that until CI's
-    image has `mv --exchange` (coreutils 9.5).
+    image has `mv --exchange` (coreutils 9.5). We also accept that a run killed
+    between the two leaves the path missing until the script runs again, and that
+    run installs again from the network (#110; read, not run).
 - **D10. x86_64.** Target `x86_64-unknown-linux-gnu`, linked with the
   toolchain's `rust-lld` against glibc from pinned Debian packages, run under
   `qemu-x86_64-static`: no root, no apt, no cross gcc. `scripts/gate.sh` sets
@@ -151,7 +154,8 @@ decided. #73 added D12 on 2026-12-23. #94 added D13 and changed D7 on
   did not change the clippy step, because the gate runs cargo from the root (run). The step does not see a cargo config outside the
   repository, such as one in `$HOME/.cargo`.
 - **D13. No build script in the workspace.** The gate fails if any crate of the
-  workspace has one. "Run" below means run by the implementer of #94.
+  workspace has one. "Run" below means run by the implementer of #94, or of #110
+  where it says so.
   - *Why.* A build script that prints `cargo::rustc-env=CLIPPY_ARGS=` takes
     `-D warnings` from its own crate: with one in `crates/editors`, the whole gate
     was green on code that breaks a lint (run). It can also set a cfg that hides
@@ -160,13 +164,28 @@ decided. #73 added D12 on 2026-12-23. #94 added D13 and changed D7 on
     open Issue of milestone 1 needs one (read by the research team).
   - *How.* cargo says which crates have one. The step runs
     `cargo metadata --no-deps`, which lists the crates of the workspace and no
-    other, and fails if the output holds the text `custom-build`, the kind of a
-    build script's target, or if cargo fails. A crate that has the text only in
-    its description fails too: a false red, never a false green. `--locked` checks
-    nothing in this step, because with `--no-deps` cargo neither reads nor writes
-    `Cargo.lock` (run, cargo 1.100.1): it is there so that this step can never
-    write that file ahead of the steps that check it, and a lockfile that is out
-    of date fails the clippy step and the test steps (run).
+    other, and fails if the output holds the text `"custom-build"`, quotes
+    included, or if cargo fails. That is how cargo writes the kind of a build script's
+    target. `--locked` checks nothing in this step, because with `--no-deps` cargo
+    neither reads nor writes `Cargo.lock` (run, cargo 1.100.1): it is there so that
+    this step can never write that file ahead of the steps that check it, and a
+    lockfile that is out of date fails the clippy step and the test steps (run).
+  - *Why the quotes.* The output also holds absolute paths. A match on the bare text
+    failed a checkout in a directory with `custom-build` in its name, with no build
+    script (run, #110). JSON writes a quote inside a string as `\"`, so even a
+    directory named `"custom-build"`, quotes included, passed, and so did a
+    description that quotes the text (run, #110).
+  - *The false reds that are left.* A string of the output that is exactly
+    `custom-build` still fails the step with no build script: the name of a package,
+    a feature or a test target, or a whole description (run, #110). So does a longer
+    string that ends in a quote and the text, such as the path of a checkout in a
+    directory named `x"custom-build` (run, #110). The message then says that cargo
+    lists no build script target. With a real build script beside each of these, the
+    step still failed (run, #110). A match on `"kind":["custom-build"]` would end
+    these false reds, but a space in cargo's JSON would then let a build script
+    through (reasoned), so we rejected it for the verdict. The list of build scripts
+    in the message does use it, which is safe there: with the list taken out, the
+    step still failed for a build script (run, #110).
   - *What it does not see:* a package outside the workspace. Dependencies' build
     scripts still run: without `--no-deps`, cargo listed 15 on 2026-12-23 (run).
     A `path` dependency under `exclude` of `[workspace]`, or a `path` in
@@ -193,6 +212,17 @@ decided. #73 added D12 on 2026-12-23. #94 added D13 and changed D7 on
 - **`std`'s `DefaultHasher` (rejected).** Its algorithm is unspecified.
 - **Vendoring the crates (rejected).** `Cargo.lock` already holds a SHA-256 per
   crate, and `cargo fetch` is enough to run offline.
+- **A gate step that builds the docs (not in milestone 1, #110).** One dead link in
+  the built docs has reached main (#95), and `docs/verification.md` gives a class a
+  check when it misses twice. No document tells anyone to build the docs, the
+  crates are not published, and agents and reviewers read the source, where the
+  link reads the same (read). A step that is hard to fool is more than one line. An
+  `#![allow]` in the code turned off a rustdoc lint that the command line denied,
+  and a `[lints.rustdoc]` table did under `-D warnings`; `-F` on the lint stopped
+  both (run by the implementer of #110). The step would also need its own cases in
+  `scripts/test-gate-tests.sh`. The question is asked again when a second dead link
+  in the built docs reaches main, or when built docs are first shipped or
+  published.
 
 ## Consequences
 
