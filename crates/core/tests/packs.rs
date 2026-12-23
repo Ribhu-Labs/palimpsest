@@ -629,6 +629,30 @@ fn every_field_takes_its_values_and_refuses_others() {
                 position,
             ],
         ),
+        (
+            "player",
+            "auth:/a",
+            vec![
+                (
+                    "body",
+                    &["'auth:/a/b/c'"],
+                    &["'gen:/a/b/c'", "'a/b/c'", "1"],
+                    "must be a path ID in the auth layer",
+                ),
+                (
+                    "position",
+                    &["[0.0, 3.0e6, -1.0e300]"],
+                    &[
+                        "[0.0, 0.0]",
+                        "[0.0, 0.0, 0.0, 0.0]",
+                        "[1, 0.0, 0.0]",
+                        "[0.0, 0.0, nan]",
+                        "0.0",
+                    ],
+                    "must be three of these in brackets: a finite float, such as 1.0",
+                ),
+            ],
+        ),
         ("item_kind", "a", vec![NAME]),
         (
             "generator_params",
@@ -729,6 +753,10 @@ position = [0.0, 0.0] # required
 id = 'auth:/rim/lode/anvil/r0-0-0/camp/coil'
 kind = 'wire' # required
 position = [0.0, 0.0] # required
+[[player]]
+id = 'auth:/rim/player'
+body = 'auth:/rim/lode/anvil' # required
+position = [3_000_000.0, 0.0, 0.0] # required
 [[item_kind]]
 id = 'wire'
 name = 'Wire' # required
@@ -779,6 +807,74 @@ fn a_setting_needs_every_required_field_and_no_other() {
         let field = line.split(' ').next();
         assert_eq!(problems[0].field.as_deref(), field, "{line}");
         assert!(problems[0].message.starts_with("is missing"), "{line}");
+    }
+}
+
+#[test]
+fn a_player_that_cannot_start_is_reported() {
+    let dir = scratch("player");
+    let start = "body = 'auth:/rim/lode/anvil' # required\nposition = [3_000_000.0, 0.0, 0.0]";
+    let other = format!("[[player]]\nid = 'auth:/rim/again'\n{start}\n[[item_kind]]");
+    let system = "[[system]]\nid = 'auth:/rim/player'\nname = 'x'\n[[item_kind]]";
+    let (player, body) = ("auth:/rim/player", "auth:/rim/lode/anvil");
+    for (from, to, id, field, message) in [
+        (
+            "[[player]]\nid = 'auth:/rim/player'",
+            "[[player]]\nid = 'auth:/rim/lode/player'",
+            "auth:/rim/lode/player",
+            "id",
+            "must be directly under a realm that a pack has",
+        ),
+        (
+            "[[item_kind]]",
+            system,
+            player,
+            "id",
+            "a system has this ID",
+        ),
+        (
+            "[[item_kind]]",
+            &other,
+            player,
+            "id",
+            "a setting has one player, and auth:/rim/again is one too",
+        ),
+        (
+            start,
+            "body = 'auth:/rim/lode/gone'\nposition = [1.0, 0.0, 0.0]",
+            player,
+            "body",
+            "no body has the ID auth:/rim/lode/gone",
+        ),
+        (
+            "region_grid = 1000\n",
+            "",
+            player,
+            "body",
+            "must be a body with a region_grid, not auth:/rim/lode/anvil",
+        ),
+        (
+            start,
+            "body = 'auth:/rim/lode/anvil'\nposition = [0.0, -0.0, 0.0]",
+            player,
+            "position",
+            "must not be the centre of the body",
+        ),
+    ] {
+        assert_eq!(WHOLE.matches(from).count(), 1, "{from}");
+        // Without a grid the body has no sites either, and that is not the test here.
+        let whole = match from {
+            "region_grid = 1000\n" => {
+                WHOLE.replace(&format!("{body}/r0"), "auth:/rim/lode/pebble/r0")
+            }
+            _ => WHOLE.to_owned(),
+        };
+        fs::write(dir.join("pack/records/a.toml"), whole.replace(from, to)).unwrap();
+        let problems = problems_of(&dir);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        let place = [&problems[0].record, &problems[0].field].map(|part| part.as_deref());
+        assert_eq!(place, [Some(&*format!("player {id:?}")), Some(field)]);
+        assert_eq!(problems[0].message, message);
     }
 }
 
@@ -1307,6 +1403,7 @@ fn the_demo_setting_loads() {
     assert_eq!(count(RecordType::System), 1);
     assert_eq!(count(RecordType::Body), 3);
     assert_eq!(count(RecordType::Site), 1);
+    assert_eq!(count(RecordType::Player), 1);
     let body = setting.body("auth:/corrowan/dassery/tannerow");
     let expected = Body {
         radius: 3_900_000.0,

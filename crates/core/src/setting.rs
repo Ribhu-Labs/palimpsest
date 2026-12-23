@@ -74,6 +74,13 @@ impl Record {
         self.get(path)?.as_float()
     }
 
+    /// The value of a field that is a list of `N` floats.
+    pub(crate) fn floats<const N: usize>(&self, path: &str) -> Option<[f64; N]> {
+        let list = self.get(path)?.as_array()?;
+        let floats: Option<Vec<f64>> = list.iter().map(Value::as_float).collect();
+        floats?.try_into().ok()
+    }
+
     fn integer(&self, path: &str) -> Option<u32> {
         self.get(path)?.as_integer()?.try_into().ok()
     }
@@ -240,8 +247,7 @@ impl Setting {
         let grid = self.body(body)?.region_grid;
         let region = Region::from_slot(region, grid)?;
         let kind = record.get("kind")?.as_str()?;
-        let position = record.get("position")?;
-        let part = [position.get(0)?.as_float()?, position.get(1)?.as_float()?];
+        let part = record.floats("position")?;
         Some(Site {
             id: id.parse().ok()?,
             kind: SITE_KINDS.into_iter().find(|k| k.name() == kind)?,
@@ -273,6 +279,7 @@ impl Setting {
     /// What the merged records lack: a field, or another record that they name.
     fn incomplete(&self) -> Problems {
         let mut problems = Problems::default();
+        let first_player = self.records(RecordType::Player).next().map(|(id, _)| id);
         for (key, record) in &self.records {
             let (record_type, id) = (key.0, &key.1);
             let mut add = |field: &str, message: String| {
@@ -284,7 +291,7 @@ impl Setting {
                 }
             }
             let parents: &[_] = match record_type {
-                RecordType::System => &[RecordType::Realm],
+                RecordType::System | RecordType::Player => &[RecordType::Realm],
                 RecordType::Body => &[RecordType::System],
                 RecordType::Building => &[RecordType::Site],
                 RecordType::Item => &[RecordType::Site, RecordType::Building],
@@ -309,9 +316,19 @@ impl Setting {
             if record_type == RecordType::Item && self.record(RecordType::Building, id).is_some() {
                 add("id", "a building has this ID".to_owned());
             }
+            if record_type == RecordType::Player {
+                if self.record(RecordType::System, id).is_some() {
+                    add("id", "a system has this ID".to_owned());
+                }
+                if let Some(first) = first_player.filter(|first| first != id) {
+                    let message = format!("a setting has one player, and {first} is one too");
+                    add("id", message);
+                }
+            }
             let named = match record_type {
                 RecordType::Body => Some(("parent", RecordType::Body)),
                 RecordType::Item => Some(("kind", RecordType::ItemKind)),
+                RecordType::Player => Some(("body", RecordType::Body)),
                 _ => None,
             };
             if let Some((field, named)) = named
@@ -324,9 +341,9 @@ impl Setting {
         problems
     }
 
-    /// Complete records that cannot be used: a site outside every region, and
-    /// parameters that a standard generator refuses. The generators know their own
-    /// limits, so this runs each of them once.
+    /// Complete records that cannot be used: a site or the start of the player outside
+    /// every region, and parameters that a standard generator refuses. The generators
+    /// know their own limits, so this runs each of them once.
     fn unusable(&self) -> Problems {
         let mut problems = Problems::default();
         for (id, _) in self.records(RecordType::Site) {
@@ -334,6 +351,20 @@ impl Setting {
                 let key = (RecordType::Site, id.to_owned());
                 let message = "must be directly under a region of a body with a region_grid";
                 problems.push(self.problem(&key, "id", message));
+            }
+        }
+
+        for (id, record) in self.records(RecordType::Player) {
+            let key = (RecordType::Player, id.to_owned());
+            let body = record.get("body").and_then(Value::as_str).unwrap_or("");
+            if self.body(body).is_none() {
+                let message = format!("must be a body with a region_grid, not {body}");
+                problems.push(self.problem(&key, "body", message));
+            }
+            // From the centre no direction leads to a region.
+            if record.floats("position") == Some([0.0; 3]) {
+                let message = "must not be the centre of the body";
+                problems.push(self.problem(&key, "position", message));
             }
         }
 

@@ -20,19 +20,22 @@ pub enum RecordType {
     Site,
     Building,
     Item,
+    /// Where the player is when a game starts.
+    Player,
     ItemKind,
     /// Its ID is the name of a generator.
     GeneratorParams,
 }
 
 impl RecordType {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Realm,
         Self::System,
         Self::Body,
         Self::Site,
         Self::Building,
         Self::Item,
+        Self::Player,
         Self::ItemKind,
         Self::GeneratorParams,
     ];
@@ -46,6 +49,7 @@ impl RecordType {
             Self::Site => "site",
             Self::Building => "building",
             Self::Item => "item",
+            Self::Player => "player",
             Self::ItemKind => "item_kind",
             Self::GeneratorParams => "generator_params",
         }
@@ -108,6 +112,15 @@ impl RecordType {
                     &[
                         required("kind", Kind::PlainName),
                         required("position", Kind::Pair(FINITE)),
+                    ]
+                }
+            }
+            // A position on a body is in metres from its centre and turns with it.
+            Self::Player => {
+                const {
+                    &[
+                        required("body", Kind::AuthoredId),
+                        required("position", Kind::Triple(FINITE)),
                     ]
                 }
             }
@@ -209,6 +222,7 @@ pub(crate) enum Kind {
     Integer(i64),
     Float(Floats),
     Pair(Floats),
+    Triple(Floats),
 }
 
 impl Kind {
@@ -217,6 +231,14 @@ impl Kind {
         let float = |floats: &Floats, value: &Value| {
             let within = |x| floats.1.contains(&x);
             value.as_float().is_some_and(within)
+        };
+        let list = |length, name, floats: &Floats| {
+            let within =
+                |list: &Vec<_>| list.len() == length && list.iter().all(|x| float(floats, x));
+            (
+                value.as_array().is_some_and(within),
+                format!("{name} of these in brackets: {}", floats.0),
+            )
         };
         let text = value.as_str();
         let (fits, what) = match self {
@@ -247,12 +269,8 @@ impl Kind {
                 format!("an integer from {least} to {}", u32::MAX),
             ),
             Self::Float(floats) => (float(floats, value), floats.0.to_owned()),
-            Self::Pair(floats) => (
-                value
-                    .as_array()
-                    .is_some_and(|pair| pair.len() == 2 && pair.iter().all(|x| float(floats, x))),
-                format!("two of these in brackets: {}", floats.0),
-            ),
+            Self::Pair(floats) => list(2, "two", floats),
+            Self::Triple(floats) => list(3, "three", floats),
         };
         if fits {
             Ok(())
