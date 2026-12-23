@@ -50,20 +50,22 @@ impl Request {
     }
 
     fn parse(head: &str) -> Option<Self> {
+        // A space in the name of a header is a folded line, or a name that others may read
+        // as another.
+        let visible = |word: &str| !word.is_empty() && word.bytes().all(|b| b.is_ascii_graphic());
         let mut lines = head.strip_suffix("\r\n\r\n")?.split("\r\n");
         let line = lines.next()?;
         let mut words = line.split(' ');
         let (method, url, version) = (words.next()?, words.next()?, words.next()?);
-        if words.next().is_some() || !matches!(version, "HTTP/1.1" | "HTTP/1.0") {
+        let known = matches!(version, "HTTP/1.1" | "HTTP/1.0");
+        if words.next().is_some() || !known || !visible(method) || !visible(url) {
             return None;
         }
         let headers = lines.map(|line| {
             let (name, value) = line.split_once(':')?;
-            // A space here is a folded line, or a name that others may read as another.
-            let named = !name.is_empty() && name.bytes().all(|b| b.is_ascii_graphic());
             let clean = !value.contains(|c: char| c.is_control() && c != '\t');
             let value = value.trim_matches([' ', '\t']);
-            (named && clean).then(|| (name.to_owned(), value.to_owned()))
+            (visible(name) && clean).then(|| (name.to_owned(), value.to_owned()))
         });
         Some(Self {
             method: method.to_owned(),

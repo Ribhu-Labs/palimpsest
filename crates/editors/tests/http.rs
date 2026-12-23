@@ -84,10 +84,16 @@ fn send(editors: &Editors, lines: &[&str]) -> String {
     send_bytes(editors, request.as_bytes())
 }
 
+/// The answer has this status, says where it ends, and says that the connection does too.
 #[track_caller]
 fn assert_status(answer: &str, status: u16) {
     let expected = format!("HTTP/1.1 {status} ");
     assert!(answer.starts_with(&expected), "not {status}: {answer}");
+    let (head, html) = answer.split_once("\r\n\r\n").unwrap();
+    let headers: Vec<_> = head.split("\r\n").collect();
+    let length = format!("Content-Length: {}", html.len());
+    assert!(headers.contains(&&length[..]), "no {length}: {head}");
+    assert!(headers.contains(&"Connection: close"), "{head}");
 }
 
 // -- what is refused ----------------------------------------------------------
@@ -174,6 +180,7 @@ fn a_body_has_a_known_length_and_at_most_one_mebibyte() {
     assert_status(&post("Transfer-Encoding: chunked"), 413);
     let get = |length| send(&editors, &["GET / HTTP/1.1", &to, length]);
     assert_status(&get("Content-Length: 1048577"), 413);
+    assert_status(&get("Transfer-Encoding: chunked"), 413);
 }
 
 /// A web page can make a browser declare a body of any length: it makes one large blob
@@ -260,15 +267,28 @@ fn what_is_not_a_request_is_refused() {
         &["GET  / HTTP/1.1", &to],
         &["GET / HTTP/1.1 ", &to],
         &["GET / HTTP/2.0", &to],
+        &["GET / http/1.1", &to],
         &["", &to],
+        // No method, and no target.
+        &[" / HTTP/1.1", &to],
+        &["GET  HTTP/1.1", &to],
+        // Only visible ASCII can be in them.
+        &["GET\t / HTTP/1.1", &to],
+        &["G\u{c9}T / HTTP/1.1", &to],
+        &["GET /\0 HTTP/1.1", &to],
+        &["GET /\u{7f} HTTP/1.1", &to],
+        &["GET /pack?id=\u{e9} HTTP/1.1", &to],
         &[get, &to, "no colon"],
         &[get, &to, ": no name"],
+        &[get, &to, "N\u{e4}me: a"],
+        &[get, &to, "Na\u{7f}me: a"],
         &[get, &to, "Origin : null"],
         // The way to fold a line that is no longer allowed.
         &[get, &to, " Origin: null"],
         &[get, &to, "Name: a\nb"],
         &[get, &to, "Name: a\rb"],
         &[get, &to, "Name: a\0b"],
+        &[get, &to, "Name: a\u{7f}b"],
     ] {
         let answer = send(&editors, lines);
         assert_status(&answer, 400);
@@ -279,8 +299,10 @@ fn what_is_not_a_request_is_refused() {
         b"\r\nName: \xff\r\n\r\n",
     ];
     assert_status(&send_bytes(&editors, &bytes.concat()), 400);
-    let old = ["GET / HTTP/1.0", &to];
-    assert_status(&send(&editors, &old), 200);
+    assert_status(&send(&editors, &["GET / HTTP/1.0", &to]), 200);
+    assert_status(&send(&editors, &[get, &to, "Name: a\tb \u{e9}"]), 200);
+    // The first and the last byte that a target can have.
+    assert_status(&send(&editors, &["GET /?!~ HTTP/1.1", &to]), 200);
     // The end is missing.
     let cut = format!("{get}\r\n{to}\r\n");
     assert_status(&send_bytes(&editors, cut.as_bytes()), 400);
@@ -303,13 +325,21 @@ fn a_head_has_at_most_64_kibibytes() {
 #[test]
 fn a_body_is_not_a_request() {
     let editors = Editors::start(&demo());
-    let inner = format!("GET / HTTP/1.1\r\nHost: {}\r\n\r\n", host(&editors));
-    for length in ["Content-Length: 1", "Transfer-Encoding: chunked"] {
-        let to = host(&editors);
-        let outer = format!("POST / HTTP/1.1\r\nHost: {to}\r\n{length}\r\n\r\n");
-        let answer = send_bytes(&editors, format!("{outer}{inner}").as_bytes());
-        assert_status(&answer, 403);
+    let host = host(&editors);
+    let inner = format!("GET / HTTP/1.1\r\nHost: {host}\r\n\r\n");
+    let length = inner.len();
+    let chunk = format!("{length:x}\r\n{inner}\r\n0\r\n\r\n");
+    for (header, body, status) in [
+        (format!("Content-Length: {length}"), &inner, 405),
+        // Whoever believes this length finds the start of the next request in the body.
+        ("Content-Length: 0".to_owned(), &inner, 405),
+        ("Transfer-Encoding: chunked".to_owned(), &chunk, 413),
+        ("Transfer-Encoding: chunked".to_owned(), &inner, 413),
+    ] {
+        let outer = format!("POST / HTTP/1.1\r\nHost: {host}\r\nOrigin: http://{host}\r\n{header}");
+        let answer = send_bytes(&editors, format!("{outer}\r\n\r\n{body}").as_bytes());
         assert_eq!(answer.matches("HTTP/1.1 ").count(), 1, "{answer}");
+        assert_status(&answer, status);
     }
 }
 
