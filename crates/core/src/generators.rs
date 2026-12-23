@@ -338,12 +338,18 @@ impl Generator for TerrainGenerator {
 const REGION: &str = "region";
 
 /// How likely it is that one of a region's site slots holds a site of each kind.
-/// The rest of 1 is the chance that it is empty.
+/// The rest of 1 is the chance that it is empty. The generator refuses a chance
+/// outside the range that its field names. It also refuses chances that add up to
+/// more than 1 + 1e-9: they may add up to 1, and the 1e-9 is for rounding.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RegionParams {
+    /// From 0 to 1, both included.
     pub settlement: f64,
+    /// From 0 to 1, both included.
     pub ruin: f64,
+    /// From 0 to 1, both included.
     pub cave: f64,
+    /// From 0 to 1, both included.
     pub wild: f64,
 }
 
@@ -452,15 +458,19 @@ impl Generator for RegionGenerator {
 
 const SITE: &str = "site";
 
+/// What can be in a site, and how likely it is that a slot in it is filled. The
+/// generator refuses a chance outside the range that its field names.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SiteParams {
     /// What an item can be. With none, there are no items. A kind with a NUL is
     /// refused.
     pub item_kinds: Vec<String>,
-    /// How likely it is that a building slot, a container slot and an item slot is
-    /// filled. A site's first building of each kind always stands.
+    /// How likely it is that a building slot is filled. From 0 to 1, both included.
+    /// A site's first building of each kind always stands.
     pub building_chance: f64,
+    /// How likely it is that a container slot is filled. From 0 to 1, both included.
     pub container_chance: f64,
+    /// How likely it is that an item slot is filled. From 0 to 1, both included.
     pub item_chance: f64,
 }
 
@@ -979,6 +989,44 @@ mod tests {
                 },
             );
         }
+    }
+
+    #[test]
+    fn terrain_parameters_are_accepted_up_to_their_exact_limits() {
+        let makes = |params: &TerrainParams| {
+            let params = Params::Terrain {
+                body: BODY,
+                params: params.clone(),
+            };
+            GeneratorSet::standard()
+                .generate(7, &id("auth:/prime/sol/planet"), &params)
+                .is_ok()
+        };
+        let amplitude = |amplitude| TerrainParams {
+            amplitude,
+            ..TerrainParams::default()
+        };
+        let wavelength = |wavelength| TerrainParams {
+            wavelength,
+            ..TerrainParams::default()
+        };
+        let octaves = |octaves| TerrainParams {
+            octaves,
+            ..TerrainParams::default()
+        };
+        let shortest = BODY.radius / 1_048_576.0;
+        // Each limit, and the next value outside it.
+        for (limit, outside) in [
+            (amplitude(0.0), amplitude(0.0_f64.next_down())),
+            (amplitude(BODY.radius), amplitude(BODY.radius.next_up())),
+            (wavelength(shortest), wavelength(shortest.next_down())),
+            (octaves(32), octaves(33)),
+        ] {
+            assert!(makes(&limit), "refused: {limit:?}");
+            assert!(!makes(&outside), "accepted: {outside:?}");
+        }
+        // The radius divided by -0 is minus infinity, so the limit of 2^20 lets it by.
+        assert!(!makes(&wavelength(-0.0)), "accepted: a wavelength of -0");
     }
 
     #[test]
