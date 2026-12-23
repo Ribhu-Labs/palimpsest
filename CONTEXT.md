@@ -53,7 +53,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | fact | A stored record of a decision or its outcome, with its cause. |
 | cause | Who or what made a fact: the player, an NPC's path ID, the narrator, or a simulation rule. |
 | fact log | All facts in order: the universe's history. |
-| command | What a caller asks the core to do for the player, such as a teleport or a wait. The only way to change a game. It works and makes a fact, or it fails and changes nothing. |
+| command | What a caller asks the core to do for the player, such as a teleport or a wait. The only way to change a game. It works, and the fact log then holds what it did, or it fails and changes nothing. A wait right after a wait adds to the fact of that wait instead of making a new one, and a teleport can take an earlier teleport out of the log ([ADR 0005](docs/adr/0005-core-api-facts-and-state.md), D13). |
 | event | What the core says that a command made happen. Not stored. |
 | replay | Applying a fact log to a new game with the same setting and seed, which gives the same state again. |
 | state hash | A hash of all stored state of a game but the fact log. Tests and tools compare two games of one setting by it. |
