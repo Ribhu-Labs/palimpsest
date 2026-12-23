@@ -92,4 +92,4 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | gate | `scripts/gate.sh`: the checks every PR passes before merge. A PR must also pass the base gate. |
 | base gate | `scripts/base-gate.sh`: main's check of every PR, run by CI after the PR's own gate. Compares the PR with main, and runs main's gate against the PR if `scripts/` or a `tests/acceptance/` directory differs from main's. |
 | acceptance test | A test in `tests/acceptance/` that proves one acceptance criterion of a milestone by driving a public surface the way a player or a modder would. Once on main, it changes only by the owner's decision. |
-| golden data | Data recorded earlier that tests compare with, in files under `golden/`: generator hashes and a sample save of each save format. Append-only by line. |
+| golden data | Data recorded earlier that tests compare with, in files under `golden/`: generator hashes, and the sample saves of each save format ([ADR 0006](docs/adr/0006-save-format.md), D7, says when a format gets another one). Append-only by line. |

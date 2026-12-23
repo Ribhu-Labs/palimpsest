@@ -98,7 +98,10 @@ Pick the hardest test to fool that fits.
      inputs and the defaults too
      ([ADR 0003](adr/0003-path-ids-generators-and-world-scale.md), D10).
    - **Saves** (A4, rule 7): every save format keeps a sample save, in its
-     own file under `golden/saves/`, and a test loads each one.
+     own file under `golden/saves/`, and a test loads each one. A PR that adds a
+     kind of entity line or of fact to format 1 adds a new sample file there that
+     holds it, with a test that loads it, and never adds a line to `v1.jsonl`
+     ([ADR 0006](adr/0006-save-format.md), D7).
    - **Architectures** (rule 4): the CI runner is aarch64. The gate also runs
      the core's test target `determinism`, and only that one, for
      `x86_64-unknown-linux-gnu` under qemu. `scripts/gate.sh` sets the linker
@@ -162,9 +165,10 @@ The base gate does not catch:
   never committed, or install a tool that reports a false pass.
 - **a line added to existing golden data.** Every old line is still there, but
   the file can mean something else: a line inserted into a sample save can
-  make it a different save. No PR needs that, because a new save format is a new
-  file. In the generator hashes, a second line for the same generator, version
-  and seed fails the A1 test.
+  make it a different save. No PR needs that: a new save format is a new file, and
+  a new kind of entity line or of fact within format 1 goes into a new file too
+  ([ADR 0006](adr/0006-save-format.md), D7). In the generator hashes, a second
+  line for the same generator, version and seed fails the A1 test.
 - **a check that reached main after the run.** CI uses main as it is when the
   run starts, and the status stays when main moves on. Merging main into the
   branch starts a new run.
