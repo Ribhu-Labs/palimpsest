@@ -1326,7 +1326,7 @@ fn a_pack_cannot_forge_a_line_of_the_report() {
 const ADDON: &str = "
 [[body]]
 id = 'auth:/rim/lode/anvil'
-name = 'Second Anvil'
+name = 'Renamed planet'
 radius = 4_000_000.0
 [[item_kind]]
 id = 'rope'
@@ -1406,9 +1406,9 @@ fn a_text_that_is_not_in_its_file_yet_gives_what_the_loader_gives() {
     };
 
     // A changed value.
-    let text = ADDON.replace("Second Anvil", "Third Anvil");
+    let text = ADDON.replace("Renamed planet", "Planet renamed again");
     let setting = checked(&dir, "addon", FILE, &text).unwrap();
-    assert_eq!(value(&setting, "name"), Value::from("Third Anvil"));
+    assert_eq!(value(&setting, "name"), Value::from("Planet renamed again"));
     let source = |setting: &Setting| {
         let report = setting.conflict_report();
         let mut sources = report
@@ -1419,7 +1419,7 @@ fn a_text_that_is_not_in_its_file_yet_gives_what_the_loader_gives() {
     assert_eq!(source(&setting), "addon");
 
     // A field that the later pack no longer sets.
-    let text = ADDON.replace("name = 'Second Anvil'\n", "");
+    let text = ADDON.replace("name = 'Renamed planet'\n", "");
     let setting = checked(&dir, "addon", FILE, &text).unwrap();
     assert_eq!(value(&setting, "name"), Value::from("Anvil"));
     assert_eq!(source(&setting), "pack");
