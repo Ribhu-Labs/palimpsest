@@ -7,7 +7,11 @@
 use std::{
     io::{self, BufRead, BufReader, Read, Write},
     net::{Shutdown, TcpStream},
+    time::Duration,
 };
+
+/// The longest wait for a client, for each read and each write.
+pub const PATIENCE: Duration = Duration::from_secs(10);
 
 /// The longest request line and headers, in bytes. A browser sends the cookies of every
 /// program on this address.
@@ -29,24 +33,21 @@ pub struct Request {
 }
 
 impl Request {
-    /// Reads the head of a request. The body stays in `stream`.
-    pub fn read(stream: &TcpStream) -> Result<Self, Refusal> {
+    /// Reads the head of a request. The body stays in `stream`. An error means that the
+    /// client is gone or stalls. It gets no answer: a browser can open a connection before
+    /// it has a request to send.
+    pub fn read(stream: &TcpStream) -> io::Result<Result<Self, Refusal>> {
         let mut stream = BufReader::new(stream).take(MOST_HEAD);
         let mut head = Vec::new();
         while !head.ends_with(b"\r\n\r\n") {
-            match stream.read_until(b'\n', &mut head) {
-                Ok(1..) => {}
-                Ok(0) if stream.limit() == 0 => {
-                    return Err((431, "The request line and headers have more than 64 KiB."));
-                }
-                // The client is gone, or has sent all that it will.
-                Ok(0) | Err(_) => return Err(MALFORMED),
+            if stream.read_until(b'\n', &mut head)? == 0 {
+                let long = (431, "The request line and headers have more than 64 KiB.");
+                let cut = if stream.limit() == 0 { long } else { MALFORMED };
+                return Ok(Err(cut));
             }
         }
-        str::from_utf8(&head)
-            .ok()
-            .and_then(Self::parse)
-            .ok_or(MALFORMED)
+        let request = str::from_utf8(&head).ok().and_then(Self::parse);
+        Ok(request.ok_or(MALFORMED))
     }
 
     fn parse(head: &str) -> Option<Self> {

@@ -4,7 +4,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    io::{Read, Write},
+    io::{ErrorKind, Read, Write},
     net::{Shutdown, TcpStream},
     path::{Path, PathBuf},
     process::Command,
@@ -346,7 +346,7 @@ fn a_body_is_not_a_request() {
 #[test]
 fn a_client_that_sends_half_a_request_does_not_stop_the_others() {
     let editors = Editors::start(&demo());
-    let silent = connect(&editors);
+    let mut silent = connect(&editors);
     let mut half = connect(&editors);
     half.write_all(b"GET / HT").unwrap();
     let mut stalled = connect(&editors);
@@ -360,7 +360,28 @@ fn a_client_that_sends_half_a_request_does_not_stop_the_others() {
     stalled.read_to_string(&mut answer).unwrap();
     assert_status(&answer, 403);
     page(&editors, "/");
-    drop((silent, half, stalled));
+    // None of that waited until the server let go of the silent client.
+    silent.set_nonblocking(true).unwrap();
+    let still_open = silent.read(&mut [0]).unwrap_err();
+    assert_eq!(still_open.kind(), ErrorKind::WouldBlock);
+    drop((half, stalled));
+}
+
+/// The server waits 10 s, and this test at most 30 s for each connection.
+#[test]
+fn a_client_that_stalls_is_let_go() {
+    let editors = Editors::start(&demo());
+    let silent = connect(&editors);
+    let mut half = connect(&editors);
+    half.write_all(b"GET / HTTP/1.1\r\nHo").unwrap();
+    page(&editors, "/");
+    for mut stalled in [silent, half] {
+        let mut answer = String::new();
+        let ended = stalled.read_to_string(&mut answer);
+        ended.expect("the server ends the connection");
+        assert_eq!(answer, "");
+    }
+    page(&editors, "/");
 }
 
 #[test]

@@ -8,6 +8,7 @@ mod pages;
 use std::{
     env,
     ffi::OsString,
+    io,
     net::{Ipv4Addr, TcpListener, TcpStream},
     path::{Path, PathBuf},
     process::ExitCode,
@@ -69,8 +70,11 @@ fn arguments(mut arguments: impl Iterator<Item = OsString>) -> Option<(PathBuf, 
     Some((setting?, port))
 }
 
-fn answer(stream: TcpStream, setting: &Path, host: &str) {
-    let request = Request::read(&stream).and_then(|request| {
+/// An error means that the client is gone or stalls.
+fn answer(stream: TcpStream, setting: &Path, host: &str) -> io::Result<()> {
+    stream.set_read_timeout(Some(http::PATIENCE))?;
+    stream.set_write_timeout(Some(http::PATIENCE))?;
+    let request = Request::read(&stream)?.and_then(|request| {
         check(&request, host)?;
         Ok(request)
     });
@@ -78,8 +82,7 @@ fn answer(stream: TcpStream, setting: &Path, host: &str) {
         Ok(request) => pages::answer(setting, &request.url),
         Err((status, why)) => (status, pages::message("Refused", why)),
     };
-    // An error here means that the client is gone.
-    _ = http::respond(stream, status, &html);
+    http::respond(stream, status, &html)
 }
 
 /// Refuses what no page of the editors sends. Any web page can make the user's browser
