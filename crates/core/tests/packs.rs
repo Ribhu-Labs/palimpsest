@@ -1055,7 +1055,9 @@ impl Drop for Scratch {
 }
 
 /// A new directory with `setting.toml` and one empty pack, `pack`. It is for files
-/// that the repository cannot hold.
+/// that the repository cannot hold. Runs of this binary can overlap, so the name holds
+/// the process ID. A process that aborts or is killed leaves its directories in
+/// `CARGO_TARGET_TMPDIR`, for `cargo clean` to remove.
 fn scratch(name: &str) -> Scratch {
     let name = format!("packs-{name}-{}", process::id());
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
