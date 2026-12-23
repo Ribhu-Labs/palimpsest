@@ -155,6 +155,96 @@ mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-install
 - Implementer: if the setting does not load, each of these shows the loader's report
   instead, with status 200: the report is what the author came for.
 
+## Changing a field (#37, 2026-12-23)
+
+The research team made D1 to D6, R6 and R7 of #37 on 2026-12-22 and 2026-12-23 under
+AGENTS.md rule 12, in that Issue and its comments. The D-numbers in this section are those
+of #37, unless it says otherwise. The section replaces what D2 and D3 of this ADR say of
+the time before it: that no page reads a body, that the start of a body can be lost, that
+the editors write no file, and that every POST that passes the checks gets 405.
+
+- **D1. Writing uses `toml_edit`,** in the editors only. It keeps comments and the way a
+  number is written, which `toml` does not (run).
+  - Implementer: by itself it does not keep every file. It writes each line end as LF, adds
+    one after the last line, drops a byte order mark, and puts dotted keys of one table next
+    to each other (seen). So the editors give the text its own line ends, last line and byte
+    order mark back. Before they change a value they also check that the unchanged file
+    comes back byte for byte. If it does not, the save gets 409 and writes nothing. That is
+    so for a file with both kinds of line ends, and for one in which another key stands
+    between two dotted keys of one table.
+  - Implementer: for `toml_edit` the comments above a field are a part of it. A field that
+    is taken out takes only its own lines with it, with a comment on them, and the comments
+    above stay. In a table in braces `toml_edit` takes it out, and a comment between the
+    braces can go with it (seen).
+- **D2. Validation first.** The text of the whole file goes to the core's
+  `Setting::load_with_text`, and is written only if the setting loads with it. If not, the
+  answer is the form with what was typed, below the core's report. The editors judge no
+  value. Implementer: what is typed must be one TOML value, or `toml_edit` cannot put it in,
+  and then its message is shown in place of the report. So a value cannot bring a second
+  field or record with it, and not a comment after it either.
+- **D3. Where a write may go.** A request names a pack by its `id` and a record by its type
+  and `id`. These are only compared with what the loader found, and anything else is 404.
+  The path is the core's: the pack's directory and the record's file in it. Its parent is
+  canonicalized and must be in the canonicalized directory of the pack.
+- **D4. One form for each record in each pack that has it:**
+  `/edit?pack=<pack>&type=<type>&id=<id>`, with a link from the record's page. It has every
+  field of the type, with the value as the author wrote it. A field that is left empty is
+  taken out of the pack. No record and no pack is made here.
+  - Implementer: after a save the answer is 303 to the merged record, so loading that page
+    again saves nothing twice.
+  - Implementer: a field that a post does not have keeps its value. A browser sends all.
+- **D5. Severity** medium, for the reasons in #37.
+- **D6. The temporary file** of `records/<file>` is `records/<file>.tmp`. The loader takes
+  only names that end in `.toml`, so one that a crash leaves behind harms no load. It is
+  always a new file. If something has that name, also a link, the save gets 409 with the
+  name, and that thing is neither written nor removed. A save that fails after it made the
+  file removes it. The editors do not look for leftovers.
+  - Implementer: with the file made, the save reads the record file once more, and gets 409
+    if it is no longer the text that the change was made in. Without this, a save that began
+    before another one ended could undo it. Of 20 saves, four at a time, each was either
+    written or refused (seen).
+  - Implementer: the new file gets the permissions of the old one, and is on disk before it
+    takes its place. A file that is read-only is replaced too (seen).
+- **R6. Reading a body.** Only a post to `/edit` has its body read, and only after the
+  checks of D3 of this ADR. The body is what `Content-Length` says, whatever follows it.
+- **R7. No frames.** Every answer has `Content-Security-Policy: frame-ancestors 'none'`. The
+  `Origin` check shows that a post came from a page of the editors, but not that the user
+  saw that page outside a frame of another site. The pinned Chrome left such a frame empty,
+  and showed the page in it without the header (seen).
+
+What a post to `/edit` can get. `tests/http.rs` tries each row:
+
+| Post | Status |
+| :--- | :--- |
+| Refused by the checks of D3 of this ADR | 400, 403 or 413 |
+| Another method than GET and POST, with the right `Origin` | 405 |
+| No `Content-Length` | 411 |
+| A body that ends before its length, or then sends nothing for 10 s | 400 |
+| A pack that the setting does not have, or a record that the pack does not have | 404 |
+| A field that the record does not have, or the same field twice | 400 |
+| A setting that does not load, before the change or with it | 422 |
+| A field that is not one TOML value | 422 |
+| A `.tmp` in the way, or a file that would change elsewhere | 409 |
+| A file system that refuses the write | 500 |
+| A valid change | 303 |
+
+**Limits on a hostile post.** A body has at most 1 MiB, and memory for it is taken as it
+arrives. There is no other limit of our own:
+
+- A form has at most the fields of its record, five today, because every other name and
+  every repeated one is refused.
+- A value has no limit but that of the body, and the core's of 1 MiB for the text of a pack.
+- `toml_edit` refuses values nested more than 80 deep, and keys of more than 80 parts. The
+  two together still allow thousands of tables in each other, and with the 2 MiB of a normal
+  thread such a value of 13 KB ended the editors (seen). So the thread of a connection has a
+  stack of 128 MiB, as the core's has. That is address space, not memory.
+- `toml_edit` and the core take many bytes for a byte of text. The worst post of 1 MB that
+  we tried took 930 MB and 2.5 s in a debug build (seen). Only a page of the editors, or a
+  program on this machine, can send one.
+
+**Left open.** Two tabs with the same form (#37, Open question 1). A form that is opened,
+and saved after another save, sets the old value of every field that it has again (seen).
+
 ## Considered options
 
 - **A front end in JavaScript or WebAssembly (rejected).** It adds a toolchain to CI, and
