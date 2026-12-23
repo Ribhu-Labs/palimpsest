@@ -239,7 +239,7 @@ stopped() { [ "$rc" -eq 2 ] && [ ! -e "$names" ]; }
 setup "$passing"
 gate_env PALIMPSEST_CANARY=x TMPDIR="$tmp" CARGO_HOME="$tmp" RUSTUP_HOME="$tmp" OLDPWD="$tmp"
 check "a variable that is not on the list does not reach cargo" absent PALIMPSEST_CANARY
-# The bash of this cargo sets PWD and SHLVL itself, so these two cannot fail.
+# The bash of this cargo sets PWD and SHLVL itself, so those two show only that it ran.
 for name in HOME PATH TMPDIR CARGO_HOME RUSTUP_HOME PWD OLDPWD SHLVL; do
     check "$name, which is on the list, reaches cargo" grep -qsx "$name" "$names"
 done
