@@ -2,9 +2,10 @@
 
 `VISION.md` makes the editors a local web app served by a Rust binary on the core, has
 a browser test in the gate drive them, and leaves the front-end technology open. We make
-the HTML on the server, with no JavaScript toolchain. We answer only requests for the
-address that the server printed, refuse any but a GET that does not come from the editors'
-own pages, and test with a real browser that `scripts/ci-install.sh` installs.
+the HTML on the server, with no JavaScript toolchain, and test with a real browser that
+`scripts/ci-install.sh` installs. Every request must name the address that the server
+printed. One that is not a GET must also come from a page of the editors; a GET is not
+checked for that.
 
 The research team made decisions D1 to D10 on 2026-12-22 under AGENTS.md rule 12 (#36).
 The points marked "implementer" were left open there and settled while building it. "Run"
@@ -22,8 +23,8 @@ implementer ran.
   `crates/editors/src/http.rs`, bound to `127.0.0.1`. The first line that the program
   prints is its URL.
   - Implementer: the research team chose `tiny_http`, with `axum` as the fallback. The
-    first review of PR #79 showed that a web page could end the editors through `tiny_http`,
-    and neither it nor `axum` was a way out (see Considered options).
+    first review of PR #79 showed that a web page could end the editors through
+    `tiny_http`. Considered options has why neither of the two is used.
   - Implementer: the server answers one request on each connection and closes it. It reads
     a request line and headers of at most 64 KiB; more gets 431. What is not a request of
     HTTP/1.1 or 1.0 gets 400. It takes no memory by the length that a request declares. A
