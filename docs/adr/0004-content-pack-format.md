@@ -3,8 +3,8 @@
 The base game, a GM's setting and a mod use one format and one loader
 (`VISION.md`, Mods and editors), and saves will name packs and their records. We
 write packs as TOML files of typed records, merge them field by field in load
-order, remember which pack set each field, and refuse a setting with a mistake in
-it, with the place of every mistake found.
+order, remember which pack set each field, and refuse a setting in which the loader
+finds a mistake.
 
 The research team made decisions D1 to D13 on 2026-12-22 under AGENTS.md rule 12
 (#25; D13 came from #48). The points marked "implementer" were left open there and
@@ -22,17 +22,23 @@ settled while building it. "Run" and "read" mean what they mean in
   lowest `version` that will do.
   - Implementer: a pack without a `records` directory has no records. Other files
     are ignored.
-  - Implementer: a pack may come from anyone. Its manifest, its `records` directory
-    and its record files must be a regular file or directory, not a link, a FIFO or a
-    device: a link can lead out of the pack, and the others can keep the loader
-    waiting or never end. A record file whose name is not UTF-8 is an error, because
-    two such names can look the same.
+  - Implementer: a pack may come from anyone. Its `records` must be a directory, and
+    its manifest and record files must be regular files. A link is refused, because it
+    can lead out of the pack, and so is a FIFO, because opening one can wait for ever.
+    A record file whose name is not UTF-8 is an error, because two such names can look
+    the same.
+  - Implementer: packs and the setting's file are parsed on a thread with a stack of
+    128 MiB. `toml` limits how deep values are nested and how many parts a key has, but
+    not both together. So a file of a few KB can hold thousands of tables in each other,
+    and with the 2 MiB that Rust gives a thread, parsing it ended the process. There is
+    no limit on the size of a file.
 - **D3. A record** is one `[[<type>]]` table with an `id`. Its key is the type and
   the `id`. The same key twice in one pack is an error, also in two files. The `id`
   of an entity is a path ID in the `auth` layer, written in full; that of a
   definition is a plain name (D13).
 - **D4. Records are typed.** An unknown type or field, or a wrong value, is an
-  error that names the pack, file, record and field. The types and fields are in
+  error that names the pack, file, record and field, as far as the mistake has them (an
+  unknown type has no field). The types and fields are in
   `crates/core/src/record.rs`, and below.
   - Implementer: a TOML integer is not a float: `radius = 3000000` is an error, and
     `3000000.0` is right.
@@ -48,17 +54,19 @@ settled while building it. "Run" and "read" mean what they mean in
   generated site's slot, in the `auth` layer, replaces that site with everything
   under it. What is in it is what packs author under it; nothing is generated there.
   `Setting::sites` gives the sites of a region by this rule.
-  - Implementer: an authored site at another slot of a region is added to the
+  - Implementer: an authored site at a path where no site was generated is added to the
     region. One that is not in a region of a body with a `region_grid` is an error,
     because nothing could ever show it.
   - Implementer: a site's `position` is how far across its region it is, along the
     region's `i` and `j`, and not a direction from the body's centre. An author
     cannot then put it in another region than its ID says. It goes from 0.001 to
-    0.999, where the round trip from region to direction to region is tested.
+    0.999, where a property test shows that the direction leads back to the region, for
+    grids of less than 2^24 regions along a side.
   - Implementer: a setting has no seed (a game has), so `Setting::sites` takes the
     world seed as well as the generator set and the region.
 - **D7. Load order.** Dependencies come before dependents, and packs that do not
-  depend on each other keep the order of the setting's file. A missing dependency,
+  depend on each other keep the order of the setting's file, as far as the next point
+  allows. A missing dependency,
   one whose version is too low, and a cycle are reported by name, and the setting
   does not load.
   - Implementer: the next pack is always the first one of the file whose
@@ -95,9 +103,9 @@ settled while building it. "Run" and "read" mean what they mean in
 | `item_kind` | a plain name | `name` |
 | `generator_params` | a generator's name | `params`*: a table with fields of the generator's parameters. What is left out keeps the generator's default |
 
-"Under" means directly under a record that some pack of the setting has. All of
-this is checked after the merge, and so is that `parent` and an item's `kind` name a
-record.
+"Under" means directly under it, and some pack of the setting must have that record; a
+region has no record, so for a site it is the body. This is checked after the merge, and
+so is that `parent` and an item's `kind` name a record.
 
 ## What the implementer added
 
@@ -105,29 +113,20 @@ record.
   parameters of `site` would be replaced whole (D5), so of two mods that each add a
   kind only the last would work. An item kind that is only for authored items is
   therefore not possible yet.
-- **The loader runs each standard generator once with the setting's parameters,** and
-  terrain once for each body with regions. A generator refuses parameters outside its
-  range (ADR 0003), but only when it runs, in the middle of a game, and without the
-  name of a pack. The limits stay in the generators; the loader has no copy of them. A
-  generator that replaces a standard one can have other limits, and those show only
-  when it runs.
-- **The report has every mistake that the loader found, which is not every mistake
-  there is.** It works in stages: the setting's file; all packs; missing dependencies
-  and versions; cycles; the merged records; and what no region or generator can use. A
-  later stage runs only when the ones before it found nothing. Within a stage, these
-  hide others:
-  - A file that `toml` cannot read as it should be, the setting's file and a manifest
-    included, gives only the first error in it.
-  - When one file of a pack cannot be opened, no file of that pack is parsed.
-  - When the `id` of a record is missing or wrong, its other fields are not checked.
-  - When a type is unknown or is not a list of tables, its records in that file are not
-    checked.
-  - Of several cycles, only the first one found is reported.
-  - A generator reports only the first thing that it refuses.
-- **What a person reads has its control characters escaped,** and the lines after the
-  first of a problem are indented, so a pack cannot forge a line of the report or
-  control a terminal. The fields of a `Problem` hold the text as it is, so a program
-  that shows them escapes them for where it shows them.
+- **The loader runs the standard generators with the setting's parameters,** terrain for
+  each body with regions, and reports what they refuse. A generator refuses parameters
+  outside its range (ADR 0003), but without this only when it runs, in the middle of a
+  game, and without the name of a pack. The limits stay in the generators; the loader has
+  no copy of them. They are the limits of the standard generators, also in a game that
+  uses another one with the same name.
+- **The report is not promised to be complete.** A mistake can hide others, found at the
+  same step of loading or a later one, so an author may find more after a fix.
+- **What a person reads has its control characters (Unicode's category Cc) escaped,** and
+  the lines after the first of a problem are indented. A pack can therefore not start a
+  line of the report with a newline of its own, or send a terminal an escape sequence.
+  Other characters that change how text looks, such as those that turn its direction, are
+  not escaped. The fields of a `Problem` can hold any character, so a program that shows
+  them escapes them itself.
 - **`Pack::write` gives the text of a pack's files** and touches no disk. It drops
   comments. An editor that changes a file of an author uses `toml_edit` (D1).
 
@@ -137,18 +136,23 @@ record.
 - **RON (rejected).** No tools for it in a browser.
 - **A `serde` struct for each record type (rejected by the implementer).** Every field
   would be optional, because a pack sets only some, and the merge works on paths
-  anyway. An error of `toml` has the field only in its text. A table of fields gives
-  the place of each mistake, and does not stop at the first field that is wrong. The manifest and the
-  setting's file, which do not merge, are structs.
+  anyway. An error of `toml` has the field only in its text. A table of fields
+  gives each wrong field its own problem. The manifest and the setting's file, which do
+  not merge, are structs.
 
 ## Consequences
 
 - A mistake that `toml` itself finds has a file, a line and a column, but no record
   and no field: a syntax error, a duplicate key, and an integer above `i64::MAX`.
-- Limits that depend on several fields of `generator_params` are reported for `params`
-  as a whole, at the last pack that has the record. The message has the values.
-- When no pack sets the terrain's parameters, a body too small for the defaults is
-  reported at its `radius`.
-- A new record type or field is a new entry in `record.rs`.
+- What a generator refuses is reported for `params` as a whole, at the last pack that
+  has the record. That may not be the pack that set the wrong value. The message has the
+  values.
+- A body that is too small for its terrain is reported there too if a pack sets the
+  terrain's parameters, without the name of the body, and else at the body's `radius`.
+- `record.rs` is where a field or a type is declared, and often not the only place to
+  change. A generator's parameter must also be copied in `generator_params` in
+  `setting.rs`: without that a pack that sets it loads, and the value is dropped without
+  a word. A field that names another record is checked only if `Setting::incomplete` does
+  it, and what a new type is under is decided there too.
 - Nothing checks that the bodies of a system form one tree. #28 gives `parent` its
   meaning.
