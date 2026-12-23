@@ -168,6 +168,9 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
   - Implementer: a `Problem` shows at most 8 lines of its message, and then the mark, because a
     value in a pack can have any number of line ends. So a report, which has at most 100
     problems, has at most 1.24 MB.
+  - Outside tests these errors are shown by `Display`, never with `{:?}`, and never unwrapped,
+    because the fields are whole (read: a search of `crates/*/src` for `{:?}`, `unwrap` and
+    `expect`, and the places that load a setting, a pack or a save).
 
 ## Considered options
 
