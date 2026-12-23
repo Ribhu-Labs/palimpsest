@@ -103,10 +103,10 @@ Pick the hardest test to fool that fits.
 4. **Unit tests** cover local logic while you build. They are not evidence
    for an acceptance criterion.
 
-Look at every change the player would see. The PR that adds the Godot
-project adds `.claude/skills/verify/SKILL.md`: how to run a scripted client
-session and write its frames with Godot's Movie Maker mode (`--write-movie`,
-under a virtual display). Look at the frames, and attach those that show the
+Look at every change the player would see. The skill
+`.claude/skills/verify/SKILL.md` says how to run a scripted client session and
+write its frames with Godot's Movie Maker mode (`--write-movie`, under a
+virtual display). Look at the frames, and attach those that show the
 change to the PR.
 
 ## Keep the checks honest
@@ -293,6 +293,15 @@ tests not counted: cargo itself passes a binary that exits 0 and ran nothing.
 The count does not show that one test is missing among others that pass, and a
 program that prints a false result passes it. Both are left to review.
 
+The step `client sessions` runs every `godot/tests/session_*.gd` in a headless Godot, and
+fails if there is none. A session passes only if `scripts/godot-session.sh` exits with 0
+and its output has the line `SESSION-OK` once, so a runner that ran nothing fails.
+`scripts/test-gate-tests.sh` proves the step with a stand-in for the runner, and
+`scripts/test-godot-session.sh` proves the runner with the red sessions in
+`godot/tests/judge/`. Left to review: a session that prints the line and checked nothing,
+and a session script removed while another stays. Why it is so is in
+[ADR 0015](adr/0015-godot-binding-and-headless-tests.md).
+
 **A flaky test is a bug.** In a deterministic core, a test that passes and
 fails on the same code has found nondeterminism (rule 4) or is itself wrong.
 Find the cause and fix it; a retry, a sleep or a skip only hides it. While the
@@ -336,6 +345,9 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
     `[workspace]` and a `path` dependency that is not a crate of the workspace;
   - `build.rs`, `rust-toolchain.toml` and lint configuration;
   - test helpers and fixtures outside `tests/acceptance/`;
+  - `godot/project.godot`, `godot/palimpsest.gdextension` and `godot/tests/`: they
+    decide what the step `client sessions` runs, and the base gate neither compares nor
+    restores them, but for a `tests/acceptance/` directory;
   - any `.env` or symlink, which must not be committed.
 - Read for what no check covers yet, by rule: 2 (game state held in Godot
   nodes), 4 (what the rule 4 row [above](#keep-the-checks-honest) leaves to
