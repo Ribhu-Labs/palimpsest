@@ -217,11 +217,12 @@ mkdir "$tmp/names-only"
 printf '#!/usr/bin/env bash\n{ compgen -e; compgen -A function; } >> "%s"\n' "$names" > "$tmp/names-only/cargo"
 chmod +x "$tmp/names-only/cargo"
 
-# [variable=value...]: runs the gate with that cargo and these variables, and sets rc.
+# [variable=value...]: runs the gate with that cargo and these variables, and sets rc and
+# out. No case prints out: it can have names of the caller's environment in it.
 gate_env() {
     rm -f "$names"
     rc=0
-    env PATH="$tmp/names-only:$PATH" "$@" "$r/scripts/gate.sh" >/dev/null 2>&1 || rc=$?
+    out="$(env PATH="$tmp/names-only:$PATH" "$@" "$r/scripts/gate.sh" 2>&1)" || rc=$?
 }
 
 # <case> <command...>
@@ -260,6 +261,27 @@ echo 'PALIMPSEST_CANARY=x' > "$r/.env"
 gate_env
 check "a variable of a .env does not reach cargo" absent PALIMPSEST_CANARY
 rm "$r/.env"
+
+# What the loops leave. bash cannot hold a name with a dot, and hands it on.
+gate_env 'palimpsest.canary=x'
+check "a gate that cannot cut a name ends with 2 and runs no cargo" stopped
+gate_env 'BASH_FUNC_builtin%%=() { :; }'
+check "a gate that cannot cut a function ends with 2 and runs no cargo" stopped
+
+# <text of the message> <text of a value>: the gate stopped and printed only the first.
+prints_no_value() { stopped && [[ $out == *"$1"* && $out != *"$2"* ]]; }
+gate_env $'palimpsest.canary=x\npalimpsest_value=x'
+check "a gate that stops prints the name and no line of its value" prints_no_value palimpsest.canary palimpsest_value
+# bash drops an entry with no = from the environment, so a stand-in for env has to give one.
+mkdir "$tmp/no-name"
+printf '#!/bin/sh\nprintf "PATH=x\\0palimpsest_value"\n' > "$tmp/no-name/env"
+chmod +x "$tmp/no-name/env"
+gate_env PATH="$tmp/no-name:$tmp/names-only:$PATH"
+check "a gate that stops at an entry with no name prints none of it" prints_no_value "(no name)" palimpsest_value
+printf -v long '%01000d' 0
+gate_env $(printf "palimpsest.%s.$long=x " {1..100})
+short() { stopped && [ "${#out}" -lt 3000 ]; }
+check "a gate that stops at many long names prints little" short
 
 # bash cannot unset SHELLOPTS.
 gate_env SHELLOPTS=braceexpand
