@@ -660,7 +660,8 @@ const RESIDENT: &str = "resident";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResidentParams {
-    /// How many residents a settlement has.
+    /// How many residents a settlement has, at most 1,000. More are refused, because
+    /// packs set this and each resident takes memory.
     pub residents: u32,
 }
 
@@ -702,6 +703,12 @@ impl Generator for ResidentGenerator {
         let Params::Resident { buildings, params } = params else {
             return Err(GenerateError::wrong_params(RESIDENT, params));
         };
+        if params.residents > 1_000 {
+            return Err(GenerateError(format!(
+                "a settlement has at most 1000 residents, not {}",
+                params.residents
+            )));
+        }
         let of_kind = |kinds: &'static [BuildingKind]| {
             let found = buildings.iter().filter(|(_, kind)| kinds.contains(kind));
             found.map(|(id, _)| id)
@@ -988,6 +995,25 @@ mod tests {
             let made = GeneratorSet::standard().generate(7, &id("gen:/prime/site-0"), &params);
             let error = made.unwrap_err().to_string();
             assert!(error.contains(r#""la\0mp""#), "{kind:?}: {error}");
+        }
+    }
+
+    #[test]
+    fn more_than_a_thousand_residents_are_refused() {
+        let all = buildings(7, SiteKind::Settlement, site_params(1.0, 0.0, 0.0));
+        assert_eq!(residents(7, &all, 1_000).len(), 1_000);
+        let homes_and_works: Vec<_> = all.into_iter().map(|b| (b.id, b.kind)).collect();
+        // The largest count is last: without the check it exhausts memory.
+        for residents in [1_001, u32::MAX] {
+            for buildings in [Vec::new(), homes_and_works.clone()] {
+                let params = Params::Resident {
+                    buildings,
+                    params: ResidentParams { residents },
+                };
+                let made = GeneratorSet::standard().generate(7, &id("gen:/prime/site-0"), &params);
+                let error = made.unwrap_err().to_string();
+                assert!(error.contains(&residents.to_string()), "{error}");
+            }
         }
     }
 
