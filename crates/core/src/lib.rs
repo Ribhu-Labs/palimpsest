@@ -11,6 +11,7 @@ pub mod clock;
 pub mod command;
 pub mod determinism;
 pub mod fact;
+pub mod frame;
 pub mod generators;
 pub mod lookup;
 mod noise;

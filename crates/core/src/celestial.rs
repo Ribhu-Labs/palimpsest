@@ -93,6 +93,31 @@ impl Orbit {
     }
 }
 
+/// How a body turns about its own axis, towards the east and at an even rate.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rotation {
+    /// The time of one turn against the stars, in seconds.
+    pub period: f64,
+    /// The angle in radians between the pole and the third axis of the system frame. The
+    /// pole leans away from the second axis, and stays so.
+    pub axial_tilt: f64,
+}
+
+impl Rotation {
+    /// The three axes that turn with the body, at `time`, as unit vectors of the system
+    /// frame. The third one is the pole. The first one is that of the system frame when the
+    /// game starts.
+    pub fn axes(&self, time: GameTime) -> Option<[[f64; 3]; 3]> {
+        let (sin, cos) = libm::sincos(TAU * turns(time, self.period));
+        let (sin_t, cos_t) = libm::sincos(self.axial_tilt);
+        Some([
+            [cos, sin * cos_t, sin * sin_t],
+            [-sin, cos * cos_t, cos * sin_t],
+            [0.0, -sin_t, cos_t],
+        ])
+    }
+}
+
 /// The part of a turn made since the last whole one, from 0 to 1. `period` is in seconds.
 fn turns(time: GameTime, period: f64) -> f64 {
     let units = period * GameTime::SECOND.0 as f64;
