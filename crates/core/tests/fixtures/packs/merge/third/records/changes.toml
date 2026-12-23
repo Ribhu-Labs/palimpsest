@@ -1,0 +1,12 @@
+[[body]]
+id = "auth:/rim/lode/anvil"
+name = "Third Anvil"
+radius = 2_500_000.0
+
+[[generator_params]]
+id = "terrain"
+params.wavelength = 50_000.0
+
+[[item_kind]]
+id = "rope"
+name = "Rope"

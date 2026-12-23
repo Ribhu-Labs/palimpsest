@@ -1,0 +1,6 @@
+id = "second"
+version = "1.0.0"
+
+[[dependencies]]
+id = "first"
+version = "1.0.0"

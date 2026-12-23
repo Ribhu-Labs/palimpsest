@@ -1,0 +1,25 @@
+# What a generator's parameters mean is in crates/core/src/generators.rs. One
+# that is left out keeps its default.
+
+[[generator_params]]
+id = "terrain"
+params.amplitude = 1_600.0
+params.wavelength = 180_000.0
+params.octaves = 12
+
+[[generator_params]]
+id = "region"
+params.settlement = 0.1
+params.ruin = 0.15
+params.cave = 0.15
+params.wild = 0.2
+
+[[generator_params]]
+id = "site"
+params.building_chance = 0.7
+params.container_chance = 0.6
+params.item_chance = 0.5
+
+[[generator_params]]
+id = "resident"
+params.residents = 12

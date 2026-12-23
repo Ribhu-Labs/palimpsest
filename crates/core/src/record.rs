@@ -1,0 +1,259 @@
+//! The types of record in a content pack, and the fields of each
+//! (`docs/adr/0004-content-pack-format.md`).
+
+use std::ops::RangeInclusive;
+
+use toml::Value;
+
+use crate::{
+    generators::{BuildingKind, SiteKind},
+    path_id::{Layer, PathId, is_segment},
+};
+
+/// What a record describes. A pack file has a list of tables for each:
+/// `[[realm]]`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum RecordType {
+    Realm,
+    System,
+    Body,
+    Site,
+    Building,
+    Item,
+    ItemKind,
+    /// Its ID is the name of a generator.
+    GeneratorParams,
+}
+
+impl RecordType {
+    pub const ALL: [Self; 8] = [
+        Self::Realm,
+        Self::System,
+        Self::Body,
+        Self::Site,
+        Self::Building,
+        Self::Item,
+        Self::ItemKind,
+        Self::GeneratorParams,
+    ];
+
+    /// Its name in a pack file.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Realm => "realm",
+            Self::System => "system",
+            Self::Body => "body",
+            Self::Site => "site",
+            Self::Building => "building",
+            Self::Item => "item",
+            Self::ItemKind => "item_kind",
+            Self::GeneratorParams => "generator_params",
+        }
+    }
+
+    /// What the ID of such a record must be.
+    pub(crate) fn id_kind(self) -> Kind {
+        match self {
+            Self::ItemKind => Kind::PlainName,
+            Self::GeneratorParams => Kind::OneOf(|| vec!["region", "resident", "site", "terrain"]),
+            _ => Kind::AuthoredId,
+        }
+    }
+
+    /// Every field but the ID. The path of a field in a table is `<table>.<field>`.
+    pub(crate) fn fields(self, id: &str) -> &'static [FieldType] {
+        const NAME: FieldType = required("name", Kind::Text);
+        match self {
+            Self::Realm | Self::System | Self::ItemKind => const { &[NAME] },
+            Self::Body => {
+                const {
+                    &[
+                        NAME,
+                        required("kind", Kind::OneOf(|| vec!["star", "planet", "moon"])),
+                        optional("parent", Kind::AuthoredId),
+                        required("radius", Kind::Float(POSITIVE)),
+                        // A body without it has no regions, as a star has none.
+                        optional("region_grid", Kind::Integer(1)),
+                    ]
+                }
+            }
+            Self::Site => {
+                const {
+                    &[
+                        NAME,
+                        required(
+                            "kind",
+                            Kind::OneOf(|| SITE_KINDS.map(SiteKind::name).to_vec()),
+                        ),
+                        // How far across its region it is, along `i` and along `j`.
+                        required("position", Kind::Pair(ACROSS)),
+                    ]
+                }
+            }
+            // Positions in a site are in metres from its centre.
+            Self::Building => {
+                const {
+                    &[
+                        required(
+                            "kind",
+                            Kind::OneOf(|| BUILDING_KINDS.map(BuildingKind::name).to_vec()),
+                        ),
+                        required("position", Kind::Pair(FINITE)),
+                        required("footprint", Kind::Pair(POSITIVE)),
+                    ]
+                }
+            }
+            Self::Item => {
+                const {
+                    &[
+                        required("kind", Kind::PlainName),
+                        required("position", Kind::Pair(FINITE)),
+                    ]
+                }
+            }
+            // The fields of the generator's parameters. What is left out keeps the
+            // generator's default, and the generator says which values it takes.
+            Self::GeneratorParams => match id {
+                "region" => {
+                    const {
+                        &[
+                            optional("params.settlement", Kind::Float(FINITE)),
+                            optional("params.ruin", Kind::Float(FINITE)),
+                            optional("params.cave", Kind::Float(FINITE)),
+                            optional("params.wild", Kind::Float(FINITE)),
+                        ]
+                    }
+                }
+                "resident" => const { &[optional("params.residents", Kind::Integer(0))] },
+                // Its item kinds are the `item_kind` records.
+                "site" => {
+                    const {
+                        &[
+                            optional("params.building_chance", Kind::Float(FINITE)),
+                            optional("params.container_chance", Kind::Float(FINITE)),
+                            optional("params.item_chance", Kind::Float(FINITE)),
+                        ]
+                    }
+                }
+                "terrain" => {
+                    const {
+                        &[
+                            optional("params.amplitude", Kind::Float(FINITE)),
+                            optional("params.wavelength", Kind::Float(FINITE)),
+                            optional("params.octaves", Kind::Integer(0)),
+                        ]
+                    }
+                }
+                _ => &[],
+            },
+        }
+    }
+}
+
+pub(crate) const SITE_KINDS: [SiteKind; 4] = [
+    SiteKind::Settlement,
+    SiteKind::Ruin,
+    SiteKind::Cave,
+    SiteKind::Wild,
+];
+
+const BUILDING_KINDS: [BuildingKind; 5] = [
+    BuildingKind::House,
+    BuildingKind::Workshop,
+    BuildingKind::Store,
+    BuildingKind::Ruin,
+    BuildingKind::Shelter,
+];
+
+pub(crate) struct FieldType {
+    pub path: &'static str,
+    pub kind: Kind,
+    pub required: bool,
+}
+
+const fn required(path: &'static str, kind: Kind) -> FieldType {
+    FieldType {
+        path,
+        kind,
+        required: true,
+    }
+}
+
+const fn optional(path: &'static str, kind: Kind) -> FieldType {
+    FieldType {
+        path,
+        kind,
+        required: false,
+    }
+}
+
+/// What to call the floats of a range, and the range.
+type Floats = (&'static str, RangeInclusive<f64>);
+
+const FINITE: Floats = ("a finite float, such as 1.0", f64::MIN..=f64::MAX);
+const POSITIVE: Floats = (
+    "a finite float above 0, such as 1.0",
+    f64::MIN_POSITIVE..=f64::MAX,
+);
+/// Inside a region, far enough from its edge that no rounding puts the place in the
+/// next region (a property test of `region` shows it).
+const ACROSS: Floats = ("a float from 0.001 to 0.999", 0.001..=0.999);
+
+/// The values that a field takes. A TOML integer is not a float.
+pub(crate) enum Kind {
+    Text,
+    PlainName,
+    AuthoredId,
+    OneOf(fn() -> Vec<&'static str>),
+    /// From this to the largest `u32`.
+    Integer(i64),
+    Float(Floats),
+    Pair(Floats),
+}
+
+impl Kind {
+    /// What is wrong with `value`, if anything is.
+    pub fn check(&self, value: &Value) -> Result<(), String> {
+        let float = |floats: &Floats, value: &Value| {
+            let within = |x| floats.1.contains(&x);
+            value.as_float().is_some_and(within)
+        };
+        let text = value.as_str();
+        let (fits, what) = match self {
+            Self::Text => (text.is_some(), "a string".to_owned()),
+            Self::PlainName => (
+                text.is_some_and(is_segment),
+                "a plain name, such as hand-lamp".to_owned(),
+            ),
+            Self::AuthoredId => {
+                let id = text.and_then(|text| text.parse::<PathId>().ok());
+                (
+                    id.is_some_and(|id| id.layer() == Layer::Auth),
+                    "a path ID in the auth layer, such as auth:/realm/system".to_owned(),
+                )
+            }
+            Self::OneOf(names) => (
+                text.is_some_and(|text| names().contains(&text)),
+                format!("one of {}", names().join(", ")),
+            ),
+            Self::Integer(least) => (
+                value
+                    .as_integer()
+                    .is_some_and(|x| (*least..=u32::MAX.into()).contains(&x)),
+                format!("an integer from {least} to {}", u32::MAX),
+            ),
+            Self::Float(floats) => (float(floats, value), floats.0.to_owned()),
+            Self::Pair(floats) => (
+                value
+                    .as_array()
+                    .is_some_and(|pair| pair.len() == 2 && pair.iter().all(|x| float(floats, x))),
+                format!("two of these in brackets: {}", floats.0),
+            ),
+        };
+        if fits {
+            Ok(())
+        } else {
+            Err(format!("must be {what}, not {value}"))
+        }
+    }
+}

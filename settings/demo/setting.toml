@@ -1,0 +1,3 @@
+# The demo: the world that the client, the editors and the tests use.
+id = "demo"
+packs = ["../../packs/demo", "../../packs/demo-addon"]

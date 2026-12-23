@@ -1,0 +1,19 @@
+[[item_kind]]
+id = "cable-spool"
+name = "Cable spool"
+
+[[item_kind]]
+id = "hand-lamp"
+name = "Hand lamp"
+
+[[item_kind]]
+id = "patch-kit"
+name = "Patch kit"
+
+[[item_kind]]
+id = "ration-pack"
+name = "Ration pack"
+
+[[item_kind]]
+id = "water-flask"
+name = "Water flask"

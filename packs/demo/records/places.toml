@@ -1,0 +1,31 @@
+# The realm and its bodies. Lengths are in metres, at true scale.
+
+[[realm]]
+id = "auth:/corrowan"
+name = "Corrowan"
+
+[[system]]
+id = "auth:/corrowan/dassery"
+name = "Dassery"
+
+[[body]]
+id = "auth:/corrowan/dassery/dassery-prime"
+name = "Dassery Prime"
+kind = "star"
+radius = 590_000_000.0
+
+[[body]]
+id = "auth:/corrowan/dassery/tannerow"
+name = "Tannerow"
+kind = "planet"
+parent = "auth:/corrowan/dassery/dassery-prime"
+radius = 3_900_000.0
+region_grid = 2048
+
+[[body]]
+id = "auth:/corrowan/dassery/pellerby"
+name = "Pellerby"
+kind = "moon"
+parent = "auth:/corrowan/dassery/tannerow"
+radius = 1_100_000.0
+region_grid = 512

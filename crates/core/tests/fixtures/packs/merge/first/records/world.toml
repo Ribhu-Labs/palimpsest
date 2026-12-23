@@ -1,0 +1,19 @@
+[[realm]]
+id = "auth:/rim"
+name = "Rim"
+
+[[system]]
+id = "auth:/rim/lode"
+name = "Lode"
+
+[[body]]
+id = "auth:/rim/lode/anvil"
+name = "Anvil"
+kind = "planet"
+radius = 3_000_000.0
+region_grid = 1000
+
+[[generator_params]]
+id = "terrain"
+params.amplitude = 100.0
+params.octaves = 4

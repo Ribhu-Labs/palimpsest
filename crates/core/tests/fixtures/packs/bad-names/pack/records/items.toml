@@ -1,0 +1,19 @@
+[[item_kind]]
+id = ""
+name = "Empty"
+
+[[item_kind]]
+id = "Rope"
+name = "Upper case"
+
+[[item_kind]]
+id = "hand lamp"
+name = "A space"
+
+[[item_kind]]
+id = "hand/lamp"
+name = "A slash"
+
+[[item_kind]]
+id = "hand\u0000lamp"
+name = "A NUL"

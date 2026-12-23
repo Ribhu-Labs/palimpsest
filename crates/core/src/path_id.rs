@@ -72,8 +72,8 @@ impl PathId {
     }
 }
 
-/// `[a-z0-9]+(-[a-z0-9]+)*`
-fn is_segment(text: &str) -> bool {
+/// `[a-z0-9]+(-[a-z0-9]+)*`: one segment, and a plain name in a content pack.
+pub(crate) fn is_segment(text: &str) -> bool {
     text.split('-').all(|word| {
         let valid = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit();
         !word.is_empty() && word.bytes().all(valid)

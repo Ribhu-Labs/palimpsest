@@ -1,0 +1,2 @@
+id = "order"
+packs = ["addon", "other", "base", "patch"]

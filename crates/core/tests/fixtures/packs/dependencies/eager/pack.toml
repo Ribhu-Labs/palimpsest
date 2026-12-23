@@ -1,0 +1,6 @@
+id = "eager"
+version = "1.0.0"
+
+[[dependencies]]
+id = "old"
+version = "1.10.0"
