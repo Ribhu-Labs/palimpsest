@@ -687,15 +687,15 @@ fn only_a_body_with_regions_has_sites() {
     let set = GeneratorSet::standard();
     let setting = demo();
     let of = |body: &str, region| setting.sites(&set, 7, &id(body), region);
-    let system = "auth:/corrowan/tessery";
-    assert!(of(&format!("{system}/mirrun"), REGION).unwrap().is_some());
-    for body in ["tessery-prime", "nowhere"] {
+    let system = "auth:/corrowan/dassery";
+    assert!(of(&format!("{system}/tannerow"), REGION).unwrap().is_some());
+    for body in ["dassery-prime", "nowhere"] {
         assert_eq!(of(&format!("{system}/{body}"), REGION), Ok(None));
     }
     // The packs made the planet, so no generated body has its ID.
-    assert_eq!(of("gen:/corrowan/tessery/mirrun", REGION), Ok(None));
+    assert_eq!(of("gen:/corrowan/dassery/tannerow", REGION), Ok(None));
     let beyond = Region { i: 512, ..REGION };
-    assert!(of(&format!("{system}/sparrel"), beyond).is_err());
+    assert!(of(&format!("{system}/pellerby"), beyond).is_err());
 }
 
 #[test]
@@ -755,7 +755,7 @@ fn the_demo_setting_loads() {
     assert_eq!(count(RecordType::System), 1);
     assert_eq!(count(RecordType::Body), 3);
     assert_eq!(count(RecordType::Site), 1);
-    let body = setting.body("auth:/corrowan/tessery/mirrun");
+    let body = setting.body("auth:/corrowan/dassery/tannerow");
     let expected = Body {
         radius: 3_900_000.0,
         region_grid: 2048.try_into().unwrap(),
