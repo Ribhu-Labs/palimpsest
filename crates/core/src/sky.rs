@@ -112,13 +112,14 @@ pub fn sky(setting: &Setting, here: &Position, time: GameTime) -> Result<Vec<InS
     let centre = place(setting, id, time)?.position;
     let turning = Frame::body(centre, rotation, time);
     let turning = turning.ok_or_else(|| lacks(id, "rotation_period"))?;
-    let from = surface.to_child(here.coordinates);
 
     let others = neighbours.into_iter().filter(|(other, _)| other != id);
     let seen = others.map(|(other, body)| {
         let at = place(setting, &other, time)?.position;
-        let at = surface.to_child(turning.to_child(at));
-        let [x, y, z] = [0, 1, 2].map(|k| at[k] - from[k]);
+        let at = turning.to_child(at);
+        // Not from the surface: a pack can give a body a radius that the way there is lost in.
+        let way = [0, 1, 2].map(|k| at[k] - here.coordinates[k]);
+        let [x, y, z] = surface.along_axes(way);
         let distance = libm::sqrt(x * x + y * y + z * z);
         let radius = body
             .float("radius")

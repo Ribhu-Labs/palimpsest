@@ -420,6 +420,31 @@ fn a_body_that_the_player_is_in_is_all_round() {
     }
 }
 
+/// A pack can give a body any radius, if the terrain has a wavelength to go with it.
+#[test]
+fn the_radius_of_the_ground_does_not_change_the_sky() {
+    let scratch = Scratch::new("radius");
+    let sky = |radius: f64| {
+        let ground = format!(
+            "radius = {radius:?}\nregion_grid = 1\ngm = 1.0e13\n{}",
+            rotation(1e5, 0.3)
+        );
+        // The text of the terrain follows on that of the last body.
+        let moon = format!(
+            "radius = 1.0e3\n{}[[generator_params]]\nid = 'terrain'\n\
+             params.wavelength = {radius:?}\n",
+            circle("ground", 1e8, 1.0)
+        );
+        let setting = scratch.setting(&[("ground", ground), ("moon", moon)]);
+        let here = on("ground", [9e5, 4e5, -2e5]);
+        sky::sky(&setting, &here, GameTime(1_000)).unwrap()
+    };
+    let expected = sky(1e6);
+    for radius in [1e4, 1e12, 1e30, 1e300, f64::MAX] {
+        assert_eq!(sky(radius), expected, "{radius:e}");
+    }
+}
+
 #[test]
 fn a_place_that_is_none_has_no_sky() {
     let scratch = Scratch::new("no-place");
@@ -470,6 +495,15 @@ fn magnitude() -> impl Strategy<Value = f64> {
     ]
 }
 
+/// Any radius from that of a small body with terrain to the largest number.
+fn radius() -> impl Strategy<Value = f64> {
+    prop_oneof![
+        1e4..1e11,
+        Just(f64::MAX),
+        (4.0..308.0).prop_map(|power: f64| 10f64.powf(power)),
+    ]
+}
+
 /// Any motion that a pack can give a body, around this parent if there is one.
 fn motion(parent: Option<&'static str>) -> impl Strategy<Value = String> {
     let gm = prop_oneof![
@@ -505,14 +539,17 @@ proptest! {
         star in motion(None),
         planet in motion(Some("star")),
         moon in motion(Some("planet")),
-        radii in [1e4..1e11, 1e4..1e11, 1e4..1e11],
-        direction in uniform3(-1.0..=1.0),
+        radii in [radius(), radius(), radius()],
+        direction in uniform3(-1.0..=1.0).prop_filter("a centre", |x| *x != [0.0; 3]),
         height in magnitude(),
         time: u64,
     ) {
         let scratch = Scratch::new("finite");
         let bodies = [("star", star), ("planet", planet), ("moon", moon)];
-        let mut text = String::new();
+        // The terrain of each body needs a wavelength that is not too short for its radius.
+        let widest = radii.into_iter().fold(0.0, f64::max);
+        let mut text =
+            format!("[[generator_params]]\nid = 'terrain'\nparams.wavelength = {widest:?}\n");
         for ((slot, motion), radius) in bodies.iter().zip(radii) {
             text += &format!(
                 "[[body]]\nid = 'auth:/rim/lode/{slot}'\nname = 'x'\nkind = 'moon'\n\

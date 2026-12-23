@@ -62,7 +62,12 @@ impl Frame {
 
     /// The position in this frame of a position in the parent.
     pub fn to_child(self, position: [f64; 3]) -> [f64; 3] {
-        let [x, y, z] = [0, 1, 2].map(|k| position[k] - self.origin[k]);
+        self.along_axes([0, 1, 2].map(|k| position[k] - self.origin[k]))
+    }
+
+    /// The way between two places of the parent, along the axes of this frame. Where the frame
+    /// starts does not count.
+    pub(crate) fn along_axes(self, [x, y, z]: [f64; 3]) -> [f64; 3] {
         self.axes
             .map(|axis| x * axis[0] + y * axis[1] + z * axis[2])
     }

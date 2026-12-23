@@ -86,6 +86,9 @@ settled while building it. "Run" and "read" mean what they mean in
     direction is `[0, 0, 0]`, the only one that is not a unit vector.
   - A place in the sky query is not the centre of its body, and no coordinate is more than
     1e18 m from it. Beyond that a square can be too large for a number.
+  - The way to a body is taken in the frame of the player's body and then turned onto the axes of
+    the region. So the radius of the player's body has no part in it: with a radius of 1e300 m,
+    which a pack can give, the way would be lost in the distance to the ground.
 - **D5. Tolerances:** see D9.
 - **D7 and D8. The demo** has a fourth body, "Outer planet", so that two go round its star. It
   has no `region_grid`, so nobody can go there. `generators::Body` stays a radius and a grid:

@@ -154,7 +154,7 @@ fn the_bodies_of_the_demo_are_at_the_recorded_places() {
             }
         }
     }
-    assert_eq!(hasher.finish(), "9b6a266c13e21d76");
+    assert_eq!(hasher.finish(), "fb26f6767b89aabd");
 }
 
 /// `saves.rs` checks what the sample save holds.
