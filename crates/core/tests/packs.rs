@@ -799,6 +799,126 @@ fn a_refused_terrain_is_reported_where_a_pack_set_it() {
 
 // -- packs that are not to be trusted -----------------------------------------
 
+/// `WHOLE` with an item whose ID has 255 bytes and an item kind whose ID has 64.
+fn longest() -> String {
+    let lengths = [
+        ("rim", 64),
+        ("lode", 64),
+        ("anvil", 64),
+        ("camp", 38),
+        ("wire", 64),
+    ];
+    lengths
+        .iter()
+        .fold(WHOLE.to_owned(), |text, (name, length)| {
+            text.replace(name, &name[..1].repeat(*length))
+        })
+}
+
+#[test]
+fn the_longest_ids_and_names_load() {
+    let dir = scratch("longest");
+    let id = "p".repeat(64);
+    let manifest = format!("id = '{id}'\nversion = '1.0.0'");
+    fs::write(dir.join("pack/pack.toml"), manifest).unwrap();
+    fs::write(dir.join("pack/records/a.toml"), longest()).unwrap();
+    let setting = Setting::load(&dir.join("setting.toml")).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(load_order(&setting), [id]);
+    let most = |record_type| setting.records(record_type).map(|(id, _)| id.len()).max();
+    assert_eq!(most(RecordType::Item), Some(255));
+    assert_eq!(most(RecordType::ItemKind), Some(64));
+}
+
+#[test]
+fn an_id_or_a_name_that_is_too_long_is_reported_with_the_maximum() {
+    const PLAIN: &str = "a plain name of at most 64 bytes, such as hand-lamp";
+    const AUTHORED: &str = "a path ID in the auth layer, such as auth:/realm/system, \
+                            of at most 255 bytes with at most 64 in a segment";
+    let dir = scratch("too-long");
+    let load = |pack: &str, records: &str| {
+        let manifest = format!("id = '{pack}'\nversion = '1.0.0'");
+        fs::write(dir.join("pack/pack.toml"), manifest).unwrap();
+        fs::write(dir.join("pack/records/a.toml"), records).unwrap();
+        problems_of(&dir)
+    };
+    let check = |problems: &[Problem], place: [Option<&str>; 4], what: &str, text: &str| {
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        let Problem {
+            pack,
+            file,
+            record,
+            field,
+            message,
+        } = &problems[0];
+        let found = [pack, file, record, field].map(Option::as_deref);
+        assert_eq!(found, place);
+        assert_eq!(*message, format!("must be {what}, not \"{text}\""));
+    };
+
+    let whole = longest();
+    let [r, l, a, w] = ["r", "l", "a", "w"].map(|letter| letter.repeat(64));
+    let body = format!("auth:/{r}/{l}/{a}");
+    let moon = format!("auth:/{r}/{l}/pebble");
+    let coil = format!("{body}/r0-0-0/{}/hut/coil", "c".repeat(38));
+    let long_id = format!("{coil}s");
+    let long_parent = format!("{body}/{}", "x".repeat(255 - body.len()));
+    assert_eq!([long_id.len(), long_parent.len()], [256, 256]);
+    let long_name = format!("{w}w");
+    let long_segment = format!("auth:/{r}r");
+    // One field of the pack that loads, made too long.
+    for (from, to, record, field, what, text) in [
+        (
+            format!("id = '{coil}'"),
+            format!("id = '{long_id}'"),
+            format!("item {long_id:?}"),
+            "id",
+            AUTHORED,
+            &long_id,
+        ),
+        (
+            format!("parent = '{body}'"),
+            format!("parent = '{long_parent}'"),
+            format!("body {moon:?}"),
+            "parent",
+            AUTHORED,
+            &long_parent,
+        ),
+        (
+            format!("[[realm]]\nid = 'auth:/{r}'"),
+            format!("[[realm]]\nid = '{long_segment}'"),
+            format!("realm {long_segment:?}"),
+            "id",
+            AUTHORED,
+            &long_segment,
+        ),
+        (
+            format!("[[item_kind]]\nid = '{w}'"),
+            format!("[[item_kind]]\nid = '{long_name}'"),
+            format!("item_kind {long_name:?}"),
+            "id",
+            PLAIN,
+            &long_name,
+        ),
+        (
+            format!("id = '{coil}'\nkind = '{w}'"),
+            format!("id = '{coil}'\nkind = '{long_name}'"),
+            format!("item {coil:?}"),
+            "kind",
+            PLAIN,
+            &long_name,
+        ),
+    ] {
+        assert!(whole.contains(&from), "{from}");
+        let problems = load("pack", &whole.replace(&from, &to));
+        let place = ["pack", "records/a.toml", &record, field].map(Some);
+        check(&problems, place, what, text);
+    }
+    let long_pack = "p".repeat(65);
+    // The ID is refused, so the pack goes by its directory.
+    let place = [Some("pack"), Some("pack.toml"), None, Some("id")];
+    check(&load(&long_pack, &whole), place, PLAIN, &long_pack);
+}
+
 /// A new directory with `setting.toml` and one empty pack, `pack`. It is for files
 /// that the repository cannot hold.
 fn scratch(name: &str) -> PathBuf {

@@ -19,7 +19,7 @@ The research team made decisions D1 to D11 on 2026-12-22 under AGENTS.md rule 12
   `[a-z0-9]+(-[a-z0-9]+)*`, and the first one is the realm. The layer is `gen`
   (made by a generator) or `auth` (made by a content pack). It names what made
   the entity, so the ID stays the same after promotion and after a move. IDs
-  are ordered as their text is.
+  are ordered as their text is. How long a segment and an ID can be is in D12.
 - **D2. Rule 5 as a type.** `PathId` has private fields and one constructor,
   which takes a layer and a slot path. `child(slot)` and parsing go through it.
   Implementer: `child` always gives a `gen` ID, also under an `auth` parent,
@@ -125,6 +125,43 @@ The research team made decisions D1 to D11 on 2026-12-22 under AGENTS.md rule 12
     the lines cover all four kinds. A wild site is empty for every seed, so it
     has one line.
 - **D11. Severity** medium, for the reasons in #24.
+- **D12. Maximum lengths** (the research team, 2026-12-22, #72). A segment has at
+  most 64 bytes, and so has a plain name ([ADR 0004](0004-content-pack-format.md),
+  D13). A whole path ID, as text with its layer, has at most 255 bytes in the `auth`
+  layer and at most 511 in the `gen` layer. Everything generated has its parent's
+  path in its ID, so without a maximum one long name in a pack takes memory once
+  for each thing: with a segment of 2,000,000 bytes, the 1,000 residents of one
+  settlement ended a process that had 4 GB of address space (run).
+  - 64 for a segment: the longest one in the demo packs has 14 bytes, and the
+    longest generated slot has 24 (`r5-4294967294-4294967294`).
+  - 255 for `auth`: only a pack makes such an ID (D1), so this is the limit for what
+    a pack writes. The longest ID in the demo packs has 73 bytes. Nine segments of 26
+    bytes fit.
+  - 511 for `gen`: under a body, the four standard generators add at most 59 bytes,
+    `/r5-4294967294-4294967294/site-3/workshop-3/locker-2/item-3`. Under an authored
+    body whose ID has 255 bytes, the longest ID they make has 313 (run:
+    `crates/core/tests/path_id_limits.rs`), so `child` does not fail for length
+    there. The rest is room for the generators of later milestones.
+  - Two numbers, not one. A body is directly under a system, so its ID has at most
+    200 bytes in a setting that loads. With 255 for both layers, a setting with such
+    a body loaded, and then `site` refused a settlement on it at the first item in a
+    container, with an error that names no pack, file or record (run). Now an ID that is
+    too long for a pack is refused when the setting loads, and the problem names the
+    pack, file, record and field.
+  - The check is in `is_segment` and in `PathId::new`, the one constructor (D2), so it
+    holds for `child`, for parsing and for the pack loader, whose messages take the
+    numbers from there. The error is the one that exists, `InvalidPathId`.
+  - Memory: the 4 sites of a region under a body of 255 bytes, one of them a full
+    settlement with 1,000 residents, have 3,148 IDs with 934 KB of text (run). At 511
+    bytes each it would be 1.6 MB (worked out). An item also has a copy of the name of
+    its kind. The loader limits that name to 64 bytes, but `site` itself does not: it
+    checks for a NUL only (see Consequences).
+  - No generator has a new version, and there is no new golden line, by the rule in
+    Consequences: no pack and no golden line holds a longer ID, there are no saves yet,
+    and the golden hashes are the same (run: the A1 test).
+  - Rejected: a check only in the pack loader, because saves and commands will hold
+    IDs too; and a maximum number of segments, which bounds the same thing with a
+    second rule.
 
 ## First values
 
