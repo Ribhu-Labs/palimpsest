@@ -130,6 +130,24 @@ fn wait(core: &mut Core, units: u64) {
     assert_eq!(events, Ok(vec![Event::TimePassed { now }]));
 }
 
+fn moved(to: &Position) -> PlayerFact {
+    PlayerFact::Moved { to: to.clone() }
+}
+
+fn waited(units: u64) -> PlayerFact {
+    let duration = GameTime(units);
+    PlayerFact::Waited { duration }
+}
+
+/// Checks the whole fact log: these facts of the player, each with its time.
+fn assert_log(core: &Core, expected: &[(u64, PlayerFact)]) {
+    let fact = |(seq, (time, kind)): (u64, &(_, _))| {
+        Fact::by_player(seq, GameTime(*time), Clone::clone(kind))
+    };
+    let expected: Vec<_> = (0..).zip(expected).map(fact).collect();
+    assert_eq!(core.facts(), expected);
+}
+
 fn entity(core: &Core, id: &PathId) -> Option<Entity> {
     core.entity(id).unwrap()
 }
@@ -348,52 +366,62 @@ fn every_command_that_works_is_a_fact_of_the_player() {
         at("auth:/corrowan/dassery/pellerby", [1.2e6, -5.0, 0.5]),
     );
     wait(&mut core, 90);
+    assert_log(&core, &[(0, waited(90))]);
+    assert_eq!(*core.facts()[0].cause(), Cause::Player);
     teleport(&mut core, &there);
+    assert_log(&core, &[(0, waited(90)), (90, moved(&there))]);
     wait(&mut core, 0);
+    let log = |units| [(0, waited(90)), (90, moved(&there)), (90, waited(units))];
+    assert_log(&core, &log(0));
     wait(&mut core, GameTime::DAY.0);
+    assert_log(&core, &log(5_184_000));
     teleport(&mut core, &moon);
+    let log = [(0, waited(5_184_090)), (5_184_090, moved(&moon))];
+    assert_log(&core, &log);
 
     assert_eq!(core.time(), GameTime(90 + 60 * 86_400));
     assert_eq!(core.player().position, moon);
-    let waited = |units| PlayerFact::Waited {
-        duration: GameTime(units),
-    };
-    let expected = [
-        (0, waited(90)),
-        (90, PlayerFact::Moved { to: there }),
-        (90, waited(0)),
-        (90, waited(5_184_000)),
-        (5_184_090, PlayerFact::Moved { to: moon }),
-    ];
-    assert_eq!(core.facts().len(), expected.len());
-    for ((seq, (time, kind)), fact) in (0..).zip(expected).zip(core.facts()) {
-        assert_eq!((fact.seq(), fact.time()), (seq, GameTime(time)));
-        assert_eq!(*fact.cause(), Cause::Player);
-        assert_eq!(*fact.kind(), FactKind::Player(kind));
-    }
 }
 
 #[test]
 fn a_move_right_after_a_move_replaces_it() {
     let mut core = new_game(&DEMO, 7);
     let places = [1.0, 2.0, 3.0, 4.0].map(|x| at(PLANET, [x * 1.0e6, 0.0, 0.0]));
-    let moved = |to: &Position| FactKind::Player(PlayerFact::Moved { to: to.clone() });
     teleport(&mut core, &places[0]);
     teleport(&mut core, &places[1]);
     assert_eq!(core.player().position, places[1]);
-    assert_eq!(core.facts().len(), 1);
-    assert_eq!(core.facts()[0].seq(), 0);
-    assert_eq!(*core.facts()[0].kind(), moved(&places[1]));
+    assert_log(&core, &[(0, moved(&places[1]))]);
 
-    // Another fact in between keeps both.
+    // A wait in between stays, and the place before it does not.
     wait(&mut core, 5);
     teleport(&mut core, &places[2]);
+    assert_log(&core, &[(0, waited(5)), (5, moved(&places[2]))]);
     teleport(&mut core, &places[3]);
-    let facts = core.facts();
-    assert_eq!(facts.len(), 3);
-    assert_eq!(*facts[0].kind(), moved(&places[1]));
-    assert_eq!(*facts[2].kind(), moved(&places[3]));
-    assert_eq!((facts[2].seq(), facts[2].time()), (2, GameTime(5)));
+    assert_log(&core, &[(0, waited(5)), (5, moved(&places[3]))]);
+}
+
+/// VISION.md, A3, when time passes between the visits.
+#[test]
+fn a_hundred_visits_with_waits_leave_three_facts() {
+    let mut core = new_game(&DEMO, 7);
+    let place = |x: u32| at(PLANET, [f64::from(x) * 1.0e5, 1.0e6, 0.0]);
+    for x in 1..=100 {
+        teleport(&mut core, &place(x));
+        wait(&mut core, 1);
+    }
+    let log = [(0, waited(99)), (99, moved(&place(100))), (99, waited(1))];
+    assert_log(&core, &log);
+}
+
+#[test]
+fn waits_in_a_row_are_one_fact() {
+    let mut core = new_game(&DEMO, 7);
+    for _ in 0..1_000 {
+        wait(&mut core, 1);
+    }
+    assert_log(&core, &[(0, waited(1_000))]);
+    wait(&mut core, 0);
+    assert_log(&core, &[(0, waited(1_000))]);
 }
 
 #[test]
@@ -506,33 +534,50 @@ fn replay(seed: u64, facts: &[Fact]) -> Result<Core, ReplayError> {
 
 #[test]
 fn a_log_that_no_game_can_have_is_not_replayed() {
-    let time = GameTime;
-    let waited = |seq, at, units| {
-        let duration = GameTime(units);
-        Fact::by_player(seq, time(at), PlayerFact::Waited { duration })
-    };
-    let moved = |seq, at_time, body, x| {
-        let to = at(body, [x, 0.0, 0.0]);
-        Fact::by_player(seq, time(at_time), PlayerFact::Moved { to })
-    };
+    let waited = |seq, time, units| Fact::by_player(seq, GameTime(time), waited(units));
+    let moved =
+        |seq, time, body, x| Fact::by_player(seq, GameTime(time), moved(&at(body, [x, 0.0, 0.0])));
     let good = [waited(0, 0, 5), moved(1, 5, PLANET, 4.0e6), waited(2, 5, 1)];
     let core = replay(7, &good).unwrap_or_else(|error| panic!("{error}"));
-    assert_eq!((core.facts(), core.time()), (&good[..], time(6)));
+    assert_eq!((core.facts(), core.time()), (&good[..], GameTime(6)));
 
+    let after = |before: usize, fact| [&good[..before], &[fact]].concat();
     for (facts, seq) in [
         // A fact is missing, at the start and later.
         (good[1..].to_vec(), 0),
-        (vec![good[0].clone(), good[2].clone()], 1),
-        (vec![good[0].clone(), waited(1, 4, 5)], 1),
-        (vec![good[0].clone(), waited(1, 6, 5)], 1),
-        // The second of two moves replaces the first.
+        (after(1, good[2].clone()), 1),
+        (after(1, moved(2, 5, PLANET, 1.0)), 1),
+        // Too early, and too late.
+        (after(1, moved(1, 4, PLANET, 1.0)), 1),
+        (after(1, moved(1, 6, PLANET, 1.0)), 1),
+        (after(2, waited(2, 4, 1)), 2),
+        (after(2, waited(2, 6, 1)), 2),
+        // The second of two moves replaces the first, also with a wait in between.
         (vec![moved(0, 0, PLANET, 1.0), moved(1, 0, PLANET, 2.0)], 1),
         (
-            vec![good[0].clone(), moved(1, 5, "auth:/corrowan/gone", 1.0)],
-            1,
+            vec![
+                moved(0, 0, PLANET, 1.0),
+                waited(1, 0, 5),
+                moved(2, 5, PLANET, 2.0),
+            ],
+            2,
         ),
-        (vec![good[0].clone(), moved(1, 5, PLANET, f64::NAN)], 1),
-        (vec![good[0].clone(), waited(1, 5, u64::MAX)], 1),
+        // Two waits in a row are one.
+        (after(1, waited(1, 5, 1)), 1),
+        // The last fact is what a game makes, but in the place of the one before it.
+        (vec![moved(0, 0, PLANET, 1.0), moved(0, 0, PLANET, 2.0)], 1),
+        (vec![waited(0, 0, 0), waited(0, 0, 5)], 1),
+        (
+            vec![
+                moved(0, 0, PLANET, 1.0),
+                waited(1, 0, 5),
+                moved(1, 5, PLANET, 2.0),
+            ],
+            2,
+        ),
+        (after(1, moved(1, 5, "auth:/corrowan/gone", 1.0)), 1),
+        (after(1, moved(1, 5, PLANET, f64::NAN)), 1),
+        (after(2, waited(2, 5, u64::MAX)), 2),
     ] {
         let error = replay(7, &facts).err();
         assert_eq!(error, Some(ReplayError::Fact { seq }), "{facts:?}");
@@ -564,7 +609,7 @@ proptest! {
     #[test]
     fn replaying_the_log_gives_the_same_state(
         seed: u64,
-        commands in vec(any_command(), 0..20),
+        commands in vec(any_command(), 0..=200),
     ) {
         let mut core = new_game(&DEMO, seed);
         for command in commands {
@@ -577,6 +622,46 @@ proptest! {
         let again = again.unwrap_or_else(|error| panic!("{error}"));
         prop_assert_eq!(state(&again), state(&core));
         prop_assert_eq!(again.player(), core.player());
+    }
+
+    /// "Invariants" of `docs/verification.md`: a player who touches nothing leaves at most
+    /// a wait, a move and a wait, and what they say is so.
+    #[test]
+    fn moves_and_waits_leave_at_most_three_facts(
+        seed: u64,
+        commands in vec(any_command(), 0..=200),
+    ) {
+        let mut core = new_game(&DEMO, seed);
+        let mut last_move = None;
+        for command in commands {
+            let done = core.command(command.clone());
+            if let (Command::Teleport { to }, Ok(_)) = (command, done) {
+                last_move = Some((core.time(), to));
+            }
+
+            prop_assert!(core.facts().len() <= 3, "{:?}", core.facts());
+            let (mut now, mut moves, mut after_wait) = (0, Vec::new(), false);
+            for (seq, fact) in (0..).zip(core.facts()) {
+                prop_assert_eq!((fact.seq(), fact.time()), (seq, GameTime(now)));
+                match fact.kind() {
+                    FactKind::Player(PlayerFact::Waited { duration }) => {
+                        prop_assert!(!after_wait, "{:?}", core.facts());
+                        after_wait = true;
+                        now += duration.0;
+                    }
+                    FactKind::Player(PlayerFact::Moved { to }) => {
+                        after_wait = false;
+                        moves.push((fact.time(), to.clone()));
+                    }
+                    other => panic!("{other:?}"),
+                }
+            }
+            prop_assert_eq!(GameTime(now), core.time());
+            prop_assert_eq!(&moves, &Vec::from_iter(last_move.clone()));
+            if let Some((_, to)) = &last_move {
+                prop_assert_eq!(to, &core.player().position);
+            }
+        }
     }
 
     /// "Split waits" of `docs/verification.md`.

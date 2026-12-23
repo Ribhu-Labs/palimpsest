@@ -75,7 +75,8 @@ pub enum FactKind {
 pub enum PlayerFact {
     /// The player is at `to` since the time of the fact.
     Moved { to: Position },
-    /// The player let `duration` pass, from the time of the fact on.
+    /// The player let `duration` pass, from the time of the fact on, in one command or
+    /// in several.
     Waited { duration: GameTime },
 }
 
@@ -143,26 +144,53 @@ impl State {
         }
     }
 
-    /// Adds a fact of the player, at the time it is now, and makes its change.
+    /// Makes the change of a fact of the player, at the time it is now, and puts the fact
+    /// in the log.
+    ///
+    /// Moves and waits touch nothing. Those at the end of the log become at most a wait, a
+    /// move and a wait, so that a player who only looks around does not make it grow.
     pub fn act(&mut self, kind: PlayerFact) -> Result<(), EndOfTime> {
         let time = self.time;
         match &kind {
             PlayerFact::Moved { to } => {
                 self.player.position = to.clone();
-                // Moves with nothing in between are one fact, so that a player who only
-                // looks around does not make the log grow.
-                let moved =
-                    |fact: &Fact| matches!(fact.kind, FactKind::Player(PlayerFact::Moved { .. }));
-                self.facts.pop_if(|last| moved(last));
+                // Only a wait can be behind the last move with nothing else in between.
+                let wait = self.facts.pop_if(|last| {
+                    matches!(last.kind, FactKind::Player(PlayerFact::Waited { .. }))
+                });
+                self.facts
+                    .pop_if(|last| matches!(last.kind, FactKind::Player(PlayerFact::Moved { .. })));
+                if let Some(Fact {
+                    time,
+                    kind: FactKind::Player(wait),
+                    ..
+                }) = wait
+                {
+                    self.log(time, wait);
+                }
             }
             PlayerFact::Waited { duration } => {
                 let end = time.0.checked_add(duration.0).ok_or(EndOfTime)?;
                 self.time = GameTime(end);
             }
         }
+        self.log(time, kind);
+        Ok(())
+    }
+
+    /// Puts a fact of the player at the end of the log. A wait right after a wait makes
+    /// that one longer.
+    fn log(&mut self, time: GameTime, kind: PlayerFact) {
+        if let PlayerFact::Waited { duration } = &kind
+            && let Some(last) = self.facts.last_mut()
+            && let FactKind::Player(PlayerFact::Waited { duration: before }) = &mut last.kind
+        {
+            // The clock has counted both, so the sum is not past the end of time.
+            before.0 += duration.0;
+            return;
+        }
         let seq = self.facts.len() as u64;
         self.facts.push(Fact::by_player(seq, time, kind));
-        Ok(())
     }
 
     pub fn seed(&self) -> u64 {
@@ -181,8 +209,8 @@ impl State {
         &self.facts
     }
 
-    /// The hash of the state that the facts made, without the facts: one long wait and
-    /// two short ones make the same state.
+    /// The hash of the state that the facts made, without the facts: a move and then a
+    /// wait make the same state as the wait and then the move.
     pub fn hash(&self) -> Result<String, NonFinite> {
         let mut hasher = ContentHasher::default();
         hasher.u64(self.seed);
