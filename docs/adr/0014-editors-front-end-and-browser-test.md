@@ -2,8 +2,9 @@
 
 `VISION.md` makes the editors a local web app served by a Rust binary on the core, has
 a browser test in the gate drive them, and leaves the front-end technology open. We make
-the HTML on the server, with no JavaScript toolchain, accept requests only from the
-editors' own pages, and test with a real browser that `scripts/ci-install.sh` installs.
+the HTML on the server, with no JavaScript toolchain. We answer only requests for the
+address that the server printed, refuse any but a GET that does not come from the editors'
+own pages, and test with a real browser that `scripts/ci-install.sh` installs.
 
 The research team made decisions D1 to D10 on 2026-12-22 under AGENTS.md rule 12 (#36).
 The points marked "implementer" were left open there and settled while building it. "Run"
@@ -17,13 +18,22 @@ implementer ran.
   by hand only where a page cannot do without it. Assets are compiled in with
   `include_str!`. No Node, bundler or WebAssembly, so CI needs no further toolchain, and
   every state has a URL. No page has JavaScript yet.
-- **D2. Server.** `tiny_http` and `form_urlencoded`, bound to `127.0.0.1`. The first line
-  that the program prints is its URL. `tiny_http` is barely maintained (its last release
-  is from 2022; read). We accept that for a tool with one user on the loopback address.
-  The fallback is `axum`.
-  - Implementer: each request is answered in a thread of its own. `tiny_http` reads what
-    is left of a request's body before it lets go of the request. With one thread for
-    all, a client that sent half a body held up every other one (seen).
+- **D2. Server.** `form_urlencoded` and a small HTTP server on `std`,
+  `crates/editors/src/http.rs`, bound to `127.0.0.1`. The first line that the program
+  prints is its URL.
+  - Implementer: the research team chose `tiny_http`, with `axum` as the fallback. The
+    first review of PR #79 showed that a web page could end the editors through `tiny_http`,
+    and neither it nor `axum` was a way out (see Considered options).
+  - Implementer: the server answers one request on each connection and closes it. It reads
+    a request line and headers of at most 64 KiB; more gets 431. What is not a request of
+    HTTP/1.1 or 1.0 gets 400. It takes no memory by the length that a request declares. A
+    page does not read a body yet: the server throws away up to 64 MiB of what follows a
+    request, so that the client gets its answer, and then cuts the connection. It never
+    reads that as another request.
+  - Implementer: each connection has a thread of its own, so a client that stops halfway
+    holds up only itself. There is no time limit: its thread stays until the client goes.
+    When no connection can be accepted, because too many files are open, the server waits
+    50 ms and tries again.
   - Implementer: each page is made from the setting's files as they are at that moment.
     An author who corrects a file loads the page again.
 - **D3. Safety.** Any web page can make the user's browser send requests to this server,
@@ -34,12 +44,16 @@ implementer ran.
     Implementer: so must every other method but GET;
   - a body is at most 1 MiB, or the request gets 413. Implementer: so does one that has a
     `Transfer-Encoding` and so gives no length. 1 MiB is as much text as a pack can have
-    (ADR 0004, D2);
+    (ADR 0004, D2). This holds for every method, by the length that the request declares.
+    A `Content-Length` that has anything but digits, or that is there twice, gets 400:
+    what follows such a request could be read in two ways;
   - nothing is written on a GET. The editors write no file at all yet, and a POST that
     passes these checks gets 405;
   - all text that comes from a pack is escaped in the HTML.
 
-  Form posts of real Chrome and Firefox passed the checks of `Host` and `Origin` (run).
+  A form post of the pinned Chrome passed from a page of the editors, and got 403 from
+  another server's page and from a `data:` page (seen). Form posts of real Firefox passed
+  the same checks of `Host` and `Origin` in the research team's trial (run).
 - **D4. Command line.** `palimpsest-editors --setting <setting.toml> [--port <n>]`.
   Implementer: without `--port` it is 0, which takes a free one.
 - **D5. Browser test.** A cargo test target, `crates/editors/tests/browser.rs`, starts the
@@ -74,7 +88,7 @@ implementer ran.
 
 ## What the pages show
 
-- `/` has the setting's packs in load order, with the version and the dependencies of each.
+- `/` has the setting's packs in load order, each with its version and dependencies.
 - `/pack?id=<pack>` has the records of a pack by type.
 - `/record?type=<type>&id=<id>` has each field of the merged record: its value as TOML
   writes it, the pack that set it, and the packs that this one overrode, in load order.
@@ -87,18 +101,30 @@ implementer ran.
 - **A front end in JavaScript or WebAssembly (rejected).** It adds a toolchain to CI, and
   every step of A14 is the load of a page or the post of a form.
 - **`fantoccini` (rejected).** See D5.
+- **`tiny_http` (rejected by the implementer).** When it lets go of a request whose body
+  has not been read, it allocates the length that the request declared (read), also after
+  a refusal. A web page can post a blob made of many references to a small one, so the
+  browser declares a length that it does not hold in memory. On a machine with 121 GB of
+  memory a page of another origin ended the editors in this way with 256 GiB by `fetch`
+  and with 1 TiB by a form. The form did it from a page marked as one from a public
+  address too; there Chrome blocked the `fetch`. With the server of D2 none of them ended
+  the editors (seen).
+  - Not letting go of such a request leaks its connection and a thread. With 1024 open
+    files allowed, about 510 of them ended the editors (seen), because `tiny_http` stops
+    for good when it cannot accept a connection.
+  - A patched copy needs a `[patch]` in the root manifest and somebody to maintain it.
+- **`axum` (rejected by the implementer).** It is a new pin in the root manifest and
+  brings an async runtime (read). The server of D2 needs no crate, and what decides about
+  safety is in two short files of our own.
 
 ## Consequences
 
 - The gate runs the browser test twice: in the step `tests`, which runs the whole
   workspace, and in a step of its own, which fails when the target no longer builds or
   exists. Both need the browser, on a developer's machine too.
-- **A request that says its body is too large for memory ends the program.** `tiny_http`
-  reserves the length that the request gives when it lets go of it, also after a refusal.
-  On a machine with 121 GB of memory a `Content-Length` of 10^15 bytes aborted the editors,
-  and one of 10^11 did not (seen). A browser gives the length of the body that it has, so
-  this takes a program on the user's machine, not a web page. The editors hold no unsaved
-  state that it could destroy. The way out is the fallback of D2.
+- The HTTP server is ours to maintain. It has no keep-alive, no `Transfer-Encoding` and no
+  TLS. The first page that takes a form has to add the reading of a body, within the limit
+  of D3.
 - The pinned builds are for arm64, like the CI runner. On x86_64 there is no browser test.
 
 ## Not verified
