@@ -11,7 +11,7 @@ The research team decided this on 2026-12-22 under AGENTS.md rule 12 (#23).
 `node:24-bookworm` container, unless it says otherwise. "Read" means read, not
 run. #50 tightened the rule 4 check the same day: it changed D6, D7, D9 and the
 consequences about the bans. It also recorded here what #48 (D4) and #49 (D9)
-decided.
+decided. #73 added D12 on 2026-12-23.
 
 ## Decisions
 
@@ -131,14 +131,23 @@ decided.
 - **D10. x86_64.** Target `x86_64-unknown-linux-gnu`, linked with the
   toolchain's `rust-lld` against glibc from pinned Debian packages, run under
   `qemu-x86_64-static`: no root, no apt, no cross gcc. `scripts/gate.sh` sets
-  the linker and runner in the environment. In `.cargo/config.toml`, which the
-  base gate does not cover, `runner = "true"` ran no test and still passed; the
+  the linker and runner in the environment. In `.cargo/config.toml`, which D12
+  has since closed, `runner = "true"` ran no test and still passed; the
   environment overrode it (run). The step uses `--release` because it is
   faster (run: 2.5 s against 11.3 s), and runs only the test target
   `determinism`.
 - **D11. Property tests.** The gate exports `PROPTEST_CASES=512` and
   `PROPTEST_RNG_SEED=20261222`. They override a count set in code (run), so a
   test cannot lower it. Regression files are committed, never ignored.
+- **D12. No `.cargo` directory.** The gate fails if the repository root has one.
+  With `-D warnings` on its command line, the workspace clippy step still passed
+  code that breaks a lint under each of these (run by the implementer of #73): an
+  `[env]` table that forces `CLIPPY_ARGS`, in `.cargo/config.toml` or under the
+  old name `.cargo/config`; and `rustflags = ["--cap-lints=allow"]` in a
+  `[build]` table. So the step refuses the directory, not a list of keys. The
+  gate sets what it needs itself. The same `[env]` table in `crates/core/.cargo`
+  did not change the clippy step, because the gate runs cargo from the root (run). The step does not see a cargo config outside the
+  repository, such as one in `$HOME/.cargo`.
 
 ## Considered options
 
@@ -165,7 +174,7 @@ decided.
   target_arch = "x86_64"))` fails the gate (run by the implementer of #50).
   Review reads every other `cfg` in the core: a cargo feature (the core declares
   none), another architecture or operating system, and a cfg set from outside
-  the code, for example in `.cargo/config.toml`.
+  the code.
 - **The search does not see everything.** Left to review: a file outside
   `crates/core` whose name does not end in `.rs`, brought in with `include!` or
   `#[path]`, and a macro that builds the cfg from the two halves of `clippy::x`.

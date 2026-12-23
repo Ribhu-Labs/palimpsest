@@ -7,8 +7,8 @@ commands, make every change a fact with a cause, and compute what is generated e
 it is asked for.
 
 The research team made decisions D1 to D12 on 2026-12-22 under AGENTS.md rule 12 (#26; D12
-is R8 of its comment). The points marked "implementer" were left open there and settled
-while building it. "Run" and "read" mean what they mean in
+is R8 of its comment), and D13 on the same day (#84). The points marked "implementer" were
+left open there and settled while building it. "Run" and "read" mean what they mean in
 [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
 ## Decisions
@@ -23,7 +23,8 @@ while building it. "Run" and "read" mean what they mean in
 - **D3. Game time** is `GameTime`, a `u64` count of time units, for a time and for a
   duration. 60 units are one game second, and a standard day has 86,400 game seconds. Only a
   command moves the clock. Implementer: a wait that would pass the largest `u64` is an
-  error, `EndOfTime`. A wait of 0 is allowed, and is a fact like any other.
+  error, `EndOfTime`. A wait of 0 is allowed, and goes into the log like any other: right
+  after a wait it changes nothing there, and else it is a fact (D13).
 - **D4. A fact** is `{ seq, time, cause, kind }`. The causes are the player, and a
   simulation rule by its name. Implementer: `seq` is the fact's place in the log, from 0.
   `time` is when it happened, and for a wait when the wait began. Its fields are private,
@@ -70,9 +71,11 @@ while building it. "Run" and "read" mean what they mean in
   on a body with regions, and leaves the player at that height, also above or under the
   ground. A star has no regions, so nobody can go there yet.
 - **D8. A move right after a move replaces it.** A `Moved` fact says where the player is
-  since when. While it is the last fact, the next move takes its place and its `seq`. This is
-  the one exception to a log that only grows. `VISION.md` A3 needs it: a player who visits
-  many regions and touches nothing leaves one fact.
+  since when. While it is the last fact, the next move takes its place and its `seq`.
+  `VISION.md` A3 needs it: a player who visits many regions and touches nothing leaves one
+  fact. That is not enough when time passes between the visits, so D13 says the same for
+  moves with waits in between, and for waits. Together they are the one exception to a log
+  that only grows.
 - **D9. Lookup through layers.** `Core::entity(id)` and `Core::nearby(radius)` build an
   entity from the generators, with the setting's parameters, or from the authored records.
   Nothing generated is stored, and no query changes the state or adds a fact. The saved
@@ -82,11 +85,14 @@ while building it. "Run" and "read" mean what they mean in
   reaches the same state. `Core::state_hash()` is the content hash (ADR 0002, D5) of the
   stored state. Implementer:
   - The hash covers the seed, the time, and the player's ID, body and coordinates. It leaves
-    out the setting and the fact log. The log is stored too, but two waits are two facts, and #26 asks that
-    they end at the same hash as one wait that is as long.
+    out the setting and the fact log. The log is stored too, but it says how the state came
+    about: a move and then a wait end at the same hash as the wait and then the move, and
+    their logs differ. #26 asks that two waits end at the same hash as one that is as long,
+    and since D13 their logs are the same too.
   - A replay checks each fact as a command would, and compares it with the one that it made.
     A fact that is missing, has another time or `seq`, or goes to a place that the setting
-    does not have is an error with its place in the log.
+    does not have is an error with its place in the log. So is a fact that D13 would have
+    replaced or joined to another.
 - **D11. Severity** medium, for the reasons in #26.
 - **D12. Only what has a parent in the world is in the world** (#26, R8). The lookup keeps
   the invariant of ADR 0003, D2. It resolves an ID from the top down: a body that a pack has,
@@ -97,6 +103,42 @@ while building it. "Run" and "read" mean what they mean in
   - `entity` gives `None` for an ID that is not in the world, and `nearby` lists no such
     entity. Without this rule it would answer: a generator is a pure function, and gives
     buildings for a site that does not exist too (run, in the tests of A6).
+- **D13. Moves and waits do not pile up** (2026-12-22, #84). `VISION.md` A3 says that visiting
+  many regions without touching anything does not grow the save, and a move or a wait is no
+  touch (`CONTEXT.md`). With D8 alone, 100 teleports with a wait of 1 unit after each left 200
+  facts (run). Now they leave three.
+  - **The tail** of the log is the player's `Moved` and `Waited` facts at its end, back to the
+    last fact of any other kind or to the start (#84 calls it the run). Nothing but the clock
+    and the player's place changed while they were made: any other change is a fact (rule 8),
+    and would end the tail.
+  - **The tail has at most one `Moved`, and no two `Waited` side by side.** So it has at most
+    three facts: a `Waited`, the `Moved`, a `Waited`. A wait right after a `Waited` adds its
+    duration to that fact, whose time stays. A teleport takes the `Moved` of the tail out. If
+    two `Waited` become neighbours by that, they become one, with the time of the first and
+    both durations. Then the new `Moved` is added. `seq` stays the place in the log (D4), so a
+    `Waited` behind the `Moved` that went gets a new one. No fact before the tail changes.
+  - **Every fact that stays is true.** A `Waited` says how much time the player let pass from
+    its time on, in one command or in several. A `Moved` says where the player is since its
+    time. What goes is where the player was before, while nothing else happened.
+  - **A log in this form makes itself again in a replay,** fact by fact. No game has a log in
+    another form, and a replay refuses one (D10). Implementer: for that, `Core::replay` also
+    compares the `seq` of each fact with its place in the log that it was given. Two moves
+    that both have the `seq` 0 passed before, because the second took the place of the first
+    (run).
+  - **Commands and events are the same as before** (D2). Only what `Core::facts` holds after
+    them is not.
+  - **With the macro tick (#32)** the facts of a rule will end the tail. The log then grows with
+    game time and with what the player touches, by at most three moves and waits between two
+    other facts, and not with the number of places visited. Nothing is built for that now.
+  - **Rejected:**
+    - *Accept the growth.* A3 would then hold only for a player who never lets time pass between
+      two places.
+    - *A wait that is no fact.* The clock is stored state, and rule 8 allows no change of it
+      outside a fact.
+    - *Two facts, with the time of the `Moved` put at the end of the last wait.* The fact would
+      then say something that is not so.
+    - *One tail across the facts of rules.* Whether what a rule does may depend on where the
+      player was is not decided, and nothing in milestone 1 needs it.
 
 ## What a query gives
 
