@@ -10,6 +10,9 @@ a foundation on which other people build their own settings and mods. See
 - [CONTEXT.md](CONTEXT.md): the glossary, the words that the code and documents use.
 - [docs/adr/](docs/adr/): the decisions made so far, and why.
 - [crates/core/](crates/core/): the core, a Rust library with no game engine in it.
+- [crates/core/src/command.rs](crates/core/src/command.rs): `Core`, which is one game.
+  `Core::new_game` starts it and `Core::command` drives it.
+  [ADR 0005](docs/adr/0005-core-api-facts-and-state.md) has the rules and the reasons.
 - [crates/editors/](crates/editors/): the editors, a local web app on the core. So far
   they only show: packs, merged records, and the mistakes in a setting that does not load.
 - [packs/](packs/): the demo content packs, as examples for your own. `demo` has the
