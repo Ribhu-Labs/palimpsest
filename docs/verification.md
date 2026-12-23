@@ -28,10 +28,15 @@ that.
 - It lands in the PR that makes it pass, and that PR shows it red without the
   change.
 - The gate runs it by name, so a change that stops it from building fails
-  instead of skipping it. The step goes through `native_tests` in
-  `scripts/gate.sh` (`native_tests -p <crate> --test acceptance --
-  --include-ignored`), never through a bare `cargo test`, which can pass with
-  no test run.
+  instead of skipping it. The step goes through a function of `scripts/gate.sh`:
+  - in a Rust crate, `native_tests` (`native_tests -p <crate> --test acceptance
+    -- --include-ignored`), never a bare `cargo test`, which can pass with no
+    test run;
+  - in the Godot project, where the test is a session script, `client_session`
+    (`client_session res://tests/acceptance/<name>.gd`), never a bare
+    `scripts/godot-session.sh`: the function also asks for the line `SESSION-OK`
+    once, so a runner that ran nothing fails. The step `client sessions` does not
+    run such a test: it takes only `godot/tests/session_*.gd`.
 - Once on main, it is the owner's contract: a PR that edits or deletes it is
   judged by main's copy (see the base gate below). A change that needs to
   alter, move or delete one is a `needs-discussion` Issue.
@@ -72,8 +77,9 @@ Pick the hardest test to fool that fits.
 
    The gate runs them with a fixed seed and case count, so a red reproduces.
    Commit the file that proptest saves a counterexample in, so that each one
-   found stays a test. The failing run prints its path. In the crate's directory
-   it is `proptest-regressions/<module>.txt` for a module in `src/`,
+   found stays a test. The run that saves one prints the file's path; a later run
+   that fails on a saved one does not. In the crate's directory the file is
+   `proptest-regressions/<module>.txt` for a module in `src/`,
    `tests/<name>.proptest-regressions` for the integration test
    `tests/<name>.rs`, and `tests/proptest-regressions/<module>.txt` for a module
    in `tests/acceptance/`. The rule holds for the red run of a PR too: if the
@@ -92,7 +98,10 @@ Pick the hardest test to fool that fits.
      inputs and the defaults too
      ([ADR 0003](adr/0003-path-ids-generators-and-world-scale.md), D10).
    - **Saves** (A4, rule 7): every save format keeps a sample save, in its
-     own file under `golden/saves/`, and a test loads each one.
+     own file under `golden/saves/`, and a test loads each one. A PR that adds a
+     kind of entity line or of fact to format 1 adds a new sample file there that
+     holds it, with a test that loads it, and never adds a line to `v1.jsonl`
+     ([ADR 0006](adr/0006-save-format.md), D7).
    - **Architectures** (rule 4): the CI runner is aarch64. The gate also runs
      the core's test target `determinism`, and only that one, for
      `x86_64-unknown-linux-gnu` under qemu. `scripts/gate.sh` sets the linker
@@ -156,9 +165,10 @@ The base gate does not catch:
   never committed, or install a tool that reports a false pass.
 - **a line added to existing golden data.** Every old line is still there, but
   the file can mean something else: a line inserted into a sample save can
-  make it a different save. No PR needs that, because a new save format is a new
-  file. In the generator hashes, a second line for the same generator, version
-  and seed fails the A1 test.
+  make it a different save. No PR needs that: a new save format is a new file, and
+  a new kind of entity line or of fact within format 1 goes into a new file too
+  ([ADR 0006](adr/0006-save-format.md), D7). In the generator hashes, a second
+  line for the same generator, version and seed fails the A1 test.
 - **a check that reached main after the run.** CI uses main as it is when the
   run starts, and the status stays when main moves on. Merging main into the
   branch starts a new run.
@@ -280,7 +290,7 @@ the gate go red.
 | 3 | the core crate's dependency graph has no Godot crate (A13) |
 | 4 | in the core's library, `scripts/core-bans.sh` runs clippy with `-F` on `disallowed-methods`, `disallowed-types` and `unsafe_code`, so no `#[allow]` can turn them off, for the dev and release profiles on this host and for x86_64. `scripts/clippy/clippy.toml` bans the std float functions whose results std does not specify, the clock methods of `std::time` and `std::fs::Metadata`, `Instant`, `SystemTime`, `HashMap`, `HashSet`, `RandomState`, `DefaultHasher` and `std::process::Command`; `scripts/test-determinism-bans.sh` proves that every ban fires. A search of every `.rs` file that git tracks or does not ignore, and of `crates/core/`, fails on the bare word `clippy`, whose cfg would hide code from the bans, and no crate of the workspace may have a build script, which could do the same. `scripts/check-core-deps.sh` allows only listed crates from crates.io as the core's direct normal and build dependencies, and no `rand`, `rand_*`, `getrandom` or `fastrand` anywhere below them. The determinism tests also run for x86_64. Left to review: code under any other `cfg`; code that the search cannot see (a file outside `crates/core/` that is not `.rs`, brought in by `include!`, `#[path]` or the `path` of `[lib]`, and a macro that builds the cfg); a std float method neither banned nor allowed in the ADR; time learned from a file, a socket or a timeout; thread and process IDs, addresses and environment variables; and the code of a registry crate, which is not linted, with a `[patch]` and what an allowed crate brings with it ([ADR 0002](adr/0002-rust-workspace-determinism-and-ci-installs.md)) |
 | 5 | an ID has one constructor, which takes a slot path |
-| 8 | state fields are private to the code that applies facts, so a change without a fact does not compile; a fact type whose cause is not the player can carry only macro-state changes, which include an NPC's own life, relationships, memories and goals |
+| 8 | the fields of the state are private to `crates/core/src/fact.rs`, the module that applies facts, so code outside it that sets one does not compile. Nor does code outside it that makes a fact of a simulation rule from anything but a `MacroFact`, the kinds of fact for macro state, which includes an NPC's own life, relationships, memories and goals. Left to review: code in the core that replaces the whole state by that of a new game, for example in a method of `Core`, which compiles ([ADR 0005](adr/0005-core-api-facts-and-state.md), D5); code outside `fact.rs` that applies a fact of the player (`State::act`) for anything but a command of the player or the load of a save, which would log a rule's change as the player's; and what the code in `fact.rs` itself does, such as a change without a fact, or a `MacroFact` that changes an individual entity |
 | 9 | the narrator returns a proposal type; only the validator makes a fact from one |
 
 **Skipped is not passed.** The gate runs cargo's tests in four steps: `tests`,
@@ -298,8 +308,11 @@ fails if there is none. A session passes only if `scripts/godot-session.sh` exit
 and its output has the line `SESSION-OK` once, so a runner that ran nothing fails.
 `scripts/test-gate-tests.sh` proves the step with a stand-in for the runner, and
 `scripts/test-godot-session.sh` proves the runner with the sessions in
-`godot/tests/judge/`, which are red but for `own_run.gd`. Left to review: a session that prints the line and checked nothing,
-and a session script removed while another stays. Why it is so is in
+`godot/tests/judge/`, which are red but for `own_run.gd`. Left to review: a session
+that prints the line and checked nothing, a session script removed while another
+stays, and a session or script that turns error logging off
+(`Engine.print_error_messages = false`), so that a `push_error` after it does not
+reach the log that the runner judges. Why it is so is in
 [ADR 0015](adr/0015-godot-binding-and-headless-tests.md).
 
 **A flaky test is a bug.** In a deterministic core, a test that passes and
@@ -345,12 +358,13 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
     `[workspace]` and a `path` dependency that is not a crate of the workspace;
   - `build.rs`, `rust-toolchain.toml` and lint configuration;
   - test helpers and fixtures outside `tests/acceptance/`;
-  - `godot/project.godot`, `godot/palimpsest.gdextension` and `godot/tests/`: they
-    decide what the step `client sessions` runs, and the base gate neither compares nor
-    restores them, but for a `tests/acceptance/` directory that `main` has;
+  - `godot/project.godot`, `godot/override.cfg`, `godot/palimpsest.gdextension` and
+    `godot/tests/`: they decide what the step `client sessions` runs, and the base gate
+    neither compares nor restores them, but for a `tests/acceptance/` directory that
+    `main` has;
   - any `.env` or symlink, which must not be committed.
 - Read for what no check covers yet, by rule: 2 (game state held in Godot
-  nodes), 4 (what the rule 4 row [above](#keep-the-checks-honest) leaves to
+  nodes), 4 and 8 (what their rows [above](#keep-the-checks-honest) leave to
   review), 9 (a narrator call on the frame path or during load) and 13
   (original work).
 - When you find a bug, name its class and search for its siblings; report
