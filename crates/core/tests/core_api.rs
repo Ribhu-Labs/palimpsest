@@ -1,0 +1,987 @@
+//! The core through its public API, the way the client drives it: commands, facts,
+//! queries and replay. The rules are in `docs/adr/0005-core-api-facts-and-state.md`.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fs,
+    path::Path,
+    sync::LazyLock,
+};
+
+use palimpsest_core::{
+    clock::GameTime,
+    command::{Command, CommandError, Core, Event, NewGameError, ReplayError},
+    fact::{Cause, Fact, FactKind, PlayerFact, Position},
+    generators::{
+        Building, BuildingKind, Content, GeneratorSet, Item, Params, Site, SiteKind, Terrain,
+    },
+    lookup::{Entity, EntityKind, LookupError},
+    path_id::{Layer, PathId},
+    region::Region,
+    setting::Setting,
+};
+use proptest::{collection::vec, prelude::*};
+
+const PLANET: &str = "auth:/corrowan/dassery/tannerow";
+/// The site that the demo pack has in place of a generated one.
+const AUTHORED: &str = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0";
+
+static DEMO: LazyLock<Setting> = LazyLock::new(|| {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    Setting::load(&root.join("settings/demo/setting.toml")).unwrap_or_else(|e| panic!("{e}"))
+});
+
+/// A moon so small that a site can lie in two regions, and every slot has a site.
+const SMALL: &str = "
+[[realm]]
+id = 'auth:/rim'
+name = 'Rim'
+[[system]]
+id = 'auth:/rim/lode'
+name = 'Lode'
+[[body]]
+id = 'auth:/rim/lode/pebble'
+name = 'Pebble'
+kind = 'moon'
+radius = 1_500.0
+region_grid = 5
+[[player]]
+id = 'auth:/rim/player'
+body = 'auth:/rim/lode/pebble'
+position = [0.0, 0.0, -1.0]
+[[site]]
+id = 'auth:/rim/lode/pebble/r0-3-3/site-1'
+name = 'Camp'
+kind = 'ruin'
+position = [0.5, 0.5]
+[[building]]
+id = 'auth:/rim/lode/pebble/r0-3-3/site-1/hut'
+kind = 'ruin'
+position = [3.0, -2.0]
+footprint = [6.0, 6.0]
+# Far outside its region.
+[[item]]
+id = 'auth:/rim/lode/pebble/r0-3-3/site-1/coil'
+kind = 'wire'
+position = [900.0, 200.0]
+# On another body, in the region with the same name.
+[[body]]
+id = 'auth:/rim/lode/pebble-2'
+name = 'Pebble 2'
+kind = 'moon'
+radius = 1_500.0
+region_grid = 5
+[[site]]
+id = 'auth:/rim/lode/pebble-2/r0-3-3/site-2'
+name = 'Other camp'
+kind = 'cave'
+position = [0.5, 0.5]
+[[item_kind]]
+id = 'wire'
+name = 'Wire'
+[[generator_params]]
+id = 'terrain'
+params.amplitude = 200.0
+params.wavelength = 2_000.0
+params.octaves = 4
+[[generator_params]]
+id = 'region'
+params.settlement = 0.2
+params.ruin = 0.4
+params.cave = 0.3
+params.wild = 0.1
+";
+
+/// A setting with one pack, which has these records. `name` is the name of a directory
+/// for it, one for each test.
+fn setting_of(name: &str, records: &str) -> Setting {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("core-api-{name}"));
+    fs::create_dir_all(dir.join("pack/records")).unwrap();
+    fs::write(dir.join("setting.toml"), "id = 'scratch'\npacks = ['pack']").unwrap();
+    fs::write(dir.join("pack/pack.toml"), "id = 'pack'\nversion = '1.0.0'").unwrap();
+    fs::write(dir.join("pack/records/a.toml"), records).unwrap();
+    Setting::load(&dir.join("setting.toml")).unwrap_or_else(|e| panic!("{e}"))
+}
+
+fn id(text: &str) -> PathId {
+    text.parse().unwrap()
+}
+
+fn new_game(setting: &Setting, seed: u64) -> Core {
+    Core::new_game(setting.clone(), seed).unwrap_or_else(|error| panic!("{error}"))
+}
+
+fn at(body: &str, coordinates: [f64; 3]) -> Position {
+    Position {
+        body: id(body),
+        coordinates,
+    }
+}
+
+fn teleport(core: &mut Core, to: &Position) {
+    let events = core.command(Command::Teleport { to: to.clone() });
+    assert_eq!(events, Ok(vec![Event::PlayerMoved { to: to.clone() }]));
+}
+
+fn wait(core: &mut Core, units: u64) {
+    let duration = GameTime(units);
+    let now = GameTime(core.time().0 + units);
+    let events = core.command(Command::Wait { duration });
+    assert_eq!(events, Ok(vec![Event::TimePassed { now }]));
+}
+
+fn entity(core: &Core, id: &PathId) -> Option<Entity> {
+    core.entity(id).unwrap()
+}
+
+/// Everything that a caller can read of the state.
+fn state(core: &Core) -> (String, GameTime, Position, Vec<Fact>) {
+    let player = core.player().position.clone();
+    (
+        core.state_hash(),
+        core.time(),
+        player,
+        core.facts().to_vec(),
+    )
+}
+
+fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let [x, y, z] = [0, 1, 2].map(|k| a[k] - b[k]);
+    (x * x + y * y + z * z).sqrt()
+}
+
+fn unit(v: [f64; 3]) -> [f64; 3] {
+    v.map(|x| x / distance(v, [0.0; 3]))
+}
+
+// -- the world, worked out by the tests from the generators and the records ----
+
+fn terrain(setting: &Setting, seed: u64, body: &PathId) -> Terrain {
+    let params = Params::Terrain {
+        body: setting.body(body.as_str()).unwrap(),
+        params: setting.generator_params().terrain.clone(),
+    };
+    match GeneratorSet::standard().generate(seed, body, &params) {
+        Ok(Content::Terrain(terrain)) => terrain,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// What the `region` generator alone puts in a region, whatever the packs have there.
+fn generated_sites(setting: &Setting, seed: u64, body: &PathId, region: Region) -> Vec<Site> {
+    let params = Params::Region {
+        body: setting.body(body.as_str()).unwrap(),
+        params: setting.generator_params().region.clone(),
+    };
+    let parent = body.child(&region.slot()).unwrap();
+    match GeneratorSet::standard().generate(seed, &parent, &params) {
+        Ok(Content::Region(sites)) => sites,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// What the `site` generator makes for `site`, in the world or not.
+fn generated_buildings(
+    setting: &Setting,
+    seed: u64,
+    site: &PathId,
+    kind: SiteKind,
+) -> Vec<Building> {
+    let params = Params::Site {
+        kind,
+        params: setting.generator_params().site.clone(),
+    };
+    match GeneratorSet::standard().generate(seed, site, &params) {
+        Ok(Content::Site(buildings)) => buildings,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Everything in these buildings, with its place in the site.
+fn contents(buildings: &[Building]) -> Vec<(PathId, EntityKind, [f64; 2])> {
+    let mut found = Vec::new();
+    for building in buildings {
+        let kind = EntityKind::Building(building.kind);
+        found.push((building.id.clone(), kind, building.position));
+        let lockers = building.containers.iter();
+        found.extend(lockers.map(|c| (c.id.clone(), EntityKind::Container, c.position)));
+        let inside = building.containers.iter().flat_map(|c| &c.items);
+        let item = |i: &Item| (i.id.clone(), EntityKind::Item(i.kind.clone()), i.position);
+        found.extend(building.items.iter().chain(inside).map(item));
+    }
+    found
+}
+
+/// Where a place in a site is: on the plane that touches the reference sphere at the
+/// centre of the site, then straight up or down to the ground.
+fn placed(
+    setting: &Setting,
+    terrain: &Terrain,
+    body: &PathId,
+    site: &Site,
+    place: [f64; 2],
+) -> Position {
+    let radius = setting.body(body.as_str()).unwrap().radius;
+    let up = site.direction;
+    // A step along `i` of the region, by the definition of a cube-sphere.
+    let one = 1.try_into().unwrap();
+    let axis = usize::from(Region::at(up, one).face / 2);
+    let mut step = up.map(|x| x / up[axis].abs());
+    step[(axis + 1) % 3] += 1e-6;
+    let step = unit(step);
+    let first = unit([0, 1, 2].map(|k| step[k] - up[k]));
+    // Seen from above, the second axis is a quarter turn to the left of the first.
+    let second = [0, 1, 2].map(|k| {
+        let (a, b) = ((k + 1) % 3, (k + 2) % 3);
+        up[a] * first[b] - up[b] * first[a]
+    });
+    let point = |k: usize| up[k] * radius + first[k] * place[0] + second[k] * place[1];
+    let direction = unit([0, 1, 2].map(point));
+    let ground = radius + terrain.height(direction);
+    Position {
+        body: body.clone(),
+        coordinates: direction.map(|x| x * ground),
+    }
+}
+
+/// Checks that the core has exactly this entity, to a millimetre.
+fn assert_entity(found: &Entity, id: &PathId, kind: &EntityKind, position: &Position) {
+    assert_eq!((&found.id, &found.kind), (id, kind));
+    assert_eq!(found.position.body, position.body);
+    let off = distance(found.position.coordinates, position.coordinates);
+    assert!(off < 1e-3, "{id} is {off} m away");
+}
+
+const FAR: Region = Region {
+    face: 2,
+    i: 300,
+    j: 1500,
+};
+const HOME: Region = Region {
+    face: 2,
+    i: 1100,
+    j: 960,
+};
+
+// -- a new game ----------------------------------------------------------------
+
+#[test]
+fn a_new_game_starts_on_the_ground_at_the_authored_site() {
+    for seed in [0, 7, u64::MAX] {
+        let core = new_game(&DEMO, seed);
+        assert_eq!(core.time(), GameTime(0));
+        assert_eq!(core.facts(), []);
+        let player = core.player();
+        assert_eq!(player.id, id("auth:/corrowan/player"));
+        assert_eq!(player.position.body, id(PLANET));
+
+        // The record says -189247, 3888720, 228133, and the seed how high that is.
+        let direction = unit([-189_247.0, 3_888_720.0, 228_133.0]);
+        let height = terrain(&DEMO, seed, &id(PLANET)).height(direction);
+        let start = direction.map(|x| x * (3_900_000.0 + height));
+        assert!(distance(player.position.coordinates, start) < 1e-3);
+
+        let region = core.region(&player.position).unwrap();
+        assert_eq!(region, id("gen:/corrowan/dassery/tannerow/r2-1100-960"));
+        let site = entity(&core, &id(AUTHORED)).unwrap();
+        assert!(distance(player.position.coordinates, site.position.coordinates) < 1.0);
+    }
+}
+
+#[test]
+fn only_the_direction_of_the_start_counts() {
+    let start = |name, position| {
+        let records = SMALL.replace("[0.0, 0.0, -1.0]", position);
+        let core = new_game(&setting_of(name, &records), 7);
+        core.player().position.coordinates
+    };
+    let expected = start("start", "[1.0, 2.0, -3.0]");
+    for (name, position) in [
+        ("start-far", "[1.0e300, 2.0e300, -3.0e300]"),
+        ("start-near", "[1.0e-300, 2.0e-300, -3.0e-300]"),
+    ] {
+        assert!(distance(start(name, position), expected) < 1e-3);
+    }
+}
+
+#[test]
+fn a_setting_without_a_player_starts_no_game() {
+    let packs = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/packs");
+    let setting = Setting::load(&packs.join("merge/setting.toml")).unwrap();
+    let error = Core::new_game(setting.clone(), 7).err();
+    assert_eq!(error, Some(NewGameError::NoPlayer));
+    let error = Core::replay(setting, 7, &[]).err();
+    assert_eq!(error, Some(ReplayError::NewGame(NewGameError::NoPlayer)));
+}
+
+#[test]
+fn a_game_does_not_start_on_ground_that_no_number_reaches() {
+    let huge = SMALL
+        .replace("radius = 1_500.0", "radius = 1.7e308")
+        .replace("amplitude = 200.0", "amplitude = 1.7e308")
+        .replace("wavelength = 2_000.0", "wavelength = 1.0e308");
+    let setting = setting_of("huge", &huge);
+    let mut refused = 0;
+    for seed in 0..100 {
+        match Core::new_game(setting.clone(), seed) {
+            Ok(core) => {
+                let coordinates = core.player().position.coordinates;
+                assert!(coordinates.iter().all(|x| x.is_finite()));
+                core.state_hash();
+            }
+            Err(error) => {
+                assert_eq!(error, NewGameError::NoGround);
+                refused += 1;
+            }
+        }
+    }
+    assert!(refused > 0);
+}
+
+// -- commands and facts ---------------------------------------------------------
+
+#[test]
+fn every_command_that_works_is_a_fact_of_the_player() {
+    let mut core = new_game(&DEMO, 7);
+    let (there, moon) = (
+        at(PLANET, [0.0, 0.0, 4.0e6]),
+        at("auth:/corrowan/dassery/pellerby", [1.2e6, -5.0, 0.5]),
+    );
+    wait(&mut core, 90);
+    teleport(&mut core, &there);
+    wait(&mut core, 0);
+    wait(&mut core, GameTime::DAY.0);
+    teleport(&mut core, &moon);
+
+    assert_eq!(core.time(), GameTime(90 + 60 * 86_400));
+    assert_eq!(core.player().position, moon);
+    let waited = |units| PlayerFact::Waited {
+        duration: GameTime(units),
+    };
+    let expected = [
+        (0, waited(90)),
+        (90, PlayerFact::Moved { to: there }),
+        (90, waited(0)),
+        (90, waited(5_184_000)),
+        (5_184_090, PlayerFact::Moved { to: moon }),
+    ];
+    assert_eq!(core.facts().len(), expected.len());
+    for ((seq, (time, kind)), fact) in (0..).zip(expected).zip(core.facts()) {
+        assert_eq!((fact.seq(), fact.time()), (seq, GameTime(time)));
+        assert_eq!(*fact.cause(), Cause::Player);
+        assert_eq!(*fact.kind(), FactKind::Player(kind));
+    }
+}
+
+#[test]
+fn a_move_right_after_a_move_replaces_it() {
+    let mut core = new_game(&DEMO, 7);
+    let places = [1.0, 2.0, 3.0, 4.0].map(|x| at(PLANET, [x * 1.0e6, 0.0, 0.0]));
+    let moved = |to: &Position| FactKind::Player(PlayerFact::Moved { to: to.clone() });
+    teleport(&mut core, &places[0]);
+    teleport(&mut core, &places[1]);
+    assert_eq!(core.player().position, places[1]);
+    assert_eq!(core.facts().len(), 1);
+    assert_eq!(core.facts()[0].seq(), 0);
+    assert_eq!(*core.facts()[0].kind(), moved(&places[1]));
+
+    // Another fact in between keeps both.
+    wait(&mut core, 5);
+    teleport(&mut core, &places[2]);
+    teleport(&mut core, &places[3]);
+    let facts = core.facts();
+    assert_eq!(facts.len(), 3);
+    assert_eq!(*facts[0].kind(), moved(&places[1]));
+    assert_eq!(*facts[2].kind(), moved(&places[3]));
+    assert_eq!((facts[2].seq(), facts[2].time()), (2, GameTime(5)));
+}
+
+#[test]
+fn a_command_that_fails_changes_nothing() {
+    let mut core = new_game(&DEMO, 7);
+    teleport(&mut core, &at(PLANET, [0.0, 4.0e6, 0.0]));
+    wait(&mut core, 1);
+    let before = state(&core);
+    let place = [0.0, 0.0, 1.0e6];
+    let to = |body, coordinates| Command::Teleport {
+        to: at(body, coordinates),
+    };
+    let nowhere = |body| CommandError::NoSuchBody(id(body));
+    let star = "auth:/corrowan/dassery/dassery-prime";
+    let generated = "gen:/corrowan/dassery/tannerow";
+    for (command, error) in [
+        (
+            to("auth:/corrowan/gone", place),
+            nowhere("auth:/corrowan/gone"),
+        ),
+        // A star has no regions, and a pack made the planet.
+        (to(star, place), nowhere(star)),
+        (to(generated, place), nowhere(generated)),
+        (to(PLANET, [0.0, -0.0, 0.0]), CommandError::NoSuchPlace),
+        (to(PLANET, [f64::NAN, 1.0, 1.0]), CommandError::NoSuchPlace),
+        (
+            to(PLANET, [1.0, 1.0, f64::INFINITY]),
+            CommandError::NoSuchPlace,
+        ),
+        (
+            Command::Wait {
+                duration: GameTime(u64::MAX),
+            },
+            CommandError::EndOfTime,
+        ),
+    ] {
+        assert_eq!(core.command(command.clone()), Err(error), "{command:?}");
+        assert_eq!(state(&core), before, "{command:?}");
+    }
+    // The last time that there is.
+    wait(&mut core, u64::MAX - 1);
+    assert_eq!(core.time(), GameTime(u64::MAX));
+}
+
+#[test]
+fn an_error_says_what_is_wrong() {
+    let shown = [
+        CommandError::NoSuchBody(id(PLANET)).to_string(),
+        CommandError::NoSuchPlace.to_string(),
+        CommandError::EndOfTime.to_string(),
+        NewGameError::NoPlayer.to_string(),
+        NewGameError::NoGround.to_string(),
+        ReplayError::NewGame(NewGameError::NoPlayer).to_string(),
+        ReplayError::Fact { seq: 3 }.to_string(),
+        LookupError::TooWide.to_string(),
+    ];
+    let expected = [
+        "no body with regions has the ID auth:/corrowan/dassery/tannerow",
+        "a place is three finite numbers that are not all zero",
+        "the clock cannot count so far",
+        "no pack of the setting has a player",
+        "the player cannot stand on the ground of its body",
+        "no pack of the setting has a player",
+        "fact 3 cannot follow the facts before it in this game",
+        "the radius reaches more than 1000 regions",
+    ];
+    assert_eq!(shown, expected);
+}
+
+#[test]
+fn the_state_hash_covers_all_state() {
+    let hash_after = |seed, commands: &[Command]| {
+        let mut core = new_game(&DEMO, seed);
+        for command in commands {
+            core.command(command.clone()).unwrap();
+        }
+        core.state_hash()
+    };
+    let moon = "auth:/corrowan/dassery/pellerby";
+    let to = |body, coordinates| Command::Teleport {
+        to: at(body, coordinates),
+    };
+    let wait = Command::Wait {
+        duration: GameTime(1),
+    };
+    let there = [1.0e6, 2.0e6, 3.0e6];
+    let hashes = [
+        hash_after(7, &[to(PLANET, there)]),
+        hash_after(8, &[to(PLANET, there)]),
+        hash_after(7, &[to(PLANET, there), wait]),
+        hash_after(7, &[to(moon, there)]),
+        hash_after(7, &[to(PLANET, [1.5e6, 2.0e6, 3.0e6])]),
+        hash_after(7, &[to(PLANET, [1.0e6, 2.5e6, 3.0e6])]),
+        hash_after(7, &[to(PLANET, [1.0e6, 2.0e6, 3.5e6])]),
+    ];
+    assert_eq!(hash_after(7, &[to(PLANET, there)]), hashes[0]);
+    assert_eq!(BTreeSet::from(hashes).len(), 7);
+
+    // The player's ID too, which only another pack changes.
+    let other = SMALL.replace("auth:/rim/player", "auth:/rim/other");
+    let hash = |records| new_game(&setting_of("hash", records), 7).state_hash();
+    assert_ne!(hash(SMALL), hash(&other));
+}
+
+// -- replay ---------------------------------------------------------------------
+
+fn replay(seed: u64, facts: &[Fact]) -> Result<Core, ReplayError> {
+    Core::replay(DEMO.clone(), seed, facts)
+}
+
+#[test]
+fn a_log_that_no_game_can_have_is_not_replayed() {
+    let time = GameTime;
+    let waited = |seq, at, units| {
+        let duration = GameTime(units);
+        Fact::by_player(seq, time(at), PlayerFact::Waited { duration })
+    };
+    let moved = |seq, at_time, body, x| {
+        let to = at(body, [x, 0.0, 0.0]);
+        Fact::by_player(seq, time(at_time), PlayerFact::Moved { to })
+    };
+    let good = [waited(0, 0, 5), moved(1, 5, PLANET, 4.0e6), waited(2, 5, 1)];
+    let core = replay(7, &good).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!((core.facts(), core.time()), (&good[..], time(6)));
+
+    for (facts, seq) in [
+        // A fact is missing, at the start and later.
+        (good[1..].to_vec(), 0),
+        (vec![good[0].clone(), good[2].clone()], 1),
+        (vec![good[0].clone(), waited(1, 4, 5)], 1),
+        (vec![good[0].clone(), waited(1, 6, 5)], 1),
+        // The second of two moves replaces the first.
+        (vec![moved(0, 0, PLANET, 1.0), moved(1, 0, PLANET, 2.0)], 1),
+        (
+            vec![good[0].clone(), moved(1, 5, "auth:/corrowan/gone", 1.0)],
+            1,
+        ),
+        (vec![good[0].clone(), moved(1, 5, PLANET, f64::NAN)], 1),
+        (vec![good[0].clone(), waited(1, 5, u64::MAX)], 1),
+    ] {
+        let error = replay(7, &facts).err();
+        assert_eq!(error, Some(ReplayError::Fact { seq }), "{facts:?}");
+    }
+}
+
+fn any_command() -> impl Strategy<Value = Command> {
+    let body = prop_oneof![
+        4 => Just(PLANET),
+        4 => Just("auth:/corrowan/dassery/pellerby"),
+        1 => Just("auth:/corrowan/dassery/dassery-prime"),
+    ];
+    let coordinates = prop_oneof![
+        8 => [-5.0e6..5.0e6, -5.0e6..5.0e6, -5.0e6..5.0e6],
+        1 => Just([0.0; 3]),
+    ];
+    let teleport = (body, coordinates).prop_map(|(body, coordinates)| Command::Teleport {
+        to: at(body, coordinates),
+    });
+    let wait = prop_oneof![8 => 0..10_000_000u64, 1 => any::<u64>()].prop_map(|units| {
+        let duration = GameTime(units);
+        Command::Wait { duration }
+    });
+    prop_oneof![teleport, wait]
+}
+
+proptest! {
+    /// "Replay" of `docs/verification.md`.
+    #[test]
+    fn replaying_the_log_gives_the_same_state(
+        seed: u64,
+        commands in vec(any_command(), 0..20),
+    ) {
+        let mut core = new_game(&DEMO, seed);
+        for command in commands {
+            let before = state(&core);
+            if core.command(command).is_err() {
+                prop_assert_eq!(state(&core), before);
+            }
+        }
+        let again = replay(seed, core.facts());
+        let again = again.unwrap_or_else(|error| panic!("{error}"));
+        prop_assert_eq!(state(&again), state(&core));
+        prop_assert_eq!(again.player(), core.player());
+    }
+
+    /// "Split waits" of `docs/verification.md`.
+    #[test]
+    fn two_waits_are_as_long_as_one(seed: u64, a in 0..u64::MAX / 2, b in 0..u64::MAX / 2) {
+        let (mut split, mut whole) = (new_game(&DEMO, seed), new_game(&DEMO, seed));
+        wait(&mut split, a);
+        wait(&mut split, b);
+        wait(&mut whole, a + b);
+        prop_assert_eq!(split.time(), GameTime(a + b));
+        prop_assert_eq!(split.time(), whole.time());
+        prop_assert_eq!(split.state_hash(), whole.state_hash());
+    }
+}
+
+// -- what is where ----------------------------------------------------------------
+
+#[test]
+fn a_position_is_in_the_region_that_its_direction_points_at() {
+    let core = new_game(&DEMO, 7);
+    let grid = DEMO.body(PLANET).unwrap().region_grid;
+    for region in [
+        HOME,
+        FAR,
+        Region {
+            face: 5,
+            i: 0,
+            j: 2047,
+        },
+    ] {
+        let direction = region.direction(grid, [0.5, 0.5]);
+        // Whatever its height, also where the square of a length is no number.
+        for length in [1e-300, 1.0, 3.9e6, 1e300] {
+            let position = at(PLANET, direction.map(|x| x * length));
+            let slot = id(PLANET).child(&region.slot()).unwrap();
+            assert_eq!(core.region(&position), Some(slot), "{length}");
+        }
+    }
+    for nowhere in [
+        at(PLANET, [0.0; 3]),
+        at(PLANET, [1.0, f64::NAN, 1.0]),
+        at("auth:/corrowan/dassery/dassery-prime", [1.0; 3]),
+        at("auth:/corrowan/dassery/gone", [1.0; 3]),
+    ] {
+        assert_eq!(core.region(&nowhere), None, "{nowhere:?}");
+    }
+}
+
+/// VISION.md, State model: what is generated is what the generators give.
+#[test]
+fn a_generated_region_has_what_the_generators_put_there() {
+    let planet = id(PLANET);
+    let mut kinds = BTreeSet::new();
+    for seed in 0..12 {
+        let mut core = new_game(&DEMO, seed);
+        let terrain = terrain(&DEMO, seed, &planet);
+        for site in generated_sites(&DEMO, seed, &planet, FAR) {
+            let kind = EntityKind::Site(site.kind);
+            let here = placed(&DEMO, &terrain, &planet, &site, [0.0, 0.0]);
+            teleport(&mut core, &here);
+            let region = core.region(&here).unwrap();
+            assert_eq!(region, planet.child(&FAR.slot()).unwrap());
+
+            let mut expected = vec![(site.id.clone(), kind, here)];
+            let buildings = generated_buildings(&DEMO, seed, &site.id, site.kind);
+            for (id, kind, place) in contents(&buildings) {
+                kinds.insert(format!("{kind:?}"));
+                let position = placed(&DEMO, &terrain, &planet, &site, place);
+                expected.push((id, kind, position));
+            }
+            // In the order of the IDs. Sites are far apart, so this is one site.
+            expected.sort_by(|a, b| a.0.cmp(&b.0));
+            let near = core.nearby(100.0).unwrap();
+            assert_eq!(near.len(), expected.len());
+            for (found, (id, kind, position)) in near.iter().zip(&expected) {
+                assert_entity(found, id, kind, position);
+                assert_eq!(entity(&core, id).as_ref(), Some(found));
+            }
+        }
+    }
+    // Five kinds of building, a container, and six kinds of item.
+    assert_eq!(kinds.len(), 5 + 1 + 6, "{kinds:?}");
+}
+
+#[test]
+fn the_authored_site_has_what_the_packs_put_there() {
+    let mut core = new_game(&DEMO, 7);
+    teleport(&mut core, &at(PLANET, [0.0, 0.0, 4.0e6]));
+    assert_eq!(core.nearby(500.0).unwrap(), []);
+
+    let site = entity(&core, &id(AUTHORED)).unwrap();
+    teleport(&mut core, &site.position);
+    let item = |kind: &str| EntityKind::Item(kind.to_owned());
+    let expected = [
+        ("", EntityKind::Site(SiteKind::Settlement), [0.0, 0.0]),
+        (
+            "/bunkhouse",
+            EntityKind::Building(BuildingKind::House),
+            [-14.0, 6.0],
+        ),
+        ("/bunkhouse/flask", item("water-flask"), [-11.0, 8.5]),
+        ("/bunkhouse/lamp", item("hand-lamp"), [-17.5, 4.0]),
+        (
+            "/crane-shed",
+            EntityKind::Building(BuildingKind::Workshop),
+            [12.0, 5.0],
+        ),
+        ("/crane-shed/spool", item("cable-spool"), [10.0, 0.5]),
+        ("/dropped-kit", item("patch-kit"), [1.5, 1.0]),
+        (
+            "/supply-counter",
+            EntityKind::Building(BuildingKind::Store),
+            [0.0, -16.0],
+        ),
+        ("/supply-counter/rations", item("ration-pack"), [2.0, -15.0]),
+    ];
+    let set = GeneratorSet::standard();
+    let sites = DEMO.sites(&set, 7, &id(PLANET), HOME).unwrap().unwrap();
+    let authored = sites.iter().find(|site| site.id == id(AUTHORED)).unwrap();
+    let terrain = terrain(&DEMO, 7, &id(PLANET));
+    let near = core.nearby(100.0).unwrap();
+    assert_eq!(near.len(), expected.len(), "{near:?}");
+    for (found, (under, kind, place)) in near.iter().zip(expected) {
+        let id_of = id(&format!("{AUTHORED}{under}"));
+        let position = placed(&DEMO, &terrain, &id(PLANET), authored, place);
+        assert_entity(found, &id_of, &kind, &position);
+        assert_eq!(entity(&core, &id_of).as_ref(), Some(found));
+    }
+}
+
+#[test]
+fn a_query_changes_nothing() {
+    let mut core = new_game(&DEMO, 7);
+    let start = core.player().position.clone();
+    teleport(&mut core, &start);
+    let before = state(&core);
+    for _ in 0..3 {
+        let near = core.nearby(3_000.0).unwrap();
+        assert!(!near.is_empty());
+        for found in near {
+            assert_eq!(entity(&core, &found.id), Some(found.clone()));
+            assert!(core.region(&found.position).is_some());
+        }
+        assert_eq!(state(&core), before);
+    }
+}
+
+type Entities = BTreeMap<PathId, (EntityKind, Position)>;
+
+/// Every entity of the small moon, worked out from all of its regions.
+fn whole_moon(setting: &Setting, seed: u64) -> Entities {
+    let moon = id("auth:/rim/lode/pebble");
+    let (set, terrain) = (GeneratorSet::standard(), terrain(setting, seed, &moon));
+    let mut all = BTreeMap::new();
+    let cells = (0..6).flat_map(|face| (0..5).flat_map(move |i| (0..5).map(move |j| (face, i, j))));
+    for (face, i, j) in cells {
+        let region = Region { face, i, j };
+        for site in setting.sites(&set, seed, &moon, region).unwrap().unwrap() {
+            let inside = if site.id.layer() == Layer::Gen {
+                contents(&generated_buildings(setting, seed, &site.id, site.kind))
+            } else {
+                let under = |slot: &str| id(&format!("{}/{slot}", site.id));
+                vec![
+                    (
+                        under("hut"),
+                        EntityKind::Building(BuildingKind::Ruin),
+                        [3.0, -2.0],
+                    ),
+                    (
+                        under("coil"),
+                        EntityKind::Item("wire".into()),
+                        [900.0, 200.0],
+                    ),
+                ]
+            };
+            let kind = EntityKind::Site(site.kind);
+            let inside = [(site.id.clone(), kind, [0.0, 0.0])]
+                .into_iter()
+                .chain(inside);
+            for (id, kind, place) in inside {
+                let position = placed(setting, &terrain, &moon, &site, place);
+                assert!(all.insert(id, (kind, position)).is_none());
+            }
+        }
+    }
+    all
+}
+
+static MOON: LazyLock<(Setting, Entities)> = LazyLock::new(|| {
+    let setting = setting_of("small", SMALL);
+    let all = whole_moon(&setting, 7);
+    (setting, all)
+});
+
+proptest! {
+    /// Against every entity of the moon: `nearby` leaves none out, whatever region or
+    /// face it is in and however high the player is.
+    #[test]
+    fn nearby_gives_all_that_is_within_the_radius(
+        direction in [-1.0..1.0, -1.0..1.0, -1.0..1.0],
+        up in prop_oneof![3 => 1_300.0..1_700.0, 1 => 0.001..5_000.0],
+        radius in prop_oneof![9 => 0.0..400.0, 1 => 0.0..4_000.0],
+    ) {
+        prop_assume!(distance(direction, [0.0; 3]) > 1e-3);
+        let (setting, all) = &*MOON;
+        let mut core = new_game(setting, 7);
+        let here = unit(direction).map(|x| x * up);
+        teleport(&mut core, &at("auth:/rim/lode/pebble", here));
+        let near = core.nearby(radius).unwrap();
+        let near: Vec<_> = near.iter().map(|entity| &entity.id).collect();
+        let within = all.iter().filter(|(_, (_, p))| distance(p.coordinates, here) <= radius);
+        let within: Vec<_> = within.map(|(id, _)| id).collect();
+        prop_assert_eq!(near, within);
+    }
+}
+
+#[test]
+fn nearby_gives_what_lies_in_another_region_than_its_site() {
+    // Regions of about 24 m, so a settlement lies in several.
+    let small = SMALL.replace("region_grid = 5", "region_grid = 100");
+    let setting = setting_of("crossing", &small);
+    let moon = id("auth:/rim/lode/pebble");
+    let mut core = new_game(&setting, 7);
+    let mut crossing = 0;
+    for (i, j) in (30..40).flat_map(|i| (30..40).map(move |j| (i, j))) {
+        let region = Region { face: 0, i, j };
+        for site in generated_sites(&setting, 7, &moon, region) {
+            // One thing that is far enough along `i` to be in another region.
+            let buildings = generated_buildings(&setting, 7, &site.id, site.kind);
+            let mut inside = contents(&buildings).into_iter();
+            let Some((id, _, _)) = inside.find(|(_, _, place)| place[0].abs() > 42.0) else {
+                continue;
+            };
+            let found = entity(&core, &id).unwrap();
+            assert_ne!(
+                core.region(&found.position),
+                Some(moon.child(&region.slot()).unwrap())
+            );
+            teleport(&mut core, &found.position);
+            assert!(core.nearby(0.1).unwrap().contains(&found), "{id}");
+            crossing += 1;
+        }
+    }
+    assert!(crossing > 20, "{crossing}");
+}
+
+#[test]
+fn every_entity_of_a_moon_is_found_by_its_id() {
+    let (setting, all) = &*MOON;
+    let core = new_game(setting, 7);
+    // One of each kind of thing in a site at least, and all of the authored ones.
+    let some = all.iter().enumerate();
+    let some = some.filter(|(k, (id, _))| k % 97 == 0 || id.layer() == Layer::Auth);
+    for (_, (id, (kind, position))) in some {
+        assert_entity(&entity(&core, id).unwrap(), id, kind, position);
+    }
+}
+
+#[test]
+fn a_radius_that_is_no_distance_or_reaches_too_far_is_answered() {
+    let core = new_game(&DEMO, 7);
+    for radius in [-1.0, -0.001, f64::NAN, f64::NEG_INFINITY] {
+        assert_eq!(core.nearby(radius).unwrap(), []);
+    }
+    assert!(!core.nearby(20_000.0).unwrap().is_empty());
+    for radius in [100_000.0, 1.0e7, f64::MAX, f64::INFINITY] {
+        assert_eq!(core.nearby(radius).err(), Some(LookupError::TooWide));
+    }
+    // Far from the planet nothing is near, also where a square is no number.
+    let mut core = core;
+    for far in [1.0e9, 1.0e300] {
+        teleport(&mut core, &at(PLANET, [far, far, 0.0]));
+        assert_eq!(core.nearby(1.0e6).unwrap(), []);
+    }
+}
+
+// -- one entity at a path (ADR 0003, D2) ---------------------------------------------
+
+/// The first of the seeds 0 to 999 with this.
+fn seed_with(what: impl Fn(u64) -> bool) -> u64 {
+    let seed = (0..1_000).find(|seed| what(*seed));
+    seed.expect("none of the first 1,000 seeds does")
+}
+
+fn slots(sites: &[Site]) -> Vec<&str> {
+    sites.iter().map(|site| site.id.slot()).collect()
+}
+
+/// The IDs of what the `site` generator makes in a settlement with this ID.
+fn ids_under(seed: u64, site: &PathId) -> Vec<PathId> {
+    let buildings = generated_buildings(&DEMO, seed, site, SiteKind::Settlement);
+    let ids: Vec<_> = contents(&buildings).into_iter().map(|c| c.0).collect();
+    assert!(!ids.is_empty());
+    ids
+}
+
+#[test]
+fn nothing_generated_is_at_or_under_the_path_of_an_authored_site() {
+    let planet = id(PLANET);
+    let seed =
+        seed_with(|seed| slots(&generated_sites(&DEMO, seed, &planet, HOME)).contains(&"site-0"));
+    let mut core = new_game(&DEMO, seed);
+    let site = entity(&core, &id(AUTHORED)).unwrap();
+    teleport(&mut core, &site.position);
+    // The whole region: the generated site would be in another place than the authored.
+    let near = core.nearby(5_000.0).unwrap();
+    let near: Vec<_> = near.iter().map(|entity| entity.id.as_str()).collect();
+    for under in ["", "/bunkhouse", "/bunkhouse/lamp", "/dropped-kit"] {
+        assert!(near.contains(&&*format!("{AUTHORED}{under}")), "{near:?}");
+    }
+    let replaced = "gen:/corrowan/dassery/tannerow/r2-1100-960/site-0";
+    assert!(!near.iter().any(|id| id.starts_with(replaced)), "{near:?}");
+    assert_eq!(entity(&core, &id(replaced)), None);
+    // Both the generated and the authored site give a generator the same child IDs.
+    for parent in [replaced, AUTHORED] {
+        for id in ids_under(seed, &id(parent)) {
+            assert_eq!(entity(&core, &id), None, "{id}");
+        }
+    }
+}
+
+#[test]
+fn nothing_is_under_a_site_that_is_not_there() {
+    let planet = id(PLANET);
+    let seed =
+        seed_with(|seed| !slots(&generated_sites(&DEMO, seed, &planet, FAR)).contains(&"site-2"));
+    let core = new_game(&DEMO, seed);
+    let site = planet.child(&FAR.slot()).unwrap().child("site-2").unwrap();
+    assert_eq!(entity(&core, &site), None);
+    for id in ids_under(seed, &site) {
+        assert_eq!(entity(&core, &id), None, "{id}");
+    }
+}
+
+#[test]
+fn an_id_of_no_site_and_nothing_in_a_site_gives_nothing() {
+    let planet = id(PLANET);
+    let settlement = |seed: u64| {
+        let sites = generated_sites(&DEMO, seed, &planet, FAR);
+        sites.into_iter().find(|s| s.kind == SiteKind::Settlement)
+    };
+    let seed = seed_with(|seed| settlement(seed).is_some());
+    let site = settlement(seed).unwrap().id;
+    let core = new_game(&DEMO, seed);
+    let house = site.child("house-1").unwrap();
+    assert!(entity(&core, &site).is_some() && entity(&core, &house).is_some());
+
+    // Under a parent that is not in the world, the generators would still answer.
+    let elsewhere = |from: &str, to: &str| id(&house.as_str().replace(from, to));
+    for nothing in [
+        // The other layer.
+        id(&format!("auth:/{}", site.path())),
+        id(&format!("auth:/{}", house.path())),
+        id(&AUTHORED.replace("auth", "gen")),
+        id(&format!("{}/bunkhouse", AUTHORED.replace("auth", "gen"))),
+        // A body that no pack has, one without regions, and a region off the grid.
+        elsewhere("tannerow", "gone"),
+        elsewhere("tannerow", "dassery-prime"),
+        elsewhere("r2-300-1500", "r2-300-2048"),
+        elsewhere("r2-300-1500", "r2-300-01500"),
+        elsewhere("house-1", "house-9"),
+        elsewhere("house-1", "house-1/nothing"),
+        // These exist, but are no site and in no site.
+        id("auth:/corrowan"),
+        id(PLANET),
+        planet.child(&FAR.slot()).unwrap(),
+        id("auth:/corrowan/player"),
+    ] {
+        assert_eq!(entity(&core, &nothing), None, "{nothing}");
+    }
+}
+
+proptest! {
+    /// "Invariants" of `docs/verification.md`.
+    #[test]
+    fn one_entity_is_at_a_path_and_its_parent_is_in_the_world(
+        seed: u64,
+        home: bool,
+        i in 0..2_048u32,
+        j in 0..2_048u32,
+        face in 0..6u8,
+    ) {
+        let region = if home { HOME } else { Region { face, i, j } };
+        let mut core = new_game(&DEMO, seed);
+        let set = GeneratorSet::standard();
+        let sites = DEMO.sites(&set, seed, &id(PLANET), region).unwrap().unwrap();
+        for (k, site) in sites.iter().enumerate() {
+            let found = entity(&core, &site.id).unwrap();
+            teleport(&mut core, &found.position);
+            // From one of the sites, the whole region.
+            let near = core.nearby(if k == 0 { 3_000.0 } else { 100.0 }).unwrap();
+            prop_assert!(near.contains(&found));
+            let paths: BTreeSet<_> = near.iter().map(|entity| entity.id.path()).collect();
+            prop_assert_eq!(paths.len(), near.len());
+            let mut parents = BTreeSet::new();
+            for found in core.nearby(100.0).unwrap() {
+                prop_assert_eq!(entity(&core, &found.id), Some(found.clone()));
+                if !matches!(found.kind, EntityKind::Site(_)) {
+                    let (parent, _) = found.id.as_str().rsplit_once('/').unwrap();
+                    parents.insert(id(parent));
+                }
+            }
+            for parent in parents {
+                prop_assert!(entity(&core, &parent).is_some(), "{parent}");
+            }
+        }
+    }
+}

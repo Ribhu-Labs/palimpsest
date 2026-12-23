@@ -12,6 +12,7 @@ use serde::Deserialize;
 use toml::Value;
 
 use crate::{
+    fact::Position,
     generators::{
         self, Content, GenerateError, GeneratorSet, Params, RegionParams, ResidentParams, Site,
         SiteKind, SiteParams, TerrainParams,
@@ -239,8 +240,18 @@ impl Setting {
         Ok(Some(sites))
     }
 
+    /// The player's ID and where the record puts the player, if a pack has one.
+    pub(crate) fn player(&self) -> Option<(PathId, Position)> {
+        let (id, record) = self.records(RecordType::Player).next()?;
+        let start = Position {
+            body: record.get("body")?.as_str()?.parse().ok()?,
+            coordinates: record.floats("position")?,
+        };
+        Some((id.parse().ok()?, start))
+    }
+
     /// The authored site with this ID, if it is in a region of a body.
-    fn site(&self, id: &str) -> Option<Site> {
+    pub(crate) fn site(&self, id: &str) -> Option<Site> {
         let record = self.record(RecordType::Site, id)?;
         let (region, _) = id.rsplit_once('/')?;
         let (body, region) = region.rsplit_once('/')?;

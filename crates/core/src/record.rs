@@ -170,7 +170,7 @@ pub(crate) const SITE_KINDS: [SiteKind; 4] = [
     SiteKind::Wild,
 ];
 
-const BUILDING_KINDS: [BuildingKind; 5] = [
+pub(crate) const BUILDING_KINDS: [BuildingKind; 5] = [
     BuildingKind::House,
     BuildingKind::Workshop,
     BuildingKind::Store,
