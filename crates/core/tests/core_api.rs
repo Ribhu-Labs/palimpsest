@@ -5,6 +5,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     path::Path,
+    process,
     sync::LazyLock,
 };
 
@@ -93,14 +94,17 @@ params.wild = 0.1
 ";
 
 /// A setting with one pack, which has these records. `name` is the name of a directory
-/// for it, one for each test.
+/// for it, one for each test. Each process has its own, and leaves none behind.
 fn setting_of(name: &str, records: &str) -> Setting {
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("core-api-{name}"));
+    let dir =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("core-api-{name}-{}", process::id()));
     fs::create_dir_all(dir.join("pack/records")).unwrap();
     fs::write(dir.join("setting.toml"), "id = 'scratch'\npacks = ['pack']").unwrap();
     fs::write(dir.join("pack/pack.toml"), "id = 'pack'\nversion = '1.0.0'").unwrap();
     fs::write(dir.join("pack/records/a.toml"), records).unwrap();
-    Setting::load(&dir.join("setting.toml")).unwrap_or_else(|e| panic!("{e}"))
+    let setting = Setting::load(&dir.join("setting.toml"));
+    fs::remove_dir_all(&dir).unwrap();
+    setting.unwrap_or_else(|e| panic!("{e}"))
 }
 
 fn id(text: &str) -> PathId {
