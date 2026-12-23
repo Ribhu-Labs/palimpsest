@@ -30,8 +30,12 @@ settled while building it. "Run" and "read" mean what they mean in
   - Implementer: packs and the setting's file are parsed on a thread with a stack of
     128 MiB. `toml` limits how deep values are nested and how many parts a key has, but
     not both together. So a file of a few KB can hold thousands of tables in each other,
-    and with the 2 MiB that Rust gives a thread, parsing it ended the process. There is
-    no limit on the size of a file.
+    and with the 2 MiB that Rust gives a thread, parsing it ended the process.
+  - Implementer: a pack has at most 1 MiB of text, all its files together, and the
+    setting's file has at most 1 MiB. `toml` can need more than 500 bytes of memory for a
+    byte of text: 1 MB of the worst text we tried took 566 MB. The demo pack has 3 KB. We
+    start low, because a higher limit later refuses no pack that loads today. `Pack::parse`
+    gets its text from its caller and has no such limit.
 - **D3. A record** is one `[[<type>]]` table with an `id`. Its key is the type and
   the `id`. The same key twice in one pack is an error, also in two files. The `id`
   of an entity is a path ID in the `auth` layer, written in full; that of a
@@ -120,7 +124,10 @@ so is that `parent` and an item's `kind` name a record.
   no copy of them. They are the limits of the standard generators, also in a game that
   uses another one with the same name.
 - **The report is not promised to be complete.** A mistake can hide others, found at the
-  same step of loading or a later one, so an author may find more after a fix.
+  same step of loading or a later one, so an author may find more after a fix. A report
+  has at most 100 problems, and does not say when it left some out: each one repeats the
+  names of its place, and a pack can make those long. 100 is more than an author fixes at
+  a time. A table that does not belong is one problem, not one for each value in it.
 - **What a person reads has its control characters (Unicode's category Cc) escaped,** and
   the lines after the first of a problem are indented. A pack can therefore not start a
   line of the report with a newline of its own, or send a terminal an escape sequence.
