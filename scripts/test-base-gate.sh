@@ -143,7 +143,7 @@ echo 41 > "$r/core/tests/acceptance/expected"
 echo 'exit 0' > "$r/.env"
 expect 1 "broken code with a .env that ends the gate fails" ".env"
 
-# The change's own gate runs first and sources .env, which can delete itself.
+# The change's own gate, here one that sources .env, runs first, and .env can delete itself.
 setup
 echo 'rm .env' > "$r/.env"
 git -C "$r" add -f .env && rm "$r/.env"

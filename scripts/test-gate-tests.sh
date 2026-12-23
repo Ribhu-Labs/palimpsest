@@ -255,6 +255,12 @@ echo "IFS=$'\n_'" > "$tmp/startup"
 gate_env PALIMPSEST_CANARY=x BASH_ENV="$tmp/startup"
 check "an IFS that splits names does not stop the cut" absent PALIMPSEST_CANARY
 
+# People keep credentials in this file, and it could be read after the cut.
+echo 'PALIMPSEST_CANARY=x' > "$r/.env"
+gate_env
+check "a variable of a .env does not reach cargo" absent PALIMPSEST_CANARY
+rm "$r/.env"
+
 # bash cannot unset SHELLOPTS.
 gate_env SHELLOPTS=braceexpand
 check "a gate that cannot unset a variable ends with 2 and runs no cargo" stopped
