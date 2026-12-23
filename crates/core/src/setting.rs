@@ -13,6 +13,8 @@ use serde::Deserialize;
 use toml::Value;
 
 use crate::{
+    celestial::{Orbit, Rotation},
+    clock::GameTime,
     fact::Position,
     generators::{
         self, Content, GenerateError, GeneratorSet, Params, RegionParams, ResidentParams, Site,
@@ -453,6 +455,29 @@ impl Setting {
         problems
     }
 
+    /// The orbit of a body around its parent, and the `gm` of that. `None` if packs give the
+    /// body none.
+    pub(crate) fn orbit(&self, body: &Record) -> Option<(Orbit, f64)> {
+        let parent = self.record(RecordType::Body, body.get("parent")?.as_str()?)?;
+        let orbit = Orbit {
+            semi_major_axis: body.float("orbit.semi_major_axis")?,
+            eccentricity: body.float("orbit.eccentricity")?,
+            inclination: body.float("orbit.inclination")?,
+            ascending_node: body.float("orbit.ascending_node")?,
+            argument_of_periapsis: body.float("orbit.argument_of_periapsis")?,
+            mean_anomaly_at_epoch: body.float("orbit.mean_anomaly_at_epoch")?,
+        };
+        Some((orbit, parent.float("gm")?))
+    }
+
+    /// The rotation of a body. `None` if packs give it none.
+    pub(crate) fn rotation(&self, body: &Record) -> Option<Rotation> {
+        Some(Rotation {
+            period: body.float("rotation_period")?,
+            axial_tilt: body.float("axial_tilt")?,
+        })
+    }
+
     /// What is wrong with the `parent` of a body, if anything is. The bodies of a system form
     /// trees that are not deep.
     fn wrong_parent(&self, id: &str) -> Option<String> {
@@ -486,15 +511,31 @@ impl Setting {
         None
     }
 
-    /// Complete records that cannot be used: a parent that a body cannot have, a site or the
-    /// start of the player outside every region, and parameters that a standard generator
-    /// refuses. The generators know their own limits, so this runs each of them once.
+    /// Complete records that cannot be used: a parent that a body cannot have, a motion that
+    /// no number holds, a site or the start of the player outside every region, and
+    /// parameters that a standard generator refuses. The generators know their own limits, and
+    /// so does the motion, so this runs each of them once.
     fn unusable(&self) -> Problems {
         let mut problems = Problems::default();
-        for (id, _) in self.records(RecordType::Body) {
-            if let Some(message) = self.wrong_parent(id) {
+        for (id, body) in self.records(RecordType::Body) {
+            let mut add = |field, message| {
                 let key = (RecordType::Body, id.to_owned());
-                problems.push(self.problem(&key, "parent", message));
+                problems.push(self.problem(&key, field, message));
+            };
+            if let Some(message) = self.wrong_parent(id) {
+                add("parent", message);
+            }
+            // Whether there is an answer does not depend on the time.
+            if let Some((orbit, gm)) = self.orbit(body)
+                && orbit.position(gm, GameTime(0)).is_none()
+            {
+                let message = format!("gives no period around a parent with a gm of {gm:?}");
+                add("orbit.semi_major_axis", message);
+            }
+            if let Some(rotation) = self.rotation(body)
+                && rotation.axes(GameTime(0)).is_none()
+            {
+                add("rotation_period", "gives no rotation".to_owned());
             }
         }
         for (id, _) in self.records(RecordType::Site) {

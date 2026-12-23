@@ -236,7 +236,7 @@ const TURN: Floats = ("a float from 1.0e-3 to 1.0e18", 1.0e-3..=1.0e18);
 const HALF_TURN: Floats = ("a float from 0.0 to 3.141592653589793", 0.0..=PI);
 /// In metres.
 const AXIS: Floats = ("a float from 1.0 to 1.0e18", 1.0..=1.0e18);
-const ECCENTRICITY: Floats = ("a float from 0.0 to 0.9", 0.0..=0.9);
+const ECCENTRICITY: Floats = ("a float from 0.0 to below 1.0", 0.0..=1.0f64.next_down());
 
 /// The values that a field takes. A TOML integer is not a float.
 pub(crate) enum Kind {

@@ -616,9 +616,10 @@ fn every_field_takes_its_values_and_refuses_others() {
                 ),
                 (
                     "orbit.eccentricity",
-                    &["0.0", "0.9"],
-                    &["0.9000000000000001", "1.0", "-5.0e-324", "0", "inf", "nan"],
-                    "must be a float from 0.0 to 0.9",
+                    // Up to the last number below 1.
+                    &["0.0", "0.9999999999999999"],
+                    &["1.0", "-5.0e-324", "0", "inf", "nan"],
+                    "must be a float from 0.0 to below 1.0",
                 ),
                 ("orbit.inclination", HALF_TURN.0, HALF_TURN.1, HALF_TURN.2),
                 finite("orbit.ascending_node"),
@@ -988,6 +989,24 @@ fn a_part_of_an_orbit_or_of_a_rotation_is_not_enough() {
         assert_eq!(place, ["pack", "records/a.toml", &record, field]);
         assert!(message.starts_with("is missing"), "{field}: {message}");
     }
+}
+
+/// Each value is in its range, and the two together are not.
+#[test]
+fn an_orbit_whose_period_is_no_number_is_reported() {
+    let dir = scratch("no-period");
+    let gm = "1e-291";
+    let text = ORBIT.replace("4.0e13", gm);
+    load_records(&dir, &text).unwrap_or_else(|e| panic!("{e}"));
+    let text = text.replace(
+        "orbit.semi_major_axis = 3.0e8",
+        "orbit.semi_major_axis = 1.0e18",
+    );
+    let (place, message) = only_problem(load_records(&dir, &text));
+    let record = r#"body "auth:/rim/lode/orbiting""#;
+    let field = "orbit.semi_major_axis";
+    assert_eq!(place, ["pack", "records/a.toml", record, field]);
+    assert!(message.contains(gm), "{message}");
 }
 
 #[test]
@@ -2089,7 +2108,7 @@ fn any_record() -> impl Strategy<Value = (&'static str, Table)> {
     let table = |fields: Vec<Option<(String, Value)>>| fields.into_iter().flatten().collect();
     let orbit = (
         field("semi_major_axis", 1.0..=1.0e18),
-        field("eccentricity", 0.0..=0.9),
+        field("eccentricity", 0.0..1.0),
         field("inclination", 0.0..=PI),
         field("ascending_node", finite()),
         field("argument_of_periapsis", finite()),
