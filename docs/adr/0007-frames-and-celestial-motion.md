@@ -74,7 +74,13 @@ settled while building it. "Run" and "read" mean what they mean in
   in the order of the IDs, the direction along east, north and up of the player's region, and
   the angular radius. Day, night, seasons and eclipses follow from it and have no code.
   Implementer:
-  - The ground hides nothing: a body below the horizon has a direction below it.
+  - The three axes are those at the centre of the player's region, wherever in it the player is.
+    So the third coordinate is the height over the horizon there. The angle between the two
+    places, as seen from the centre of the body, is the most that the player's own horizon
+    differs: at most about 8e-4 radians in a region of the demo's planet, and 3e-3 on its moon
+    (arithmetic, not a run).
+  - The ground hides nothing: a body below the horizon of the region's centre has a direction
+    below it.
   - The player inside a body, nearer to its centre than its radius, sees it all round: the
     angular radius is pi. On its surface that is half as much, and at its very centre the
     direction is `[0, 0, 0]`, the only one that is not a unit vector.
@@ -106,7 +112,9 @@ settled while building it. "Run" and "read" mean what they mean in
 
   Found in the demo (run), as a part of what is allowed: the shape 1.4e-4, the plane 1.3e-5, the
   time 0.11 (4.7e-10 radians), a period later 0.90, the small steps 5.7e-7. The largest is the
-  moon each time but the last.
+  moon each time but the last. The 0.90 is no near miss: it is the way that the moon really goes
+  in the time that was rounded off, which the allowance bounds from above. Worked out to 60
+  digits for the same 1,405 times, that way comes to the same 0.9014 at the largest (run).
 - **D10. What loads.** What the records of a pack show to be wrong is refused at load, with its
   place.
 
@@ -169,6 +177,11 @@ work and the other documents.
 ## Consequences
 
 - The client can place the bodies and light the ground from `sky` alone. It computes no orbit.
+  It draws the ground and the sky along the same axes, those at the centre of the player's
+  region.
+- An error of `sky` is a state for the client to show, and not a fault. A teleport takes any
+  finite place, so it can put the player beyond the 1e18 m of D4, and a setting whose bodies have
+  no motion has no sky.
 - Other values for a demo body change the constant in `determinism.rs`.
 - A later field for the direction of the lean, or for the turn at the epoch, has today's
   direction and 0 as its default, and no pack that loads changes.

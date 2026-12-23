@@ -89,7 +89,8 @@ pub fn orientation(
 }
 
 /// Every other body of the system as seen from `here`, in the order of their IDs. The ground
-/// hides nothing: a body below the horizon has a negative third coordinate.
+/// hides nothing: a body below the horizon of the centre of the player's region has a negative
+/// third coordinate.
 ///
 /// A body that the player is inside of has an angular radius of pi, and one at whose very
 /// centre the player is has a direction of zeros.
