@@ -134,9 +134,13 @@ impl Browser {
     }
 }
 
-/// The driver's port. Told to find one itself, it takes one that is free on `::1`, and ends
-/// if that is not free on 127.0.0.1. After a connection that the listening side closed first,
-/// Linux gives the port on 127.0.0.1 for 60 s only to who asks for it by its number.
+/// The driver's port: a free one on 127.0.0.1, after one connection to it that the accepting
+/// side closed first. For 60 s Linux then gives that number there only to who asks for it by
+/// number, as the driver does. With port 0 the driver takes one that is free on `::1`, and
+/// ends if that number is taken on 127.0.0.1.
+///
+/// Nothing holds the number on `::1`. If another program listens on it there, the driver ends
+/// and the test fails, with the driver's "bind() failed" above "chromedriver starts".
 fn port_for_driver() -> u16 {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
