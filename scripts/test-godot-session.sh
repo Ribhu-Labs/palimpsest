@@ -48,4 +48,18 @@ expect "the session printed the line SESSION-OK 2 times, not once" "a session wi
 expect "the session logged an error" "a script error in a frame, and then the line" res://tests/judge/late_error.gd
 expect "the session exited with 3" "a session with the line that exits with 3" res://tests/judge/bad_exit.gd
 
+# A run waits for the lock before it builds, so here it runs into the limit of 5 s.
+exec 8>godot/.godot/session.lock
+flock 8
+rc=0
+out="$(timeout 5 scripts/godot-session.sh res://tests/judge/no_sign.gd 2>&1)" || rc=$?
+exec 8>&-
+if [ "$rc" -eq 124 ]; then
+    echo "ok: a second run in the same worktree waits"
+else
+    echo "$out" >&2
+    echo "FAIL: a second run in the same worktree did not wait (exit code $rc)" >&2
+    failed=1
+fi
+
 exit "$failed"
