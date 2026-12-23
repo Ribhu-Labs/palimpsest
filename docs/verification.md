@@ -308,8 +308,11 @@ fails if there is none. A session passes only if `scripts/godot-session.sh` exit
 and its output has the line `SESSION-OK` once, so a runner that ran nothing fails.
 `scripts/test-gate-tests.sh` proves the step with a stand-in for the runner, and
 `scripts/test-godot-session.sh` proves the runner with the sessions in
-`godot/tests/judge/`, which are red but for `own_run.gd`. Left to review: a session that prints the line and checked nothing,
-and a session script removed while another stays. Why it is so is in
+`godot/tests/judge/`, which are red but for `own_run.gd`. Left to review: a session
+that prints the line and checked nothing, a session script removed while another
+stays, and a session or script that turns error logging off
+(`Engine.print_error_messages = false`), so that a `push_error` after it does not
+reach the log that the runner judges. Why it is so is in
 [ADR 0015](adr/0015-godot-binding-and-headless-tests.md).
 
 **A flaky test is a bug.** In a deterministic core, a test that passes and
@@ -355,9 +358,10 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
     `[workspace]` and a `path` dependency that is not a crate of the workspace;
   - `build.rs`, `rust-toolchain.toml` and lint configuration;
   - test helpers and fixtures outside `tests/acceptance/`;
-  - `godot/project.godot`, `godot/palimpsest.gdextension` and `godot/tests/`: they
-    decide what the step `client sessions` runs, and the base gate neither compares nor
-    restores them, but for a `tests/acceptance/` directory that `main` has;
+  - `godot/project.godot`, `godot/override.cfg`, `godot/palimpsest.gdextension` and
+    `godot/tests/`: they decide what the step `client sessions` runs, and the base gate
+    neither compares nor restores them, but for a `tests/acceptance/` directory that
+    `main` has;
   - any `.env` or symlink, which must not be committed.
 - Read for what no check covers yet, by rule: 2 (game state held in Godot
   nodes), 4 and 8 (what their rows [above](#keep-the-checks-honest) leave to
