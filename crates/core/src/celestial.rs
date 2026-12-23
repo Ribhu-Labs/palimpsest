@@ -35,8 +35,9 @@ impl Orbit {
     /// gravitational parameter of the parent, in m^3/s^2. `None` if the axis or `gm` is not
     /// a finite number above 0, or if the period is too long or too short for one.
     pub fn period(&self, gm: f64) -> Option<f64> {
-        // The cube of a large axis would be too large for a number.
-        let period = TAU * self.semi_major_axis * libm::sqrt(self.semi_major_axis / gm);
+        // In this order, because the cube of a large axis, or a turn times it, can be too
+        // large for a number when the period is not.
+        let period = self.semi_major_axis * libm::sqrt(self.semi_major_axis / gm) * TAU;
         // A wrong axis or `gm` gives 0, less, an infinity or NaN.
         (f64::MIN_POSITIVE..f64::INFINITY)
             .contains(&period)
