@@ -5,6 +5,23 @@ on without the player and remember what everyone in it did. It is also planned a
 a foundation on which other people build their own settings and mods. See
 [VISION.md](VISION.md) for the full design.
 
+## Where things are
+
+- [CONTEXT.md](CONTEXT.md): the glossary, the words that the code and documents use.
+- [docs/adr/](docs/adr/): the decisions made so far, and why.
+- [crates/core/](crates/core/): the core, a Rust library with no game engine in it.
+- [packs/](packs/): the demo content packs, as examples for your own. `demo` has the
+  world; `demo-addon` depends on it, renames its site and adds an item kind.
+- [settings/demo/setting.toml](settings/demo/setting.toml): the demo setting, which
+  lists both packs.
+- [ADR 0004](docs/adr/0004-content-pack-format.md): the reference for the format of
+  packs and settings.
+
+To check a pack, load a setting that lists it with `Setting::load`
+([crates/core/src/setting.rs](crates/core/src/setting.rs)), which reports the
+mistakes it finds. [crates/core/tests/packs.rs](crates/core/tests/packs.rs) loads
+the demo setting this way.
+
 ## Set up and check
 
 Both scripts work on aarch64 Linux only.
