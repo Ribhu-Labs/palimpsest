@@ -2,7 +2,13 @@
 //! `records/*.toml` (`docs/adr/0004-content-pack-format.md`).
 
 use std::{
-    collections::BTreeMap, fmt, fs, io, panic::resume_unwind, path::Path, str::FromStr, thread,
+    collections::BTreeMap,
+    fmt, fs,
+    io::{self, Read},
+    panic::resume_unwind,
+    path::Path,
+    str::FromStr,
+    thread,
 };
 
 use serde::{Deserialize, Serialize};
@@ -155,8 +161,8 @@ impl Problem {
     }
 }
 
-/// Why a setting does not load: every mistake found.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Why a setting does not load: the mistakes found, at most [`Problems::MOST`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Problems(pub Vec<Problem>);
 
 impl fmt::Display for Problems {
@@ -170,12 +176,22 @@ impl fmt::Display for Problems {
 impl std::error::Error for Problems {}
 
 impl Problems {
+    /// Each problem repeats the names of its place, and a pack can make those long.
+    pub const MOST: usize = 100;
+
+    /// Adds a problem, or drops it if there are enough.
+    pub(crate) fn push(&mut self, problem: Problem) {
+        if self.0.len() < Self::MOST {
+            self.0.push(problem);
+        }
+    }
+
     /// `value`, if there are no problems.
-    pub(crate) fn or<T>(problems: Vec<Problem>, value: T) -> Result<T, Self> {
-        if problems.is_empty() {
+    pub(crate) fn or<T>(self, value: T) -> Result<T, Self> {
+        if self.0.is_empty() {
             Ok(value)
         } else {
-            Err(Self(problems))
+            Err(self)
         }
     }
 }
@@ -195,6 +211,26 @@ pub(crate) fn with_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> io::
         let thread = builder.spawn_scoped(scope, work)?;
         Ok(thread.join().unwrap_or_else(|panic| resume_unwind(panic)))
     })
+}
+
+/// The most text that a pack or a setting's file has, in bytes. Parsed, a byte can take
+/// more than 500 bytes of memory.
+pub(crate) const MOST_TEXT: u64 = 1 << 20;
+
+/// The text of the file at `path`, which takes its length from what is `left`.
+pub(crate) fn read_text(path: &Path, left: &mut u64) -> io::Result<String> {
+    let mut text = Vec::new();
+    fs::File::open(path)?
+        .take(*left + 1)
+        .read_to_end(&mut text)?;
+    let after = left.checked_sub(text.len() as u64);
+    *left = after.ok_or_else(|| {
+        let most = MOST_TEXT >> 20;
+        io::Error::other(format!(
+            "a pack or a setting has more than {most} MiB of text"
+        ))
+    })?;
+    String::from_utf8(text).map_err(io::Error::other)
 }
 
 impl Pack {
@@ -218,7 +254,7 @@ impl Pack {
             file: Some(file.to_owned()),
             ..Problem::default()
         };
-        let mut problems = Vec::new();
+        let mut problems = Problems::default();
         let at = place(name, MANIFEST);
         let manifest = match files.get(MANIFEST).map(|text| toml::from_str(text)) {
             None => Err(at.with(None, "is missing")),
@@ -243,14 +279,14 @@ impl Pack {
             }
         }
         match manifest {
-            Some(manifest) => Problems::or(problems, Self { manifest, records }),
-            None => Err(Problems(problems)),
+            Some(manifest) => problems.or(Self { manifest, records }),
+            None => Err(problems),
         }
     }
 
     /// Reads the pack in the directory `dir`, which the setting calls `name`.
     pub(crate) fn read(dir: &Path, name: &str) -> Result<Self, Problems> {
-        let mut problems = Vec::new();
+        let mut problems = Problems::default();
         let mut problem = |file: &str, error: io::Error| {
             problems.push(Problem {
                 pack: Some(name.to_owned()),
@@ -285,15 +321,16 @@ impl Pack {
             Err(error) => problem("records", error),
         }
         let mut files = BTreeMap::new();
+        let mut left = MOST_TEXT;
         for (file, path) in paths {
             let text =
-                check_type(&path, fs::FileType::is_file).and_then(|()| fs::read_to_string(path));
+                check_type(&path, fs::FileType::is_file).and_then(|()| read_text(&path, &mut left));
             match text {
                 Ok(text) => _ = files.insert(file, text),
                 Err(error) => problem(&file, error),
             }
         }
-        Problems::or(problems, ())?;
+        problems.or(())?;
         Self::parse(name, &files)
     }
 
@@ -347,7 +384,7 @@ fn read_records(
     file: Table,
     at: &Problem,
     records: &mut BTreeMap<RecordKey, PackRecord>,
-    problems: &mut Vec<Problem>,
+    problems: &mut Problems,
 ) {
     for (type_name, list) in file {
         let at = |record: String| Problem {
@@ -390,24 +427,38 @@ fn read_records(
                 problems.push(at.with(Some("id"), message));
                 continue;
             }
-            let mut fields = BTreeMap::new();
-            flatten("", table, &mut fields);
             let types = record_type.fields(&id);
-            fields.retain(|path, value| {
-                let prefix = format!("{path}.");
+            let in_table = |path: &str| {
+                let mut paths = types.iter().map(|field| field.path);
+                paths.any(|field| {
+                    field
+                        .split_once('.')
+                        .is_some_and(|(table, _)| table == path)
+                })
+            };
+            let mut fields = BTreeMap::new();
+            let mut set = |path: String, value: Value| {
                 let checked = match types.iter().find(|field| field.path == path) {
-                    Some(field) => field.kind.check(value),
-                    None if !types.iter().any(|field| field.path.starts_with(&prefix)) => {
-                        Err(format!("a {type_name} has no such field"))
-                    }
-                    // An empty table sets nothing.
-                    None if value.is_table() => return false,
-                    None => Err(format!("must be a table, not {value}")),
+                    Some(field) => field.kind.check(&value),
+                    None if in_table(&path) => Err(format!("must be a table, not {value}")),
+                    None => Err(format!("a {type_name} has no such field")),
                 };
-                checked
-                    .map_err(|message| problems.push(at.with(Some(path), message)))
-                    .is_ok()
-            });
+                match checked {
+                    Ok(()) => _ = fields.insert(path, value),
+                    Err(message) => problems.push(at.with(Some(&path), message)),
+                }
+            };
+            for (key, value) in table {
+                match value {
+                    // An empty table sets nothing.
+                    Value::Table(inner) if in_table(&key) => {
+                        for (name, value) in inner {
+                            set(format!("{key}.{}", quoted(name)), value);
+                        }
+                    }
+                    value => set(quoted(key), value),
+                }
+            }
             let key = (record_type, id);
             if let Some(PackRecord { file, .. }) = records.get(&key) {
                 let message = format!("the pack has this record already, in {file}");
@@ -425,21 +476,11 @@ pub(crate) fn record_name(record_type: RecordType, id: &str) -> String {
     format!("{} {id:?}", record_type.name())
 }
 
-/// Collects the values of `table` by path. A key with a dot in it stays in quotes,
-/// so that it is not taken for a path.
-fn flatten(prefix: &str, table: Table, fields: &mut BTreeMap<String, Value>) {
-    for (key, value) in table {
-        let key = if key.contains('.') {
-            format!("{key:?}")
-        } else {
-            key
-        };
-        let path = format!("{prefix}{key}");
-        match value {
-            Value::Table(inner) if !inner.is_empty() => {
-                flatten(&format!("{path}."), inner, fields);
-            }
-            value => _ = fields.insert(path, value),
-        }
+/// A key with a dot in it in quotes, so that it is not taken for a path.
+fn quoted(key: String) -> String {
+    if key.contains('.') {
+        format!("{key:?}")
+    } else {
+        key
     }
 }

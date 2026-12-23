@@ -945,6 +945,75 @@ fn the_deepest_file_gives_a_report_and_does_not_overflow_the_stack() {
 }
 
 #[test]
+fn a_table_that_does_not_belong_is_reported_once() {
+    let problem = |field: &str| {
+        let Problems(problems) = parse_field("realm", "auth:/a", field).unwrap_err();
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        (
+            problems[0].field.clone().unwrap(),
+            problems[0].message.clone(),
+        )
+    };
+    let (field, message) = problem("colour = { r = 1, g = { b = 2, c = 3 } }");
+    assert_eq!(field, "colour");
+    assert_eq!(message, "a realm has no such field");
+    let (field, message) = problem("name = { a = 1, b = 2 }");
+    assert_eq!(field, "name");
+    assert!(message.starts_with("must be a string"), "{message}");
+}
+
+#[test]
+fn a_report_has_at_most_100_problems() {
+    let dir = scratch("many-problems");
+    let reported = |text: String| {
+        fs::write(dir.join("pack/records/a.toml"), text).unwrap();
+        problems_of(&dir).len()
+    };
+    let fields = |n: u32| -> String { (0..n).map(|k| format!("x{k} = 1\n")).collect() };
+    let record = "[[realm]]\nid = 'auth:/a'\n";
+    assert_eq!(reported(format!("{record}{}", fields(99))), 99);
+    assert_eq!(reported(format!("{record}{}", fields(101))), 100);
+    // After the merge: none of these has a name.
+    let realms = (0..101).map(|k| format!("[[realm]]\nid = 'auth:/a{k}'\n"));
+    assert_eq!(reported(realms.collect()), 100);
+    // Over all packs.
+    let twice = "id = 'scratch'\npacks = ['pack', 'pack']";
+    fs::write(dir.join("setting.toml"), twice).unwrap();
+    assert_eq!(reported(format!("{record}{}", fields(60))), 100);
+}
+
+#[test]
+fn a_pack_or_a_setting_with_too_much_text_is_refused() {
+    const MOST: usize = 1 << 20;
+    let dir = scratch("too-large");
+    let (setting, manifest) = (dir.join("setting.toml"), dir.join("pack/pack.toml"));
+    let comment = |length: usize| "#".repeat(length);
+    let used = fs::read(&manifest).unwrap().len();
+    let write = |file: &str, length| {
+        fs::write(dir.join("pack/records").join(file), comment(length)).unwrap();
+    };
+    // All files of a pack count together.
+    write("a.toml", MOST / 2);
+    write("b.toml", MOST / 2 - used);
+    assert!(Setting::load(&setting).is_ok());
+    write("b.toml", MOST / 2 - used + 1);
+    let problems = problems_of(&dir);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert_eq!(problems[0].file.as_deref(), Some("records/b.toml"));
+    assert!(problems[0].message.contains("more than 1 MiB"));
+
+    write("b.toml", 0);
+    let text = fs::read_to_string(&setting).unwrap() + "\n";
+    let fill = MOST - text.len();
+    fs::write(&setting, format!("{text}{}", comment(fill))).unwrap();
+    assert!(Setting::load(&setting).is_ok());
+    fs::write(&setting, format!("{text}{}", comment(fill + 1))).unwrap();
+    let problems = problems_of(&dir);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].message.contains("more than 1 MiB"));
+}
+
+#[test]
 fn a_pack_cannot_forge_a_line_of_the_report() {
     let lines = |file: &str, text: &str| {
         let files = BTreeMap::from([
@@ -1124,7 +1193,7 @@ fn the_demo_setting_loads() {
         .map(|source| (source.record_type, source.field, source.overrode.to_vec()))
         .collect();
     let expected = [
-        (RecordType::Site, "name", vec!["demo".to_owned()]),
+        (RecordType::Site, "name", vec!["demo".into()]),
         (RecordType::ItemKind, "name", vec![]),
     ];
     assert_eq!(addon, expected);

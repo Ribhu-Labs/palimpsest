@@ -3,9 +3,9 @@
 
 use std::{
     collections::BTreeMap,
-    fs,
     num::NonZeroU32,
     path::{Component, Path},
+    sync::Arc,
 };
 
 use serde::Deserialize;
@@ -16,7 +16,10 @@ use crate::{
         self, Content, GenerateError, GeneratorSet, Params, RegionParams, ResidentParams, Site,
         SiteKind, SiteParams, TerrainParams,
     },
-    pack::{Pack, PackRecord, Problem, Problems, RecordKey, record_name, with_large_stack},
+    pack::{
+        MOST_TEXT, Pack, PackRecord, Problem, Problems, RecordKey, read_text, record_name,
+        with_large_stack,
+    },
     path_id::{Layer, PathId},
     record::{Kind, RecordType, SITE_KINDS},
     region::Region,
@@ -56,8 +59,9 @@ pub struct Record(BTreeMap<String, Field>);
 #[derive(Clone, Debug, PartialEq)]
 struct Field {
     value: Value,
-    /// The packs that set it, in load order. The last one gave the value.
-    packs: Vec<String>,
+    /// The packs that set it, in load order. The last one gave the value. All fields
+    /// share the text of an ID, which a pack can make long.
+    packs: Vec<Arc<str>>,
 }
 
 impl Record {
@@ -84,7 +88,7 @@ pub struct FieldSource<'a> {
     /// The pack that set the value.
     pub pack: &'a str,
     /// The packs whose value it replaced, in load order.
-    pub overrode: &'a [String],
+    pub overrode: &'a [Arc<str>],
 }
 
 impl Setting {
@@ -94,7 +98,7 @@ impl Setting {
             file: Some(path.display().to_string()),
             ..Problem::default()
         };
-        let text = fs::read_to_string(path).map_err(|error| error.to_string());
+        let text = read_text(path, &mut { MOST_TEXT }).map_err(|error| error.to_string());
         let file = text.and_then(|text| {
             with_large_stack(|| toml::from_str(&text))
                 .map_err(|error| format!("cannot start a thread to read it: {error}"))?
@@ -103,7 +107,7 @@ impl Setting {
         let SettingFile { id, packs: names } =
             file.map_err(|message| Problems(vec![at.with(None, message)]))?;
 
-        let mut problems = Vec::new();
+        let mut problems = Problems::default();
         if let Err(message) = Kind::PlainName.check(&id.clone().into()) {
             problems.push(at.with(Some("id"), message));
         }
@@ -117,7 +121,7 @@ impl Setting {
             }
             let dir = path.parent().unwrap_or(Path::new("")).join(&name);
             match Pack::read(&dir, &name) {
-                Err(Problems(more)) => problems.extend(more),
+                Err(Problems(more)) => more.into_iter().for_each(|p| problems.push(p)),
                 Ok(pack) if packs.iter().any(|p| p.manifest.id == pack.manifest.id) => {
                     let at = Problem {
                         pack: Some(pack.manifest.id),
@@ -128,7 +132,7 @@ impl Setting {
                 Ok(pack) => packs.push(pack),
             }
         }
-        let packs = in_load_order(Problems::or(problems, packs)?)?;
+        let packs = in_load_order(problems.or(packs)?)?;
         let records = merge(&packs);
         let params = generator_params(&records);
         let setting = Self {
@@ -137,8 +141,8 @@ impl Setting {
             records,
             params,
         };
-        Problems::or(setting.incomplete(), ())?;
-        Problems::or(setting.unusable(), setting)
+        setting.incomplete().or(())?;
+        setting.unusable().or(setting)
     }
 
     pub fn id(&self) -> &str {
@@ -254,7 +258,7 @@ impl Setting {
             let record = pack.records.get(key)?;
             let id = &pack.manifest.id;
             source
-                .is_none_or(|source| source == id)
+                .is_none_or(|source| **source == **id)
                 .then_some((id, record))
         });
         let at = Problem {
@@ -267,8 +271,8 @@ impl Setting {
     }
 
     /// What the merged records lack: a field, or another record that they name.
-    fn incomplete(&self) -> Vec<Problem> {
-        let mut problems = Vec::new();
+    fn incomplete(&self) -> Problems {
+        let mut problems = Problems::default();
         for (key, record) in &self.records {
             let (record_type, id) = (key.0, &key.1);
             let mut add = |field: &str, message: String| {
@@ -323,8 +327,8 @@ impl Setting {
     /// Complete records that cannot be used: a site outside every region, and
     /// parameters that a standard generator refuses. The generators know their own
     /// limits, so this runs each of them once.
-    fn unusable(&self) -> Vec<Problem> {
-        let mut problems = Vec::new();
+    fn unusable(&self) -> Problems {
+        let mut problems = Problems::default();
         for (id, _) in self.records(RecordType::Site) {
             if self.site(id).is_none() {
                 let key = (RecordType::Site, id.to_owned());
@@ -400,7 +404,7 @@ fn in_load_order(mut waiting: Vec<Pack>) -> Result<Vec<Pack>, Problems> {
     };
     let find = |packs: &[Pack], id: &str| packs.iter().position(|pack| pack.manifest.id == id);
 
-    let mut problems = Vec::new();
+    let mut problems = Problems::default();
     for Pack { manifest, .. } in &waiting {
         for needed in &manifest.dependencies {
             let found = find(&waiting, &needed.id).map(|k| waiting[k].manifest.version);
@@ -416,7 +420,7 @@ fn in_load_order(mut waiting: Vec<Pack>) -> Result<Vec<Pack>, Problems> {
             problems.push(problem(&manifest.id, message));
         }
     }
-    Problems::or(problems, ())?;
+    problems.or(())?;
 
     let mut ordered = Vec::new();
     while !waiting.is_empty() {
@@ -453,6 +457,7 @@ fn in_load_order(mut waiting: Vec<Pack>) -> Result<Vec<Pack>, Problems> {
 fn merge(packs: &[Pack]) -> BTreeMap<RecordKey, Record> {
     let mut records: BTreeMap<RecordKey, Record> = BTreeMap::new();
     for pack in packs {
+        let id: Arc<str> = pack.manifest.id.as_str().into();
         for (key, PackRecord { fields, .. }) in &pack.records {
             let record = records.entry(key.clone()).or_default();
             for (path, value) in fields {
@@ -461,7 +466,7 @@ fn merge(packs: &[Pack]) -> BTreeMap<RecordKey, Record> {
                     packs: Vec::new(),
                 });
                 field.value = value.clone();
-                field.packs.push(pack.manifest.id.clone());
+                field.packs.push(id.clone());
             }
         }
     }
