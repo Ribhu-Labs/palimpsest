@@ -34,8 +34,8 @@ The research team made decisions D1 to D11 on 2026-12-22 under AGENTS.md rule 12
     this for sites; this ADR makes it the rule for every entity. So code
     that generates what is under a path first finds which layer the parent comes
     from, and runs the generator for that one only. Under an authored site
-    nothing is generated in milestone 1. Nothing in the code enforces this yet:
-    the layered lookup of #25 and #26 has to.
+    nothing is generated in milestone 1. The layered lookup keeps this rule:
+    [ADR 0005](0005-core-api-facts-and-state.md), D12.
   - A pack that is added to or removed from a game can change which of the two is
     in the world, and so what is generated under it. For a save this is the same
     as a new generator version: a touched entity was promoted with its full

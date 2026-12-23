@@ -46,12 +46,17 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | layer | One of three sources of an entity's state, each overriding the one before: generated, authored, saved. |
 | entity | Anything in the world with an identity: body, region, building, NPC, item, ship, quest, faction, market. |
 | path ID | An entity's ID, made from where it sits in the hierarchy, for example `gen:/prime/sol-7/planet-3/region-12/site-3/tavern/table-2`. |
+| position | A point on a body: the body's path ID, and three coordinates in metres from its centre, along axes that turn with it. |
 | slot | The named place a generator gives an entity within its parent. Part of a generated path ID; never a spawn order number. |
 | decision | A choice made by the player, an NPC, the narrator or a simulation rule. |
 | macro state | Markets, production, factions, relations, territory, laws, settlements, populations, the transport network, and NPCs' own lives, relationships, memories and goals. The only state that NPCs, the narrator and simulation rules change. |
 | fact | A stored record of a decision or its outcome, with its cause. |
 | cause | Who or what made a fact: the player, an NPC's path ID, the narrator, or a simulation rule. |
 | fact log | All facts in order: the universe's history. |
+| command | What a caller asks the core to do for the player, such as a teleport or a wait. The only way to change a game. It works and makes a fact, or it fails and changes nothing. |
+| event | What the core says that a command made happen. Not stored. |
+| replay | Applying a fact log to a new game with the same setting and seed, which gives the same state again. |
+| state hash | A hash of all stored state of a game but the fact log. Tests and tools compare two games of one setting by it. |
 | touch | A player fact that changes an individual entity's state. Looking is not a touch. Only the player touches. |
 | promotion | Copying a touched generated entity's full state into the save, so that generator changes cannot change it. |
 | compaction | Merging aged minor facts not caused by the player into summaries, to bound save growth. |
@@ -61,6 +66,9 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 
 | Word | Meaning |
 | --- | --- |
+| game time | The time in the game's world, from its start. Only commands make it pass. |
+| time unit | The smallest step of game time. 60 are one game second. |
+| standard day | 86,400 game seconds, whatever the body. |
 | live | The simulation level of entities near the player: updated every frame. |
 | macro tick | One step of the macro level: notable NPCs, traders, markets, factions, settlements and the transport network, at a fixed game-time interval across the realm. |
 | lazy | The simulation level of everything else: computed directly from stored state, facts and elapsed game time. |
