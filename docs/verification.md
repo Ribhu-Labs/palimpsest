@@ -130,7 +130,7 @@ targets, and:
 - fails the PR if a file under any `golden/` directory was deleted, or lost
   or changed a line: golden data is append-only by line, and lines can be
   added anywhere;
-- fails the PR if it commits a `.env`, which `scripts/gate.sh` would source;
+- fails the PR if it commits a `.env`, which can hold credentials;
 - fails the PR if it commits a symlink anywhere: a symlink can make the base
   gate compare main with itself;
 - fails the PR if the crate or project that holds acceptance tests on main is
@@ -196,6 +196,17 @@ git fetch origin main && d="$(mktemp -d)" && git clone -q . "$d" &&
 ```
 
 It exits with the base gate's own code: 0 is a pass. The copy stays in `$d`.
+
+**Credentials stay out of logs.** What a check prints can end up in a PR. So
+`scripts/gate.sh` and `scripts/godot-session.sh` first cut the environment to a short
+list of names (`scripts/clean-env.sh`). That stops accidental printing, not hostile
+code, and a command outside these two scripts, such as `cargo test`, keeps your
+environment
+([ADR 0002](adr/0002-rust-workspace-determinism-and-ci-installs.md), D14). So:
+
+- a test, a session or a probe never prints its environment;
+- a probe never names a file outside the tree, such as one under `/proc` or in a home
+  directory, as a setting, a pack or a save: an error can quote the file.
 
 **Check configuration lives in `scripts/`**, where the base gate covers it:
 `scripts/core-bans.sh` points clippy at `scripts/clippy/clippy.toml` for the
@@ -308,9 +319,9 @@ fails if there is none. A session passes only if `scripts/godot-session.sh` exit
 and its output has the line `SESSION-OK` once, so a runner that ran nothing fails.
 `scripts/test-gate-tests.sh` proves the step with a stand-in for the runner, and
 `scripts/test-godot-session.sh` proves the runner with the sessions in
-`godot/tests/judge/`, which are red but for `own_run.gd`. Left to review: a session
-that prints the line and checked nothing, a session script removed while another
-stays, and a session or script that turns error logging off
+`godot/tests/judge/`, which are red but for `own_run.gd` and `clean_env.gd`. Left to
+review: a session that prints the line and checked nothing, a session script removed
+while another stays, and a session or script that turns error logging off
 (`Engine.print_error_messages = false`), so that a `push_error` after it does not
 reach the log that the runner judges. Why it is so is in
 [ADR 0015](adr/0015-godot-binding-and-headless-tests.md).

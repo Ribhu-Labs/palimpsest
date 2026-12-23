@@ -12,7 +12,7 @@ failed=0
 
 # The base branch has one acceptance test, a gate that runs it, and one golden
 # file. Like cargo, the gate passes when the test is missing: a test that is
-# not there does not run. Like scripts/gate.sh, it sources .env. It fails if
+# not there does not run. Unlike scripts/gate.sh, it sources .env. It fails if
 # the base checkout is still in the tree it judges. The base checkout's .git
 # holds refs whose names look like golden data and acceptance tests. The change
 # starts as a copy of the base branch, in a git repository that ignores .env and

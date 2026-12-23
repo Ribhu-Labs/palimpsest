@@ -6,6 +6,9 @@
 # picture, not the first thing that broke. Exits non-zero if any step failed.
 #
 # Add your project's checks in the marked section below, one `step` each.
+
+# Unsets the caller's variables that are not on its list (ADR 0002, D14).
+. "$(dirname "$0")/clean-env.sh" || exit 2
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
@@ -24,16 +27,6 @@ step() {
         failed=1
     fi
 }
-
-# Credentials: load .env ourselves rather than asking the caller to export it.
-# No shell state survives between an agent's commands, so "export, then run
-# the gate" in two commands leaves the gate with nothing.
-if [ -f .env ]; then
-    set -a
-    # shellcheck disable=SC1091
-    . ./.env
-    set +a
-fi
 
 # The scripts are the runbook, so a broken one is a broken process. Matched by
 # shebang, not by *.sh, so extensionless scripts are not silently skipped.
