@@ -1,4 +1,9 @@
 //! The core: all game truth and every simulation, with no game engine in it.
+//!
+//! The entry point for a game is [`command::Core`]: load a setting with
+//! [`Setting::load`](setting::Setting::load), start the game with
+//! [`Core::new_game`](command::Core::new_game) and drive it with
+//! [`Core::command`](command::Core::command).
 
 pub mod clock;
 pub mod command;
