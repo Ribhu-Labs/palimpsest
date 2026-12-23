@@ -103,7 +103,7 @@ settled while building it. "Run" and "read" mean what they mean in
 | --- | --- | --- |
 | `realm` | one segment | `name` |
 | `system` | under a realm | `name` |
-| `body` | under a system, also for a moon | `name`; `kind`: star, planet or moon; `parent`*: the body it belongs to; `radius` in metres; `region_grid`*: a body without it has no regions |
+| `body` | under a system, also for a moon | `name`; `kind`: star, planet or moon; `parent`*: the body it goes round; `radius` in metres; `region_grid`*: a body without it has no regions; `gm`*; `rotation_period`* and `axial_tilt`*, together; `orbit`*: a table with `semi_major_axis`, `eccentricity`, `inclination`, `ascending_node`, `argument_of_periapsis` and `mean_anomaly_at_epoch`, together, and with a `parent` that has a `gm`. What they mean, their units and their ranges are in [ADR 0007](0007-frames-and-celestial-motion.md), D2 and D10 |
 | `site` | under a region of a body | `name`; `kind`: settlement, ruin, cave or wild; `position` (D6) |
 | `building` | under a site | `kind`: house, workshop, store, ruin or shelter; `position` and `footprint` in metres, from the site's centre as in ADR 0003 |
 | `item` | under a site or a building | `kind`: an item kind; `position` as for a building |
@@ -246,5 +246,8 @@ otherwise.
   `setting.rs`: without that a pack that sets it loads, and the value is dropped without
   a word. A field that names another record is checked only if `Setting::incomplete` does
   it, and what a new type is under is decided there too.
-- Nothing checks that the bodies of a system form one tree. #28 gives `parent` its
-  meaning.
+- The loader refuses a `parent` that is the body itself, that is in another system, that
+  closes a cycle, or that is too many steps from a body without one
+  ([ADR 0007](0007-frames-and-celestial-motion.md), D10). It does not refuse a system with
+  several bodies without a `parent`, or a `parent` without an `orbit`: there a query of
+  where a body is can fail.
