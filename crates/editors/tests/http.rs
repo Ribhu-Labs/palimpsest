@@ -6,16 +6,20 @@ use std::{
     fs,
     io::{ErrorKind, Read, Write},
     net::{Shutdown, TcpStream},
+    os::unix::fs::{PermissionsExt, symlink},
     path::{Path, PathBuf},
     process::{self, Command},
     time::Duration,
 };
 
-use palimpsest_core::{record::RecordType, setting::Setting};
+use palimpsest_core::{determinism::SplitMix64, record::RecordType, setting::Setting};
 
+#[path = "support/directory.rs"]
+mod directory;
 #[path = "support/editors.rs"]
 mod editors;
 
+use directory::Directory;
 use editors::{Editors, PROGRAM};
 
 fn fixture(name: &str) -> PathBuf {
@@ -149,7 +153,7 @@ fn a_post_from_another_origin_is_refused() {
     };
     let right = format!("http://{host}");
 
-    // Past the check. No page takes a post yet.
+    // Past the check. The first page takes no post.
     let answer = post(&[&right]);
     assert_status(&answer, 405);
     assert!(answer.contains("\r\nAllow: GET\r\n"), "{answer}");
@@ -604,4 +608,1138 @@ fn a_page_shows_the_files_as_they_are_now() {
     fs::write(&setting, "id = 'after'\npacks = []\n").unwrap();
     assert_eq!(text(&page(&editors, "/"))[0], "Setting after");
     fs::remove_file(&setting).unwrap();
+}
+
+// -- changing a field ---------------------------------------------------------
+
+/// The authored site, whose name `demo-addon` changes.
+const SITE: &str = "type=site&id=auth:/corrowan/dassery/tannerow/r2-1100-960/site-0";
+
+/// The editors on a copy of the demo packs, and the record file of `demo-addon`.
+struct Demo {
+    // First, so that the editors end before their files go.
+    editors: Editors,
+    setting: PathBuf,
+    records: PathBuf,
+    file: PathBuf,
+    /// The text of the file at the start.
+    before: String,
+    copy: Directory,
+}
+
+impl Demo {
+    fn start(test: &str) -> Self {
+        let (copy, setting) = Directory::with_demo(test);
+        let records = copy.0.join("packs/demo-addon/records");
+        let file = records.join("changes.toml");
+        Self {
+            editors: Editors::start(&setting),
+            before: fs::read_to_string(&file).unwrap(),
+            setting,
+            records,
+            file,
+            copy,
+        }
+    }
+
+    /// Posts the form of the site in `demo-addon`.
+    fn save(&self, fields: &[(&str, &str)]) -> String {
+        post(&self.editors, &edit_site(), &form(fields))
+    }
+
+    fn now(&self) -> String {
+        fs::read_to_string(&self.file).unwrap()
+    }
+
+    /// The names in `records/`.
+    fn entries(&self) -> BTreeSet<String> {
+        let entries = fs::read_dir(&self.records).unwrap();
+        let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+        names.collect()
+    }
+
+    /// The file is as it was at the start, and there is no other beside it.
+    #[track_caller]
+    fn assert_untouched(&self) {
+        assert_eq!(self.now(), self.before);
+        assert_eq!(self.entries(), BTreeSet::from(["changes.toml".to_owned()]));
+    }
+}
+
+fn edit_site() -> String {
+    format!("/edit?pack=demo-addon&{SITE}")
+}
+
+/// The body that a browser makes of a form.
+fn form(fields: &[(&str, &str)]) -> String {
+    let mut form = form_urlencoded::Serializer::new(String::new());
+    form.extend_pairs(fields).finish()
+}
+
+/// The head of a post from a page of the editors, with a body of this length.
+fn post_head(editors: &Editors, path: &str, length: usize) -> String {
+    let host = host(editors);
+    let lines = [
+        &format!("POST {path} HTTP/1.1"),
+        &format!("Host: {host}"),
+        &format!("Origin: http://{host}"),
+        "Content-Type: application/x-www-form-urlencoded",
+        &format!("Content-Length: {length}"),
+    ];
+    format!("{}\r\n\r\n", lines.join("\r\n"))
+}
+
+/// Posts a form as a page of the editors does, in one write.
+fn post(editors: &Editors, path: &str, form: &str) -> String {
+    let head = post_head(editors, path, form.len());
+    send_bytes(editors, format!("{head}{form}").as_bytes())
+}
+
+/// The save worked: the answer leads to the merged record.
+#[track_caller]
+fn assert_saved(answer: &str) {
+    assert_status(answer, 303);
+    let location = "\r\nLocation: /record?type=";
+    assert!(answer.contains(location), "{answer}");
+}
+
+/// The save was refused, with one reason above the form. Gives that reason.
+#[track_caller]
+fn refusal(answer: &str, status: u16) -> &str {
+    assert_status(answer, status);
+    let shown = text(answer);
+    assert_eq!(shown[1], "Not saved", "{answer}");
+    assert!(shown[3].starts_with("Each value is TOML"), "{answer}");
+    shown[2]
+}
+
+const YARD: (&str, &str) = ("name", "\"Gantry Nine Yard\"");
+
+/// The text of `demo-addon`'s file after [`YARD`] is saved.
+fn with_yard(before: &str) -> String {
+    let after = before.replace("Gantry Nine Depot", "Gantry Nine Yard");
+    assert_ne!(after, before);
+    after
+}
+
+#[test]
+fn a_saved_field_changes_its_line_and_nothing_else() {
+    let demo = Demo::start("saved-field");
+    let answer = demo.save(&[YARD, ("kind", ""), ("position", "")]);
+    assert_saved(&answer);
+    // So the comments are still there.
+    assert_eq!(demo.now(), with_yard(&demo.before));
+
+    let (_, next) = answer.split_once("\r\nLocation: ").unwrap();
+    let shown = page(&demo.editors, next.split_once("\r\n").unwrap().0);
+    let row = ["name", "&quot;Gantry Nine Yard&quot;", "demo-addon", "demo"];
+    assert!(text(&shown).windows(4).any(|cells| cells == row), "{shown}");
+}
+
+#[test]
+fn a_form_longer_than_one_read_is_saved() {
+    let demo = Demo::start("long-form");
+    let name = format!("\"{}\"", "Gantry ".repeat(50_000));
+    assert_saved(&demo.save(&[("name", &name)]));
+    let expected = demo.before.replace("\"Gantry Nine Depot\"", &name);
+    assert_eq!(demo.now(), expected);
+}
+
+#[test]
+fn a_form_ends_where_its_length_says() {
+    let demo = Demo::start("form-end");
+    let form = form(&[YARD]);
+    let head = post_head(&demo.editors, &edit_site(), form.len());
+    let sent = format!("{head}{form}&name=%22more%22");
+    let answer = send_bytes(&demo.editors, sent.as_bytes());
+    assert_saved(&answer);
+    assert_eq!(answer.matches("HTTP/1.1 ").count(), 1, "{answer}");
+    assert_eq!(demo.now(), with_yard(&demo.before));
+}
+
+#[test]
+fn a_form_that_the_client_cuts_short_is_refused() {
+    let demo = Demo::start("cut-form");
+    let form = form(&[YARD]);
+    let head = post_head(&demo.editors, &edit_site(), form.len() + 1);
+    let answer = send_bytes(&demo.editors, format!("{head}{form}").as_bytes());
+    assert_status(&answer, 400);
+    demo.assert_untouched();
+}
+
+#[test]
+fn a_form_without_a_length_is_refused() {
+    let demo = Demo::start("no-length");
+    let form = form(&[YARD]);
+    let head = post_head(&demo.editors, &edit_site(), form.len());
+    let head = head.replace(&format!("\r\nContent-Length: {}", form.len()), "");
+    let answer = send_bytes(&demo.editors, format!("{head}{form}").as_bytes());
+    assert_status(&answer, 411);
+    demo.assert_untouched();
+}
+
+/// The server waits 10 s for more, and this test at most 30 s.
+#[test]
+fn a_form_that_stops_halfway_is_let_go() {
+    let demo = Demo::start("stalled-form");
+    let form = form(&[YARD]);
+    let head = post_head(&demo.editors, &edit_site(), form.len() + 1);
+    let mut stalled = connect(&demo.editors);
+    let sent = format!("{head}{form}");
+    stalled.write_all(sent.as_bytes()).unwrap();
+    let mut answer = String::new();
+    let ended = stalled.read_to_string(&mut answer);
+    ended.expect("the server ends the connection");
+    assert_status(&answer, 400);
+    demo.assert_untouched();
+}
+
+#[test]
+fn a_form_with_a_wrong_length_is_refused() {
+    let demo = Demo::start("wrong-length");
+    let form = form(&[YARD]);
+    let head = post_head(&demo.editors, &edit_site(), form.len());
+    let right = format!("Content-Length: {}\r\n", form.len());
+    for (wrong, status) in [
+        ("Content-Length: 1048577\r\n".to_owned(), 413),
+        ("Content-Length: 18446744073709551616\r\n".to_owned(), 413),
+        ("Transfer-Encoding: chunked\r\n".to_owned(), 413),
+        (format!("{right}Transfer-Encoding: chunked\r\n"), 413),
+        (format!("Content-Length: +{}\r\n", form.len()), 400),
+        (format!("{right}{right}"), 400),
+    ] {
+        let head = head.replace(&right, &wrong);
+        let answer = send_bytes(&demo.editors, format!("{head}{form}").as_bytes());
+        assert_status(&answer, status);
+        demo.assert_untouched();
+    }
+    // With the right one it is saved.
+    assert_saved(&demo.save(&[YARD]));
+}
+
+#[test]
+fn only_a_page_of_the_editors_can_save() {
+    let demo = Demo::start("other-pages");
+    let form = form(&[YARD]);
+    let head = post_head(&demo.editors, &edit_site(), form.len());
+    let host = host(&demo.editors);
+    let to = format!("Host: {host}\r\n");
+    let from = format!("Origin: http://{host}\r\n");
+    let elsewhere = "Origin: http://elsewhere.example\r\n";
+    for (right, wrong, status) in [
+        (&to[..], "Host: rebound.example\r\n", 403),
+        (&from, "", 403),
+        (&from, "Origin: null\r\n", 403),
+        (&from, elsewhere, 403),
+        (&from, &format!("{from}{elsewhere}"), 403),
+        ("POST ", "PUT ", 405),
+        ("POST ", "DELETE ", 405),
+    ] {
+        let head = head.replace(right, wrong);
+        let answer = send_bytes(&demo.editors, format!("{head}{form}").as_bytes());
+        assert_status(&answer, status);
+        demo.assert_untouched();
+
+        // The answer does not wait for a body, so none is read before the refusal. This
+        // one never comes, and after 10 s of waiting for it the answer would be 400.
+        let length = format!("Content-Length: {}", form.len());
+        let head = head.replace(&length, "Content-Length: 1000");
+        let mut waiting = connect(&demo.editors);
+        waiting.write_all(head.as_bytes()).unwrap();
+        let mut answer = String::new();
+        waiting.read_to_string(&mut answer).unwrap();
+        assert_status(&answer, status);
+    }
+    // What is refused above works from such a page.
+    let answer = send_bytes(&demo.editors, format!("{head}{form}").as_bytes());
+    assert_saved(&answer);
+}
+
+#[test]
+fn a_page_says_which_methods_it_takes() {
+    let editors = Editors::start(&demo());
+    let host = host(&editors);
+    let (to, origin) = (format!("Host: {host}"), format!("Origin: http://{host}"));
+    for (path, methods) in [
+        (&edit_site()[..], "GET, POST"),
+        ("/", "GET"),
+        ("/editor", "GET"),
+    ] {
+        let line = format!("DELETE {path} HTTP/1.1");
+        let answer = send(&editors, &[&line, &to, &origin]);
+        assert_status(&answer, 405);
+        let allow = format!("\r\nAllow: {methods}\r\n");
+        assert!(answer.contains(&allow), "{answer}");
+    }
+}
+
+#[test]
+fn a_get_writes_nothing() {
+    let demo = Demo::start("get");
+    let shown = page(&demo.editors, &format!("{}&{}", edit_site(), form(&[YARD])));
+    assert!(shown.contains("Gantry Nine Depot"), "{shown}");
+    demo.assert_untouched();
+}
+
+/// In a frame of another site, a click of the user would post the editors' own form.
+#[test]
+fn no_page_can_be_shown_in_a_frame() {
+    let editors = Editors::start(&demo());
+    let to = format!("Host: {}", host(&editors));
+    let policy = "\r\nContent-Security-Policy: frame-ancestors 'none'\r\n";
+    for (lines, status) in [
+        (&["GET / HTTP/1.1", &to][..], 200),
+        (&["GET / HTTP/1.1"], 403),
+        (&["GET /no-such-page HTTP/1.1", &to], 404),
+    ] {
+        let answer = send(&editors, lines);
+        assert_status(&answer, status);
+        assert!(answer.contains(policy), "{answer}");
+    }
+}
+
+#[test]
+fn a_form_has_the_fields_of_the_record_as_the_pack_has_them() {
+    let editors = Editors::start(&demo());
+    let intro = "Each value is TOML, as in the pack's file. A field that is left empty is not \
+                 set by this pack.";
+    let shown = |query: &str, title: &str, fields: &[(&str, &str)]| {
+        let html = page(&editors, &format!("/edit?{query}"));
+        let cells = fields.iter().flat_map(|(name, value)| [*name, *value]);
+        let mut expected = vec![title, intro];
+        expected.extend(cells.filter(|cell| !cell.is_empty()));
+        expected.push("Save");
+        assert_eq!(text(&html), expected);
+        // Under these names a browser posts them.
+        for (name, value) in fields {
+            let field = format!(" name=\"{name}\"");
+            let (_, field) = html.split_once(&field).expect("the form has the field");
+            // HTML drops the first line end.
+            let value = format!(">\n{value}</textarea>");
+            assert!(field.split_once('>').unwrap().1.starts_with(&value[1..]));
+        }
+    };
+    let site = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0";
+    shown(
+        &format!("pack=demo-addon&{SITE}"),
+        &format!("Edit site {site} in demo-addon"),
+        &[
+            ("name", "&quot;Gantry Nine Depot&quot;"),
+            ("kind", ""),
+            ("position", ""),
+        ],
+    );
+    // As the author wrote them: the merged record shows 1600.0.
+    shown(
+        "pack=demo&type=generator_params&id=terrain",
+        "Edit generator_params terrain in demo",
+        &[
+            ("params.amplitude", "1_600.0"),
+            ("params.wavelength", "180_000.0"),
+            ("params.octaves", "12"),
+        ],
+    );
+}
+
+#[test]
+fn a_record_links_to_its_form_in_each_pack_that_has_it() {
+    let editors = Editors::start(&fixture("three-packs"));
+    let packs = |path: &str| {
+        let html = page(&editors, path);
+        let links = html.split("href=\"/edit?").skip(1);
+        let packs = links.map(|link| {
+            let query = link.split('"').next().unwrap().replace("&amp;", "&");
+            page(&editors, &format!("/edit?{query}"));
+            let mut query = form_urlencoded::parse(query.as_bytes());
+            let pack = query.find(|(name, _)| name == "pack").unwrap().1;
+            pack.into_owned()
+        });
+        packs.collect::<Vec<_>>()
+    };
+    let place = packs("/record?type=realm&id=auth:/place");
+    assert_eq!(place, ["first", "second", "third"]);
+    let terrain = packs("/record?type=generator_params&id=terrain");
+    assert_eq!(terrain, ["first", "third"]);
+}
+
+#[test]
+fn what_the_core_refuses_is_shown_next_to_the_form() {
+    let demo = Demo::start("invalid-value");
+    // Nothing is wrong with the name. It is not written either, and the form keeps it.
+    let answer = demo.save(&[
+        ("name", "\"</textarea>Nine\""),
+        ("kind", "\"moon\""),
+        ("position", ""),
+    ]);
+    let problem = "pack `demo-addon`: file `records/changes.toml`: record `site \
+                   &quot;auth:/corrowan/dassery/tannerow/r2-1100-960/site-0&quot;`: field \
+                   `kind`: must be one of settlement, ruin, cave, wild, not &quot;moon&quot;";
+    assert_eq!(refusal(&answer, 422), problem);
+    let fields = [
+        "name",
+        "&quot;&lt;/textarea&gt;Nine&quot;",
+        "kind",
+        "&quot;moon&quot;",
+        "position",
+        "Save",
+    ];
+    assert_eq!(text(&answer)[4..], fields, "{answer}");
+    demo.assert_untouched();
+}
+
+/// Only the merged setting shows this mistake: no other pack has the field.
+#[test]
+fn a_field_that_the_setting_needs_cannot_be_taken_out() {
+    let (copy, setting) = Directory::with_demo("needed-field");
+    let editors = Editors::start(&setting);
+    let file = copy.0.join("packs/demo/records/items.toml");
+    let before = fs::read_to_string(&file).unwrap();
+    let path = "/edit?pack=demo&type=item_kind&id=hand-lamp";
+    let answer = post(&editors, path, &form(&[("name", "")]));
+    let problem = "field `name`: is missing, and no pack sets it";
+    assert!(refusal(&answer, 422).ends_with(problem), "{answer}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
+}
+
+/// A value cannot bring more into the file than itself.
+#[test]
+fn what_is_not_one_toml_value_is_refused() {
+    let demo = Demo::start("not-a-value");
+    for wrong in [
+        "Gantry Nine Yard",
+        "\"Gantry",
+        "\"a\" \"b\"",
+        "\"a\"\nkind = \"ruin\"",
+        "\"a\"\r\n\r\n[[item_kind]]\r\nid = \"more\"\r\nname = \"More\"",
+        "\"a\" # why",
+        "\"a\0b\"",
+    ] {
+        let answer = demo.save(&[("name", wrong)]);
+        let why = refusal(&answer, 422);
+        assert!(why.starts_with("field `name`: "), "{answer}");
+        demo.assert_untouched();
+    }
+}
+
+/// A few KB of tables in tables end a process that parses them on a small stack.
+#[test]
+fn a_deep_value_does_not_end_the_editors() {
+    let demo = Demo::start("deep-value");
+    let keys = |count| vec!["a"; count].join(".");
+    let tables = |deep| {
+        let open = format!("{{{}=", keys(80)).repeat(deep);
+        format!("{open}1{}", "}".repeat(deep))
+    };
+    // `toml_edit` refuses a value by the name of its field. What it takes comes to the core,
+    // whose report starts with the pack.
+    let (core, editors) = ("pack `demo-addon`: ", "field `name`: ");
+    for (deep, refused_by) in [
+        (tables(80), core),
+        (tables(81), editors),
+        (format!("{{{}=1}}", keys(300_000)), editors),
+        ("[".repeat(1_000_000), editors),
+        (
+            format!("{}{}", "[".repeat(400_000), "]".repeat(400_000)),
+            editors,
+        ),
+        ("{a=".repeat(300_000), editors),
+    ] {
+        // Not as a browser encodes it, or the body would be three times as long.
+        let answer = post(&demo.editors, &edit_site(), &format!("name={deep}"));
+        let why = refusal(&answer, 422);
+        let start: String = why.chars().take(200).collect();
+        assert!(start.starts_with(refused_by), "not {refused_by}{start}");
+        demo.assert_untouched();
+        page(&demo.editors, "/");
+    }
+}
+
+/// The names in a request are only compared. None of them becomes a part of a path.
+#[test]
+fn only_a_record_of_a_pack_of_the_setting_can_be_changed() {
+    let demo = Demo::start("other-records");
+    // Where some of these names lead, if they are taken for paths.
+    let outside = demo.copy.0.join("outside");
+    fs::create_dir_all(outside.join("records")).unwrap();
+    fs::copy(demo.records.join("../pack.toml"), outside.join("pack.toml")).unwrap();
+    let there = outside.join("records/changes.toml");
+    fs::copy(&demo.file, &there).unwrap();
+
+    let site = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0";
+    let path = |pack, record_type, id| {
+        let query = form(&[("pack", pack), ("type", record_type), ("id", id)]);
+        format!("/edit?{query}")
+    };
+    for path in [
+        path("no-such-pack", "site", site),
+        path("outside", "site", site),
+        path("../../outside", "site", site),
+        path("../demo-addon", "site", site),
+        path(outside.to_str().unwrap(), "site", site),
+        path("", "site", site),
+        path("demo-addon", "no-such-type", site),
+        path("demo-addon", "realm", site),
+        path("demo-addon", "site", ""),
+        path("demo-addon", "site", "auth:/corrowan/no-such-site"),
+        path(
+            "demo-addon",
+            "site",
+            "../../../outside/records/changes.toml",
+        ),
+        path(
+            "demo-addon",
+            "site",
+            "auth:/../../../../outside/records/changes",
+        ),
+        path("demo-addon", "site", there.to_str().unwrap()),
+        // The setting has this record, but not in this pack. None is made here.
+        path("demo-addon", "item_kind", "hand-lamp"),
+        "/edit".to_owned(),
+        "/edit?pack=demo-addon".to_owned(),
+        format!("/edit?{SITE}"),
+    ] {
+        assert_eq!(get(&demo.editors, &path).0, 404, "{path}");
+        assert_status(&post(&demo.editors, &path, &form(&[YARD])), 404);
+        demo.assert_untouched();
+        assert_eq!(fs::read_to_string(&there).unwrap(), demo.before);
+    }
+    assert_saved(&post(
+        &demo.editors,
+        &path("demo-addon", "site", site),
+        &form(&[YARD]),
+    ));
+}
+
+#[test]
+fn a_form_has_each_field_of_the_record_at_most_once() {
+    let demo = Demo::start("form-fields");
+    for wrong in [
+        vec![
+            YARD,
+            (
+                "id",
+                "\"auth:/corrowan/dassery/tannerow/r2-1100-960/site-1\"",
+            ),
+        ],
+        vec![YARD, ("radius", "1.0")],
+        vec![YARD, ("name.more", "1")],
+        vec![YARD, ("file", "records/other.toml")],
+        vec![YARD, ("", "")],
+        vec![YARD, YARD],
+        vec![YARD, ("name", "")],
+        vec![YARD; 30_000],
+    ] {
+        assert_status(&demo.save(&wrong), 400);
+        demo.assert_untouched();
+    }
+    // As many as fit, each with a name of its own.
+    let many: String = (0..130_000).map(|n| format!("&{n:x}=1")).collect();
+    assert_status(&post(&demo.editors, &edit_site(), &many), 400);
+    demo.assert_untouched();
+    // They do not all have to be there. One that is not keeps its value.
+    assert_saved(&demo.save(&[("kind", "\"ruin\"")]));
+    let line = "name = \"Gantry Nine Depot\"\n";
+    let lines = format!("{line}kind = \"ruin\"\n");
+    assert_eq!(demo.now(), demo.before.replace(line, &lines));
+}
+
+#[test]
+fn nothing_is_saved_in_a_setting_that_does_not_load() {
+    let demo = Demo::start("broken-setting");
+    let broken = fs::read_to_string(&demo.setting).unwrap() + "more = 1\n";
+    fs::write(&demo.setting, broken).unwrap();
+    let answer = demo.save(&[YARD]);
+    assert_status(&answer, 422);
+    assert_eq!(text(&answer)[0], NOT_LOADED, "{answer}");
+    demo.assert_untouched();
+}
+
+// -- the file that a save makes first -----------------------------------------
+
+#[test]
+fn a_leftover_file_harms_no_load_and_is_not_written() {
+    let demo = Demo::start("leftover-file");
+    let before = Setting::load(&demo.setting).unwrap();
+    let planted = demo.records.join("changes.toml.tmp");
+    fs::write(&planted, "not [ TOML").unwrap();
+    assert_eq!(Setting::load(&demo.setting).unwrap(), before);
+
+    let answer = demo.save(&[YARD]);
+    let why = refusal(&answer, 409);
+    assert!(why.contains("`records/changes.toml.tmp`"), "{answer}");
+    assert_eq!(fs::read_to_string(&planted).unwrap(), "not [ TOML");
+    assert_eq!(demo.now(), demo.before);
+    assert_eq!(Setting::load(&demo.setting).unwrap(), before);
+}
+
+#[test]
+fn a_link_in_the_way_is_not_followed() {
+    let demo = Demo::start("planted-link");
+    let before = Setting::load(&demo.setting).unwrap();
+    let outside = demo.copy.0.join("outside.txt");
+    fs::write(&outside, "outside").unwrap();
+    // Through this one a write would make a file.
+    let nothing = demo.copy.0.join("nothing.txt");
+    let planted = demo.records.join("changes.toml.tmp");
+    for to in [&outside, &nothing] {
+        symlink(to, &planted).unwrap();
+        assert_eq!(Setting::load(&demo.setting).unwrap(), before);
+        let answer = demo.save(&[YARD]);
+        let why = refusal(&answer, 409);
+        assert!(why.contains("`records/changes.toml.tmp`"), "{answer}");
+        assert_eq!(&fs::read_link(&planted).unwrap(), to);
+        assert_eq!(fs::read_to_string(&outside).unwrap(), "outside");
+        assert!(!nothing.exists());
+        assert_eq!(demo.now(), demo.before);
+        assert_eq!(Setting::load(&demo.setting).unwrap(), before);
+        fs::remove_file(&planted).unwrap();
+    }
+}
+
+#[test]
+fn a_save_leaves_no_other_file() {
+    let demo = Demo::start("no-leftover");
+    let entries = demo.entries();
+    assert_saved(&demo.save(&[YARD]));
+    assert_eq!(demo.now(), with_yard(&demo.before));
+    assert_eq!(demo.entries(), entries);
+}
+
+#[test]
+fn a_save_keeps_the_permissions_of_the_file() {
+    let demo = Demo::start("permissions");
+    for mode in [0o640, 0o604] {
+        fs::set_permissions(&demo.file, fs::Permissions::from_mode(mode)).unwrap();
+        fs::write(&demo.file, &demo.before).unwrap();
+        assert_saved(&demo.save(&[YARD]));
+        let permissions = fs::metadata(&demo.file).unwrap().permissions();
+        assert_eq!(permissions.mode() & 0o777, mode);
+    }
+}
+
+/// The file that a save makes first has a longer name than the file it replaces.
+#[test]
+fn a_save_that_cannot_make_its_file_says_so() {
+    let one = OneFile::start("long-name");
+    let file = one.file.with_file_name(format!("{}.toml", "a".repeat(247)));
+    let before = "[[generator_params]]\nid = \"terrain\"\n";
+    fs::write(&file, before).unwrap();
+    let path = "/edit?pack=pack&type=generator_params&id=terrain";
+    let answer = post(&one.editors, path, &form(&[("params.octaves", "4")]));
+    assert!(
+        refusal(&answer, 500).contains("File name too long"),
+        "{answer}"
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), before);
+}
+
+// -- the text around a change -------------------------------------------------
+
+/// The editors on a pack with one record file, whose text the test gives.
+struct OneFile {
+    editors: Editors,
+    file: PathBuf,
+    directory: Directory,
+}
+
+impl OneFile {
+    fn start(test: &str) -> Self {
+        let directory = Directory::new(test);
+        let records = directory.0.join("pack/records");
+        fs::create_dir_all(&records).unwrap();
+        let manifest = "id = \"pack\"\nversion = \"0.1.0\"\n";
+        fs::write(directory.0.join("pack/pack.toml"), manifest).unwrap();
+        let setting = directory.0.join("setting.toml");
+        fs::write(&setting, "id = \"one-file\"\npacks = [\"pack\"]\n").unwrap();
+        Self {
+            editors: Editors::start(&setting),
+            file: records.join("world.toml"),
+            directory,
+        }
+    }
+
+    /// Posts fields of the terrain's parameters while the file has the text `before`.
+    /// Gives the answer, and the text that the file then has.
+    fn save(&self, before: &str, fields: &[(&str, &str)]) -> (String, String) {
+        fs::write(&self.file, before).unwrap();
+        let path = "/edit?pack=pack&type=generator_params&id=terrain";
+        let answer = post(&self.editors, path, &form(fields));
+        (answer, fs::read_to_string(&self.file).unwrap())
+    }
+
+    #[track_caller]
+    fn assert_saves(&self, before: &str, field: (&str, &str), after: &str) {
+        let (answer, now) = self.save(before, &[field]);
+        assert!(answer.starts_with("HTTP/1.1 303 "), "{before:?}: {answer}");
+        assert_eq!(now, after, "from {before:?}");
+    }
+}
+
+/// `text` with the line ends of Windows.
+fn windows(text: &str) -> String {
+    text.replace('\n', "\r\n")
+}
+
+/// `text` with a byte order mark.
+fn marked(text: &str) -> String {
+    format!("\u{feff}{text}")
+}
+
+#[test]
+fn the_form_of_the_file_is_kept() {
+    let one = OneFile::start("file-form");
+    let five = ("params.octaves", "5");
+    let before = r#"# a
+
+[[ generator_params ]] # b
+  id  =  'terrain' # c
+# d
+  params . octaves=0x4   # e
+
+# f
+[[item_kind]]
+id = "a"
+name = '''
+A
+b'''
+"#;
+    let after = before.replace("0x4", "5");
+    one.assert_saves(before, five, &after);
+    one.assert_saves(&windows(before), five, &windows(&after));
+    one.assert_saves(&marked(before), five, &marked(&after));
+    // No line end after the last line, or something else there.
+    for end in ["", "\n# tail", "\n\n  "] {
+        let text = |octaves| {
+            format!("[[generator_params]]\nid = \"terrain\"\nparams.octaves = {octaves}{end}")
+        };
+        one.assert_saves(&text("0x4"), five, &text("5"));
+    }
+}
+
+/// A browser posts every field of the form, with the line ends of Windows.
+#[test]
+fn a_value_that_is_not_changed_stays_as_it_is_written() {
+    let demo = Demo::start("same-value");
+    let before = r#"[[site]]
+id = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0"
+name = """
+Gantry
+Nine"""
+position = [ # across
+  0.40,
+  6e-1,
+]
+"#;
+    for windows in [str::to_owned, windows] {
+        fs::write(&demo.file, windows(before)).unwrap();
+        assert_saved(&demo.save(&[
+            ("name", "\"\"\"\r\nGantry\r\nNine\"\"\""),
+            ("kind", "\"ruin\""),
+            ("position", "[ # across\r\n  0.40,\r\n  6e-1,\r\n]"),
+        ]));
+        let after = format!("{before}kind = \"ruin\"\n");
+        assert_eq!(demo.now(), windows(&after));
+    }
+}
+
+#[test]
+fn a_new_field_goes_to_the_others_of_its_table() {
+    let one = OneFile::start("new-field");
+    let amplitude = ("params.amplitude", "200.0");
+    let start = "[[generator_params]]\nid = \"terrain\"\n";
+    let next = "\n# next\n[[generator_params]]\nid = \"resident\"\n";
+    for (before, after) in [
+        ("", "params.amplitude = 200.0\n"),
+        (
+            "params.octaves = 4 # four\n",
+            "params.octaves = 4 # four\nparams.amplitude = 200.0\n",
+        ),
+        (
+            "params = { octaves = 4 } # four\n",
+            "params = { octaves = 4 , amplitude = 200.0 } # four\n",
+        ),
+        (
+            "\n[generator_params.params]\noctaves = 4\n",
+            "\n[generator_params.params]\noctaves = 4\namplitude = 200.0\n",
+        ),
+    ] {
+        let text = |lines| format!("{start}{lines}{next}");
+        one.assert_saves(&text(before), amplitude, &text(after));
+    }
+    // A last line without a line end.
+    let before = "[[generator_params]]\nid = \"terrain\"";
+    let after = format!("{before}\nparams.amplitude = 200.0");
+    one.assert_saves(before, amplitude, &after);
+    // The loader takes a list in one line too.
+    let before = "generator_params = [{ id = \"site\" }, { id = \"terrain\" }]\n";
+    let after = before.replace("\"terrain\" }", "\"terrain\" , params.amplitude = 200.0 }");
+    one.assert_saves(before, amplitude, &after);
+}
+
+#[test]
+fn a_field_that_is_left_empty_is_taken_out() {
+    let one = OneFile::start("empty-field");
+    let none = ("params.octaves", " \r\n");
+    let start = "[[generator_params]]\nid = \"terrain\"\n";
+    for (before, after) in [
+        // Only its own line goes. A comment above can be about something else.
+        (
+            "# a\n\n  # b\n  params.octaves = 4 # four\nparams.amplitude = 200.0\n",
+            "# a\n\n  # b\nparams.amplitude = 200.0\n",
+        ),
+        ("# a\nparams.octaves = 4\n\n# end\n", "# a\n\n# end\n"),
+        ("params.octaves = 4", ""),
+        (
+            "\n[generator_params.params]\n# a\noctaves = 4\n",
+            "\n[generator_params.params]\n# a\n",
+        ),
+        (
+            "params = { octaves = 4, amplitude = 200.0 }\n",
+            "params = { amplitude = 200.0 }\n",
+        ),
+        ("params = { octaves = 4 }\n", "params = {}\n"),
+        // The pack does not have the field.
+        ("# a\n", "# a\n"),
+    ] {
+        let text = |lines| format!("{start}{lines}");
+        one.assert_saves(&text(before), none, &text(after));
+        one.assert_saves(&windows(&text(before)), none, &windows(&text(after)));
+        one.assert_saves(&marked(&text(before)), none, &marked(&text(after)));
+    }
+    let before = "generator_params = [{ id = \"terrain\", params.octaves = 4 }]\n";
+    let after = "generator_params = [{ id = \"terrain\"}]\n";
+    one.assert_saves(before, none, after);
+}
+
+#[test]
+fn a_field_that_is_taken_out_shows_the_value_of_an_earlier_pack() {
+    let demo = Demo::start("earlier-value");
+    assert_saved(&demo.save(&[("name", "")]));
+    let line = "name = \"Gantry Nine Depot\"\n";
+    assert_eq!(demo.now(), demo.before.replace(line, ""));
+    let shown = page(&demo.editors, &format!("/record?{SITE}"));
+    let row = ["name", "&quot;Gantry Nine&quot;", "demo"];
+    assert!(text(&shown).windows(3).any(|cells| cells == row), "{shown}");
+}
+
+/// Only a field without any text is taken out.
+#[test]
+fn an_empty_string_is_saved_as_a_value() {
+    let demo = Demo::start("empty-string");
+    assert_saved(&demo.save(&[("name", "\"\"")]));
+    let expected = demo.before.replace("\"Gantry Nine Depot\"", "\"\"");
+    assert_ne!(expected, demo.before);
+    assert_eq!(demo.now(), expected);
+}
+
+/// `toml_edit` would write more of these files in another way than the field.
+#[test]
+fn a_file_that_would_change_elsewhere_is_not_written() {
+    let one = OneFile::start("other-lines");
+    for before in [
+        // Two kinds of line ends.
+        "# a\n[[generator_params]]\r\nid = \"terrain\"\r\nparams.octaves = 4\r\n",
+        // The parameters are not next to each other.
+        "[[generator_params]]\nparams.octaves = 4\nid = \"terrain\"\nparams.amplitude = 200.0\n",
+    ] {
+        let (answer, now) = one.save(before, &[("params.octaves", "5")]);
+        let why = refusal(&answer, 409);
+        assert!(why.contains("`records/world.toml`"), "{answer}");
+        assert_eq!(now, before);
+    }
+}
+
+/// In braces over several lines a comment beside a field is, for `toml_edit`, a part of the
+/// next field or of the end.
+#[test]
+fn a_change_in_braces_that_would_reach_another_line_is_not_written() {
+    let one = OneFile::start("braces");
+    let commented = "
+  amplitude = 1600.0, # high
+  octaves = 12, # twelve
+  wavelength = 180000.0, # long
+";
+    let text =
+        |lines| format!("[[generator_params]]\nid = \"terrain\"\nparams = {{{lines}}}\n# end\n");
+    let mut written = Vec::new();
+    for (what, lines, field) in [
+        (
+            "the comment beside the field before",
+            commented,
+            ("params.octaves", ""),
+        ),
+        (
+            "the comment beside the last field",
+            "\n  amplitude = 1600.0, # high\n  octaves = 12, # twelve\n",
+            ("params.wavelength", "180000.0"),
+        ),
+        (
+            "a comment above, which can be about more",
+            "\n  amplitude = 1600.0,\n  # a\n  octaves = 12,\n  wavelength = 180000.0,\n",
+            ("params.octaves", ""),
+        ),
+        (
+            "the line end of the field before",
+            "\n  amplitude = 1600.0,\n  octaves = 12\n",
+            ("params.octaves", ""),
+        ),
+        (
+            "the line of the last field",
+            "\n  amplitude = 1600.0,\n  octaves = 12,\n",
+            ("params.wavelength", "180000.0"),
+        ),
+    ] {
+        let before = text(lines);
+        let (answer, now) = one.save(&before, &[field]);
+        if answer.starts_with("HTTP/1.1 409 ") {
+            assert_eq!(now, before);
+        } else {
+            written.push(format!(
+                "{what}: {field:?}: {answer:.12}: from {before:?} to {now:?}"
+            ));
+        }
+    }
+    assert!(written.is_empty(), "written: {written:#?}");
+
+    // What stays on the lines of the field is saved.
+    let (before, five) = (text(commented), ("params.octaves", "5"));
+    one.assert_saves(&before, five, &before.replace("12", "5"));
+    let before = text("\n  amplitude = 1600.0,\n  octaves = 12,\n  wavelength = 180000.0,\n");
+    let after = before.replace("  octaves = 12,\n", "");
+    one.assert_saves(&before, ("params.octaves", ""), &after);
+}
+
+// -- any file, any change -----------------------------------------------------
+
+const PARAMETERS: [&str; 3] = ["amplitude", "octaves", "wavelength"];
+
+/// The numbers that choose the files below. They are the same in every run.
+struct Dice(SplitMix64);
+
+impl Dice {
+    /// From 0 to `sides` - 1.
+    fn roll(&mut self, sides: usize) -> usize {
+        (self.0.next_u64() % sides as u64) as usize
+    }
+
+    /// One of them, with a number in place of a `?`, so that no two comments are the same.
+    fn pick(&mut self, from: &[&str]) -> String {
+        let number = self.0.next_u64().to_string();
+        from[self.roll(from.len())].replace('?', &number)
+    }
+}
+
+/// A record file with the parameters of the terrain.
+struct Made {
+    text: String,
+    /// The parameters that the terrain has in it, and their values.
+    has: BTreeMap<&'static str, String>,
+    /// What is before the name of a parameter.
+    outer: &'static str,
+    /// The parameters are in braces, on one line or over several.
+    one_line: bool,
+    over_lines: bool,
+    /// `toml_edit` gives the file back as it is.
+    plain: bool,
+}
+
+impl Made {
+    fn new(dice: &mut Dice) -> Self {
+        // The parameters are in a table of their own, dotted keys, braces, the braces of a
+        // record in a list, or dotted keys in such a record.
+        let place = dice.roll(5);
+        let outer = if matches!(place, 1 | 4) {
+            "params."
+        } else {
+            ""
+        };
+        let id = "id = \"terrain\"";
+        let mut has = BTreeMap::new();
+        let mut fields = Vec::new();
+        for (name, values) in
+            PARAMETERS
+                .into_iter()
+                .zip([["1_600.0", "2e2"], ["12", "0x4"], ["180_000.0", "9.5e4"]])
+        {
+            if dice.roll(3) > 0 {
+                let value = dice.pick(&values);
+                let equals = dice.pick(&[" = ", "=", "  =  "]);
+                fields.insert(
+                    dice.roll(fields.len() + 1),
+                    format!("{outer}{name}{equals}{value}"),
+                );
+                has.insert(name, value);
+            }
+        }
+        let mut plain = true;
+        if !outer.is_empty() {
+            let at = dice.roll(fields.len() + 1);
+            // `toml_edit` puts the dotted keys of one table next to each other.
+            plain = at == 0 || at == fields.len();
+            fields.insert(at, id.to_owned());
+        }
+
+        let mut table = String::new();
+        if place < 2 {
+            for field in fields {
+                table += &dice.pick(&["", "", "\n", "# ?\n", "\n  # ?\n", "  "]);
+                table += &(field + &dice.pick(&["\n", " \n", " # ?\n"]));
+            }
+        } else {
+            let gaps: &[&str] = match dice.roll(4) {
+                0 => &["", " "],
+                1 => &["", " ", "\n  "],
+                _ => &["", " ", "\n  ", "\n\n  ", " # ?\n  ", "\n  # ?\n  "],
+            };
+            let last = fields.len();
+            for (i, field) in fields.into_iter().enumerate() {
+                table += &(dice.pick(gaps) + &field + &dice.pick(gaps));
+                if i + 1 < last || gaps.len() > 2 && dice.roll(2) == 0 {
+                    table += ",";
+                }
+            }
+            table = format!("{{{table}{}}}", dice.pick(gaps));
+        }
+        let over_lines = place >= 2 && table.contains('\n');
+        let next = "[[generator_params]]\nid = \"site\"\n";
+        let record = match place {
+            0 => format!("[[generator_params]]\n{id}\n[generator_params.params]\n{table}{next}"),
+            1 => format!("[[generator_params]]\n{table}\n# next\n{next}"),
+            2 => format!("[[generator_params]]\n{id}\nparams = {table} # end\n"),
+            3 => format!("generator_params = [\n  {{ {id}, params = {table} }}, # end\n]\n"),
+            _ => format!("generator_params = [{{ id = \"site\" }}, {table}] # end\n"),
+        };
+        let mut text = format!("# start\n{record}");
+        if dice.roll(4) == 0 {
+            text.pop();
+        }
+        match dice.roll(8) {
+            0 | 1 => text = windows(&text),
+            2 => {
+                text = text.replacen('\n', "\r\n", 1);
+                plain = false;
+            }
+            _ => {}
+        }
+        if dice.roll(6) == 0 {
+            text = marked(&text);
+        }
+        Self {
+            text,
+            has,
+            outer,
+            one_line: place >= 2 && !over_lines,
+            over_lines,
+            plain,
+        }
+    }
+}
+
+/// The lines of `text` that have `name`, and all others. The last line gets a line end if it
+/// has none.
+fn lines_with(name: &str, text: &str) -> (Vec<String>, Vec<String>) {
+    let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let end = if text.ends_with('\n') { "" } else { end };
+    let text = format!("{text}{end}");
+    let lines = text.split_inclusive('\n').map(str::to_owned);
+    lines.partition(|line| line.contains(name))
+}
+
+/// D1 in "Changing a field" of the ADR: a save changes the field and nothing else, or it
+/// writes nothing. The files and changes are made here, from one fixed seed.
+#[test]
+fn a_save_changes_only_the_field_or_nothing() {
+    let one = OneFile::start("only-the-field");
+    let setting = one.directory.0.join("setting.toml");
+    let values = || -> BTreeMap<_, _> {
+        let setting = Setting::load(&setting).unwrap();
+        let record = setting
+            .record(RecordType::GeneratorParams, "terrain")
+            .unwrap();
+        let value = |name| Some((name, record.get(&format!("params.{name}"))?.to_string()));
+        PARAMETERS.into_iter().filter_map(value).collect()
+    };
+    let mut dice = Dice(SplitMix64::new(37));
+    let mut count = BTreeMap::new();
+    for case in 0..1000 {
+        let made = Made::new(&mut dice);
+        let name = PARAMETERS[dice.roll(3)];
+        let new = match dice.roll(2) {
+            0 => "",
+            _ if name == "octaves" => "5",
+            _ => "200.5",
+        };
+        let change = match (made.has.get(name), new) {
+            (None, "") => continue,
+            (Some(_), "") => "take out",
+            (None, _) => "add",
+            (Some(_), _) => "set",
+        };
+        // The form has every parameter, as a browser sends it, or only the changed one.
+        let mut form = made.has.clone();
+        if dice.roll(2) == 0 {
+            form.clear();
+        }
+        form.insert(name, new.to_owned());
+        let paths: Vec<_> = form
+            .iter()
+            .map(|(n, v)| (format!("params.{n}"), v))
+            .collect();
+        let fields: Vec<_> = paths.iter().map(|(p, v)| (&p[..], &v[..])).collect();
+
+        fs::write(&one.file, &made.text).unwrap();
+        let mut expected = values();
+        let (answer, now) = one.save(&made.text, &fields);
+        let (before, status) = (&made.text, &answer[..12]);
+        let about = format!("case {case}, {fields:?}: {status}\n{before}\n--- now:\n{now}\n---");
+        *count.entry((change, status.to_owned())).or_insert(0) += 1;
+        if status.ends_with("409") {
+            assert_eq!(now, *before, "refused and written: {about}");
+            assert!(
+                !made.plain || made.over_lines && change != "set",
+                "refused for no reason: {about}"
+            );
+            continue;
+        }
+        assert!(status.ends_with("303"), "{about}");
+
+        if change == "set" {
+            // Its value stands once in the file, after its name.
+            let (start, rest) = before.split_once(name).unwrap();
+            let rest = rest.replacen(&made.has[name], new, 1);
+            assert_eq!(
+                now,
+                format!("{start}{name}{rest}"),
+                "not only the value: {about}"
+            );
+            continue;
+        }
+        let mut after = values();
+        let (with, without, value) = match change {
+            "add" => (&now, before, after.remove(name)),
+            _ => (before, &now, expected.remove(name)),
+        };
+        assert!(value.is_some(), "{about}");
+        assert_eq!(after, expected, "{about}");
+        let (own, others) = lines_with(name, with);
+        assert_eq!(own.len(), 1, "{about}");
+        if lines_with(name, without).1 == others {
+            continue;
+        }
+        // Only in braces on one line does the field have no line of its own.
+        assert!(made.one_line, "the line of something else: {about}");
+        let bare = |line: &str| line.replace([' ', ','], "");
+        let value = if change == "add" {
+            new
+        } else {
+            &made.has[name]
+        };
+        let left = bare(&own[0]).replacen(&format!("{}{name}={value}", made.outer), "", 1);
+        let (end, all) = lines_with("# end", without);
+        assert_eq!(bare(&end[0]), left, "not only the field: {about}");
+        assert_eq!(all, others, "other lines: {about}");
+    }
+    println!("{count:?}");
+    // Each of the changes was made, and each was refused.
+    assert_eq!(count.len(), 6, "{count:?}");
 }

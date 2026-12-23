@@ -5,7 +5,7 @@
 //! follows a request is never read as another one.
 
 use std::{
-    io::{self, BufRead, BufReader, Read, Write},
+    io::{self, BufRead, Read, Write},
     net::{Shutdown, TcpStream},
     time::Duration,
 };
@@ -25,6 +25,25 @@ pub type Refusal = (u16, &'static str);
 
 const MALFORMED: Refusal = (400, "This is not a request that the editors can read.");
 
+/// What the server sends.
+pub struct Answer {
+    pub status: u16,
+    /// More lines of the head, each with its end.
+    pub headers: String,
+    pub html: String,
+}
+
+impl Answer {
+    pub fn new(status: u16, html: String) -> Self {
+        let headers = String::new();
+        Self {
+            status,
+            headers,
+            html,
+        }
+    }
+}
+
 /// The request line and the headers.
 pub struct Request {
     pub method: String,
@@ -33,11 +52,11 @@ pub struct Request {
 }
 
 impl Request {
-    /// Reads the head of a request. The start of a body can be read with it and is then
-    /// lost: only the rest stays in `stream`. An error means that the connection broke or
-    /// that the client stalls. It gets no answer, because it has not asked for anything.
-    pub fn read(stream: &TcpStream) -> io::Result<Result<Self, Refusal>> {
-        let mut stream = BufReader::new(stream).take(MOST_HEAD);
+    /// Reads the head of a request, and leaves the body in `stream`. An error means that
+    /// the connection broke or that the client stalls. It gets no answer, because it has not
+    /// asked for anything.
+    pub fn read(stream: &mut impl BufRead) -> io::Result<Result<Self, Refusal>> {
+        let mut stream = stream.take(MOST_HEAD);
         let mut head = Vec::new();
         while !head.ends_with(b"\r\n\r\n") {
             if stream.read_until(b'\n', &mut head)? == 0 {
@@ -75,6 +94,24 @@ impl Request {
         })
     }
 
+    /// Reads the body, whose declared length has been checked.
+    pub fn read_body(&self, stream: &mut impl BufRead) -> Result<Vec<u8>, Refusal> {
+        let length = self.values("Content-Length").next();
+        let length = length.ok_or((411, "The request does not say how long the form is."))?;
+        let length: u64 = length.parse().map_err(|_| MALFORMED)?;
+        let mut body = Vec::new();
+        // An error, such as a client that is silent for too long, also leaves it short. The
+        // client may still get the answer.
+        _ = stream.take(length).read_to_end(&mut body);
+        if (body.len() as u64) < length {
+            return Err((
+                400,
+                "The form ends before the length that the request gives.",
+            ));
+        }
+        Ok(body)
+    }
+
     /// The value of each header with this name.
     pub fn values(&self, name: &str) -> impl Iterator<Item = &str> {
         let named = self
@@ -86,8 +123,12 @@ impl Request {
 }
 
 /// Sends a page, throws away what the client still sends, and closes the connection.
-pub fn respond(mut stream: TcpStream, status: u16, html: &str) -> io::Result<()> {
-    let allow = if status == 405 { "Allow: GET\r\n" } else { "" };
+pub fn respond(mut stream: TcpStream, answer: &Answer) -> io::Result<()> {
+    let Answer {
+        status,
+        headers,
+        html,
+    } = answer;
     let length = html.len();
     // The reason after the status may be empty.
     write!(
@@ -95,8 +136,9 @@ pub fn respond(mut stream: TcpStream, status: u16, html: &str) -> io::Result<()>
         "HTTP/1.1 {status} \r\n\
          Content-Type: text/html; charset=utf-8\r\n\
          Content-Length: {length}\r\n\
+         Content-Security-Policy: frame-ancestors 'none'\r\n\
          Connection: close\r\n\
-         {allow}\r\n\
+         {headers}\r\n\
          {html}"
     )?;
     stream.shutdown(Shutdown::Write)?;
