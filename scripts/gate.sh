@@ -74,7 +74,7 @@ no_build_script() {
     [[ $meta != *'"custom-build"'* ]] || {
         echo "gate: no crate of the workspace may have a build script: it can take clippy's lint flags away or hide code from clippy (ADR 0002, D13). cargo lists:" >&2
         grep -oP '"kind":\["custom-build"\][^}]*"src_path":"\K[^"]*' <<<"$meta" >&2 ||
-            echo "no build script target, but a string of its output is exactly custom-build" >&2
+            echo 'no build script target, but its output holds "custom-build" in another string' >&2
         return 1
     }
 }

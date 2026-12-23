@@ -185,7 +185,7 @@ mv "$tmp/fix-custom-build" "$r"
 setup "$passing"
 echo "$passing" > "$editors/tests/custom-build.rs"
 expect "pass FAIL pass pass pass pass pass" "tests that pass, with a test target named custom-build and no build script"
-says "no build script target, but a string of its output is exactly custom-build" "the message says so when cargo lists no build script"
+says 'no build script target, but its output holds "custom-build" in another string' "the message says so when cargo lists no build script"
 
 # From here on only the client sessions can fail.
 setup "$passing"
