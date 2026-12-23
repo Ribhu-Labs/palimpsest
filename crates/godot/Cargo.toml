@@ -1,0 +1,12 @@
+[package]
+name = "palimpsest-godot"
+version = "0.0.0"
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+godot.workspace = true
+palimpsest-core = { path = "../core" }

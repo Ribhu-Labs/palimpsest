@@ -8,8 +8,8 @@
 # Debian 12, as CI is assumed to do, it also installs system packages, for which it
 # has no SHA-256 (ADR 0014, D8). The paths it installs to carry no version, because
 # main's gate can run after a PR's copy of this script
-# (docs/adr/0002-rust-workspace-determinism-and-ci-installs.md, and 0014 for the
-# browser).
+# (docs/adr/0002-rust-workspace-determinism-and-ci-installs.md, 0014 for the browser
+# and 0015 for Godot).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -57,11 +57,11 @@ fi
 rustup toolchain install
 cargo fetch --locked
 
-# Every worktree of this user shares the two directories below, so another
+# Every worktree of this user shares the directories below, so another
 # worktree's gate may be using them now.
 cache="$HOME/.cache/palimpsest"
 mkdir -p "$cache"
-exec 9>"$cache/x86_64.lock"  # for both, held until this script exits
+exec 9>"$cache/x86_64.lock"  # for all of them, held until this script exits
 flock 9
 
 # install_dir <directory> <stamp> <function that fills the directory given to it>
@@ -97,6 +97,16 @@ x86_64() {
 # If how a directory is filled changes but no pin does, change its stamp as well.
 install_dir "$cache/x86_64" "$snap
 $debs" x86_64
+
+# The engine that the client runs in. AGENTS.md pins it.
+godot_zip=https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.arm64.zip
+godot_sha=0d9b5588338eec74d190e0b48f2c5667a67dbfc6571be2ef1372a1363fdda8eb
+godot() {
+    fetch "$godot_zip" "$godot_sha" "$tmp/x.zip"
+    unzip -q "$tmp/x.zip" -d "$1"
+    mv "$1/Godot_v4.8-stable_linux.arm64" "$1/godot"
+}
+install_dir "$cache/godot" "$godot_zip $godot_sha" godot
 
 # The browser of the editors' test, and the driver that the test speaks to. The
 # publisher gives no hash: these were computed after a download (ADR 0014).

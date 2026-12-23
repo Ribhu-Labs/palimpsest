@@ -3,3 +3,4 @@
 .manager-state.json
 .claude/worktrees/
 .env
+godot/.godot/
