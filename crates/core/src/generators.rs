@@ -982,6 +982,44 @@ mod tests {
     }
 
     #[test]
+    fn terrain_parameters_are_accepted_up_to_their_exact_limits() {
+        let makes = |params: &TerrainParams| {
+            let params = Params::Terrain {
+                body: BODY,
+                params: params.clone(),
+            };
+            GeneratorSet::standard()
+                .generate(7, &id("auth:/prime/sol/planet"), &params)
+                .is_ok()
+        };
+        let amplitude = |amplitude| TerrainParams {
+            amplitude,
+            ..TerrainParams::default()
+        };
+        let wavelength = |wavelength| TerrainParams {
+            wavelength,
+            ..TerrainParams::default()
+        };
+        let octaves = |octaves| TerrainParams {
+            octaves,
+            ..TerrainParams::default()
+        };
+        let shortest = BODY.radius / 1_048_576.0;
+        // Each limit, and the next value outside it.
+        for (limit, outside) in [
+            (amplitude(0.0), amplitude(0.0_f64.next_down())),
+            (amplitude(BODY.radius), amplitude(BODY.radius.next_up())),
+            (wavelength(shortest), wavelength(shortest.next_down())),
+            (octaves(32), octaves(33)),
+        ] {
+            assert!(makes(&limit), "refused: {limit:?}");
+            assert!(!makes(&outside), "accepted: {outside:?}");
+        }
+        // The radius divided by -0 is minus infinity, so the limit of 2^20 lets it by.
+        assert!(!makes(&wavelength(-0.0)), "accepted: a wavelength of -0");
+    }
+
+    #[test]
     fn an_item_kind_with_a_nul_is_refused() {
         for kind in [
             SiteKind::Settlement,
