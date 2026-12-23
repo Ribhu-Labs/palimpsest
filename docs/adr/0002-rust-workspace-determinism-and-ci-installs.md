@@ -177,12 +177,15 @@ the docs under "Considered options".
     description that quotes the text (run, #110).
   - *The false reds that are left.* A string of the output that is exactly
     `custom-build` still fails the step with no build script: the name of a package,
-    a feature or a test target, or a whole description (run, #110). The message then
-    says that cargo lists no build script target. The step also fails for a longer
+    a feature or a test target, or a whole description (run, #110). So does a longer
     string that ends in a quote and the text, such as the path of a checkout in a
-    directory named `x"custom-build` (run, #110); there the message is wrong to say
-    "exactly". A match on `"kind":["custom-build"]` would end these, but a space in
-    cargo's JSON would then let a build script through (reasoned), so we rejected it.
+    directory named `x"custom-build` (run, #110). The message then says that cargo
+    lists no build script target. With a real build script beside each of these, the
+    step still failed (run, #110). A match on `"kind":["custom-build"]` would end
+    these false reds, but a space in cargo's JSON would then let a build script
+    through (reasoned), so we rejected it for the verdict. The list of build scripts
+    in the message does use it, which is safe there: with the list taken out, the
+    step still failed for a build script (run, #110).
   - *What it does not see:* a package outside the workspace. Dependencies' build
     scripts still run: without `--no-deps`, cargo listed 15 on 2026-12-23 (run).
     A `path` dependency under `exclude` of `[workspace]`, or a `path` in
