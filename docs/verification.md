@@ -27,8 +27,11 @@ that.
   review finding.
 - It lands in the PR that makes it pass, and that PR shows it red without the
   change.
-- The gate runs it by name (`cargo test -p <crate> --test acceptance`), so a
-  change that stops it from building fails instead of skipping it.
+- The gate runs it by name, so a change that stops it from building fails
+  instead of skipping it. The step goes through `native_tests` in
+  `scripts/gate.sh` (`native_tests -p <crate> --test acceptance --
+  --include-ignored`), never through a bare `cargo test`, which can pass with
+  no test run.
 - Once on main, it is the owner's contract: a PR that edits or deletes it is
   judged by main's copy (see the base gate below). A change that needs to
   alter, move or delete one is a `needs-discussion` Issue.
@@ -135,7 +138,8 @@ The base gate does not catch:
   as a test target in `Cargo.toml` or a compiler flag in `.cargo/config.toml`.
   It neither compares nor restores those files. A runner in
   `.cargo/config.toml` takes no test out of the gate: each test step sets its
-  own target and runner.
+  own target and runner, and fails when a test binary reports no result (see
+  "Skipped is not passed" below).
 - **an edit to the inputs of the generator hashes**, in
   `crates/core/tests/support/golden_inputs.rs`. It can hide a changed output, so
   review reads it like an edit to a golden line (ADR 0003, D10).
@@ -263,7 +267,12 @@ the gate go red.
 **Skipped is not passed.** The gate runs cargo's tests in three steps: `tests`
 and `acceptance tests of the core` on aarch64, and `determinism on x86_64`. Each
 passes `--include-ignored` to the tests (rule 11), so ignoring a test does not
-take it out of the gate.
+take it out of the gate. Each fails unless every test binary that cargo ran
+reported a passing result and at least one test passed, doc tests not counted:
+cargo itself passes a binary that exits 0 and ran nothing.
+`scripts/test-gate-tests.sh` proves it on a scratch crate, and the gate runs it.
+The count does not show that one test is missing among others that pass, and a
+program that prints a false result passes it. Both are left to review.
 
 **A flaky test is a bug.** In a deterministic core, a test that passes and
 fails on the same code has found nondeterminism (rule 4) or is itself wrong.
