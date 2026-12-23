@@ -5,10 +5,11 @@ core works out where a body is, and how it is turned, from the game time alone, 
 positions between a system, a body and the surface of a region.
 
 The research team made decisions D1 to D6 on 2026-12-22 under AGENTS.md rule 12 (#28), and D7
-to D21 on 2026-12-23, in three comments there and a correction of the third. This records each
+to D23 on 2026-12-23, in four comments there and a correction of the third. This records each
 of them that still says how the core works or how it is checked. The points marked
 "implementer" were left open there and settled while building it. D15 let those in D1 and D3
-stand, and D19 those in D4, D9 and D10. "Run" and "read" mean what they mean in
+stand, and D19 those in D4, D9 and D10. D22 is the last point of D4, and D23 amends D15. "Run"
+and "read" mean what they mean in
 [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
 ## Decisions
@@ -167,14 +168,15 @@ stand, and D19 those in D4, D9 and D10. "Run" and "read" mean what they mean in
   to 10 days was at most 2.2e-9 radians from where arithmetic with 60 digits has it, and one with
   100 to 400 days at most 6.0e-11 (run, the formula in Python, 20,000 orbits each). D9 allows
   3.0e-9 to 1.5e-8 radians for the first.
-- **D15. Who refuses what has no answer.** The functions of D1 and D3 know no body, so they
-  give `None`. The loader calls those of D3 for each body that has the fields. Within the ranges
-  of D10 one thing is refused so, as a problem on `orbit.semi_major_axis`: an axis that divided
-  by the `gm` of its parent is more than the largest `f64`, about 1.8e308. An axis of 1e18 m with
-  a `gm` of 1e-291 is one, though its period would be 2.0e173 s. No body that anyone would make
-  has so small a `gm`. Whether there is an answer does not depend on the time. So in a setting
-  that loads, a query fails only for the reasons in D10, or for a body or a place that is not
-  there.
+- **D15, amended by D23. Who refuses what has no answer.** The functions of D1 and D3 know no
+  body, so they give `None`. The loader calls those of D3 for each body that has the fields.
+  Within the ranges of D10 one thing is refused so, as a problem on `orbit.semi_major_axis`: an
+  axis that divided by the `gm` of its parent is more than the largest `f64`, about 1.8e308. An
+  axis of 1e18 m with a `gm` of 1e-291 is one, though its period would be 2.0e173 s. No body
+  that anyone would make has so small a `gm`, and to work the period out another way would
+  change the last bits of other periods. Whether there is an answer does not depend on the time.
+  So in a setting that loads, a query fails only for the reasons in D10, or for a body or a
+  place that is not there.
 - **D16. Every eccentricity from 0 to below 1.** D10 first stopped at 0.9, because no fixed
   number of steps would do as it goes to 1. In `f64` there is a last number below 1, and 27
   steps are enough there (the table in D3). Near 1 a place is still only known as well as its
