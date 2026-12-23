@@ -77,8 +77,13 @@ are now four. Its "An entity is on the ground" holds for every entity but a prom
   - The report is empty for now. A save whose setting, generators or packs are not the same
     here does not load, and the error has both. #30 decides what becomes of that.
   - `load` applies the facts again, with the code that applied them in the game
-    (`State::act`), and the time, the place of the player and the items have to end as the
-    header and the entity lines say. A save that contradicts itself does not load.
+    (`State::act`). It compares each fact, its `seq` and its time with what that code makes, and
+    where a fact says that things are with where the lines before it put them (D13). At the end
+    it compares the time, the place of the player and the items with the header and the entity
+    lines.
+  - A save that loads need not replay. `Core::replay` plays a log in the world as it is, and a
+    load does not ask the world (D13). A replay to the same state is promised only for the log
+    of a game from `Core::new_game`, with the same setting, seed and generators.
 - **D9. The sample save,** `golden/saves/v1.jsonl`, comes from a session in
   `crates/core/tests/saves.rs`: a new game, a teleport into a generated building, two takes from
   one container, a teleport within the building, a drop, a wait of 30 standard days, and a
@@ -94,12 +99,30 @@ are now four. Its "An entity is on the ground" holds for every entity but a prom
 - **D13. A load refuses a log that no game can have, as far as the log alone shows it** (R10): a
   `seq` that is not the place of the fact, a time that is not that of the clock at that point,
   or moves and waits that ADR 0005, D13 would have joined or taken out. The error names the
-  line. Implementer: a take of an item that the player carries, or that has no entity line, and
-  a drop of one that they do not carry, are refused too.
-  - It does not ask whether a fact fits the world: whether an item or a parent exists, whether a
-    take was within reach, or whether a building was where an item was dropped. That is for #30.
-  - The one thing of the world that it does check is that the player is at a place on a body of
-    the setting, because every query starts there.
+  line. The rule for what else is checked: every game that `Core::load` gives can be played on,
+  and every save of it loads again. So a load checks a fact only against what a command takes
+  from the stored state, or against what holds in every world, and never against what a command
+  works out from the world. Implementer: so a load also refuses
+  - a take of an item that the player carries, and a drop of one that they do not carry;
+  - a drop where the log does not have the player: at another place than the last move or drop
+    before it, or, with no move in the log, than the place in the player's line. For this last
+    one the error names the place of the player and no line;
+  - a move to the centre of a body, or a drop there;
+  - a take of an item that an earlier drop put more than 3 m away or on another body;
+  - a take of an item that has no entity line, because the line has its kind.
+- **What a load does not check,** and takes as the save has it. #30 decides what becomes of each:
+  - the parent of a drop, or whether it exists, not even against other drops at the same place.
+    So a log with two parents for one place loads, although no new game writes it: a game that
+    goes on from a save with a wrong parent writes the right one at its next drop there;
+  - whether the world has the item of a take, and whether it is an item there;
+  - whether the setting has the body of a place in the log, but for the player's last place;
+  - the reach of a take of an item that was not dropped before;
+  - the place where the game started. The log says it only with a drop before the first move,
+    and with no move it is the place in the player's line;
+  - the kind of an item, which is in its entity line.
+- **Of the world a load checks the header** (D8) **and the player's line,** because every query
+  starts at the player. The ID has to be that of the setting's player, and the place has to be
+  on a body of the setting that has regions, and not its centre.
 - **D14. The content hash of a pack is over the bytes of its files** (R11): `pack.toml` and the
   record files, each with its name, in the order of the names, through the hasher of ADR 0002,
   D5. So a change in a comment is a change. The loader takes it when it reads the files, and the
@@ -109,7 +132,10 @@ are now four. Its "An entity is on the ground" holds for every entity but a prom
 - **D15. The sample save has a setting of its own** (R12), in
   `crates/core/tests/fixtures/saves/v1/`, because the packs of the demo change with the game and
   the hash of a changed pack no longer fits the save. Once on `main`, the files there do not
-  change. If one of them does, the sample no longer loads and two tests fail.
+  change. The content hash (D14) guards `pack/pack.toml` and `pack/records/world.toml`: with one
+  changed byte in either, the sample does not load, and the tests that load it fail.
+  `setting.toml` is in no hash: with a changed comment there, the sample loads and every test
+  passes.
 
 ## Limits
 
