@@ -7,7 +7,7 @@
 #
 # Add your project's checks in the marked section below, one `step` each.
 
-# Unsets the caller's variables that are not on its list (ADR 0002, D14).
+# Unsets the caller's functions, and its variables that are not on a list (ADR 0002, D14).
 . "$(dirname "$0")/clean-env.sh" || exit 2
 set -uo pipefail
 

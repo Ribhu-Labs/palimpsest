@@ -210,12 +210,20 @@ the docs under "Considered options". #119 added D14 on 2026-12-23.
     credentials included, so one that prints its environment puts them into a log that
     agents may paste into a PR. In the review of #115 a probe of the binding printed the
     environment of its session into a reviewer's tool output (#118).
-  - *How.* `scripts/clean-env.sh` unsets every exported name that is not on the list.
-    `scripts/gate.sh` and `scripts/godot-session.sh` source it as their first command,
-    and end with exit code 2 if it is missing or cannot unset a name: `gate.sh` has no
-    `set -e`, so it would go on without the cut. The scripts do not start themselves
-    again with a clean environment, because that needs a variable to mark the second
-    start, and no variable of its own changes what the runner does.
+  - *How.* `scripts/clean-env.sh` unsets every function, and every exported variable that
+    is not on the list. `scripts/gate.sh` and `scripts/godot-session.sh` source it as
+    their first command, so each function that it finds is the caller's. They end with exit
+    code 2 if it is missing or cannot unset a name: `gate.sh` has no `set -e`, so it would
+    go on without the cut.
+  - *Why functions.* bash hands an exported function on to every child, and one named like
+    a tool would run in place of the tool. They go first, by `builtin`: with a function
+    named `unset`, the loop over the variables unset nothing (run).
+  - *What bash does before the cut.* It reads the file that `BASH_ENV` names before the
+    first command. A variable that the file sets and does not export reaches no child, one
+    that it exports is cut like any other, and its functions are unset (run). It can also
+    set `IFS`, at which the loops split, and one that holds `_` kept a variable in the
+    environment, so the helper sets `IFS` itself (run). bash does not take `IFS` from the
+    environment (run).
   - *The list,* and why each name is on it:
     - `HOME`: the installs of D9 are under it, and the browser test reads it.
     - `PATH`: the tools are found by it.
@@ -223,7 +231,8 @@ the docs under "Considered options". #119 added D14 on 2026-12-23.
     - `CARGO_HOME`, `RUSTUP_HOME`: cargo and rustup look there for the fetched crates
       and the toolchain, on a machine that keeps them outside `HOME`.
     - `PWD`, `OLDPWD`, `SHLVL`: bash keeps them itself. They hold two paths and a
-      number.
+      number. bash also gives each program that it starts `_`, the path of that program,
+      even after `_` was unset (run).
   - *Left off* is every other name. Those that we weighed, and why:
     - `CI`: in this repository only `scripts/base-gate.sh` reads it, before it starts the
       gate.
@@ -255,12 +264,21 @@ the docs under "Considered options". #119 added D14 on 2026-12-23.
     credential files on disk. A command outside the two scripts, such as `cargo test`,
     `cargo run` or a reviewer's probe in a scratch clone, keeps the caller's
     environment. Which credentials that holds is the owner's decision (#118).
-  - *Known limits.* A variable whose name bash cannot hold, such as one with a dot or a
-    dash, and an exported function stay in the environment (run). bash cannot unset an
-    exported `SHELLOPTS` or `BASHOPTS`, so with either the scripts end with exit code 2
-    (run).
+  - *Known limits.*
+    - A variable whose name bash cannot hold, such as one with a dot or a dash, stays in
+      the environment (run), and bash cannot unset it. What would end this: the script
+      starts itself again under `env -i` with the listed names, only when it finds
+      something that is not on the list. That needs no variable to mark the second start,
+      which finds nothing (reasoned). We do not do it now, because we know of no such name
+      that holds a credential on the hosts that run the gate.
+    - With a function of the caller named `builtin`, the functions stay. One named `.`
+      runs in place of the line that sources the helper, so nothing is cut (both run). One
+      named `dirname` runs before the helper too (reasoned).
+    - bash cannot unset an exported `SHELLOPTS` or `BASHOPTS`, or a function that is
+      read-only, so with any of them the scripts end with exit code 2 (run).
   - *Proof.* `scripts/test-gate-tests.sh` and `scripts/test-godot-session.sh` plant a
-    variable, and cargo and the real Godot do not see it.
+    variable, and cargo and the real Godot do not see it. The first also plants a
+    function, an `IFS` and a `.env`.
 
 ## Considered options
 
