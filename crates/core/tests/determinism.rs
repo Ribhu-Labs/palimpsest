@@ -4,9 +4,14 @@
 use std::path::Path;
 
 use palimpsest_core::{
+    clock::GameTime,
     command::Core,
     determinism::{ContentHasher, Rng, SplitMix64, child_seed, siphash24},
+    fact::Position,
+    path_id::PathId,
+    record::RecordType,
     setting::Setting,
+    sky,
 };
 
 /// The golden comparison of generated content: the acceptance test itself.
@@ -113,6 +118,43 @@ fn libm_gives_the_recorded_results() {
         }
     }
     assert_eq!(hasher.finish(), "0acf1a8c01cba4d1");
+}
+
+/// Where the bodies of the demo are, how they are turned, and the sky over a place on the
+/// planet. A change here means that a game shows another sky than before, and other values in
+/// the demo pack change it too.
+#[test]
+fn the_bodies_of_the_demo_are_at_the_recorded_places() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let setting = Setting::load(&root.join("settings/demo/setting.toml"));
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let bodies = setting.records(RecordType::Body);
+    let bodies: Vec<PathId> = bodies.map(|(id, _)| id.parse().unwrap()).collect();
+    let here = Position {
+        body: "auth:/corrowan/dassery/tannerow".parse().unwrap(),
+        coordinates: [-189_247.0, 3_888_720.0, 228_133.0],
+    };
+    let mut hasher = ContentHasher::default();
+    // The last one is 10,000 years of 365.25 standard days.
+    for time in [0, 1, 77_777, 1_234_567_891, 18_934_560_000_000] {
+        let time = GameTime(time);
+        for body in &bodies {
+            let place = sky::position(&setting, body, time).unwrap();
+            let axes = sky::orientation(&setting, body, time).unwrap();
+            for x in place.position.iter().chain(axes.as_flattened()) {
+                hasher.f64(*x).unwrap();
+            }
+        }
+        let sky = sky::sky(&setting, &here, time).unwrap();
+        hasher.len(sky.len());
+        for seen in sky {
+            hasher.str(seen.body.as_str());
+            for x in seen.direction.iter().chain([&seen.angular_radius]) {
+                hasher.f64(*x).unwrap();
+            }
+        }
+    }
+    assert_eq!(hasher.finish(), "9b6a266c13e21d76");
 }
 
 /// `saves.rs` checks what the sample save holds.

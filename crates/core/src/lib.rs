@@ -21,3 +21,4 @@ pub mod record;
 pub mod region;
 pub mod save;
 pub mod setting;
+pub mod sky;

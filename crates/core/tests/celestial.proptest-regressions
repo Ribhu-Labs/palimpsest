@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 621f20b84be031c484bef349ebe975d4d006f6b84cb10a2b563308bf1cea7e0d # shrinks to star = "gm = 1.7976931348623157e308\nrotation_period = 0.001\naxial_tilt = 0.0\n", planet = "gm = 1.7976931348623157e308\nrotation_period = 0.001\naxial_tilt = 0.0\nparent = 'auth:/rim/lode/star'\norbit.semi_major_axis = 1.0\norbit.eccentricity = 0.0\norbit.inclination = 0.0\norbit.ascending_node = 0.0\norbit.argument_of_periapsis = 0.0\norbit.mean_anomaly_at_epoch = 0.0\n", moon = "gm = 2.2250738585072014e-308\nrotation_period = 0.001\naxial_tilt = 0.0\nparent = 'auth:/rim/lode/planet'\norbit.semi_major_axis = 1.0\norbit.eccentricity = 0.0\norbit.inclination = 0.0\norbit.ascending_node = 0.0\norbit.argument_of_periapsis = 0.0\norbit.mean_anomaly_at_epoch = 0.0\n", radii = [10000.0, 10000.0, 10000.0], direction = [0.0, 0.0, 0.0], height = 1.0, time = 0

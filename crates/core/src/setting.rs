@@ -83,7 +83,7 @@ impl Record {
         self.0.get(path).map(|field| &field.value)
     }
 
-    fn float(&self, path: &str) -> Option<f64> {
+    pub(crate) fn float(&self, path: &str) -> Option<f64> {
         self.get(path)?.as_float()
     }
 
