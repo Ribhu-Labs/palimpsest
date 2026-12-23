@@ -1,0 +1,497 @@
+//! A setting: the content packs of one game, merged in load order
+//! (`docs/adr/0004-content-pack-format.md`).
+
+use std::{collections::BTreeMap, fs, num::NonZeroU32, path::Path};
+
+use serde::Deserialize;
+use toml::Value;
+
+use crate::{
+    generators::{
+        self, Content, GenerateError, GeneratorSet, Params, RegionParams, ResidentParams, Site,
+        SiteKind, SiteParams, TerrainParams,
+    },
+    pack::{Pack, PackRecord, Problem, Problems, RecordKey, record_name},
+    path_id::{Layer, PathId},
+    record::{Kind, RecordType, SITE_KINDS},
+    region::Region,
+};
+
+/// The content of a setting's file.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SettingFile {
+    id: String,
+    /// Directories, relative to the file.
+    packs: Vec<String>,
+}
+
+/// One game: the authored layer of its world.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Setting {
+    id: String,
+    packs: Vec<Pack>,
+    records: BTreeMap<RecordKey, Record>,
+    params: GeneratorParams,
+}
+
+/// The parameters of the generators: what the packs set, and the defaults.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GeneratorParams {
+    pub region: RegionParams,
+    pub resident: ResidentParams,
+    pub site: SiteParams,
+    pub terrain: TerrainParams,
+}
+
+/// A record as all packs together give it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Record(BTreeMap<String, Field>);
+
+#[derive(Clone, Debug, PartialEq)]
+struct Field {
+    value: Value,
+    /// The packs that set it, in load order. The last one gave the value.
+    packs: Vec<String>,
+}
+
+impl Record {
+    /// The value of a field. In a table its path is `<table>.<field>`.
+    pub fn get(&self, path: &str) -> Option<&Value> {
+        self.0.get(path).map(|field| &field.value)
+    }
+
+    fn float(&self, path: &str) -> Option<f64> {
+        self.get(path)?.as_float()
+    }
+
+    fn integer(&self, path: &str) -> Option<u32> {
+        self.get(path)?.as_integer()?.try_into().ok()
+    }
+}
+
+/// One line of the conflict report: where the value of a field comes from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FieldSource<'a> {
+    pub record_type: RecordType,
+    pub id: &'a str,
+    pub field: &'a str,
+    /// The pack that set the value.
+    pub pack: &'a str,
+    /// The packs whose value it replaced, in load order.
+    pub overrode: &'a [String],
+}
+
+impl Setting {
+    /// Reads the setting's file and its packs, or reports what is wrong with them.
+    pub fn load(path: &Path) -> Result<Self, Problems> {
+        let at = Problem {
+            file: Some(path.display().to_string()),
+            ..Problem::default()
+        };
+        let text = fs::read_to_string(path).map_err(|error| error.to_string());
+        let file = text.and_then(|text| {
+            toml::from_str(&text).map_err(|error| error.to_string().trim_end().to_owned())
+        });
+        let SettingFile { id, packs: names } =
+            file.map_err(|message| Problems(vec![at.with(None, message)]))?;
+
+        let mut problems = Vec::new();
+        if let Err(message) = Kind::PlainName.check(&id.clone().into()) {
+            problems.push(at.with(Some("id"), message));
+        }
+        let mut packs: Vec<Pack> = Vec::new();
+        for name in names {
+            let dir = path.parent().unwrap_or(Path::new("")).join(&name);
+            match Pack::read(&dir, &name) {
+                Err(Problems(more)) => problems.extend(more),
+                Ok(pack) if packs.iter().any(|p| p.manifest.id == pack.manifest.id) => {
+                    let at = Problem {
+                        pack: Some(pack.manifest.id),
+                        ..at.clone()
+                    };
+                    problems.push(at.with(Some("packs"), "the setting has this pack twice"));
+                }
+                Ok(pack) => packs.push(pack),
+            }
+        }
+        let packs = in_load_order(Problems::or(problems, packs)?)?;
+        let records = merge(&packs);
+        let params = generator_params(&records);
+        let setting = Self {
+            id,
+            packs,
+            records,
+            params,
+        };
+        Problems::or(setting.incomplete(), ())?;
+        Problems::or(setting.unusable(), setting)
+    }
+
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+
+    /// In load order.
+    pub fn packs(&self) -> &[Pack] {
+        &self.packs
+    }
+
+    /// The records of a type with their IDs, in the order of the IDs.
+    pub fn records(&self, record_type: RecordType) -> impl Iterator<Item = (&str, &Record)> {
+        let of_type = move |((found, _), _): &(&RecordKey, _)| *found == record_type;
+        let records = self.records.iter().filter(of_type);
+        records.map(|((_, id), record)| (id.as_str(), record))
+    }
+
+    pub fn record(&self, record_type: RecordType, id: &str) -> Option<&Record> {
+        self.records.get(&(record_type, id.to_owned()))
+    }
+
+    /// Which pack set each field of each record, in the order of the records.
+    pub fn conflict_report(&self) -> Vec<FieldSource<'_>> {
+        let sources = self.records.iter().flat_map(|((record_type, id), record)| {
+            record.0.iter().filter_map(move |(path, field)| {
+                let (pack, overrode) = field.packs.split_last()?;
+                Some(FieldSource {
+                    record_type: *record_type,
+                    id,
+                    field: path,
+                    pack,
+                    overrode,
+                })
+            })
+        });
+        sources.collect()
+    }
+
+    /// The generators' parameters. The kinds of item that `site` picks from are all
+    /// the `item_kind` records.
+    pub fn generator_params(&self) -> &GeneratorParams {
+        &self.params
+    }
+
+    /// What the generators need to know of a body, if it is in the setting and has
+    /// regions.
+    pub fn body(&self, id: &str) -> Option<generators::Body> {
+        let record = self.record(RecordType::Body, id)?;
+        Some(generators::Body {
+            radius: record.float("radius")?,
+            region_grid: NonZeroU32::new(record.integer("region_grid")?)?,
+        })
+    }
+
+    /// The sites of a region, in the order of their paths: the generated ones, and in
+    /// place of them the authored ones at their paths. There is nothing generated in
+    /// an authored site. `None` if the setting has no such body with regions.
+    pub fn sites(
+        &self,
+        generators: &GeneratorSet,
+        world_seed: u64,
+        body: &PathId,
+        region: Region,
+    ) -> Result<Option<Vec<Site>>, GenerateError> {
+        let Some(surface) = self.body(body.as_str()) else {
+            return Ok(None);
+        };
+        let params = Params::Region {
+            body: surface,
+            params: self.params.region.clone(),
+        };
+        let parent = body.child(&region.slot())?;
+        let Content::Region(mut sites) = generators.generate(world_seed, &parent, &params)? else {
+            unreachable!("the region generator makes sites");
+        };
+        // shortcut: this reads every authored site, so index them by region when a
+        // setting has thousands.
+        let prefix = format!("{body}/{}/", region.slot());
+        let authored = self.records(RecordType::Site).map(|(id, _)| id);
+        for id in authored.filter(|id| id.starts_with(&prefix)) {
+            let site = self.site(id).expect("checked when the setting loaded");
+            sites.retain(|generated| generated.id.path() != site.id.path());
+            sites.push(site);
+        }
+        sites.sort_by(|a, b| a.id.path().cmp(b.id.path()));
+        Ok(Some(sites))
+    }
+
+    /// The authored site with this ID, if it is in a region of a body.
+    fn site(&self, id: &str) -> Option<Site> {
+        let record = self.record(RecordType::Site, id)?;
+        let (region, _) = id.rsplit_once('/')?;
+        let (body, region) = region.rsplit_once('/')?;
+        let grid = self.body(body)?.region_grid;
+        let region = Region::from_slot(region, grid)?;
+        let kind = record.get("kind")?.as_str()?;
+        let position = record.get("position")?;
+        let part = [position.get(0)?.as_float()?, position.get(1)?.as_float()?];
+        Some(Site {
+            id: id.parse().ok()?,
+            kind: SITE_KINDS.into_iter().find(|k| k.name() == kind)?,
+            direction: region.direction(grid, part),
+        })
+    }
+
+    /// A problem in a field of a merged record. It is in the pack that set the field,
+    /// or else in the last pack that has the record.
+    fn problem(&self, key: &RecordKey, field: &str, message: impl Into<String>) -> Problem {
+        let record = self.records.get(key);
+        let source = record.and_then(|record| record.0.get(field)?.packs.last());
+        let at = self.packs.iter().rev().find_map(|pack| {
+            let record = pack.records.get(key)?;
+            let id = &pack.manifest.id;
+            source
+                .is_none_or(|source| source == id)
+                .then_some((id, record))
+        });
+        let at = Problem {
+            pack: at.map(|(id, _)| id.clone()),
+            file: at.map(|(_, record)| record.file.clone()),
+            record: Some(record_name(key.0, &key.1)),
+            ..Problem::default()
+        };
+        at.with(Some(field), message)
+    }
+
+    /// What the merged records lack: a field, or another record that they name.
+    fn incomplete(&self) -> Vec<Problem> {
+        let mut problems = Vec::new();
+        for (key, record) in &self.records {
+            let (record_type, id) = (key.0, &key.1);
+            let mut add = |field: &str, message: String| {
+                problems.push(self.problem(key, field, message));
+            };
+            for field in record_type.fields(id) {
+                if field.required && record.get(field.path).is_none() {
+                    add(field.path, "is missing, and no pack sets it".to_owned());
+                }
+            }
+            let parents: &[_] = match record_type {
+                RecordType::System => &[RecordType::Realm],
+                RecordType::Body => &[RecordType::System],
+                RecordType::Building => &[RecordType::Site],
+                RecordType::Item => &[RecordType::Site, RecordType::Building],
+                // A site is under a region, which has no record: see `unusable`.
+                RecordType::Realm
+                | RecordType::Site
+                | RecordType::ItemKind
+                | RecordType::GeneratorParams => &[],
+            };
+            let parent = id.rsplit_once('/').map_or("", |(parent, _)| parent);
+            if record_type == RecordType::Realm && parent != "auth:" {
+                add("id", "must have one segment".to_owned());
+            }
+            if !parents.is_empty() && parents.iter().all(|t| self.record(*t, parent).is_none()) {
+                let parents: Vec<_> = parents.iter().map(|t| t.name()).collect();
+                let message = format!(
+                    "must be directly under a {} that a pack has",
+                    parents.join(" or a ")
+                );
+                add("id", message);
+            }
+            if record_type == RecordType::Item && self.record(RecordType::Building, id).is_some() {
+                add("id", "a building has this ID".to_owned());
+            }
+            let named = match record_type {
+                RecordType::Body => Some(("parent", RecordType::Body)),
+                RecordType::Item => Some(("kind", RecordType::ItemKind)),
+                _ => None,
+            };
+            if let Some((field, named)) = named
+                && let Some(id) = record.get(field).and_then(Value::as_str)
+                && self.record(named, id).is_none()
+            {
+                add(field, format!("no {} has the ID {id}", named.name()));
+            }
+        }
+        problems
+    }
+
+    /// Complete records that cannot be used: a site outside every region, and
+    /// parameters that a standard generator refuses. The generators know their own
+    /// limits, so this runs each of them once.
+    fn unusable(&self) -> Vec<Problem> {
+        let mut problems = Vec::new();
+        for (id, _) in self.records(RecordType::Site) {
+            if self.site(id).is_none() {
+                let key = (RecordType::Site, id.to_owned());
+                let message = "must be directly under a region of a body with a region_grid";
+                problems.push(self.problem(&key, "id", message));
+            }
+        }
+
+        let of = |generator: &str| (RecordType::GeneratorParams, generator.to_owned());
+        let params = self.params.clone();
+        let body = generators::Body {
+            radius: 1.0,
+            region_grid: NonZeroU32::MIN,
+        };
+        let mut runs = vec![
+            (
+                of("region"),
+                "params",
+                Params::Region {
+                    body,
+                    params: params.region,
+                },
+            ),
+            (
+                of("resident"),
+                "params",
+                Params::Resident {
+                    buildings: Vec::new(),
+                    params: params.resident,
+                },
+            ),
+            (
+                of("site"),
+                "params",
+                Params::Site {
+                    kind: SiteKind::Wild,
+                    params: params.site,
+                },
+            ),
+        ];
+        // Which terrain is possible depends on the body too.
+        for (id, _) in self.records(RecordType::Body) {
+            if let Some(body) = self.body(id) {
+                let (key, field) = match self.records.contains_key(&of("terrain")) {
+                    true => (of("terrain"), "params"),
+                    false => ((RecordType::Body, id.to_owned()), "radius"),
+                };
+                let params = params.terrain.clone();
+                runs.push((key, field, Params::Terrain { body, params }));
+            }
+        }
+        let set = GeneratorSet::standard();
+        let parent = PathId::new(Layer::Gen, "any/r0-0-0").expect("a valid path");
+        for (key, field, params) in runs {
+            if let Err(error) = set.generate(0, &parent, &params) {
+                problems.push(self.problem(&key, field, error.to_string()));
+            }
+        }
+        problems
+    }
+}
+
+/// Each pack after its dependencies: the next pack is always the first one of the
+/// setting's list whose dependencies are all loaded.
+fn in_load_order(mut waiting: Vec<Pack>) -> Result<Vec<Pack>, Problems> {
+    let problem = |pack: &str, message: String| {
+        let at = Problem {
+            pack: Some(pack.to_owned()),
+            file: Some("pack.toml".to_owned()),
+            ..Problem::default()
+        };
+        at.with(Some("dependencies"), message)
+    };
+    let find = |packs: &[Pack], id: &str| packs.iter().position(|pack| pack.manifest.id == id);
+
+    let mut problems = Vec::new();
+    for Pack { manifest, .. } in &waiting {
+        for needed in &manifest.dependencies {
+            let found = find(&waiting, &needed.id).map(|k| waiting[k].manifest.version);
+            let but = match found {
+                None => "which the setting does not list".to_owned(),
+                Some(version) if version < needed.version => {
+                    format!("but the setting has {version}")
+                }
+                Some(_) => continue,
+            };
+            let (id, version) = (&needed.id, needed.version);
+            let message = format!("needs the pack `{id}`, version {version} or later, {but}");
+            problems.push(problem(&manifest.id, message));
+        }
+    }
+    Problems::or(problems, ())?;
+
+    let mut ordered = Vec::new();
+    while !waiting.is_empty() {
+        let unmet = |pack: &Pack| {
+            let mut needed = pack.manifest.dependencies.iter();
+            needed.find_map(|needed| find(&waiting, &needed.id))
+        };
+        if let Some(ready) = waiting.iter().position(|pack| unmet(pack).is_none()) {
+            ordered.push(waiting.remove(ready));
+            continue;
+        }
+        // Every pack that waits needs another one that waits, so this comes round.
+        let mut chain = vec![0];
+        while let Some(next) = unmet(&waiting[chain[chain.len() - 1]]) {
+            if let Some(start) = chain.iter().position(|k| *k == next) {
+                chain.drain(..start);
+                chain.push(next);
+                break;
+            }
+            chain.push(next);
+        }
+        let ids: Vec<_> = chain
+            .iter()
+            .map(|k| waiting[*k].manifest.id.as_str())
+            .collect();
+        let message = format!("a cycle of dependencies: {}", ids.join(", "));
+        return Err(Problems(vec![problem(ids[0], message)]));
+    }
+    Ok(ordered)
+}
+
+/// The records of all packs. A later pack replaces the fields that it sets and leaves
+/// the others.
+fn merge(packs: &[Pack]) -> BTreeMap<RecordKey, Record> {
+    let mut records: BTreeMap<RecordKey, Record> = BTreeMap::new();
+    for pack in packs {
+        for (key, PackRecord { fields, .. }) in &pack.records {
+            let record = records.entry(key.clone()).or_default();
+            for (path, value) in fields {
+                let field = record.0.entry(path.clone()).or_insert_with(|| Field {
+                    value: value.clone(),
+                    packs: Vec::new(),
+                });
+                field.value = value.clone();
+                field.packs.push(pack.manifest.id.clone());
+            }
+        }
+    }
+    records
+}
+
+fn generator_params(records: &BTreeMap<RecordKey, Record>) -> GeneratorParams {
+    let get = |generator: &str| {
+        let key = (RecordType::GeneratorParams, generator.to_owned());
+        records.get(&key).cloned().unwrap_or_default()
+    };
+    let GeneratorParams {
+        region,
+        resident,
+        site,
+        terrain,
+    } = GeneratorParams::default();
+    let (r, h, s, t) = (get("region"), get("resident"), get("site"), get("terrain"));
+    let kinds = records.keys().filter(|(t, _)| *t == RecordType::ItemKind);
+    GeneratorParams {
+        region: RegionParams {
+            settlement: r.float("params.settlement").unwrap_or(region.settlement),
+            ruin: r.float("params.ruin").unwrap_or(region.ruin),
+            cave: r.float("params.cave").unwrap_or(region.cave),
+            wild: r.float("params.wild").unwrap_or(region.wild),
+        },
+        resident: ResidentParams {
+            residents: h.integer("params.residents").unwrap_or(resident.residents),
+        },
+        site: SiteParams {
+            item_kinds: kinds.map(|(_, id)| id.clone()).collect(),
+            building_chance: s
+                .float("params.building_chance")
+                .unwrap_or(site.building_chance),
+            container_chance: s
+                .float("params.container_chance")
+                .unwrap_or(site.container_chance),
+            item_chance: s.float("params.item_chance").unwrap_or(site.item_chance),
+        },
+        terrain: TerrainParams {
+            amplitude: t.float("params.amplitude").unwrap_or(terrain.amplitude),
+            wavelength: t.float("params.wavelength").unwrap_or(terrain.wavelength),
+            octaves: t.integer("params.octaves").unwrap_or(terrain.octaves),
+        },
+    }
+}

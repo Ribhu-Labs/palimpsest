@@ -1,0 +1,6 @@
+[[realm]]
+id = "auth:/fine"
+name = "The first realm of this file is fine"
+
+[[realm]]
+name = "Nameless"

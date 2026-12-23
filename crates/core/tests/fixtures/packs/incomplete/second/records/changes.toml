@@ -1,0 +1,19 @@
+# The ID is misspelt, so this is a new record without most of its fields.
+[[body]]
+id = "auth:/rim/lode/anvi"
+name = "Anvil Two"
+
+[[body]]
+id = "auth:/rim/lode/anvil"
+parent = "auth:/rim/lode/hammer"
+
+[[building]]
+id = "auth:/rim/lode/anvil/r0-0-0/site-1/hut"
+kind = "ruin"
+position = [0.0, 0.0]
+footprint = [6.0, 6.0]
+
+[[item]]
+id = "auth:/rim/lode/anvil/r0-0-0/site-0/hut"
+kind = "rope"
+position = [0.0, 0.0]

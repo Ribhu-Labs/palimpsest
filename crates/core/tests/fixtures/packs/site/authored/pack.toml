@@ -1,0 +1,6 @@
+id = "authored"
+version = "1.0.0"
+
+[[dependencies]]
+id = "world"
+version = "1.0.0"

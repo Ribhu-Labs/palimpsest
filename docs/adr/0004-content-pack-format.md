@@ -1,0 +1,135 @@
+# The content pack format, how packs merge, and what the loader reports
+
+The base game, a GM's setting and a mod use one format and one loader
+(`VISION.md`, Mods and editors), and saves will name packs and their records. We
+write packs as TOML files of typed records, merge them field by field in load
+order, remember which pack set each field, and refuse a setting with a mistake in
+it, with the place of every mistake found.
+
+The research team made decisions D1 to D13 on 2026-12-22 under AGENTS.md rule 12
+(#25; D13 came from #48). The points marked "implementer" were left open there and
+settled while building it. "Run" and "read" mean what they mean in
+[ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
+
+## Decisions
+
+- **D1. TOML,** parsed with the `toml` crate. It has comments, a duplicate key is
+  an error, and `toml_edit` lets the editors change one field and leave the rest of
+  the file as it is, byte for byte (run).
+- **D2. A pack is a directory:** the manifest `pack.toml`, and record files
+  `records/*.toml`, read in the order of their names. The manifest has an `id`, a
+  `version` (`major.minor.patch`) and `[[dependencies]]`, each with an `id` and the
+  lowest `version` that will do.
+  - Implementer: a pack without a `records` directory has no records. Other files
+    are ignored.
+- **D3. A record** is one `[[<type>]]` table with an `id`. Its key is the type and
+  the `id`. The same key twice in one pack is an error, also in two files. The `id`
+  of an entity is a path ID in the `auth` layer, written in full; that of a
+  definition is a plain name (D13).
+- **D4. Records are typed.** An unknown type or field, or a wrong value, is an
+  error that names the pack, file, record and field. The types and fields are in
+  `crates/core/src/record.rs`, and below.
+  - Implementer: a TOML integer is not a float: `radius = 3000000` is an error, and
+    `3000000.0` is right.
+  - Implementer: a pack may set any part of a record. Which fields a record must
+    have is checked after the merge.
+- **D5. Merge.** Packs apply in load order. A later record with the same key
+  overrides the earlier one field by field. Tables merge key by key; scalars and
+  arrays are replaced whole.
+  - Implementer: so a record is kept as its values by path, `params.octaves` for a
+    field in a table, and the merge sets one path after the other. A key with a dot
+    in it is not a path, and no field has one.
+- **D6. Authored over generated.** A `site` record whose ID is the path of a
+  generated site's slot, in the `auth` layer, replaces that site with everything
+  under it. What is in it is what packs author under it; nothing is generated there.
+  `Setting::sites` gives the sites of a region by this rule.
+  - Implementer: an authored site at another slot of a region is added to the
+    region. One that is not in a region of a body with a `region_grid` is an error,
+    because nothing could ever show it.
+  - Implementer: a site's `position` is how far across its region it is, along the
+    region's `i` and `j`, and not a direction from the body's centre. An author
+    cannot then put it in another region than its ID says. It goes from 0.001 to
+    0.999, where the round trip from region to direction to region is tested.
+  - Implementer: a setting has no seed (a game has), so `Setting::sites` takes the
+    world seed as well as the generator set and the region.
+- **D7. Load order.** Dependencies come before dependents, and packs that do not
+  depend on each other keep the order of the setting's file. A missing dependency,
+  one whose version is too low, and a cycle are reported by name, and the setting
+  does not load.
+  - Implementer: the next pack is always the first one of the file whose
+    dependencies are all loaded. The rule needs to be that exact: with the list
+    `addon, other, base`, where `addon` needs `base`, no order keeps every
+    independent pair as listed. This gives `other, base, addon`.
+- **D8. Conflict report.** For every field of every record: the pack that set the
+  final value, and in order the packs it overrode. Implementer: the `id` is the key
+  and not a field, so it is not in the report. A pack that sets a field to the value
+  it had already is in it.
+- **D9. A setting** is a file with an `id` and `packs`, a list of pack directories
+  relative to that file.
+- **D10. Numbers.** A float that is not finite is an error. An integer above
+  `i64::MAX` is written as a string. No field is one yet.
+- **D11. Demo content.** `packs/demo`, `packs/demo-addon` and
+  `settings/demo/setting.toml`. The setting has both packs.
+- **D12. Severity** medium, for the reasons in #25.
+- **D13. A plain name** is one segment of a path ID (ADR 0003, D1):
+  `[a-z0-9]+(-[a-z0-9]+)*`. The ID of an item kind is one, and so is any other
+  string of a pack that a generator uses as a name. Such a name has no NUL, which
+  `child_seed` refuses, no `/` and no space, and is never empty. Implementer: the
+  IDs of packs and settings are plain names too.
+
+## The first record types
+
+| Type | ID | Fields (* can be left out) |
+| --- | --- | --- |
+| `realm` | one segment | `name` |
+| `system` | under a realm | `name` |
+| `body` | under a system, also for a moon | `name`; `kind`: star, planet or moon; `parent`*: the body it belongs to; `radius` in metres; `region_grid`*: a body without it has no regions |
+| `site` | under a region of a body | `name`; `kind`: settlement, ruin, cave or wild; `position` (D6) |
+| `building` | under a site | `kind`: house, workshop, store, ruin or shelter; `position` and `footprint` in metres, from the site's centre as in ADR 0003 |
+| `item` | under a site or a building | `kind`: an item kind; `position` as for a building |
+| `item_kind` | a plain name | `name` |
+| `generator_params` | a generator's name | `params`*: a table with fields of the generator's parameters. What is left out keeps the generator's default |
+
+"Under" means directly under a record that some pack of the setting has. All of
+this is checked after the merge, and so is that `parent` and an item's `kind` name a
+record.
+
+## What the implementer added
+
+- **Every `item_kind` record is a kind that generated sites can have.** A list in the
+  parameters of `site` would be replaced whole (D5), so of two mods that each add a
+  kind only the last would work. An item kind that is only for authored items is
+  therefore not possible yet.
+- **The loader runs each standard generator once with the setting's parameters,** and
+  terrain once for each body with regions. A generator refuses parameters outside its
+  range (ADR 0003), but only when it runs, in the middle of a game, and without the
+  name of a pack. The limits stay in the generators; the loader has no copy of them. A
+  generator that replaces a standard one can have other limits, and those show only
+  when it runs.
+- **The report has every mistake of a stage.** The stages are: reading all packs; the
+  dependencies; the merged records; and what no generator or region can use. A later
+  stage runs only when the ones before it found nothing.
+- **`Pack::write` gives the text of a pack's files** and touches no disk. It drops
+  comments. An editor that changes a file of an author uses `toml_edit` (D1).
+
+## Considered options
+
+- **JSON (rejected).** No comments, and the last of two duplicate keys silently wins.
+- **RON (rejected).** No tools for it in a browser.
+- **A `serde` struct for each record type (rejected by the implementer).** Every field
+  would be optional, because a pack sets only some, and the merge works on paths
+  anyway. An error of `toml` has the field only in its text. A table of fields gives
+  the place of each mistake and all mistakes of a file at once. The manifest and the
+  setting's file, which do not merge, are structs.
+
+## Consequences
+
+- A mistake that `toml` itself finds has a file, a line and a column, but no record
+  and no field: a syntax error, a duplicate key, and an integer above `i64::MAX`.
+- Limits that depend on several fields of `generator_params` are reported for `params`
+  as a whole, at the last pack that has the record. The message has the values.
+- When no pack sets the terrain's parameters, a body too small for the defaults is
+  reported at its `radius`.
+- A new record type or field is a new entry in `record.rs`.
+- Nothing checks that the bodies of a system form one tree. #28 gives `parent` its
+  meaning.

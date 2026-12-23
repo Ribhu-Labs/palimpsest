@@ -1,0 +1,8 @@
+# The rest of this site's fields keep the values of the demo pack.
+[[site]]
+id = "auth:/corrowan/tessery/mirrun/r2-1100-960/site-0"
+name = "Gantry Nine Depot"
+
+[[item_kind]]
+id = "seal-gauge"
+name = "Seal gauge"

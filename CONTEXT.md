@@ -37,6 +37,10 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | Word | Meaning |
 | --- | --- |
 | content pack | Authored data written by the GM. Read-only at play time. Applied in load order, merged field by field. |
+| load order | The order in which a setting's packs apply: each pack after its dependencies, and otherwise as the setting lists them. |
+| record | One entry of a content pack, with a type and an ID. Describes an entity or a definition, such as an item kind. Packs that have the same record are merged field by field. |
+| item kind | What an item is, such as a hand lamp. Defined by a record; its ID is a plain name. |
+| plain name | A name with the form of one path ID segment: `hand-lamp`. The ID of a definition, a pack or a setting. |
 | generator | A function that makes part of the world from a seed. Has a name and a version. |
 | generator set | The generators in use, by name. One can be replaced by another with the same name. |
 | layer | One of three sources of an entity's state, each overriding the one before: generated, authored, saved. |

@@ -1,0 +1,376 @@
+//! Content packs: a directory with a manifest, `pack.toml`, and record files,
+//! `records/*.toml` (`docs/adr/0004-content-pack-format.md`).
+
+use std::{collections::BTreeMap, fmt, fs, io, path::Path, str::FromStr};
+
+use serde::{Deserialize, Serialize};
+use toml::{Table, Value};
+
+use crate::record::{Kind, RecordType};
+
+/// `major.minor.patch`
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct Version {
+    pub major: u32,
+    pub minor: u32,
+    pub patch: u32,
+}
+
+impl fmt::Display for Version {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
+    }
+}
+
+impl FromStr for Version {
+    type Err = String;
+
+    fn from_str(text: &str) -> Result<Self, String> {
+        let mut parts = text.split('.').map(|part| part.parse().ok());
+        let mut part = || parts.next().flatten();
+        let version = (|| {
+            Some(Self {
+                major: part()?,
+                minor: part()?,
+                patch: part()?,
+            })
+        })();
+        // Written back, `01.0.0`, `+1.0.0` and `1.0.0.0` differ from the text.
+        version
+            .filter(|version| version.to_string() == text)
+            .ok_or_else(|| format!("{text:?} is not a version: major.minor.patch"))
+    }
+}
+
+impl TryFrom<String> for Version {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, String> {
+        text.parse()
+    }
+}
+
+impl From<Version> for String {
+    fn from(version: Version) -> Self {
+        version.to_string()
+    }
+}
+
+/// The content of `pack.toml`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Manifest {
+    pub id: String,
+    pub version: Version,
+    #[serde(default)]
+    pub dependencies: Vec<Dependency>,
+}
+
+/// A pack that must load before this one.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Dependency {
+    pub id: String,
+    /// The lowest version that will do.
+    pub version: Version,
+}
+
+/// The key of a record: its type and its ID.
+pub type RecordKey = (RecordType, String);
+
+/// A content pack, before it is merged with others. A mod is one too.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pack {
+    pub manifest: Manifest,
+    pub records: BTreeMap<RecordKey, PackRecord>,
+}
+
+/// What one pack says of a record: the fields it sets.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PackRecord {
+    /// The file it is in, relative to the pack.
+    pub file: String,
+    /// By path: a field in a table is `<table>.<field>`.
+    pub fields: BTreeMap<String, Value>,
+}
+
+/// One mistake in a setting or a pack, and where it is.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Problem {
+    /// The pack's ID, or its directory if the ID could not be read.
+    pub pack: Option<String>,
+    /// Relative to the pack, or the setting's file.
+    pub file: Option<String>,
+    /// The record's type and ID.
+    pub record: Option<String>,
+    pub field: Option<String>,
+    pub message: String,
+}
+
+impl fmt::Display for Problem {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        for (what, name) in [
+            ("pack", &self.pack),
+            ("file", &self.file),
+            ("record", &self.record),
+            ("field", &self.field),
+        ] {
+            if let Some(name) = name {
+                write!(f, "{what} `{name}`: ")?;
+            }
+        }
+        f.write_str(&self.message)
+    }
+}
+
+impl Problem {
+    /// The problem `message` in this place, and in `field` of it if there is one.
+    pub(crate) fn with(&self, field: Option<&str>, message: impl Into<String>) -> Self {
+        Self {
+            field: field.map(str::to_owned),
+            message: message.into(),
+            ..self.clone()
+        }
+    }
+}
+
+/// Why a setting does not load: every mistake found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Problems(pub Vec<Problem>);
+
+impl fmt::Display for Problems {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        self.0
+            .iter()
+            .try_for_each(|problem| writeln!(f, "{problem}"))
+    }
+}
+
+impl std::error::Error for Problems {}
+
+impl Problems {
+    /// `value`, if there are no problems.
+    pub(crate) fn or<T>(problems: Vec<Problem>, value: T) -> Result<T, Self> {
+        if problems.is_empty() {
+            Ok(value)
+        } else {
+            Err(Self(problems))
+        }
+    }
+}
+
+const MANIFEST: &str = "pack.toml";
+
+impl Pack {
+    /// Reads the text of each file, by its path in the pack: `pack.toml` and
+    /// `records/<name>.toml`. A problem in it names the pack `name` until its ID is
+    /// known.
+    pub fn parse(name: &str, files: &BTreeMap<String, String>) -> Result<Self, Problems> {
+        let place = |pack: &str, file: &str| Problem {
+            pack: Some(pack.to_owned()),
+            file: Some(file.to_owned()),
+            ..Problem::default()
+        };
+        let mut problems = Vec::new();
+        let at = place(name, MANIFEST);
+        let manifest = match files.get(MANIFEST).map(|text| toml::from_str(text)) {
+            None => Err(at.with(None, "is missing")),
+            Some(Err(error)) => Err(at.with(None, error.to_string().trim_end())),
+            Some(Ok(manifest)) => {
+                let manifest: Manifest = manifest;
+                match Kind::PlainName.check(&manifest.id.clone().into()) {
+                    Err(message) => Err(at.with(Some("id"), message)),
+                    Ok(()) => Ok(manifest),
+                }
+            }
+        };
+        let manifest = manifest.map_err(|problem| problems.push(problem)).ok();
+        let pack = manifest.as_ref().map_or(name, |manifest| &manifest.id);
+
+        let mut records = BTreeMap::new();
+        for (file, text) in files.iter().filter(|(file, _)| *file != MANIFEST) {
+            let at = place(pack, file);
+            match text.parse::<Table>() {
+                Err(error) => problems.push(at.with(None, error.to_string().trim_end())),
+                Ok(table) => read_records(table, &at, &mut records, &mut problems),
+            }
+        }
+        match manifest {
+            Some(manifest) => Problems::or(problems, Self { manifest, records }),
+            None => Err(Problems(problems)),
+        }
+    }
+
+    /// Reads the pack in the directory `dir`, which the setting calls `name`.
+    pub(crate) fn read(dir: &Path, name: &str) -> Result<Self, Problems> {
+        let mut problems = Vec::new();
+        let mut problem = |file: &str, error: io::Error| {
+            problems.push(Problem {
+                pack: Some(name.to_owned()),
+                file: Some(file.to_owned()),
+                message: error.to_string(),
+                ..Problem::default()
+            });
+        };
+        // By name: a directory has no order of its own.
+        let mut paths = BTreeMap::from([(MANIFEST.to_owned(), dir.join(MANIFEST))]);
+        match fs::read_dir(dir.join("records")).and_then(Iterator::collect::<Result<Vec<_>, _>>) {
+            Ok(entries) => {
+                for entry in entries {
+                    let file = entry.file_name().to_string_lossy().into_owned();
+                    if file.ends_with(".toml") {
+                        paths.insert(format!("records/{file}"), entry.path());
+                    }
+                }
+            }
+            // A pack can have no records.
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => problem("records", error),
+        }
+        let mut files = BTreeMap::new();
+        for (file, path) in paths {
+            match fs::read_to_string(path) {
+                Ok(text) => _ = files.insert(file, text),
+                Err(error) => problem(&file, error),
+            }
+        }
+        Problems::or(problems, ())?;
+        Self::parse(name, &files)
+    }
+
+    /// The text of each file of this pack, as [`Pack::parse`] reads it. Comments and
+    /// the order of the records in the files it came from are not kept.
+    pub fn write(&self) -> BTreeMap<String, String> {
+        let manifest = toml::to_string(&self.manifest).expect("a manifest is text only");
+        let mut tables: BTreeMap<&str, Table> = BTreeMap::new();
+        for ((record_type, id), record) in &self.records {
+            let mut table = Table::from_iter([("id".to_owned(), id.clone().into())]);
+            for (path, value) in &record.fields {
+                let (table, name) = match path.split_once('.') {
+                    None => (&mut table, path.as_str()),
+                    Some((inner, name)) => {
+                        let inner = table.entry(inner).or_insert_with(|| Table::new().into());
+                        (inner.as_table_mut().expect("no field is a table"), name)
+                    }
+                };
+                table.insert(name.to_owned(), value.clone());
+            }
+            let file = tables.entry(&record.file).or_default();
+            let list = file
+                .entry(record_type.name())
+                .or_insert_with(|| Value::Array(Vec::new()));
+            let list = list.as_array_mut().expect("made as an array");
+            list.push(table.into());
+        }
+        let mut files = BTreeMap::from([(MANIFEST.to_owned(), manifest)]);
+        files.extend(
+            tables
+                .iter()
+                .map(|(file, table)| ((*file).to_owned(), table.to_string())),
+        );
+        files
+    }
+}
+
+/// Adds the records of one file, which is at `at`, to those of its pack.
+fn read_records(
+    file: Table,
+    at: &Problem,
+    records: &mut BTreeMap<RecordKey, PackRecord>,
+    problems: &mut Vec<Problem>,
+) {
+    for (type_name, list) in file {
+        let at = |record: String| Problem {
+            record: Some(record),
+            ..at.clone()
+        };
+        let Some(record_type) = RecordType::ALL.into_iter().find(|t| t.name() == type_name) else {
+            problems.push(at(type_name).with(None, "there is no such record type"));
+            continue;
+        };
+        let tables = match list {
+            Value::Array(list) => list
+                .into_iter()
+                .map(|record| match record {
+                    Value::Table(table) => Some(table),
+                    _ => None,
+                })
+                .collect::<Option<Vec<_>>>(),
+            _ => None,
+        };
+        let Some(tables) = tables else {
+            let message = format!("must be a list of tables, each under [[{type_name}]]");
+            problems.push(at(type_name).with(None, message));
+            continue;
+        };
+        for (number, mut table) in (1..).zip(tables) {
+            let id = match table.remove("id") {
+                Some(Value::String(id)) => id,
+                other => {
+                    let message = other.map_or("is missing".to_owned(), |id| {
+                        format!("must be a string, not {id}")
+                    });
+                    let at = at(format!("{type_name} number {number}"));
+                    problems.push(at.with(Some("id"), message));
+                    continue;
+                }
+            };
+            let at = at(record_name(record_type, &id));
+            if let Err(message) = record_type.id_kind().check(&id.clone().into()) {
+                problems.push(at.with(Some("id"), message));
+                continue;
+            }
+            let mut fields = BTreeMap::new();
+            flatten("", table, &mut fields);
+            let types = record_type.fields(&id);
+            fields.retain(|path, value| {
+                let prefix = format!("{path}.");
+                let checked = match types.iter().find(|field| field.path == path) {
+                    Some(field) => field.kind.check(value),
+                    None if !types.iter().any(|field| field.path.starts_with(&prefix)) => {
+                        Err(format!("a {type_name} has no such field"))
+                    }
+                    // An empty table sets nothing.
+                    None if value.is_table() => return false,
+                    None => Err(format!("must be a table, not {value}")),
+                };
+                checked
+                    .map_err(|message| problems.push(at.with(Some(path), message)))
+                    .is_ok()
+            });
+            let key = (record_type, id);
+            if let Some(PackRecord { file, .. }) = records.get(&key) {
+                let message = format!("the pack has this record already, in {file}");
+                problems.push(at.with(Some("id"), message));
+                continue;
+            }
+            let file = at.file.clone().unwrap_or_default();
+            records.insert(key, PackRecord { file, fields });
+        }
+    }
+}
+
+/// How a problem names a record.
+pub(crate) fn record_name(record_type: RecordType, id: &str) -> String {
+    format!("{} {id:?}", record_type.name())
+}
+
+/// Collects the values of `table` by path. A key with a dot in it stays in quotes,
+/// so that it is not taken for a path.
+fn flatten(prefix: &str, table: Table, fields: &mut BTreeMap<String, Value>) {
+    for (key, value) in table {
+        let key = if key.contains('.') {
+            format!("{key:?}")
+        } else {
+            key
+        };
+        let path = format!("{prefix}{key}");
+        match value {
+            Value::Table(inner) if !inner.is_empty() => {
+                flatten(&format!("{path}."), inner, fields);
+            }
+            value => _ = fields.insert(path, value),
+        }
+    }
+}

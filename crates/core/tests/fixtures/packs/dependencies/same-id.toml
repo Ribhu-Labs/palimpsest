@@ -1,0 +1,2 @@
+id = "same-id"
+packs = ["old", "./old"]

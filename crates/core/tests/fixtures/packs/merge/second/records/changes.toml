@@ -1,0 +1,7 @@
+[[body]]
+id = "auth:/rim/lode/anvil"
+name = "Second Anvil"
+
+[[generator_params]]
+id = "terrain"
+params.amplitude = 200.0

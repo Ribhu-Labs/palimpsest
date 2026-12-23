@@ -1,0 +1,45 @@
+[[realm]]
+id = "auth:/rim"
+name = "Rim"
+
+[[system]]
+id = "auth:/rim/lode"
+name = "Lode"
+
+[[body]]
+id = "auth:/rim/lode/forge"
+name = "Forge"
+kind = "star"
+radius = 600_000_000.0
+
+# Smaller than the terrain on it is high.
+[[body]]
+id = "auth:/rim/lode/pebble"
+name = "Pebble"
+kind = "moon"
+radius = 100.0
+region_grid = 2
+
+[[site]]
+id = "auth:/rim/lode/forge/r0-0-0/site-0"
+name = "On a star"
+kind = "wild"
+position = [0.5, 0.5]
+
+[[site]]
+id = "auth:/rim/lode/pebble/r0-0-2/site-0"
+name = "Beyond the grid"
+kind = "wild"
+position = [0.5, 0.5]
+
+[[generator_params]]
+id = "region"
+params.wild = 0.9
+
+[[generator_params]]
+id = "resident"
+params.residents = 1001
+
+[[generator_params]]
+id = "site"
+params.item_chance = 1.5

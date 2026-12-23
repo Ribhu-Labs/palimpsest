@@ -1,0 +1,682 @@
+//! Content packs and settings, through the public API: the load order, the merge,
+//! the conflict report, and every mistake that the loader reports. The rules are in
+//! `docs/adr/0004-content-pack-format.md`.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
+
+use palimpsest_core::{
+    generators::{
+        Body, Content, GeneratorSet, Params, RegionParams, Site, SiteKind, SiteParams,
+        TerrainParams,
+    },
+    pack::{Pack, Problems},
+    path_id::PathId,
+    record::RecordType,
+    region::Region,
+    setting::Setting,
+};
+use proptest::{collection::vec, option, prelude::*};
+use toml::{Table, Value};
+
+fn load(setting: &str) -> Result<Setting, Problems> {
+    let packs = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/packs");
+    Setting::load(&packs.join(setting))
+}
+
+fn demo() -> Setting {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    Setting::load(&root.join("settings/demo/setting.toml")).unwrap_or_else(|e| panic!("{e}"))
+}
+
+fn load_order(setting: &Setting) -> Vec<&str> {
+    let packs = setting.packs().iter();
+    packs.map(|pack| pack.manifest.id.as_str()).collect()
+}
+
+/// Checks that these are the problems, in this order: pack, file, record, field and
+/// a part of the message, with "" for a part of the place that is not named.
+fn assert_problems(setting: &str, expected: &[[&str; 5]]) {
+    let Err(Problems(problems)) = load(setting) else {
+        panic!("{setting} loads");
+    };
+    let text = |part: &Option<String>| part.clone().unwrap_or_default();
+    let found: Vec<_> = problems
+        .iter()
+        .map(|p| [&p.pack, &p.file, &p.record, &p.field].map(text))
+        .collect();
+    let places: Vec<_> = expected.iter().map(|e| [e[0], e[1], e[2], e[3]]).collect();
+    assert_eq!(found, places, "{problems:#?}");
+    for (problem, expected) in problems.iter().zip(expected) {
+        let shown = problem.to_string();
+        assert!(problem.message.contains(expected[4]), "{shown}");
+        // What a person reads names the same place.
+        assert!(expected.iter().all(|part| shown.contains(part)), "{shown}");
+    }
+}
+
+fn id(text: &str) -> PathId {
+    text.parse().unwrap()
+}
+
+// -- load order ---------------------------------------------------------------
+
+#[test]
+fn packs_that_do_not_depend_on_each_other_load_in_the_order_of_the_setting() {
+    let setting = load("order/no-dependencies.toml").unwrap();
+    assert_eq!(load_order(&setting), ["other", "base"]);
+}
+
+#[test]
+fn a_pack_loads_after_its_dependencies() {
+    // The setting lists addon, other, base and patch.
+    let setting = load("order/dependencies.toml").unwrap();
+    assert_eq!(load_order(&setting), ["other", "base", "addon", "patch"]);
+}
+
+#[test]
+fn a_missing_dependency_is_reported_by_name() {
+    let message = "needs the pack `gone`, version 2.1.0 or later, which the setting does not list";
+    assert_problems(
+        "dependencies/missing.toml",
+        &[["lost", "pack.toml", "", "dependencies", message]],
+    );
+}
+
+#[test]
+fn a_dependency_with_a_version_that_is_too_low_is_reported_by_name() {
+    // 1.9.0 is below 1.10.0 as a version, and above it as text.
+    let message = "needs the pack `old`, version 1.10.0 or later, but the setting has 1.9.0";
+    assert_problems(
+        "dependencies/too-old.toml",
+        &[["eager", "pack.toml", "", "dependencies", message]],
+    );
+}
+
+#[test]
+fn a_cycle_is_reported_by_the_names_of_the_packs_in_it() {
+    // The pack `outside` only depends on the cycle.
+    assert_problems(
+        "dependencies/cycle.toml",
+        &[[
+            "a",
+            "pack.toml",
+            "",
+            "dependencies",
+            "a cycle of dependencies: a, b, c, a",
+        ]],
+    );
+}
+
+#[test]
+fn a_setting_has_each_pack_once() {
+    let Err(Problems(problems)) = load("dependencies/same-id.toml") else {
+        panic!("it loads");
+    };
+    assert_eq!(problems.len(), 1);
+    assert_eq!(problems[0].pack.as_deref(), Some("old"));
+    assert_eq!(problems[0].field.as_deref(), Some("packs"));
+}
+
+#[test]
+fn a_setting_or_a_pack_that_is_not_there_is_reported() {
+    let Err(Problems(problems)) = load("no-such-setting.toml") else {
+        panic!("it loads");
+    };
+    let file = problems[0].file.as_deref().unwrap();
+    assert!(file.ends_with("no-such-setting.toml"), "{file}");
+    assert_eq!(problems.len(), 1);
+
+    let Err(Problems(problems)) = load("dependencies/no-such-pack.toml") else {
+        panic!("it loads");
+    };
+    assert_eq!(problems.len(), 1);
+    assert_eq!(problems[0].pack.as_deref(), Some("nowhere"));
+    assert_eq!(problems[0].file.as_deref(), Some("pack.toml"));
+}
+
+// -- merge and conflict report ------------------------------------------------
+
+#[test]
+fn a_later_pack_changes_single_fields() {
+    let setting = load("merge/setting.toml").unwrap();
+    let anvil = setting.record(RecordType::Body, "auth:/rim/lode/anvil");
+    let anvil = anvil.unwrap();
+    let value = |field| anvil.get(field).unwrap().clone();
+    assert_eq!(value("name"), Value::from("Third Anvil"));
+    assert_eq!(value("radius"), Value::from(2_500_000.0));
+    assert_eq!(value("kind"), Value::from("planet"));
+    assert_eq!(value("region_grid"), Value::from(1000));
+
+    // A table merges key by key: each pack set a parameter.
+    let terrain = &setting.generator_params().terrain;
+    let expected = TerrainParams {
+        amplitude: 200.0,
+        wavelength: 50_000.0,
+        octaves: 4,
+    };
+    assert_eq!(*terrain, expected);
+
+    let kinds: Vec<_> = setting.records(RecordType::ItemKind).collect();
+    assert_eq!(kinds.len(), 1);
+    assert_eq!(kinds[0].0, "rope");
+    assert!(setting.record(RecordType::Realm, "rope").is_none());
+}
+
+#[test]
+fn the_conflict_report_names_the_pack_of_every_field() {
+    let setting = load("merge/setting.toml").unwrap();
+    let report: Vec<_> = setting
+        .conflict_report()
+        .iter()
+        .map(|source| {
+            let (record_type, id) = (source.record_type.name(), source.id);
+            let (field, pack) = (source.field, source.pack);
+            let overrode = source.overrode.join(" ");
+            format!("{record_type} {id} {field}: {pack} [{overrode}]")
+        })
+        .collect();
+    let expected = [
+        "realm auth:/rim name: first []",
+        "system auth:/rim/lode name: first []",
+        "body auth:/rim/lode/anvil kind: first []",
+        "body auth:/rim/lode/anvil name: third [first second]",
+        "body auth:/rim/lode/anvil radius: third [first]",
+        "body auth:/rim/lode/anvil region_grid: first []",
+        "item_kind rope name: third []",
+        "generator_params terrain params.amplitude: second [first]",
+        "generator_params terrain params.octaves: first []",
+        "generator_params terrain params.wavelength: third []",
+    ];
+    assert_eq!(report, expected);
+}
+
+// -- mistakes -----------------------------------------------------------------
+
+#[test]
+fn each_mistake_in_a_pack_is_reported_with_its_place() {
+    let expected = [
+        ["big-integer.toml", "", "", "line 3"],
+        ["duplicate-key.toml", "", "", "duplicate key"],
+        [
+            "empty-table.toml",
+            r#"realm "auth:/empty-table""#,
+            "colour",
+            "a realm has no such field",
+        ],
+        [
+            "generated-id.toml",
+            r#"system "gen:/rim/lode""#,
+            "id",
+            "must be a path ID in the auth layer",
+        ],
+        [
+            "infinite.toml",
+            r#"body "auth:/rim/lode/infinite""#,
+            "radius",
+            "must be a finite float above 0, such as 1.0, not inf",
+        ],
+        [
+            "integer-for-float.toml",
+            r#"body "auth:/rim/lode/integer""#,
+            "radius",
+            "must be a finite float above 0, such as 1.0, not 3000000",
+        ],
+        [
+            "nan-in-array.toml",
+            r#"item "auth:/rim/lode/anvil/r0-0-0/site-0/coil""#,
+            "position",
+            "nan",
+        ],
+        ["no-id.toml", "realm number 2", "id", "is missing"],
+        ["not-a-list.toml", "realm", "", "[[realm]]"],
+        [
+            "not-a-table.toml",
+            r#"generator_params "site""#,
+            "params",
+            "must be a table, not 3",
+        ],
+        ["not-an-id.toml", r#"system "rim/lode""#, "id", "path ID"],
+        ["number-as-id.toml", "item_kind number 1", "id", "a string"],
+        [
+            "out-of-range.toml",
+            r#"body "auth:/rim/lode/flat""#,
+            "region_grid",
+            "must be an integer from 1 to 4294967295, not 0",
+        ],
+        [
+            "quoted-path.toml",
+            r#"generator_params "resident""#,
+            r#""params.residents""#,
+            "no such field",
+        ],
+        [
+            "twice-2.toml",
+            r#"item_kind "rope""#,
+            "id",
+            "records/twice-1.toml",
+        ],
+        [
+            "unknown-choice.toml",
+            r#"site "auth:/rim/lode/anvil/r0-0-0/site-0""#,
+            "kind",
+            "must be one of settlement, ruin, cave, wild",
+        ],
+        [
+            "unknown-field.toml",
+            r#"realm "auth:/unknown-field""#,
+            "colour",
+            "a realm has no such field",
+        ],
+        [
+            "unknown-generator.toml",
+            r#"generator_params "weather""#,
+            "id",
+            "must be one of region, resident, site, terrain",
+        ],
+        [
+            "unknown-parameter.toml",
+            r#"generator_params "terrain""#,
+            "params.hight",
+            "no such field",
+        ],
+        ["unknown-type.toml", "starship", "", "no such record type"],
+        [
+            "wrong-type.toml",
+            r#"body "auth:/rim/lode/wrong""#,
+            "name",
+            "must be a string",
+        ],
+    ];
+    let files = expected.map(|[file, ..]| format!("records/{file}"));
+    let expected: Vec<_> = expected
+        .iter()
+        .zip(&files)
+        .map(|(e, file)| ["broken", file.as_str(), e[1], e[2], e[3]])
+        .collect();
+    assert_problems("broken/setting.toml", &expected);
+}
+
+#[test]
+fn an_item_kind_that_is_not_a_plain_name_is_reported() {
+    let expected = [
+        r#"item_kind """#,
+        r#"item_kind "Rope""#,
+        r#"item_kind "hand lamp""#,
+        r#"item_kind "hand/lamp""#,
+        r#"item_kind "hand\0lamp""#,
+    ]
+    .map(|record| {
+        [
+            "bad-names",
+            "records/items.toml",
+            record,
+            "id",
+            "must be a plain name",
+        ]
+    });
+    assert_problems("bad-names/setting.toml", &expected);
+}
+
+#[test]
+fn a_manifest_and_a_setting_are_checked() {
+    let manifest = |text: &str| {
+        let files = BTreeMap::from([("pack.toml".to_owned(), text.to_owned())]);
+        Pack::parse("folder", &files)
+    };
+    assert!(manifest("id = 'a'\nversion = '1.0.0'").is_ok());
+    for (text, message) in [
+        ("version = '1.0.0'", "id"),
+        ("id = 'a'", "version"),
+        ("id = 'A'\nversion = '1.0.0'", "plain name"),
+        ("id = 'a'\nversion = '1.0'", "major.minor.patch"),
+        ("id = 'a'\nversion = '1.0.0.0'", "major.minor.patch"),
+        ("id = 'a'\nversion = '1.0.x'", "major.minor.patch"),
+        ("id = 'a'\nversion = '1.0.+1'", "major.minor.patch"),
+        ("id = 'a'\nversion = '01.0.0'", "major.minor.patch"),
+        ("id = 'a'\nversion = '1.0.0'\nauthor = 'b'", "author"),
+        (
+            "id = 'a'\nversion = '1.0.0'\n[[dependencies]]\nid = 'b'",
+            "version",
+        ),
+    ] {
+        let Problems(problems) = manifest(text).unwrap_err();
+        assert_eq!(problems.len(), 1, "{text}");
+        let shown = problems[0].to_string();
+        assert!(
+            shown.contains("pack.toml") && shown.contains(message),
+            "{shown}"
+        );
+        assert!(shown.contains("folder") || shown.contains("`A`"), "{shown}");
+    }
+    let Problems(problems) = Pack::parse("folder", &BTreeMap::new()).unwrap_err();
+    assert_eq!(problems[0].file.as_deref(), Some("pack.toml"));
+
+    let Err(Problems(problems)) = load("dependencies/bad-setting.toml") else {
+        panic!("it loads");
+    };
+    assert_eq!(problems[0].field.as_deref(), Some("id"));
+}
+
+#[test]
+fn what_is_missing_from_the_merged_records_is_reported() {
+    let place = |pack, record, field, message| {
+        let file = if pack == "first" {
+            "records/world.toml"
+        } else {
+            "records/changes.toml"
+        };
+        [pack, file, record, field, message]
+    };
+    let misspelt = r#"body "auth:/rim/lode/anvi""#;
+    let hut = r#"item "auth:/rim/lode/anvil/r0-0-0/site-0/hut""#;
+    assert_problems(
+        "incomplete/setting.toml",
+        &[
+            place(
+                "first",
+                r#"realm "auth:/rim/inner""#,
+                "id",
+                "must have one segment",
+            ),
+            place(
+                "first",
+                r#"system "auth:/nowhere/lode""#,
+                "id",
+                "must be directly under a realm",
+            ),
+            place("second", misspelt, "kind", "is missing"),
+            place("second", misspelt, "radius", "is missing"),
+            place(
+                "second",
+                r#"body "auth:/rim/lode/anvil""#,
+                "parent",
+                "no body has the ID auth:/rim/lode/hammer",
+            ),
+            place(
+                "second",
+                r#"building "auth:/rim/lode/anvil/r0-0-0/site-1/hut""#,
+                "id",
+                "must be directly under a site",
+            ),
+            place("second", hut, "id", "a building has this ID"),
+            place("second", hut, "kind", "no item_kind has the ID rope"),
+        ],
+    );
+}
+
+#[test]
+fn what_no_region_or_generator_can_use_is_reported() {
+    let place = |record, field, message| ["unusable", "records/world.toml", record, field, message];
+    let sites = "must be directly under a region of a body";
+    assert_problems(
+        "unusable/setting.toml",
+        &[
+            place(r#"site "auth:/rim/lode/forge/r0-0-0/site-0""#, "id", sites),
+            place(r#"site "auth:/rim/lode/pebble/r0-0-2/site-0""#, "id", sites),
+            place(
+                r#"generator_params "region""#,
+                "params",
+                "add up to more than 1",
+            ),
+            place(
+                r#"generator_params "resident""#,
+                "params",
+                "at most 1000 residents, not 1001",
+            ),
+            place(
+                r#"generator_params "site""#,
+                "params",
+                "a chance is from 0 to 1",
+            ),
+            // No pack sets the terrain's parameters, so the body's radius is at fault.
+            place(
+                r#"body "auth:/rim/lode/pebble""#,
+                "radius",
+                "on a body of radius 100",
+            ),
+        ],
+    );
+}
+
+// -- generators ---------------------------------------------------------------
+
+const REGION: Region = Region {
+    face: 2,
+    i: 30,
+    j: 40,
+};
+
+fn sites(setting: &Setting, seed: u64, region: Region) -> Vec<Site> {
+    let set = GeneratorSet::standard();
+    let made = setting.sites(&set, seed, &id("auth:/rim/lode/anvil"), region);
+    made.unwrap().unwrap()
+}
+
+#[test]
+fn an_authored_site_replaces_the_generated_one_at_its_path() {
+    let generated = load("site/generated.toml").unwrap();
+    let authored = load("site/authored.toml").unwrap();
+    for seed in [0, 7, u64::MAX] {
+        let before = sites(&generated, seed, REGION);
+        let after = sites(&authored, seed, REGION);
+        let ids = |sites: &[Site]| -> Vec<String> {
+            sites.iter().map(|site| site.id.to_string()).collect()
+        };
+        let region = "/rim/lode/anvil/r2-30-40";
+        let slots = [0, 1, 2, 3].map(|k| format!("gen:{region}/site-{k}"));
+        assert_eq!(ids(&before), slots);
+        let [zero, _, two, three] = slots;
+        let one = format!("auth:{region}/site-1");
+        // A site beside the generated slots is added.
+        let mast = format!("auth:{region}/old-mast");
+        assert_eq!(ids(&after), [mast, zero, one, two, three]);
+
+        assert_eq!(after[2].kind, SiteKind::Cave);
+        let grid = 1000.try_into().unwrap();
+        assert_eq!(after[2].direction, REGION.direction(grid, [0.5, 0.25]));
+        for unchanged in [0, 2, 3] {
+            assert_eq!(after[unchanged + 1], before[unchanged]);
+        }
+        // Another region is as it was.
+        let other = Region { j: 41, ..REGION };
+        assert_eq!(
+            sites(&authored, seed, other),
+            sites(&generated, seed, other)
+        );
+    }
+}
+
+#[test]
+fn only_a_body_with_regions_has_sites() {
+    let set = GeneratorSet::standard();
+    let setting = demo();
+    let of = |body: &str, region| setting.sites(&set, 7, &id(body), region);
+    let system = "auth:/corrowan/tessery";
+    assert!(of(&format!("{system}/mirrun"), REGION).unwrap().is_some());
+    for body in ["tessery-prime", "nowhere"] {
+        assert_eq!(of(&format!("{system}/{body}"), REGION), Ok(None));
+    }
+    // The packs made the planet, so no generated body has its ID.
+    assert_eq!(of("gen:/corrowan/tessery/mirrun", REGION), Ok(None));
+    let beyond = Region { i: 512, ..REGION };
+    assert!(of(&format!("{system}/sparrel"), beyond).is_err());
+}
+
+#[test]
+fn the_parameters_of_the_packs_reach_the_generators() {
+    let setting = load("site/generated.toml").unwrap();
+    let params = setting.generator_params();
+    let quarter = RegionParams {
+        settlement: 0.25,
+        ruin: 0.25,
+        cave: 0.25,
+        wild: 0.25,
+    };
+    assert_eq!(params.region, quarter);
+    assert_eq!(params.resident.residents, 3);
+    let terrain = TerrainParams {
+        amplitude: 500.0,
+        wavelength: 90_000.0,
+        octaves: 6,
+    };
+    assert_eq!(params.terrain, terrain);
+    let site = SiteParams {
+        item_kinds: vec!["hand-lamp".into(), "rope".into()],
+        building_chance: 1.0,
+        container_chance: 0.25,
+        item_chance: 1.0,
+    };
+    assert_eq!(params.site, site);
+
+    // A generator takes them as they are. With these chances all 12 building slots
+    // of a settlement are full.
+    let set = GeneratorSet::standard();
+    let settlement = Params::Site {
+        kind: SiteKind::Settlement,
+        params: params.site.clone(),
+    };
+    let made = set.generate(7, &id("gen:/rim/lode/anvil/r2-30-40/site-0"), &settlement);
+    let Ok(Content::Site(buildings)) = made else {
+        panic!("{made:?}");
+    };
+    assert_eq!(buildings.len(), 12);
+
+    // What no pack sets keeps its default.
+    let plain = load("order/no-dependencies.toml").unwrap();
+    assert_eq!(plain.generator_params().terrain, TerrainParams::default());
+    assert_eq!(plain.generator_params().site, SiteParams::default());
+}
+
+// -- the demo -----------------------------------------------------------------
+
+#[test]
+fn the_demo_setting_loads() {
+    let setting = demo();
+    assert_eq!(setting.id(), "demo");
+    assert_eq!(load_order(&setting), ["demo", "demo-addon"]);
+    let count = |record_type| setting.records(record_type).count();
+    assert_eq!(count(RecordType::Realm), 1);
+    assert_eq!(count(RecordType::System), 1);
+    assert_eq!(count(RecordType::Body), 3);
+    assert_eq!(count(RecordType::Site), 1);
+    let body = setting.body("auth:/corrowan/tessery/mirrun");
+    let expected = Body {
+        radius: 3_900_000.0,
+        region_grid: 2048.try_into().unwrap(),
+    };
+    assert_eq!(body, Some(expected));
+
+    // The addon changes the name of the site and nothing else, and adds a record.
+    let addon: Vec<_> = setting
+        .conflict_report()
+        .into_iter()
+        .filter(|source| source.pack == "demo-addon")
+        .map(|source| (source.record_type, source.field, source.overrode.to_vec()))
+        .collect();
+    let expected = [
+        (RecordType::Site, "name", vec!["demo".to_owned()]),
+        (RecordType::ItemKind, "name", vec![]),
+    ];
+    assert_eq!(addon, expected);
+    let items = &setting.generator_params().site.item_kinds;
+    assert!(items.contains(&"seal-gauge".to_owned()), "{items:?}");
+}
+
+// -- round trip ---------------------------------------------------------------
+
+const SEGMENT: &str = "[a-z0-9]{1,3}(-[a-z0-9]{1,3})?";
+const AUTHORED: &str = "auth:(/[a-z0-9]{1,3}){1,5}";
+
+fn finite() -> impl Strategy<Value = f64> {
+    any::<f64>().prop_filter("a float in a pack is finite", |x| x.is_finite())
+}
+
+fn positive() -> impl Strategy<Value = f64> {
+    any::<f64>()
+        .prop_map(f64::abs)
+        .prop_filter("above 0", |x| *x >= f64::MIN_POSITIVE && x.is_finite())
+}
+
+/// A field that may be left out.
+fn field<T: Into<Value>>(
+    name: &'static str,
+    value: impl Strategy<Value = T>,
+) -> impl Strategy<Value = Option<(String, Value)>> {
+    option::of(value.prop_map(move |value| (name.to_owned(), value.into())))
+}
+
+/// One record: its type, its ID and any of its fields, as a table of a pack file.
+fn any_record() -> impl Strategy<Value = (&'static str, Table)> {
+    let table = |fields: Vec<Option<(String, Value)>>| fields.into_iter().flatten().collect();
+    let body = (
+        AUTHORED,
+        field("name", any::<String>()),
+        field("radius", positive()),
+        field("region_grid", 1..=u32::MAX),
+        field("parent", AUTHORED),
+    )
+        .prop_map(move |(id, a, b, c, d)| {
+            (
+                "body",
+                table(vec![Some(("id".into(), id.into())), a, b, c, d]),
+            )
+        });
+    let building = (
+        AUTHORED,
+        field("position", [finite(), finite()].prop_map(Vec::from)),
+        field("footprint", [positive(), positive()].prop_map(Vec::from)),
+    )
+        .prop_map(move |(id, a, b)| {
+            (
+                "building",
+                table(vec![Some(("id".into(), id.into())), a, b]),
+            )
+        });
+    let item_kind = (SEGMENT, field("name", any::<String>()))
+        .prop_map(move |(id, a)| ("item_kind", table(vec![Some(("id".into(), id.into())), a])));
+    let terrain = (
+        field("amplitude", finite()),
+        field("wavelength", finite()),
+        field("octaves", 0..=u32::MAX),
+    )
+        .prop_map(move |(a, b, c)| {
+            let params: Table = table(vec![a, b, c]);
+            let id = ("id".to_owned(), "terrain".into());
+            (
+                "generator_params",
+                table(vec![Some(id), Some(("params".into(), params.into()))]),
+            )
+        });
+    prop_oneof![body, building, item_kind, terrain]
+}
+
+proptest! {
+    #[test]
+    fn a_pack_parses_writes_and_parses_equal(
+        pack_id in SEGMENT,
+        version: [u16; 3],
+        dependencies in vec((SEGMENT, any::<[u16; 3]>()), 0..3),
+        records in vec((0..3, any_record()), 0..12),
+    ) {
+        let text = |[a, b, c]: [u16; 3]| format!("{a}.{b}.{c}");
+        let mut manifest = format!("id = '{pack_id}'\nversion = '{}'\n", text(version));
+        for (id, least) in &dependencies {
+            manifest += &format!("[[dependencies]]\nid = '{id}'\nversion = '{}'\n", text(*least));
+        }
+        let mut files = BTreeMap::from([("pack.toml".to_owned(), manifest)]);
+        let mut seen = BTreeSet::new();
+        for (file, (record_type, record)) in records {
+            if seen.insert((record_type, record["id"].to_string())) {
+                let text = files.entry(format!("records/{file}.toml")).or_default();
+                let list = Value::Array(vec![record.into()]);
+                *text += &Table::from_iter([(record_type.to_owned(), list)]).to_string();
+            }
+        }
+        let pack = Pack::parse("pack", &files).unwrap();
+        prop_assert_eq!(pack.records.len(), seen.len());
+        prop_assert_eq!(&Pack::parse("pack", &pack.write()).unwrap(), &pack);
+    }
+}

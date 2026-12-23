@@ -1,0 +1,46 @@
+[[realm]]
+id = "auth:/rim"
+name = "Rim"
+
+[[system]]
+id = "auth:/rim/lode"
+name = "Lode"
+
+[[body]]
+id = "auth:/rim/lode/anvil"
+name = "Anvil"
+kind = "planet"
+radius = 3_000_000.0
+region_grid = 1000
+
+# Every slot of every region has a site, whatever the seed is.
+[[generator_params]]
+id = "region"
+params.settlement = 0.25
+params.ruin = 0.25
+params.cave = 0.25
+params.wild = 0.25
+
+[[generator_params]]
+id = "resident"
+params.residents = 3
+
+[[generator_params]]
+id = "site"
+params.building_chance = 1.0
+params.container_chance = 0.25
+params.item_chance = 1.0
+
+[[generator_params]]
+id = "terrain"
+params.amplitude = 500.0
+params.wavelength = 90_000.0
+params.octaves = 6
+
+[[item_kind]]
+id = "rope"
+name = "Rope"
+
+[[item_kind]]
+id = "hand-lamp"
+name = "Hand lamp"

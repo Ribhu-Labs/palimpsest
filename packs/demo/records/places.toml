@@ -1,0 +1,31 @@
+# The realm and its bodies. Lengths are in metres, at true scale.
+
+[[realm]]
+id = "auth:/corrowan"
+name = "Corrowan"
+
+[[system]]
+id = "auth:/corrowan/tessery"
+name = "Tessery"
+
+[[body]]
+id = "auth:/corrowan/tessery/tessery-prime"
+name = "Tessery Prime"
+kind = "star"
+radius = 590_000_000.0
+
+[[body]]
+id = "auth:/corrowan/tessery/mirrun"
+name = "Mirrun"
+kind = "planet"
+parent = "auth:/corrowan/tessery/tessery-prime"
+radius = 3_900_000.0
+region_grid = 2048
+
+[[body]]
+id = "auth:/corrowan/tessery/sparrel"
+name = "Sparrel"
+kind = "moon"
+parent = "auth:/corrowan/tessery/mirrun"
+radius = 1_100_000.0
+region_grid = 512
