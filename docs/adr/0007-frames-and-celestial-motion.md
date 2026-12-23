@@ -99,7 +99,7 @@ settled while building it. "Run" and "read" mean what they mean in
     3e-9 (implementer). The test gets each period from how far the body goes in 0.45 of it, which
     is more than 2.8 radians. The allowance for the mean anomaly at both ends of that is 2e-9
     radians, so a period is right to 7.1e-10 of itself. That counts twice in the square, for two
-    bodies: 2.9e-9.
+    bodies: 2.83e-9.
   - Small steps of gravity bring it to the same place to 1e-6 of `a`, over three orbits.
   - 1e-9 of each demo axis is at least ten times what two neighbouring numbers are apart at the
     distance of the parent, so measuring from the parent hides no error.
