@@ -89,10 +89,10 @@ settled while building it. "Run" and "read" mean what they mean in
   `settings/demo/setting.toml`. The setting has both packs.
 - **D12. Severity** medium, for the reasons in #25.
 - **D13. A plain name** is one segment of a path ID (ADR 0003, D1):
-  `[a-z0-9]+(-[a-z0-9]+)*`. The ID of an item kind is one, and so is any other
-  string of a pack that a generator uses as a name. Such a name has no NUL, which
-  `child_seed` refuses, no `/` and no space, and is never empty. Implementer: the
-  IDs of packs and settings are plain names too.
+  `[a-z0-9]+(-[a-z0-9]+)*`, at most 64 bytes (ADR 0003, D12). The ID of an item kind
+  is one, and so is any other string of a pack that a generator uses as a name. Such a
+  name has no NUL, which `child_seed` refuses, no `/` and no space, and is never empty.
+  Implementer: the IDs of packs and settings are plain names too.
 
 ## The first record types
 
