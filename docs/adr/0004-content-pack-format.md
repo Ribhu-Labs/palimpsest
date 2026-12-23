@@ -106,7 +106,7 @@ settled while building it. "Run" and "read" mean what they mean in
 | `item` | under a site or a building | `kind`: an item kind; `position` as for a building |
 | `player` | under a realm | `body`: a body with a `region_grid`; `position`: three floats, in metres from the centre of the body, which turn with it. Where the player is when a game starts: [ADR 0005](0005-core-api-facts-and-state.md), D6 |
 | `item_kind` | a plain name | `name` |
-| `generator_params` | a generator's name | `params`*: a table with fields of the generator's parameters. What is left out keeps the generator's default |
+| `generator_params` | a generator's name | `params`*: a table with fields of the generator's parameters. For `region`: `settlement`, `ruin`, `cave` and `wild`. For `resident`: `residents`. For `site`: `building_chance`, `container_chance` and `item_chance`. For `terrain`: `amplitude`, `wavelength` and `octaves`. `residents` and `octaves` are integers, the others floats. What is left out keeps the generator's default, which is in [ADR 0003](0003-path-ids-generators-and-world-scale.md), First values. What each one means is in `crates/core/src/generators.rs` |
 
 "Under" means directly under it, and some pack of the setting must have that record; a
 region has no record, so for a site it is the body. This is checked after the merge, and
