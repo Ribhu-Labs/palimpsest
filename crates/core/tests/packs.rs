@@ -543,12 +543,18 @@ fn a_pack_file_that_is_not_a_regular_file_is_not_opened() {
     refused(&dir, "records/a.toml");
 }
 
-/// The deepest tables that `toml` reads: as many inline tables in each other as it
-/// allows, each under a key with as many parts as it allows.
-fn deepest(tables: usize) -> String {
-    let key = ["a"; 79].join(".");
-    let open = format!("{{{key} = ");
+/// Inline tables in each other, each under a key with as many parts as `toml` allows. It
+/// allows 80 of them, or 79 in an array.
+fn nested(tables: usize) -> String {
+    let open = format!("{{{} = ", ["a"; 80].join("."));
     format!("{}1{}", open.repeat(tables), "}".repeat(tables))
+}
+
+/// As deep as `toml` reads with 80 tables: the header and the key before the value also
+/// have as many parts as it allows. The header starts with `root`.
+fn deepest(root: &str, tables: usize) -> String {
+    let more = ".a".repeat(79);
+    format!("[{root}{more}]\na{more} = {}", nested(tables))
 }
 
 #[test]
@@ -570,23 +576,23 @@ fn the_deepest_file_gives_a_report_and_does_not_overflow_the_stack() {
         let record = "records/a.toml";
         let realm = "[[realm]]\nid = 'auth:/a'\n";
         // `toml` reads these, so the loader has to deal with what they hold.
-        let message = report(record, format!("{realm}b = {}", deepest(80)));
+        let message = report(record, format!("{realm}{}", deepest("realm", 80)));
         assert_eq!(message, "a realm has no such field");
-        let message = report(record, format!("{realm}name = [{}]", deepest(79)));
+        let message = report(record, format!("{realm}name = [{}]", nested(79)));
         assert!(message.starts_with("must be a string"));
         // One more is too deep for `toml`.
-        let message = report(record, format!("{realm}b = {}", deepest(81)));
+        let message = report(record, format!("{realm}{}", deepest("realm", 81)));
         assert!(message.contains("recursion"), "{message}");
 
-        let message = report("pack.toml", format!("b = {}", deepest(80)));
-        assert!(message.contains("unknown field `b`"), "{message}");
+        let message = report("pack.toml", deepest("a", 80));
+        assert!(message.contains("unknown field `a`"), "{message}");
 
         let dir = scratch("deepest");
-        fs::write(dir.join("setting.toml"), format!("b = {}", deepest(80))).unwrap();
+        fs::write(dir.join("setting.toml"), deepest("a", 80)).unwrap();
         let problems = problems_of(&dir);
         assert_eq!(problems.len(), 1);
         let message = &problems[0].message;
-        assert!(message.contains("unknown field `b`"), "{message}");
+        assert!(message.contains("unknown field `a`"), "{message}");
     };
     thread.spawn(check).unwrap().join().unwrap();
 }
