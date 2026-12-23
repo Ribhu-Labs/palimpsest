@@ -297,6 +297,19 @@ fn a_day_goes_from_noon_to_sunset_to_midnight_to_sunrise() {
     }
 }
 
+/// The body has one region a face. The star is over the centre of this one, 30 degrees from
+/// where the player is.
+#[test]
+fn a_direction_is_along_the_axes_at_the_centre_of_the_region() {
+    let scratch = Scratch::new("off-centre");
+    let setting = star_and_planet(&scratch, 0.0, 0.0);
+    let (sin, cos) = 30f64.to_radians().sin_cos();
+    let here = on("planet", [-1e6 * cos, -1e6 * sin, 0.0]);
+    let star = seen(&sky::sky(&setting, &here, GameTime(0)).unwrap(), "star");
+    // The player is that much to the east, and up from where they are is another direction.
+    assert_near(star.direction, [-1e6 * sin / 1e11, 0.0, 1.0]);
+}
+
 #[test]
 fn a_tilt_makes_a_summer_and_a_winter() {
     let scratch = Scratch::new("seasons");
