@@ -379,7 +379,7 @@ fn a_game_does_not_start_on_ground_that_no_number_reaches() {
 // -- commands and facts ---------------------------------------------------------
 
 #[test]
-fn every_command_that_works_is_a_fact_of_the_player() {
+fn after_a_command_the_log_holds_what_it_did_as_a_fact_of_the_player() {
     let mut core = new_game(&DEMO, 7);
     let (there, moon) = (
         at(PLANET, [0.0, 0.0, 4.0e6]),
