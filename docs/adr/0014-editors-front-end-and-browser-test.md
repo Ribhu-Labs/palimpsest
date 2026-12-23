@@ -117,10 +117,14 @@ mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-install
   `--disable-dev-shm-usage`, because CI is assumed to run as root in a container of
   `node:24-bookworm`, with 64 MB of `/dev/shm`. In such a container it did not start
   without `--no-sandbox`; the one test there is passed without `--disable-dev-shm-usage`
-  too (seen). The driver picks its
-  own port and prints it. The test gives it a directory of its own for temporary files and
-  removes it. A drop guard ends the session, then the driver, also when the test fails.
-  Killing only the driver left the browser running (seen).
+  too (seen). The test chooses the driver's port: one that the driver chose for itself on
+  `::1` could be taken on `127.0.0.1`, and the driver then ended (seen). The test gives it a
+  directory of its own for temporary files and removes it. A drop guard ends the session,
+  then the driver, also when the test fails. Killing only the driver left the browser
+  running (seen). The driver waits for the end of the browser's main process only. A
+  process of its own for the network could write its cache later and make the removed
+  directory again (seen), so `--enable-features=NetworkServiceInProcess2` puts the network
+  into the main process.
 - **D10. Severity** medium, for the reasons in #36.
 
 ## What the pages show

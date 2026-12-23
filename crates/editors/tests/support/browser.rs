@@ -71,9 +71,12 @@ impl Browser {
 
         // CI is assumed to run as root in a container. In such a one Chrome did not start
         // with its sandbox, and /dev/shm is small. The browser opens only the test's page.
+        // The driver waits only for the end of the browser's main process. One of its own for
+        // the network could write its cache later, and make the removed directory again.
+        let network = "--enable-features=NetworkServiceInProcess2";
         let options = json!({
             "binary": shell,
-            "args": ["--headless", "--no-sandbox", "--disable-dev-shm-usage"],
+            "args": ["--headless", "--no-sandbox", "--disable-dev-shm-usage", network],
         });
         let capabilities = json!({
             "goog:chromeOptions": options,
