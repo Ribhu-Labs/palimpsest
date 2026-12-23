@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Runs one session script of the client in a headless Godot, with the library built from
+# this tree: scripts/godot-session.sh res://tests/session_smoke.gd
+# It exits with 0 only if the session passed, and else prints one line that says which rule
+# it broke. No option and no variable of its own changes what runs or how it is judged.
+# Why each step is as it is: docs/adr/0015-godot-binding-and-headless-tests.md
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+fail() {
+    echo "godot-session: $1" >&2
+    exit 1
+}
+
+[ "$#" -eq 1 ] || fail "give it the res:// path of one session script"
+[[ $1 == res://* && $1 != *..* && -f godot/${1#res://} ]] || fail "$1 is no file of the project"
+
+# Godot writes settings, caches and logs into the home directory, which other worktrees
+# share. So each run has one of its own.
+run="$(mktemp -d)"
+trap 'rm -rf "$run"' EXIT
+binary="$HOME/.cache/palimpsest/godot/godot"
+godot() {
+    HOME="$run" XDG_DATA_HOME="$run/data" XDG_CONFIG_HOME="$run/config" XDG_CACHE_HOME="$run/cache" \
+        timeout 120 "$binary" "$@"
+}
+[[ "$(godot --version 2>/dev/null)" == 4.8.stable.official* ]] ||
+    fail "Godot 4.8-stable is not installed; run scripts/ci-install.sh"
+
+# judge <import or session> <Godot's arguments...>: runs it, prints its log and judges it.
+judge() {
+    local what="$1" log="$run/$1.log" rc=0
+    shift
+    godot --headless --path godot "$@" >"$log" 2>&1 || rc=$?
+    cat "$log"
+    [ "$rc" -ne 124 ] || fail "the $what did not end within 120 s"
+    [ "$rc" -eq 0 ] || fail "the $what exited with $rc"
+    ! grep -qaE '^(SCRIPT |USER )?ERROR:|Error loading extension|leaked at exit' "$log" ||
+        fail "the $what logged an error"
+}
+
+# Godot keeps the state of the project in this directory, so one run at a time.
+mkdir -p godot/.godot
+exec 9>godot/.godot/session.lock
+flock 9
+
+# The two --target options win over the environment and any cargo config. Without them the
+# library could go elsewhere, and Godot would load an older one.
+export PATH="$PATH:$HOME/.cargo/bin" CARGO_NET_OFFLINE=true RUSTUP_AUTO_INSTALL=0
+cargo build --locked --target aarch64-unknown-linux-gnu --target-dir target -p palimpsest-godot ||
+    fail "the library does not build"
+
+# The first import of a project crashes if it has to find the extension itself (ADR 0015).
+echo res://palimpsest.gdextension >godot/.godot/extension_list.cfg
+judge import --import
+judge session --fixed-fps 60 --script "$1"
+signs="$(grep -acx SESSION-OK "$run/session.log")" || true
+[ "$signs" -eq 1 ] || fail "the session printed the line SESSION-OK $signs times, not once"
