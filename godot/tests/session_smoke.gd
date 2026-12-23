@@ -60,6 +60,9 @@ func _start() -> void:
 	_expect("the start with the same seed", _new_game(1).player_position(), start)
 	_expect("another start with another seed", _new_game(2).player_position() != start, true)
 	_expect("another start with a seed below 0", _new_game(-1).player_position() != start, true)
+	var below_zero := _new_game(-1).player_position()
+	_expect("another start with the seed -1 than with -2", _new_game(-2).player_position() != below_zero, true)
+	_expect("another start with the seed -1 than with 0", _new_game(0).player_position() != below_zero, true)
 	var error: Variant = Core.new_game("no-such/setting.toml", 1)
 	_expect("no game without a setting", error is String and error.contains("no-such/setting.toml"), true)
 

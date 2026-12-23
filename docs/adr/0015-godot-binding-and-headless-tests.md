@@ -74,10 +74,19 @@ by the implementer on the branch of #39.
       that `_initialize` calls, `_initialize` went on to print the line and quit, and the
       logged lines failed the session (this one by the implementer only).
 
-    The default value of a command's answer is an empty `String`, which reads as "done". The
-    smoke session failed by itself all the same, because it asks for the time after a wait
-    (seen). No session panics on purpose, so both forms are tried again when the pin of
-    gdext changes.
+    So the default value of a command's answer, an empty `String`, does not read as done
+    (D8). The implementer of #120 tried it with panics put into the binding, not committed,
+    and saw:
+    - After a panic in `wait`, a variable that held `ok` from the wait before was empty. So
+      it was with the game in a local variable and in a member of the script. An answer that
+      was compared with `"ok"` and never stored was not equal to it.
+    - After a panic in `new_game`, a `Variant` that held a game was `null`.
+    - After a panic in `time`, a variable that held 776 from the call before still held 776.
+    - With an argument that has no static type (`var units = 13`), a panic in `wait` aborted
+      the function that made the call, as through a `Variant`.
+
+    No session panics on purpose, so all of this is tried again when the pin of gdext
+    changes.
 
   `SCRIPT ERROR:` and `ERROR:` each have a red session in `godot/tests/judge/`.
   `USER ERROR:`, `Error loading extension` and `leaked at exit` have none.
@@ -93,13 +102,35 @@ by the implementer on the branch of #39.
   has no unit test.
 - **D8. The binding's shape.** One Godot class, `Core`, which owns one game. Each method
   calls the core's public API and converts values. It keeps no other state, and GDScript
-  keeps none that a save needs (AGENTS.md, rule 2). The rest is by the implementer. These
-  are first choices: only scripts under `godot/` call the binding, so a later client Issue
-  can change one together with its callers.
+  keeps none that a save needs (AGENTS.md, rule 2). How a script tells that a call worked,
+  and how it holds the game, are decisions of the research team (#120), made before an
+  acceptance test rests on them. The rest is by the implementer, as first choices: only
+  scripts under `godot/` call the binding, so a later client Issue can change one together
+  with its callers.
   - There is no `Core` without a game: `Core.new_game` gives a game, or the reason why
-    none starts as a `String`.
-  - A command answers with an empty `String` if it was done, or with the reason. It does
-    not log an error, because a refused command is no fault of the program.
+    none starts as a `String`. It worked only if the result `is Core`. A script never tests
+    that it is not a `String`: after a panic it is `null` (D5). The same will hold for
+    `load`, which #40 adds.
+  - A command answers `"ok"` if it was done, and else the reason, and then it changed
+    nothing. An empty answer means that the call failed inside the binding, by a panic that
+    gdext caught, and does not say whether anything changed. A script tests `== "ok"` and
+    treats everything else as not done. A command does not log an error, because a refused
+    one is no fault of the program.
+  - A query (`time`, `player_body`, `player_position`) promises no value that means failed.
+    Its panic shows in the `ERROR:` line of the log. We accept that: the binding has no
+    `last_error()` and keeps no state for errors.
+  - A script holds the game in a variable of static type `Core`, and every argument of a
+    call to it has a static type too. A panic in any other call aborts the function that
+    made it, and a session can then take 120 s to show red (D5). Read, not run, in Godot's
+    `gdscript_compiler.cpp` at tag `4.8-stable`: a call goes on with a default value only if
+    the game and every argument have exactly the type that the method declares, and the
+    abort is under `DEBUG_ENABLED`, so a release export goes on instead. `godot/main.gd`
+    does not keep to this rule or to `is Core` yet; #40 replaces that scene.
+  - Rejected for the answer of a command: a `bool` or `int` with a `last_error()`, which is
+    state in the binding, has a stale reason after a panic, and leaves the old value in the
+    variable (D5 for an `int`; read in Godot's `variant_internal.h` for both); a
+    `Dictionary`, whose content has no types and which every caller would have to take
+    apart; and an empty text for "done", which a panic gives too.
   - A command's events do not reach Godot yet: `Core` drops those that the core returns.
   - A position is a body's path ID and a `PackedFloat64Array` of three coordinates. A
     `Vector3` of the standard Godot build has 32 bits for each.
