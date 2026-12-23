@@ -5,9 +5,10 @@ core works out where a body is, and how it is turned, from the game time alone, 
 positions between a system, a body and the surface of a region.
 
 The research team made decisions D1 to D6 on 2026-12-22 under AGENTS.md rule 12 (#28), and D7
-to D18 on 2026-12-23, in two comments there. This records each of them that still says how the
-core works or how it is checked. The points marked "implementer" were left open there and
-settled while building it. "Run" and "read" mean what they mean in
+to D21 on 2026-12-23, in three comments there and a correction of the third. This records each
+of them that still says how the core works or how it is checked. The points marked
+"implementer" were left open there and settled while building it. D15 let those in D1 and D3
+stand, and D19 those in D4, D9 and D10. "Run" and "read" mean what they mean in
 [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
 ## Decisions
@@ -65,9 +66,11 @@ settled while building it. "Run" and "read" mean what they mean in
     So every eccentricity from 0 to below 1 loads (D16).
     `OnOrbit::iterations` is the number of steps that a call took.
   - **Values that give no orbit give no position** (`None`): an eccentricity outside 0 to 1,
-    1 itself included, an angle that is not finite, and an axis or a `gm` that is not finite,
-    not above 0, or gives a period that no `f64` holds. Any finite angle will do, however
-    large, and so will any game time.
+    1 itself included, an angle that is not finite, an axis or a `gm` that is not finite or not
+    above 0, and an axis and a `gm` that divided, or in the period that follows, are too large or
+    too small for an `f64`. The period is worked out as `a sqrt(a / gm) 2 pi`, so an orbit can
+    have none although an `f64` could hold it. Any finite angle will do, however large, and so
+    will any game time.
 - **D4. Queries** (`crates/core/src/sky.rs`): `position` in the system frame, `orientation`,
   and `sky`. They are functions of a setting and a game time (D12), so `Core` has no new method,
   and no command, fact, event or save uses them. `sky` gives for each other body of the system,
@@ -138,15 +141,17 @@ settled while building it. "Run" and "read" mean what they mean in
   - The bodies of a system form trees. No body is its own parent, no parents form a cycle, a
     parent is directly under the same system, and a body is at most 8 steps of `parent` from
     one without a parent (`MOST_PARENTS` in `crates/core/src/setting.rs`). A system may have
-    several bodies without a parent. Implementer:
-    - A cycle is reported once, on the body of it whose ID comes first, with the IDs of its
-      bodies. That holds for up to 9 bodies. In a longer one each body has more than 8 steps,
-      and reports that, without the IDs.
-    - A body whose parent is in another system reports it. The bodies that orbit that body do
-      not report it again: their own parent is where it should be.
+    several bodies without a parent.
+    - D20: a cycle of up to 9 bodies is reported once, on the body of it whose ID comes first,
+      with the IDs of its bodies. In a longer one each body has more than 8 steps, and reports
+      that, without the IDs. The walk stops at the limit, which bounds the work and the message
+      for a pack from anyone.
+    - Implementer: a body whose parent is in another system reports it. The bodies that orbit
+      that body do not report it again: their own parent is where it should be.
   - A query gives an error that names the body and the field, or the system, and never a guess:
-    where a `parent` has no orbit with it, where there is no rotation, and where more than one
-    body of the system has no parent, so that nothing says where the system starts.
+    where a `parent` has no orbit with it, where there is no rotation, where more than one body of
+    the system has no parent, so that nothing says where the system starts, and for `sky` also
+    where the player's body has no `region_grid`.
 - **D13. What a round trip keeps.** To the parent and back is within 1e-6 m between a region
   and its body (run: a property test, for radii from 1 km to a million km). Between a body and
   its system it is within the larger of 1e-6 m and 2^-52 times the distance of the body from
@@ -163,9 +168,11 @@ settled while building it. "Run" and "read" mean what they mean in
   100 to 400 days at most 6.0e-11 (run, the formula in Python, 20,000 orbits each). D9 allows
   3.0e-9 to 1.5e-8 radians for the first.
 - **D15. Who refuses what has no answer.** The functions of D1 and D3 know no body, so they
-  give `None`. The loader calls those of D3 for each body that has the fields: an axis that
-  gives no period with the `gm` of its parent is a problem on `orbit.semi_major_axis`, though
-  each is in its range. Whether there is an answer does not depend on the time. So in a setting
+  give `None`. The loader calls those of D3 for each body that has the fields. Within the ranges
+  of D10 one thing is refused so, as a problem on `orbit.semi_major_axis`: an axis that divided
+  by the `gm` of its parent is more than the largest `f64`, about 1.8e308. An axis of 1e18 m with
+  a `gm` of 1e-291 is one, though its period would be 2.0e173 s. No body that anyone would make
+  has so small a `gm`. Whether there is an answer does not depend on the time. So in a setting
   that loads, a query fails only for the reasons in D10, or for a body or a place that is not
   there.
 - **D16. Every eccentricity from 0 to below 1.** D10 first stopped at 0.9, because no fixed
@@ -174,8 +181,8 @@ settled while building it. "Run" and "read" mean what they mean in
   time: near the parent a body moves sqrt((1 + e) / (1 - e)) times as fast as on a circle.
 
 One constant for the places, the axes and the sky of the demo, the same on both platforms, is in
-`crates/core/tests/determinism.rs`. D6, D11, D17 and D18 are about the Issue, the order of the
-work and the other documents.
+`crates/core/tests/determinism.rs`. D6, D11, D17, D18 and D21 are about the Issue, the order of
+the work and the other documents.
 
 ## Consequences
 

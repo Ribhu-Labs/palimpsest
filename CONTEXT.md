@@ -49,7 +49,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | layer | One of three sources of an entity's state, each overriding the one before: generated, authored, saved. |
 | entity | Anything in the world with an identity: body, region, building, NPC, item, ship, quest, faction, market. |
 | path ID | An entity's ID, made from where it sits in the hierarchy, for example `gen:/prime/sol-7/planet-3/region-12/site-3/tavern/table-2`. |
-| position | A point on a body: the body's path ID, and three coordinates in metres from its centre, along axes that turn with it. |
+| position | A point on a body: the body's path ID, and three coordinates in metres from its centre, along axes that turn with it. Of a body itself: where its centre is in the frame of its system, or from the body that it goes round. That is computed, never stored. |
 | slot | The named place a generator gives an entity within its parent. Part of a generated path ID; never a spawn order number. |
 | decision | A choice made by the player, an NPC, the narrator or a simulation rule. |
 | macro state | Markets, production, factions, relations, territory, laws, settlements, populations, the transport network, and NPCs' own lives, relationships, memories and goals. The only state that NPCs, the narrator and simulation rules change. |
