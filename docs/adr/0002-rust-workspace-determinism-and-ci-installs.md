@@ -74,8 +74,9 @@ decided.
   - *The search* keeps code from hiding under `cfg(not(clippy))`. It fails on any
     bare word `clippy`, one that is not followed by `::`, so also in a comment,
     in prose and in a `[lints.clippy]` table. It reads every file under
-    `crates/core`, and every `.rs` file of the repository that git does not
-    ignore, because the core can include a file from anywhere with `#[path]`.
+    `crates/core`, and every `.rs` file of the repository that git tracks or does
+    not ignore, because the core can include a file from anywhere with `#[path]`.
+    A tracked file is read even where an ignore rule covers it.
   - *No build script.* The step fails when `crates/core/build.rs` exists or
     `crates/core/Cargo.toml` has a `build` key. A build script can see that
     clippy is running, and can set a cfg that hides code.

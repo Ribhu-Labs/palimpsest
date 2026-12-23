@@ -72,17 +72,16 @@ step "core bans self-test" scripts/test-determinism-bans.sh
 
 # Code under cfg(not(clippy)) is code that clippy never sees. This fails on any
 # `clippy` that does not start a lint's name (`clippy::...`), comments included:
-# in every .rs file that git does not ignore, because #[path] can pull any of
-# them into the core, and in every file under crates/core. It does not catch a
-# macro that builds the cfg from the two halves of `clippy::x`, or a file outside
-# crates/core that is not .rs and comes in through include! or #[path].
+# in every .rs file that git tracks or does not ignore, because #[path] can pull
+# any of them into the core, and in every file under crates/core. It does not
+# catch a macro that builds the cfg from the two halves of `clippy::x`, or a file
+# outside crates/core that is not .rs and comes in through include! or #[path].
 no_bare_clippy() {
     local rc=0 word='\bclippy\b(?!\s*::)'
-    git grep -nP --untracked "$word" -- '*.rs' || rc=$?
-    if [ "$rc" -eq 1 ]; then
-        rc=0
-        grep -rnP "$word" crates/core || rc=$?
-    fi
+    git grep -nP "$word" -- '*.rs' || rc=$?
+    # On its own, --untracked skips a committed file that an ignore rule covers.
+    [ "$rc" -ne 1 ] || { rc=0; git grep -nP --untracked "$word" -- '*.rs' || rc=$?; }
+    [ "$rc" -ne 1 ] || { rc=0; grep -rnP "$word" crates/core || rc=$?; }
     # 1 is "no match"; more is a search that could not run, which is not a pass.
     [ "$rc" -eq 1 ] || { echo "gate: a Rust file or crates/core names clippy outside a lint name, or could not be searched" >&2; return 1; }
 }
