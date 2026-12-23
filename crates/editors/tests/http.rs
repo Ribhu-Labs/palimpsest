@@ -1030,8 +1030,8 @@ fn a_deep_value_does_not_end_the_editors() {
         // The deepest that `toml_edit` takes.
         format!(
             "{}1{}",
-            format!("{{{}=", keys(79)).repeat(79),
-            "}".repeat(79)
+            format!("{{{}=", keys(80)).repeat(80),
+            "}".repeat(80)
         ),
         format!("{{{}=1}}", keys(300_000)),
         "[".repeat(1_000_000),
