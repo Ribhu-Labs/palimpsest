@@ -1,7 +1,9 @@
 //! Content packs: a directory with a manifest, `pack.toml`, and record files,
 //! `records/*.toml` (`docs/adr/0004-content-pack-format.md`).
 
-use std::{collections::BTreeMap, fmt, fs, io, path::Path, str::FromStr};
+use std::{
+    collections::BTreeMap, fmt, fs, io, panic::resume_unwind, path::Path, str::FromStr, thread,
+};
 
 use serde::{Deserialize, Serialize};
 use toml::{Table, Value};
@@ -180,11 +182,37 @@ impl Problems {
 
 const MANIFEST: &str = "pack.toml";
 
+/// Runs `work`, which reads TOML from a pack or a setting, with a stack that is large
+/// enough. `toml` limits how deep values are nested and how many parts a key has, but
+/// not both together, so a few KB of text give thousands of tables in each other. A
+/// stack that overflows ends the process.
+pub(crate) fn with_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> io::Result<T> {
+    // The deepest text that `toml` reads passed with 32 MiB in a debug build and with 8
+    // in a release build, and not with 24 and 6. This is address space: only what the
+    // thread uses takes memory.
+    let builder = thread::Builder::new().stack_size(128 << 20);
+    thread::scope(|scope| {
+        let thread = builder.spawn_scoped(scope, work)?;
+        Ok(thread.join().unwrap_or_else(|panic| resume_unwind(panic)))
+    })
+}
+
 impl Pack {
     /// Reads the text of each file, by its path in the pack: `pack.toml` and
     /// `records/<name>.toml`. A problem in it names the pack `name` until its ID is
     /// known.
     pub fn parse(name: &str, files: &BTreeMap<String, String>) -> Result<Self, Problems> {
+        with_large_stack(|| Self::parse_here(name, files)).unwrap_or_else(|error| {
+            let problem = Problem {
+                pack: Some(name.to_owned()),
+                message: format!("cannot start a thread to read it: {error}"),
+                ..Problem::default()
+            };
+            Err(Problems(vec![problem]))
+        })
+    }
+
+    fn parse_here(name: &str, files: &BTreeMap<String, String>) -> Result<Self, Problems> {
         let place = |pack: &str, file: &str| Problem {
             pack: Some(pack.to_owned()),
             file: Some(file.to_owned()),

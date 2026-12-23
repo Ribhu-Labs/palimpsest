@@ -16,7 +16,7 @@ use crate::{
         self, Content, GenerateError, GeneratorSet, Params, RegionParams, ResidentParams, Site,
         SiteKind, SiteParams, TerrainParams,
     },
-    pack::{Pack, PackRecord, Problem, Problems, RecordKey, record_name},
+    pack::{Pack, PackRecord, Problem, Problems, RecordKey, record_name, with_large_stack},
     path_id::{Layer, PathId},
     record::{Kind, RecordType, SITE_KINDS},
     region::Region,
@@ -96,7 +96,9 @@ impl Setting {
         };
         let text = fs::read_to_string(path).map_err(|error| error.to_string());
         let file = text.and_then(|text| {
-            toml::from_str(&text).map_err(|error| error.to_string().trim_end().to_owned())
+            with_large_stack(|| toml::from_str(&text))
+                .map_err(|error| format!("cannot start a thread to read it: {error}"))?
+                .map_err(|error| error.to_string().trim_end().to_owned())
         });
         let SettingFile { id, packs: names } =
             file.map_err(|message| Problems(vec![at.with(None, message)]))?;

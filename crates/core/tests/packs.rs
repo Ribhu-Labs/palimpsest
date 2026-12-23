@@ -9,6 +9,7 @@ use std::{
     os::unix::{ffi::OsStrExt, fs::symlink},
     path::{Path, PathBuf},
     process::Command,
+    thread,
 };
 
 use palimpsest_core::{
@@ -540,6 +541,54 @@ fn a_pack_file_that_is_not_a_regular_file_is_not_opened() {
     let fifo = dir.join("pack/records/a.toml");
     assert!(Command::new("mkfifo").arg(fifo).status().unwrap().success());
     refused(&dir, "records/a.toml");
+}
+
+/// The deepest tables that `toml` reads: as many inline tables in each other as it
+/// allows, each under a key with as many parts as it allows.
+fn deepest(tables: usize) -> String {
+    let key = ["a"; 79].join(".");
+    let open = format!("{{{key} = ");
+    format!("{}1{}", open.repeat(tables), "}".repeat(tables))
+}
+
+#[test]
+fn the_deepest_file_gives_a_report_and_does_not_overflow_the_stack() {
+    // An overflow ends the process, so no assertion shows it. This is the stack that
+    // Rust gives a thread, whatever RUST_MIN_STACK says.
+    let thread = thread::Builder::new().stack_size(2 << 20);
+    let check = || {
+        let report = |file: &str, text: String| {
+            let mut files = BTreeMap::from([(
+                "pack.toml".to_owned(),
+                "id = 'pack'\nversion = '1.0.0'".to_owned(),
+            )]);
+            files.insert(file.to_owned(), text);
+            let Problems(problems) = Pack::parse("pack", &files).unwrap_err();
+            assert_eq!(problems.len(), 1);
+            problems[0].message.clone()
+        };
+        let record = "records/a.toml";
+        let realm = "[[realm]]\nid = 'auth:/a'\n";
+        // `toml` reads these, so the loader has to deal with what they hold.
+        let message = report(record, format!("{realm}b = {}", deepest(80)));
+        assert_eq!(message, "a realm has no such field");
+        let message = report(record, format!("{realm}name = [{}]", deepest(79)));
+        assert!(message.starts_with("must be a string"));
+        // One more is too deep for `toml`.
+        let message = report(record, format!("{realm}b = {}", deepest(81)));
+        assert!(message.contains("recursion"), "{message}");
+
+        let message = report("pack.toml", format!("b = {}", deepest(80)));
+        assert!(message.contains("unknown field `b`"), "{message}");
+
+        let dir = scratch("deepest");
+        fs::write(dir.join("setting.toml"), format!("b = {}", deepest(80))).unwrap();
+        let problems = problems_of(&dir);
+        assert_eq!(problems.len(), 1);
+        let message = &problems[0].message;
+        assert!(message.contains("unknown field `b`"), "{message}");
+    };
+    thread.spawn(check).unwrap().join().unwrap();
 }
 
 #[test]
