@@ -160,7 +160,11 @@ decided. #73 added D12 on 2026-12-23. #94 added D13 and changed D7 on
     `cargo metadata --no-deps`, which lists the crates of the workspace and no
     other, and fails if the output holds the text `custom-build`, the kind of a
     build script's target, or if cargo fails. A crate that has the text only in
-    its description fails too: a false red, never a false green.
+    its description fails too: a false red, never a false green. `--locked` checks
+    nothing in this step, because with `--no-deps` cargo neither reads nor writes
+    `Cargo.lock` (run, cargo 1.100.1): it is there so that this step can never
+    write that file ahead of the steps that check it, and a lockfile that is out
+    of date fails the clippy step and the test steps (run).
   - *What it does not see:* a package outside the workspace. Dependencies' build
     scripts still run: without `--no-deps`, cargo listed 15 on 2026-12-23 (run).
     A `path` dependency under `exclude` of `[workspace]`, or a `path` in
