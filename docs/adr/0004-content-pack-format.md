@@ -233,8 +233,9 @@ otherwise.
 - What a generator refuses is reported for `params` as a whole, at the last pack that
   has the record. That may not be the pack that set the wrong value. The message has the
   values.
-- A body that is too small for its terrain is reported there too if a pack sets the
-  terrain's parameters, without the name of the body, and else at the body's `radius`.
+- A body that is too small for its terrain is reported there too if a pack has a
+  `generator_params` record for `terrain`, without the name of the body, and else at the
+  body's `radius`.
 - `record.rs` is where a field or a type is declared, and often not the only place to
   change. A generator's parameter must also be copied in `generator_params` in
   `setting.rs`: without that a pack that sets it loads, and the value is dropped without
