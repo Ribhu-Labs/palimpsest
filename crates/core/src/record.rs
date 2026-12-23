@@ -1,7 +1,7 @@
 //! The types of record in a content pack, and the fields of each
 //! (`docs/adr/0004-content-pack-format.md`).
 
-use std::ops::RangeInclusive;
+use std::{f64::consts::PI, ops::RangeInclusive};
 
 use toml::Value;
 
@@ -86,6 +86,16 @@ impl RecordType {
                         required("radius", Kind::Float(POSITIVE)),
                         // A body without it has no regions, as a star has none.
                         optional("region_grid", Kind::Integer(1)),
+                        // The motion of the body: `celestial` says what each one means.
+                        optional("gm", Kind::Float(POSITIVE)),
+                        optional("rotation_period", Kind::Float(TURN)),
+                        optional("axial_tilt", Kind::Float(HALF_TURN)),
+                        optional("orbit.semi_major_axis", Kind::Float(AXIS)),
+                        optional("orbit.eccentricity", Kind::Float(ECCENTRICITY)),
+                        optional("orbit.inclination", Kind::Float(HALF_TURN)),
+                        optional("orbit.ascending_node", Kind::Float(FINITE)),
+                        optional("orbit.argument_of_periapsis", Kind::Float(FINITE)),
+                        optional("orbit.mean_anomaly_at_epoch", Kind::Float(FINITE)),
                     ]
                 }
             }
@@ -219,6 +229,14 @@ const POSITIVE: Floats = (
 /// Inside a region, far enough from its edge that no rounding puts the place in the
 /// next region (a property test of `region` shows it).
 const ACROSS: Floats = ("a float from 0.001 to 0.999", 0.001..=0.999);
+
+/// The time of a turn, in seconds. Why the ranges of a motion end where they do is in
+/// `docs/adr/0007-frames-and-celestial-motion.md`.
+const TURN: Floats = ("a float from 1.0e-3 to 1.0e18", 1.0e-3..=1.0e18);
+const HALF_TURN: Floats = ("a float from 0.0 to 3.141592653589793", 0.0..=PI);
+/// In metres.
+const AXIS: Floats = ("a float from 1.0 to 1.0e18", 1.0..=1.0e18);
+const ECCENTRICITY: Floats = ("a float from 0.0 to 0.9", 0.0..=0.9);
 
 /// The values that a field takes. A TOML integer is not a float.
 pub(crate) enum Kind {
