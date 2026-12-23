@@ -5,8 +5,9 @@
 # install to an exact version, and check a download's SHA-256 (AGENTS.md, rule 11).
 #
 # For aarch64 Linux only. Needs no root and is safe to run again. Run as root on
-# Debian 12, as in CI, it also installs system packages. The paths it installs to
-# carry no version, because main's gate can run after a PR's copy of this script
+# Debian 12, as CI is assumed to do, it also installs system packages, for which it
+# has no SHA-256 (ADR 0014, D8). The paths it installs to carry no version, because
+# main's gate can run after a PR's copy of this script
 # (docs/adr/0002-rust-workspace-determinism-and-ci-installs.md, and 0014 for the
 # browser).
 set -euo pipefail
@@ -21,8 +22,9 @@ uname -m
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# CI's image lacks libraries that the browser links against. The date pins every
-# version. Elsewhere this script installs no system package, and names what is missing.
+# CI's image is assumed to be node:24-bookworm, which lacks libraries that the browser
+# links against. The date pins every version. Elsewhere this script installs no system
+# package, and names what is missing.
 if [ "$(id -u)" = 0 ] && [ "$(. /etc/os-release && echo "$ID ${VERSION_ID:-}")" = "debian 12" ]; then
     day=20261215T000000Z
     printf 'deb [check-valid-until=no] http://snapshot.debian.org/archive/%s/%s %s main\n' \
