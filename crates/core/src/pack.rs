@@ -217,12 +217,10 @@ pub(crate) fn with_large_stack<T: Send>(work: impl FnOnce() -> T + Send) -> io::
 /// more than 500 bytes of memory.
 pub(crate) const MOST_TEXT: u64 = 1 << 20;
 
-/// The text of the file at `path`, which takes its length from what is `left`.
-pub(crate) fn read_text(path: &Path, left: &mut u64) -> io::Result<String> {
+/// The text of `file`, which takes its length from what is `left`.
+pub(crate) fn read_text(file: impl Read, left: &mut u64) -> io::Result<String> {
     let mut text = Vec::new();
-    fs::File::open(path)?
-        .take(*left + 1)
-        .read_to_end(&mut text)?;
+    file.take(*left + 1).read_to_end(&mut text)?;
     let after = left.checked_sub(text.len() as u64);
     *left = after.ok_or_else(|| {
         let most = MOST_TEXT >> 20;
@@ -231,6 +229,17 @@ pub(crate) fn read_text(path: &Path, left: &mut u64) -> io::Result<String> {
         ))
     })?;
     String::from_utf8(text).map_err(io::Error::other)
+}
+
+/// A text that the loader takes in place of what is in a record file.
+pub(crate) struct NewText<'a> {
+    /// The pack's ID.
+    pub pack: &'a str,
+    /// As [`PackRecord::file`] has it.
+    pub file: &'a str,
+    pub text: &'a str,
+    /// Whether a pack that was read has the file.
+    pub found: bool,
 }
 
 impl Pack {
@@ -284,8 +293,13 @@ impl Pack {
         }
     }
 
-    /// Reads the pack in the directory `dir`, which the setting calls `name`.
-    pub(crate) fn read(dir: &Path, name: &str) -> Result<Self, Problems> {
+    /// Reads the pack in the directory `dir`, which the setting calls `name`. If it is
+    /// the pack of `new`, that text is in its file.
+    pub(crate) fn read(
+        dir: &Path,
+        name: &str,
+        mut new: Option<&mut NewText>,
+    ) -> Result<Self, Problems> {
         let mut problems = Problems::default();
         let mut problem = |file: &str, error: io::Error| {
             problems.push(Problem {
@@ -322,9 +336,30 @@ impl Pack {
         }
         let mut files = BTreeMap::new();
         let mut left = MOST_TEXT;
+        // Whether this is the pack of `new`. The manifest says it, and is read first.
+        let mut is_changed = false;
         for (file, path) in paths {
-            let text =
-                check_type(&path, fs::FileType::is_file).and_then(|()| read_text(&path, &mut left));
+            let new_text = match &mut new {
+                Some(new) if is_changed && new.file == file => {
+                    new.found = true;
+                    Some(new.text)
+                }
+                _ => None,
+            };
+            let text = check_type(&path, fs::FileType::is_file).and_then(|()| {
+                let on_disk = fs::File::open(&path)?;
+                let text = match new_text {
+                    Some(text) => read_text(text.as_bytes(), &mut left)?,
+                    None => read_text(on_disk, &mut left)?,
+                };
+                if file == MANIFEST
+                    && let Some(new) = &new
+                {
+                    let manifest = with_large_stack(|| toml::from_str::<Manifest>(&text).ok())?;
+                    is_changed = manifest.is_some_and(|manifest| manifest.id == new.pack);
+                }
+                Ok(text)
+            });
             match text {
                 Ok(text) => _ = files.insert(file, text),
                 Err(error) => problem(&file, error),
