@@ -346,6 +346,10 @@ fn a_manifest_and_a_setting_are_checked() {
             "id = 'a'\nversion = '1.0.0'\n[[dependencies]]\nid = 'b'",
             "version",
         ),
+        (
+            "id = 'a'\nversion = '1.0.0'\n[[dependencies]]\nid = 'b'\nversion = '1.0.0'\nsoft = true",
+            "unknown field `soft`",
+        ),
     ] {
         let Problems(problems) = manifest(text).unwrap_err();
         assert_eq!(problems.len(), 1, "{text}");
@@ -960,6 +964,11 @@ fn a_table_that_does_not_belong_is_reported_once() {
     let (field, message) = problem("name = { a = 1, b = 2 }");
     assert_eq!(field, "name");
     assert!(message.starts_with("must be a string"), "{message}");
+
+    // A key with a dot in it is no path, also in a table that does belong.
+    let quoted = parse_field("generator_params", "site", "params.'a.b' = 1");
+    let Problems(problems) = quoted.unwrap_err();
+    assert_eq!(problems[0].field.as_deref(), Some(r#"params."a.b""#));
 }
 
 #[test]
