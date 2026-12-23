@@ -374,6 +374,17 @@ fn a_client_that_sends_half_a_request_does_not_stop_the_others() {
     drop((half, stalled));
 }
 
+/// Waits until the server closes a connection that has not sent a whole request. After an
+/// answer the end comes before the close. Without one it is the close, and the server has
+/// that file free again.
+#[track_caller]
+fn wait_for_close(mut stalled: TcpStream) {
+    let mut answer = String::new();
+    let ended = stalled.read_to_string(&mut answer);
+    ended.expect("the server ends the connection");
+    assert_eq!(answer, "");
+}
+
 /// The server waits 10 s, and this test at most 30 s for each connection.
 #[test]
 fn a_client_that_stalls_is_let_go() {
@@ -382,11 +393,8 @@ fn a_client_that_stalls_is_let_go() {
     let mut half = connect(&editors);
     half.write_all(b"GET / HTTP/1.1\r\nHo").unwrap();
     page(&editors, "/");
-    for mut stalled in [silent, half] {
-        let mut answer = String::new();
-        let ended = stalled.read_to_string(&mut answer);
-        ended.expect("the server ends the connection");
-        assert_eq!(answer, "");
+    for stalled in [silent, half] {
+        wait_for_close(stalled);
     }
     page(&editors, "/");
 }
@@ -399,7 +407,10 @@ fn too_many_connections_do_not_end_the_editors() {
     limited.args(["-c", script, PROGRAM]).arg(demo());
     let editors = Editors::run(&mut limited).expect("the editors start");
     let many: Vec<_> = (0..60).map(|_| connect(&editors)).collect();
-    drop(many);
+    // Closed from here, they could still take the files that the page needs.
+    for silent in many {
+        wait_for_close(silent);
+    }
     page(&editors, "/");
 }
 
