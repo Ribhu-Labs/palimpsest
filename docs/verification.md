@@ -173,19 +173,20 @@ git fetch origin main && d="$(mktemp -d)" && git clone -q . "$d" &&
 It exits with the base gate's own code: 0 is a pass. The copy stays in `$d`.
 
 **Check configuration lives in `scripts/`**, where the base gate covers it:
-clippy reads its configuration through `CLIPPY_CONF_DIR=scripts/clippy`,
-cargo-deny through `--config scripts/deny.toml`, and lint levels go on the
-gate's command line.
+`scripts/core-bans.sh` points clippy at `scripts/clippy/clippy.toml` for the
+rule 4 bans, `scripts/check-core-deps.sh` holds the list of crates that the core
+may depend on, and lint levels go on clippy's command line. The gate's workspace
+`clippy` step does not read `scripts/clippy/`.
 
 **Changing a gate step or its configuration.** One PR is enough when its code
 also passes main's `scripts/`: a new step, or a stricter check. Otherwise the
 base gate puts main's `scripts/` back and the PR goes red, for example when
-the code needs a licence that main's `scripts/deny.toml` does not allow. Such a
-change lands as separate PRs for the same Issue, and the last one closes it.
-It needs no owner's decision:
+the core needs a crate that main's `scripts/check-core-deps.sh` does not allow.
+Such a change lands as separate PRs for the same Issue, and the last one closes
+it. It needs no owner's decision:
 
 1. **The check.** The first PR changes only files under `scripts/`. The check
-   now accepts what the next PR needs and nothing more: one licence, not all
+   now accepts what the next PR needs and nothing more: one crate, not all
    of them. The PR body says what the next PR does and why it needs this.
 2. **The code.** The second PR makes the change the first one named, and
    follows at once. Until the first PR is on main, the second goes red, also
