@@ -1021,6 +1021,29 @@ fn what_is_not_one_toml_value_is_refused() {
     }
 }
 
+#[test]
+fn every_value_that_is_not_toml_is_refused_with_its_reason() {
+    let demo = Demo::start("two-bad-values");
+    let answer = demo.save(&[
+        ("name", "Gantry Nine Yard"),
+        ("kind", "\"ruin\""),
+        ("position", "[0.4, 0.6"),
+    ]);
+    assert_status(&answer, 422);
+    let shown = text(&answer);
+    assert_eq!(shown[1], "Not saved", "{answer}");
+    // Each reason has the text that it is about.
+    for (reason, field, typed) in [
+        (shown[2], "field `name`: ", "Gantry Nine Yard"),
+        (shown[3], "field `position`: ", "[0.4, 0.6"),
+    ] {
+        assert!(reason.starts_with(field), "not {field}{answer}");
+        assert!(reason.contains(typed), "no {typed}: {answer}");
+    }
+    assert!(shown[4].starts_with("Each value is TOML"), "{answer}");
+    demo.assert_untouched();
+}
+
 /// A few KB of tables in tables end a process that parses them on a small stack.
 #[test]
 fn a_deep_value_does_not_end_the_editors() {
