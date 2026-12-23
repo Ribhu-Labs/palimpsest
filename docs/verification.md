@@ -297,8 +297,8 @@ The step `client sessions` runs every `godot/tests/session_*.gd` in a headless G
 fails if there is none. A session passes only if `scripts/godot-session.sh` exits with 0
 and its output has the line `SESSION-OK` once, so a runner that ran nothing fails.
 `scripts/test-gate-tests.sh` proves the step with a stand-in for the runner, and
-`scripts/test-godot-session.sh` proves the runner with the red sessions in
-`godot/tests/judge/`. Left to review: a session that prints the line and checked nothing,
+`scripts/test-godot-session.sh` proves the runner with the sessions in
+`godot/tests/judge/`, which are red but for `own_run.gd`. Left to review: a session that prints the line and checked nothing,
 and a session script removed while another stays. Why it is so is in
 [ADR 0015](adr/0015-godot-binding-and-headless-tests.md).
 
@@ -347,7 +347,7 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
   - test helpers and fixtures outside `tests/acceptance/`;
   - `godot/project.godot`, `godot/palimpsest.gdextension` and `godot/tests/`: they
     decide what the step `client sessions` runs, and the base gate neither compares nor
-    restores them, but for a `tests/acceptance/` directory;
+    restores them, but for a `tests/acceptance/` directory that `main` has;
   - any `.env` or symlink, which must not be committed.
 - Read for what no check covers yet, by rule: 2 (game state held in Godot
   nodes), 4 (what the rule 4 row [above](#keep-the-checks-honest) leaves to

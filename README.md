@@ -69,8 +69,8 @@ Rust code changes:
 ./scripts/godot-session.sh res://tests/session_smoke.gd
 ```
 
-Then this opens the client, on a machine with a display. With `--editor` it opens the
-project in Godot's editor:
+Before its first run the project opens with errors and shows nothing, because Godot does
+not know the class `Core` yet. After it, this opens the client, on a machine with a display:
 
 ```sh
 ~/.cache/palimpsest/godot/godot --path godot
