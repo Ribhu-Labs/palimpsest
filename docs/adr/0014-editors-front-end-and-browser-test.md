@@ -113,18 +113,36 @@ mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-install
   package. In every case it then runs `ldd` on the browser and the driver, and stops with
   the names of the libraries that are missing. A user without root in a fresh
   `node:24-bookworm` container got 13 names (seen).
-- **D9. Flags and cleaning up.** The browser runs with `--headless`, `--no-sandbox` and
-  `--disable-dev-shm-usage`, because CI is assumed to run as root in a container of
-  `node:24-bookworm`, with 64 MB of `/dev/shm`. In such a container it did not start
-  without `--no-sandbox`; the one test there is passed without `--disable-dev-shm-usage`
-  too (seen). The test chooses the driver's port: one that the driver chose for itself on
-  `::1` could be taken on `127.0.0.1`, and the driver then ended (seen). The test gives it a
-  directory of its own for temporary files and removes it. A drop guard ends the session,
-  then the driver, also when the test fails. Killing only the driver left the browser
-  running (seen). The driver waits for the end of the browser's main process only. A
-  process of its own for the network could write its cache later and make the removed
-  directory again (seen), so `--enable-features=NetworkServiceInProcess2` puts the network
-  into the main process.
+- **D9. Flags, the driver's port and cleaning up.** The browser runs with `--headless`,
+  `--no-sandbox` and `--disable-dev-shm-usage`, because CI is assumed to run as root in a
+  container of `node:24-bookworm`, with 64 MB of `/dev/shm`. In such a container it did not
+  start without `--no-sandbox`; the one test there is passed without
+  `--disable-dev-shm-usage` too (seen). It also runs with
+  `--enable-features=NetworkServiceInProcess2` (below).
+  - **The port.** The test chooses it. With `--port=0` the driver takes a port that is free
+    on `::1`, and ends if that number is taken on `127.0.0.1` (seen: 61 of 3000 runs failed,
+    60 at a time). So the test takes a free port on `127.0.0.1`, makes one connection to it,
+    closes the accepting side first, and starts the driver with `--port=<that number>`.
+  - This rests on Linux. For 60 s (read) it gives that number on `127.0.0.1` to no program
+    that asks for any free port, but still to one that asks for it by number, as the driver
+    does. With 300 such ports, 20,000 requests for a free port and 20,000 new connections
+    got none of them, and each could be had by its number (seen, within seconds).
+  - **The gap.** Nothing holds the number on `::1`. If another program listens on it there,
+    the driver ends and the test fails: it shows the driver's `bind() failed: Address
+    already in use` and then `chromedriver starts` (seen, with a program that took the
+    number on purpose). It does not pass wrongly. No run failed in this way in 9000.
+  - **Cleaning up.** The test gives the driver a directory of its own for temporary files
+    and removes it. A drop guard ends the session, then the driver, also when the test
+    fails. Killing only the driver left the browser running (seen).
+  - **The switch.** Chrome's network code runs in a process of its own, which writes its
+    cache as the browser ends. The driver waits only for the end of the main process, so
+    that process could make the removed directory again. The switch runs the network code in
+    the main process. In a trial that slowed that process down, 10 of 10 runs left a
+    directory without the switch and 0 of 10 with it (seen). Chrome's `--utility-cmd-prefix`
+    started it under `strace`, with 60 ms more for each `epoll_pwait`.
+  - A change of the pinned browser (D7) repeats that trial. A browser that no longer knows
+    the name is said to ignore it without a word (#36; not tried), and then only the trial
+    shows that the switch has no effect.
 - **D10. Severity** medium, for the reasons in #36.
 
 ## What the pages show
