@@ -230,8 +230,12 @@ some of them as D7, D8, D10 and D11. D2 and D3 of this ADR were corrected with t
     wrote. And the core checks the setting before the `.tmp` is made, so two saves of two
     different files at the same time can each pass and together leave a setting that does
     not load: nothing is lost, and the next page shows the loader's report.
-  - Implementer: the new file gets the permissions of the old one, and is on disk before it
-    takes its place. A file that is read-only is replaced too (seen).
+  - Implementer: the `.tmp` file is made with a mode no wider than 0600 (0600 less the umask),
+    so that only its owner can open it. It gets the permissions of the old file, which can be
+    wider, before the text is written, and is on disk before it takes its place (read). A
+    file that is read-only is replaced too (seen).
+  - Making a file with a mode uses `std::os::unix`: the editors of milestone 1 are built for
+    Linux (#122).
 - **R6. Reading a body.** Only a post to `/edit` has its body read, and only after the
   checks of D3 of this ADR. The body is what `Content-Length` says, whatever follows it.
 - **R7. No frames.** Every answer has `Content-Security-Policy: frame-ancestors 'none'`. The
