@@ -11,7 +11,7 @@ a foundation on which other people build their own settings and mods. See
 - [docs/adr/](docs/adr/): the decisions made so far, and why.
 - [crates/core/](crates/core/): the core, a Rust library with no game engine in it.
 - [crates/editors/](crates/editors/): the editors, a local web app on the core. So far
-  they only show packs and their merged records.
+  they only show: packs, merged records, and the mistakes in a setting that does not load.
 - [packs/](packs/): the demo content packs, as examples for your own. `demo` has the
   world; `demo-addon` depends on it, renames its site and adds an item kind.
 - [settings/demo/setting.toml](settings/demo/setting.toml): the demo setting, which
@@ -51,6 +51,6 @@ cargo run -p palimpsest-editors -- --setting settings/demo/setting.toml
 ```
 
 Open the address that it prints in a browser on the same machine. Ctrl+C stops the
-editors. If the shell does not find `cargo`, it is in `~/.cargo/bin`.
+editors. If the shell does not find `cargo`, the setup has put it in `~/.cargo/bin`.
 
 Copyright (c) 2026 Ashish Kansara
