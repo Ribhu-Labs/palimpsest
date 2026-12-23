@@ -9,7 +9,7 @@ use std::{
     env,
     ffi::OsString,
     io,
-    net::{Ipv4Addr, TcpListener, TcpStream},
+    net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
     path::{Path, PathBuf},
     process::ExitCode,
     sync::Arc,
@@ -31,7 +31,7 @@ fn main() -> ExitCode {
     };
     // Never another address: the editors have no login.
     let listening = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
-        .and_then(|listener| Ok((listener.local_addr()?.to_string(), listener)));
+        .and_then(|listener| Ok((host(listener.local_addr()?), listener)));
     let (host, listener) = match listening {
         Ok(listening) => listening,
         Err(error) => {
@@ -54,6 +54,12 @@ fn main() -> ExitCode {
             thread::sleep(Duration::from_millis(50));
         }
     }
+}
+
+/// The address as a browser names it in `Host` and `Origin`: without port 80, the default.
+fn host(address: SocketAddr) -> String {
+    let host = address.to_string();
+    host.strip_suffix(":80").unwrap_or(&host).to_owned()
 }
 
 /// The setting's file and the port. Port 0 takes a free one.
@@ -112,4 +118,19 @@ fn check(request: &Request, host: &str) -> Result<(), Refusal> {
         return Err((405, "This page can only be read."));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only root can listen on port 80, so no test here starts the editors on it.
+    #[test]
+    fn the_host_has_no_port_80() {
+        let named = |port| host((Ipv4Addr::LOCALHOST, port).into());
+        assert_eq!(named(80), "127.0.0.1");
+        for port in [1, 180, 8080, 65535] {
+            assert_eq!(named(port), format!("127.0.0.1:{port}"));
+        }
+    }
 }
