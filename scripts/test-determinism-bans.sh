@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Self-test for scripts/clippy/clippy.toml, run by the gate. Clippy ignores a
-# misspelled method path without a word, so a ban counts only once it has been
-# seen to fire. Builds a scratch crate with one use of every entry, runs the
-# gate's bans command on it, and fails unless clippy reports every entry.
+# Self-test for scripts/core-bans.sh and scripts/clippy/clippy.toml, run by the
+# gate. Clippy ignores a misspelled method path without a word, so a ban counts
+# only once it has been seen to fire. Runs the gate's bans command on a scratch
+# crate, and fails unless clippy reports every entry of clippy.toml, refuses an
+# #[allow] of each forbidden lint, and accepts what clippy.toml prescribes.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -32,9 +33,9 @@ printf '[package]\nname = "palimpsest-core"\nedition = "2024"\n[workspace]\n' > 
 } > "$tmp/src/lib.rs"
 cargo generate-lockfile --quiet --manifest-path "$tmp/Cargo.toml"
 
-if out="$(CLIPPY_CONF_DIR="$conf" cargo clippy --manifest-path "$tmp/Cargo.toml" --target-dir "$tmp/target" \
-    -p palimpsest-core --lib --locked -- \
-    -D warnings -F clippy::disallowed_methods -F clippy::disallowed_types 2>&1)"; then
+bans() { scripts/core-bans.sh --manifest-path "$tmp/Cargo.toml" --target-dir "$tmp/target" 2>&1; }
+
+if out="$(bans)"; then
     echo "test-determinism-bans: clippy accepted a crate that uses every banned path" >&2
     exit 1
 fi
@@ -53,6 +54,36 @@ while IFS= read -r entry; do
 done <<<"$entries"
 if [ "$failed" -ne 0 ]; then
     echo "$out" >&2
+    exit 1
+fi
+
+# Without -F, every use above is still an error, but an #[allow] turns it off.
+cat > "$tmp/src/lib.rs" <<'EOF'
+#[allow(clippy::disallowed_methods)]
+pub fn method(x: f64) -> f64 { x.sin() }
+#[allow(clippy::disallowed_types)]
+pub fn ty() -> std::collections::HashMap<u8, u8> { Default::default() }
+#[allow(unsafe_code)]
+pub fn foreign() { unsafe {} }
+EOF
+out="$(bans)" || true
+for lint in clippy::disallowed_methods clippy::disallowed_types unsafe_code; do
+    if ! grep -q "^error\[E0453\]: allow($lint) incompatible with previous forbid" <<<"$out"; then
+        echo "$out" >&2
+        echo "test-determinism-bans: $lint is not forbidden, so an #[allow] turns it off" >&2
+        exit 1
+    fi
+done
+
+cat > "$tmp/src/lib.rs" <<'EOF'
+pub fn min(a: f64, b: f64) -> f64 { if a < b { a } else { b } }
+pub fn max(a: f64, b: f64) -> f64 { if a > b { a } else { b } }
+pub fn clamp(x: f64, lo: f64, hi: f64) -> f64 { if x < lo { lo } else if x > hi { hi } else { x } }
+pub fn clamp01(x: f64) -> f64 { if x < 0.0 { 0.0 } else if x > 1.0 { 1.0 } else { x } }
+EOF
+if ! out="$(bans)"; then
+    echo "$out" >&2
+    echo "test-determinism-bans: the bans refuse a comparison that clippy.toml prescribes" >&2
     exit 1
 fi
 echo "test-determinism-bans: all $(wc -l <<<"$entries") bans fire"

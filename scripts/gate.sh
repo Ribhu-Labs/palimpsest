@@ -60,24 +60,41 @@ export PATH="$PATH:$HOME/.cargo/bin" CARGO_NET_OFFLINE=true RUSTUP_AUTO_INSTALL=
 
 step "format" cargo fmt --all --check
 # Lint levels go after `--`, never in RUSTFLAGS: a set RUSTFLAGS replaces the
-# flags that the x86_64 step links with.
-step "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings
-# --lib: tests may use a clock or a HashMap. -F: no #[allow] can turn it off.
-step "core bans (rule 4)" env CLIPPY_CONF_DIR=scripts/clippy \
-    cargo clippy -p palimpsest-core --lib --locked -- \
-    -D warnings -F clippy::disallowed_methods -F clippy::disallowed_types
+# flags that the x86_64 step links with. manual_clamp asks for the `clamp` that
+# the core may not use on floats.
+step "clippy" cargo clippy --workspace --all-targets --locked -- -D warnings -A clippy::manual_clamp
+# Clippy sees only the code that its profile and target compile, so all four.
+step "core bans, dev (rule 4)" scripts/core-bans.sh
+step "core bans, release (rule 4)" scripts/core-bans.sh --release
+step "core bans, dev, x86_64 (rule 4)" scripts/core-bans.sh --target x86_64-unknown-linux-gnu
+step "core bans, release, x86_64 (rule 4)" scripts/core-bans.sh --release --target x86_64-unknown-linux-gnu
 step "core bans self-test" scripts/test-determinism-bans.sh
 
-# Code under cfg(not(clippy)) is code that clippy never sees. Any `clippy` that
-# does not start a lint's name (`clippy::...`) fails, so no spelling or line
-# break of the cfg gets past.
-no_cfg_clippy() {
-    local rc=0
-    grep -rnP '\bclippy\b(?!\s*::)' crates/core || rc=$?
-    # 1 is "no match"; 2 is a grep that could not read, which is not a pass.
-    [ "$rc" -eq 1 ] || { echo "gate: crates/core names clippy outside a lint name, or could not be read" >&2; return 1; }
+# Code under cfg(not(clippy)) is code that clippy never sees. This fails on any
+# `clippy` that does not start a lint's name (`clippy::...`), comments included:
+# in every .rs file that git tracks or does not ignore, because #[path] can pull
+# any of them into the core, and in every file under crates/core. It does not
+# catch a macro that builds the cfg from the two halves of `clippy::x`, or a file
+# outside crates/core that is not .rs and comes in through include! or #[path].
+no_bare_clippy() {
+    local rc=0 word='\bclippy\b(?!\s*::)'
+    git grep -nP "$word" -- '*.rs' || rc=$?
+    # On its own, --untracked skips a committed file that an ignore rule covers.
+    [ "$rc" -ne 1 ] || { rc=0; git grep -nP --untracked "$word" -- '*.rs' || rc=$?; }
+    [ "$rc" -ne 1 ] || { rc=0; grep -rnP "$word" crates/core || rc=$?; }
+    # 1 is "no match"; more is a search that could not run, which is not a pass.
+    [ "$rc" -eq 1 ] || { echo "gate: a Rust file or crates/core names clippy outside a lint name, or could not be searched" >&2; return 1; }
 }
-step "no cfg(clippy) in the core" no_cfg_clippy
+step "no bare clippy in Rust code (rule 4)" no_bare_clippy
+
+# A build script can see that clippy is running and set a cfg that hides code.
+no_core_build_script() {
+    local rc=0
+    [ ! -e crates/core/build.rs ] || { echo "gate: crates/core/build.rs: the core may not have a build script" >&2; return 1; }
+    grep -nE "(^|[^[:alnum:]_-])build[\"']?[[:space:]]*=" crates/core/Cargo.toml || rc=$?
+    [ "$rc" -eq 1 ] || { echo "gate: crates/core/Cargo.toml has a build key, or could not be read" >&2; return 1; }
+}
+step "no build script in the core (rule 4)" no_core_build_script
 step "core dependencies (A13, rules 3 and 4)" scripts/check-core-deps.sh
 step "tests" cargo test --workspace --locked -- --include-ignored
 # By name, so that a target that no longer builds or exists fails here.
