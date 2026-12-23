@@ -126,7 +126,7 @@ fn check(request: &Request, host: &str) -> Result<(), Refusal> {
 mod tests {
     use super::*;
 
-    /// Only root can listen on port 80, so no test here starts the editors on it.
+    /// Not every user can listen on port 80, so no test starts the editors on it.
     #[test]
     fn the_host_has_no_port_80() {
         let named = |port| host((Ipv4Addr::LOCALHOST, port).into());
