@@ -95,6 +95,11 @@ settled while building it. "Run" and "read" mean what they mean in
     radians. The second term is what rounding makes of the angle gone through since time 0.
   - One period later, rounded to whole time units, the body is where it was, but for that
     allowance and for how far it goes in the time that was rounded off.
+  - The square of the ratio of the two periods around the star is the cube of that of the axes, to
+    3e-9 (implementer). The test gets each period from how far the body goes in 0.45 of it, which
+    is more than 2.8 radians. The allowance for the mean anomaly at both ends of that is 2e-9
+    radians, so a period is right to 7.1e-10 of itself. That counts twice in the square, for two
+    bodies: 2.9e-9.
   - Small steps of gravity bring it to the same place to 1e-6 of `a`, over three orbits.
   - 1e-9 of each demo axis is at least ten times what two neighbouring numbers are apart at the
     distance of the parent, so measuring from the parent hides no error.
@@ -121,9 +126,13 @@ settled while building it. "Run" and "read" mean what they mean in
     body with none of them loads.
   - The bodies of a system form trees. No body is its own parent, no parents form a cycle, a
     parent is directly under the same system, and a body is at most 8 steps of `parent` from
-    one without a parent (`MOST_PARENTS` in `crates/core/src/setting.rs`). A cycle is reported
-    once, on the body of it whose ID comes first. A system may have several bodies without a
-    parent.
+    one without a parent (`MOST_PARENTS` in `crates/core/src/setting.rs`). A system may have
+    several bodies without a parent. Implementer:
+    - A cycle is reported once, on the body of it whose ID comes first, with the IDs of its
+      bodies. That holds for up to 9 bodies. In a longer one each body has more than 8 steps,
+      and reports that, without the IDs.
+    - A body whose parent is in another system reports it. The bodies that orbit that body do
+      not report it again: their own parent is where it should be.
   - A query gives an error that names the body and the field, or the system, and never a guess:
     where a `parent` has no orbit with it, where there is no rotation, and where more than one
     body of the system has no parent, so that nothing says where the system starts.
