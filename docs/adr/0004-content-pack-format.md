@@ -22,6 +22,11 @@ settled while building it. "Run" and "read" mean what they mean in
   lowest `version` that will do.
   - Implementer: a pack without a `records` directory has no records. Other files
     are ignored.
+  - Implementer: a pack may come from anyone. Its manifest, its `records` directory
+    and its record files must be a regular file or directory, not a link, a FIFO or a
+    device: a link can lead out of the pack, and the others can keep the loader
+    waiting or never end. A record file whose name is not UTF-8 is an error, because
+    two such names can look the same.
 - **D3. A record** is one `[[<type>]]` table with an `id`. Its key is the type and
   the `id`. The same key twice in one pack is an error, also in two files. The `id`
   of an entity is a path ID in the `auth` layer, written in full; that of a
@@ -65,7 +70,7 @@ settled while building it. "Run" and "read" mean what they mean in
   and not a field, so it is not in the report. A pack that sets a field to the value
   it had already is in it.
 - **D9. A setting** is a file with an `id` and `packs`, a list of pack directories
-  relative to that file.
+  relative to that file. Implementer: an absolute path is an error; `..` is not.
 - **D10. Numbers.** A float that is not finite is an error. An integer above
   `i64::MAX` is written as a string. No field is one yet.
 - **D11. Demo content.** `packs/demo`, `packs/demo-addon` and
@@ -106,9 +111,23 @@ record.
   name of a pack. The limits stay in the generators; the loader has no copy of them. A
   generator that replaces a standard one can have other limits, and those show only
   when it runs.
-- **The report has every mistake of a stage.** The stages are: reading all packs; the
-  dependencies; the merged records; and what no generator or region can use. A later
-  stage runs only when the ones before it found nothing.
+- **The report has every mistake that the loader found, which is not every mistake
+  there is.** It works in stages: the setting's file; all packs; missing dependencies
+  and versions; cycles; the merged records; and what no region or generator can use. A
+  later stage runs only when the ones before it found nothing. Within a stage, these
+  hide others:
+  - A file that `toml` cannot read as it should be, the setting's file and a manifest
+    included, gives only the first error in it.
+  - When one file of a pack cannot be opened, no file of that pack is parsed.
+  - When the `id` of a record is missing or wrong, its other fields are not checked.
+  - When a type is unknown or is not a list of tables, its records in that file are not
+    checked.
+  - Of several cycles, only the first one found is reported.
+  - A generator reports only the first thing that it refuses.
+- **What a person reads has its control characters escaped,** and the lines after the
+  first of a problem are indented, so a pack cannot forge a line of the report or
+  control a terminal. The fields of a `Problem` hold the text as it is, so a program
+  that shows them escapes them for where it shows them.
 - **`Pack::write` gives the text of a pack's files** and touches no disk. It drops
   comments. An editor that changes a file of an author uses `toml_edit` (D1).
 
@@ -119,7 +138,7 @@ record.
 - **A `serde` struct for each record type (rejected by the implementer).** Every field
   would be optional, because a pack sets only some, and the merge works on paths
   anyway. An error of `toml` has the field only in its text. A table of fields gives
-  the place of each mistake and all mistakes of a file at once. The manifest and the
+  the place of each mistake, and does not stop at the first field that is wrong. The manifest and the
   setting's file, which do not merge, are structs.
 
 ## Consequences

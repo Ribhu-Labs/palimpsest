@@ -1,7 +1,12 @@
 //! A setting: the content packs of one game, merged in load order
 //! (`docs/adr/0004-content-pack-format.md`).
 
-use std::{collections::BTreeMap, fs, num::NonZeroU32, path::Path};
+use std::{
+    collections::BTreeMap,
+    fs,
+    num::NonZeroU32,
+    path::{Component, Path},
+};
 
 use serde::Deserialize;
 use toml::Value;
@@ -102,6 +107,12 @@ impl Setting {
         }
         let mut packs: Vec<Pack> = Vec::new();
         for name in names {
+            let start = Path::new(&name).components().next();
+            if let Some(Component::Prefix(_) | Component::RootDir) = start {
+                let message = format!("must be relative to the setting's file, not {name}");
+                problems.push(at.with(Some("packs"), message));
+                continue;
+            }
             let dir = path.parent().unwrap_or(Path::new("")).join(&name);
             match Pack::read(&dir, &name) {
                 Err(Problems(more)) => problems.extend(more),

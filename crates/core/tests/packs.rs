@@ -4,7 +4,11 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::Path,
+    ffi::OsStr,
+    fs,
+    os::unix::{ffi::OsStrExt, fs::symlink},
+    path::{Path, PathBuf},
+    process::Command,
 };
 
 use palimpsest_core::{
@@ -12,7 +16,7 @@ use palimpsest_core::{
         Body, Content, GeneratorSet, Params, RegionParams, Site, SiteKind, SiteParams,
         TerrainParams,
     },
-    pack::{Pack, Problems},
+    pack::{Pack, Problem, Problems},
     path_id::PathId,
     record::RecordType,
     region::Region,
@@ -439,6 +443,146 @@ fn what_no_region_or_generator_can_use_is_reported() {
             ),
         ],
     );
+}
+
+// -- packs that are not to be trusted -----------------------------------------
+
+/// A new directory with `setting.toml` and one empty pack, `pack`. It is for files
+/// that the repository cannot hold.
+fn scratch(name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    if dir.exists() {
+        fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::create_dir_all(dir.join("pack/records")).unwrap();
+    fs::write(dir.join("setting.toml"), "id = 'scratch'\npacks = ['pack']").unwrap();
+    fs::write(dir.join("pack/pack.toml"), "id = 'pack'\nversion = '1.0.0'").unwrap();
+    dir
+}
+
+fn problems_of(dir: &Path) -> Vec<Problem> {
+    Setting::load(&dir.join("setting.toml")).unwrap_err().0
+}
+
+#[test]
+fn an_absolute_pack_path_is_reported() {
+    let dir = scratch("absolute");
+    assert!(Setting::load(&dir.join("setting.toml")).is_ok());
+    let pack = dir.join("pack");
+    let setting = format!("id = 'scratch'\npacks = [{:?}]", pack.to_str().unwrap());
+    fs::write(dir.join("setting.toml"), setting).unwrap();
+    let problems = problems_of(&dir);
+    assert_eq!(problems.len(), 1);
+    assert_eq!(problems[0].field.as_deref(), Some("packs"));
+    assert!(
+        problems[0].message.contains("must be relative"),
+        "{problems:?}"
+    );
+    assert!(problems[0].message.contains(pack.to_str().unwrap()));
+}
+
+#[test]
+fn a_record_file_whose_name_is_not_utf_8_is_reported() {
+    let dir = scratch("not-utf-8");
+    for (name, id) in [(b"a\xfe.toml", "one"), (b"a\xff.toml", "two")] {
+        let path = dir.join("pack/records").join(OsStr::from_bytes(name));
+        fs::write(path, format!("[[item_kind]]\nid = '{id}'\nname = 'x'")).unwrap();
+    }
+    // No pack file, so its name does not matter.
+    fs::write(
+        dir.join("pack/records")
+            .join(OsStr::from_bytes(b"\xff.txt")),
+        "",
+    )
+    .unwrap();
+    let problems = problems_of(&dir);
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    for problem in problems {
+        assert_eq!(problem.file.as_deref(), Some("records/a\u{fffd}.toml"));
+        assert!(problem.message.contains("not UTF-8"), "{problem}");
+    }
+}
+
+#[test]
+fn a_pack_file_that_is_not_a_regular_file_is_not_opened() {
+    let refused = |dir: &Path, file: &str| {
+        let problems = problems_of(dir);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert_eq!(problems[0].file.as_deref(), Some(file));
+        let shown = problems[0].to_string();
+        assert!(shown.contains("links are not followed"), "{shown}");
+        assert!(!shown.contains("secret"), "{shown}");
+    };
+    let outside = |dir: &Path| {
+        fs::create_dir(dir.join("outside")).unwrap();
+        fs::write(dir.join("outside/notes.toml"), "a secret line").unwrap();
+    };
+
+    let dir = scratch("linked-record");
+    outside(&dir);
+    symlink("../../outside/notes.toml", dir.join("pack/records/a.toml")).unwrap();
+    refused(&dir, "records/a.toml");
+
+    let dir = scratch("linked-manifest");
+    outside(&dir);
+    fs::remove_file(dir.join("pack/pack.toml")).unwrap();
+    symlink("../outside/notes.toml", dir.join("pack/pack.toml")).unwrap();
+    refused(&dir, "pack.toml");
+
+    let dir = scratch("linked-records");
+    outside(&dir);
+    fs::remove_dir(dir.join("pack/records")).unwrap();
+    symlink("../outside", dir.join("pack/records")).unwrap();
+    refused(&dir, "records");
+
+    // Opening a FIFO waits for a writer that never comes.
+    let dir = scratch("fifo");
+    let fifo = dir.join("pack/records/a.toml");
+    assert!(Command::new("mkfifo").arg(fifo).status().unwrap().success());
+    refused(&dir, "records/a.toml");
+}
+
+#[test]
+fn a_pack_cannot_forge_a_line_of_the_report() {
+    let lines = |file: &str, text: &str| {
+        let files = BTreeMap::from([
+            (
+                "pack.toml".to_owned(),
+                "id = 'mod'\nversion = '1.0.0'".to_owned(),
+            ),
+            (file.to_owned(), text.to_owned()),
+        ]);
+        let shown = Pack::parse("mod", &files).unwrap_err().to_string();
+        let control = |c: char| c.is_control() && c != '\n';
+        assert!(!shown.contains(control), "{shown:?}");
+        // Each problem starts a line, and the rest of it is indented.
+        let starts: Vec<_> = shown
+            .lines()
+            .filter(|line| !line.starts_with(' '))
+            .collect();
+        assert_eq!(starts.len(), 1, "{shown}");
+        assert!(starts[0].starts_with("pack `mod`: "), "{shown}");
+        shown
+    };
+    let forged = r"\u001b[2J\npack `other`: broken";
+    let record = "records/a.toml";
+    // A type name, a field, a value, and a key that `toml` reports itself.
+    lines(record, &format!("[[\"{forged}\"]]\nid = 'a'"));
+    lines(
+        record,
+        &format!("[[realm]]\nid = 'auth:/a'\n\"{forged}\" = 1"),
+    );
+    lines(
+        record,
+        &format!("[[body]]\nid = 'auth:/a/b/c'\nkind = \"{forged}\""),
+    );
+    lines(
+        "pack.toml",
+        &format!("id = 'mod'\nversion = '1.0.0'\n\"{forged}\" = 1"),
+    );
+    // `toml` shows the line that it cannot read, over several lines.
+    let shown = lines(record, "[[realm]]\nid = \u{1b}[2J");
+    assert!(shown.lines().count() > 3, "{shown}");
 }
 
 // -- generators ---------------------------------------------------------------

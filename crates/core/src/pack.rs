@@ -95,7 +95,8 @@ pub struct PackRecord {
     pub fields: BTreeMap<String, Value>,
 }
 
-/// One mistake in a setting or a pack, and where it is.
+/// One mistake in a setting or a pack, and where it is. The fields hold text as the
+/// author wrote it; shown, its control characters are escaped.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Problem {
     /// The pack's ID, or its directory if the ID could not be read.
@@ -117,11 +118,28 @@ impl fmt::Display for Problem {
             ("field", &self.field),
         ] {
             if let Some(name) = name {
-                write!(f, "{what} `{name}`: ")?;
+                write!(f, "{what} `{}`: ", escape(name))?;
             }
         }
-        f.write_str(&self.message)
+        // `toml` shows a mistake over several lines. All but the first are indented,
+        // so that no text of a pack looks like the start of another problem.
+        let lines: Vec<_> = self.message.split('\n').map(escape).collect();
+        f.write_str(&lines.join("\n    "))
     }
+}
+
+/// `text` with its control characters escaped: a pack may come from anyone, and a
+/// terminal obeys them.
+fn escape(text: &str) -> String {
+    let mut escaped = String::new();
+    for c in text.chars() {
+        if c.is_control() {
+            escaped.extend(c.escape_default());
+        } else {
+            escaped.push(c);
+        }
+    }
+    escaped
 }
 
 impl Problem {
@@ -215,13 +233,23 @@ impl Pack {
         };
         // By name: a directory has no order of its own.
         let mut paths = BTreeMap::from([(MANIFEST.to_owned(), dir.join(MANIFEST))]);
-        match fs::read_dir(dir.join("records")).and_then(Iterator::collect::<Result<Vec<_>, _>>) {
+        let records = dir.join("records");
+        let entries = check_type(&records, fs::FileType::is_dir)
+            .and_then(|()| fs::read_dir(records)?.collect::<Result<Vec<_>, _>>());
+        match entries {
             Ok(entries) => {
                 for entry in entries {
-                    let file = entry.file_name().to_string_lossy().into_owned();
-                    if file.ends_with(".toml") {
-                        paths.insert(format!("records/{file}"), entry.path());
+                    let name = entry.file_name();
+                    let file = format!("records/{}", name.to_string_lossy());
+                    if !file.ends_with(".toml") {
+                        continue;
                     }
+                    // Two such names can look the same, and one would hide the other.
+                    if name.to_str().is_none() {
+                        problem(&file, io::Error::other("the file's name is not UTF-8"));
+                        continue;
+                    }
+                    paths.insert(file, entry.path());
                 }
             }
             // A pack can have no records.
@@ -230,7 +258,9 @@ impl Pack {
         }
         let mut files = BTreeMap::new();
         for (file, path) in paths {
-            match fs::read_to_string(path) {
+            let text =
+                check_type(&path, fs::FileType::is_file).and_then(|()| fs::read_to_string(path));
+            match text {
                 Ok(text) => _ = files.insert(file, text),
                 Err(error) => problem(&file, error),
             }
@@ -270,6 +300,17 @@ impl Pack {
                 .map(|(file, table)| ((*file).to_owned(), table.to_string())),
         );
         files
+    }
+}
+
+/// Refuses what is not `wanted` at `path`, before it is opened. A FIFO or a device
+/// may never end, and a link may lead out of the pack.
+fn check_type(path: &Path, wanted: fn(&fs::FileType) -> bool) -> io::Result<()> {
+    if wanted(&fs::symlink_metadata(path)?.file_type()) {
+        Ok(())
+    } else {
+        let message = "a pack has only regular files and directories; links are not followed";
+        Err(io::Error::other(message))
     }
 }
 
