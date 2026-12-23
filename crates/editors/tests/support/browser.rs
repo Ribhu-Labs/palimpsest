@@ -4,6 +4,7 @@
 use std::{
     env, fs,
     io::{BufRead, BufReader},
+    net::{TcpListener, TcpStream},
     path::PathBuf,
     process::{Child, Command, Stdio},
     time::Duration,
@@ -42,7 +43,7 @@ impl Browser {
         let files = PathBuf::from(String::from_utf8(files).unwrap().trim_end());
         assert!(files.is_dir(), "mktemp made no directory");
         let driver = Command::new(driver)
-            .arg("--port=0")
+            .arg(format!("--port={}", port_for_driver()))
             .env("TMPDIR", &files)
             .stdout(Stdio::piped())
             .spawn()
@@ -128,6 +129,18 @@ impl Browser {
         );
         value
     }
+}
+
+/// The driver's port. Told to find one itself, it takes one that is free on `::1`, and ends
+/// if that is not free on 127.0.0.1. After a connection that the listening side closed first,
+/// Linux gives the port on 127.0.0.1 for 60 s only to who asks for it by its number.
+fn port_for_driver() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let client = TcpStream::connect(address).unwrap();
+    drop(listener.accept().unwrap());
+    drop(client);
+    address.port()
 }
 
 impl Drop for Browser {
