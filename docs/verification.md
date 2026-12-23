@@ -28,10 +28,15 @@ that.
 - It lands in the PR that makes it pass, and that PR shows it red without the
   change.
 - The gate runs it by name, so a change that stops it from building fails
-  instead of skipping it. The step goes through `native_tests` in
-  `scripts/gate.sh` (`native_tests -p <crate> --test acceptance --
-  --include-ignored`), never through a bare `cargo test`, which can pass with
-  no test run.
+  instead of skipping it. The step goes through a function of `scripts/gate.sh`:
+  - in a Rust crate, `native_tests` (`native_tests -p <crate> --test acceptance
+    -- --include-ignored`), never a bare `cargo test`, which can pass with no
+    test run;
+  - in the Godot project, where the test is a session script, `client_session`
+    (`client_session res://tests/acceptance/<name>.gd`), never a bare
+    `scripts/godot-session.sh`: the function also asks for the line `SESSION-OK`
+    once, so a runner that ran nothing fails. The step `client sessions` does not
+    run such a test: it takes only `godot/tests/session_*.gd`.
 - Once on main, it is the owner's contract: a PR that edits or deletes it is
   judged by main's copy (see the base gate below). A change that needs to
   alter, move or delete one is a `needs-discussion` Issue.
