@@ -78,8 +78,9 @@ by the implementer on the branch of #39.
     (D8). The implementer of #120 tried it with panics put into the binding, not committed,
     and saw:
     - After a panic in `wait`, a variable that held `ok` from the wait before was empty. So
-      it was with the game in a local variable and in a member of the script. An answer that
-      was compared with `"ok"` and never stored was not equal to it.
+      it was with the game in a local variable and in a member of the script, which extends
+      `SceneTree`; a member of a node was not tried. An answer that was compared with `"ok"`
+      and never stored was not equal to it.
     - After a panic in `new_game`, a `Variant` that held a game was `null`.
     - After a panic in `time`, a variable that held 776 from the call before still held 776.
     - With an argument that has no static type (`var units = 13`), a panic in `wait` aborted
@@ -116,6 +117,9 @@ by the implementer on the branch of #39.
     gdext caught, and does not say whether anything changed. A script tests `== "ok"` and
     treats everything else as not done. A command does not log an error, because a refused
     one is no fault of the program.
+  - After an empty answer, or a `null` from `new_game` or `load`, a script does not play on
+    with that game and does not save it: the state may hold a change without its fact, and
+    a save of it may not load (read, not run).
   - A query (`time`, `player_body`, `player_position`) promises no value that means failed.
     Its panic shows in the `ERROR:` line of the log. We accept that: the binding has no
     `last_error()` and keeps no state for errors.
