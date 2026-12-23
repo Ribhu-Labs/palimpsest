@@ -13,8 +13,9 @@ a foundation on which other people build their own settings and mods. See
 - [crates/core/src/command.rs](crates/core/src/command.rs): `Core`, which is one game.
   `Core::new_game` starts it and `Core::command` drives it.
   [ADR 0005](docs/adr/0005-core-api-facts-and-state.md) has the rules and the reasons.
-- [crates/editors/](crates/editors/): the editors, a local web app on the core. So far
-  they only show: packs, merged records, and the mistakes in a setting that does not load.
+- [crates/editors/](crates/editors/): the editors, a local web app on the core. They
+  show packs, merged records, and the mistakes in a setting that does not load, and change
+  the fields of a record in a pack.
 - [packs/](packs/): the demo content packs, as examples for your own. `demo` has the
   world; `demo-addon` depends on it, renames its site and adds an item kind.
 - [settings/demo/setting.toml](settings/demo/setting.toml): the demo setting, which
