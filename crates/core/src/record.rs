@@ -7,7 +7,7 @@ use toml::Value;
 
 use crate::{
     generators::{BuildingKind, SiteKind},
-    path_id::{Layer, PathId, is_segment},
+    path_id::{Layer, MOST_SEGMENT, PathId, is_segment},
 };
 
 /// What a record describes. A pack file has a list of tables for each:
@@ -223,13 +223,17 @@ impl Kind {
             Self::Text => (text.is_some(), "a string".to_owned()),
             Self::PlainName => (
                 text.is_some_and(is_segment),
-                "a plain name, such as hand-lamp".to_owned(),
+                format!("a plain name of at most {MOST_SEGMENT} bytes, such as hand-lamp"),
             ),
             Self::AuthoredId => {
                 let id = text.and_then(|text| text.parse::<PathId>().ok());
                 (
                     id.is_some_and(|id| id.layer() == Layer::Auth),
-                    "a path ID in the auth layer, such as auth:/realm/system".to_owned(),
+                    format!(
+                        "a path ID in the auth layer, such as auth:/realm/system, of at most \
+                         {} bytes with at most {MOST_SEGMENT} in a segment",
+                        Layer::Auth.most_text()
+                    ),
                 )
             }
             Self::OneOf(names) => (

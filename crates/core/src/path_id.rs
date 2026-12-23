@@ -19,7 +19,19 @@ impl Layer {
             Self::Auth => "auth",
         }
     }
+
+    /// The most bytes in an ID of this layer, as text. A generated ID has more, so
+    /// that generators have room under the longest authored one (ADR 0003, D12).
+    pub(crate) const fn most_text(self) -> usize {
+        match self {
+            Self::Gen => 511,
+            Self::Auth => 255,
+        }
+    }
 }
+
+/// The most bytes in one segment (ADR 0003, D12).
+pub(crate) const MOST_SEGMENT: usize = 64;
 
 /// An entity's ID, such as `gen:/prime/sol-7/planet-3`. The first segment is the
 /// realm. IDs are ordered as their text is.
@@ -30,7 +42,7 @@ impl PathId {
     /// `path` is the slots from the realm down, joined by `/`.
     pub fn new(layer: Layer, path: &str) -> Result<Self, InvalidPathId> {
         let text = format!("{}:/{path}", layer.name());
-        if path.split('/').all(is_segment) {
+        if text.len() <= layer.most_text() && path.split('/').all(is_segment) {
             Ok(Self(text))
         } else {
             Err(InvalidPathId(text))
@@ -72,12 +84,14 @@ impl PathId {
     }
 }
 
-/// `[a-z0-9]+(-[a-z0-9]+)*`: one segment, and a plain name in a content pack.
+/// `[a-z0-9]+(-[a-z0-9]+)*`, at most [`MOST_SEGMENT`] bytes: one segment, and a plain
+/// name in a content pack.
 pub(crate) fn is_segment(text: &str) -> bool {
-    text.split('-').all(|word| {
-        let valid = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit();
-        !word.is_empty() && word.bytes().all(valid)
-    })
+    text.len() <= MOST_SEGMENT
+        && text.split('-').all(|word| {
+            let valid = |c: u8| c.is_ascii_lowercase() || c.is_ascii_digit();
+            !word.is_empty() && word.bytes().all(valid)
+        })
 }
 
 impl fmt::Display for PathId {
@@ -159,6 +173,54 @@ mod tests {
             let error = text.parse::<PathId>().unwrap_err();
             assert_eq!(error.to_string(), format!("{text:?} is not a path ID"));
         }
+    }
+
+    /// A path of this many bytes, in short segments.
+    fn path_of(length: usize) -> String {
+        let slots = "a/".repeat((length - 1) / 2);
+        format!("{slots}{}", &"aa"[..length - slots.len()])
+    }
+
+    #[test]
+    fn a_segment_has_at_most_64_bytes() {
+        let parent = PathId::new(Layer::Gen, "prime").unwrap();
+        for (length, fits) in [(64, true), (65, false)] {
+            let segment = "a".repeat(length);
+            assert_eq!(is_segment(&segment), fits, "{length}");
+            assert_eq!(parent.child(&segment).is_ok(), fits, "{length}");
+            for layer in [Layer::Gen, Layer::Auth] {
+                for path in [segment.clone(), format!("prime/{segment}/site-1")] {
+                    assert_eq!(PathId::new(layer, &path).is_ok(), fits, "{path}");
+                    let text = format!("{}:/{path}", layer.name());
+                    assert_eq!(text.parse::<PathId>().is_ok(), fits, "{text}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_authored_id_has_at_most_255_bytes_and_a_generated_one_511() {
+        for (layer, most) in [(Layer::Auth, 255), (Layer::Gen, 511)] {
+            for (length, fits) in [(most, true), (most + 1, false)] {
+                let prefix = format!("{}:/", layer.name());
+                let path = path_of(length - prefix.len());
+                let text = format!("{prefix}{path}");
+                assert_eq!(text.len(), length);
+                assert_eq!(PathId::new(layer, &path).is_ok(), fits, "{text}");
+                assert_eq!(text.parse::<PathId>().is_ok(), fits, "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_child_that_would_be_too_long_is_an_error() {
+        let parent = PathId::new(Layer::Gen, &path_of(500 - "gen:/".len())).unwrap();
+        assert_eq!(parent.child(&"a".repeat(10)).unwrap().as_str().len(), 511);
+        assert!(parent.child(&"a".repeat(11)).is_err());
+
+        // The layer of the child counts, not that of its parent.
+        let parent = PathId::new(Layer::Auth, &path_of(255 - "auth:/".len())).unwrap();
+        assert_eq!(parent.child("site-1").unwrap().as_str().len(), 261);
     }
 
     #[test]
