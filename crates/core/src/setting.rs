@@ -60,8 +60,8 @@ pub struct Record(BTreeMap<String, Field>);
 #[derive(Clone, Debug, PartialEq)]
 struct Field {
     value: Value,
-    /// The packs that set it, in load order. The last one gave the value. All fields
-    /// share the text of an ID, which a pack can make long.
+    /// The IDs of the packs that set it, in load order. The last one gave the value. All
+    /// fields that a pack sets share the text of its ID.
     packs: Vec<Arc<str>>,
 }
 
