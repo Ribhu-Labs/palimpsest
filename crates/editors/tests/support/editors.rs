@@ -7,6 +7,8 @@ use std::{
     process::{Child, Command, Stdio},
 };
 
+pub const PROGRAM: &str = env!("CARGO_BIN_EXE_palimpsest-editors");
+
 pub struct Editors {
     process: Child,
     /// The first line it prints, such as `http://127.0.0.1:41234/`.
@@ -20,8 +22,11 @@ impl Editors {
 
     /// The exit code, if they end without printing a URL.
     pub fn launch(arguments: &[&OsStr]) -> Result<Self, Option<i32>> {
-        let process = Command::new(env!("CARGO_BIN_EXE_palimpsest-editors"))
-            .args(arguments)
+        Self::run(Command::new(PROGRAM).args(arguments))
+    }
+
+    pub fn run(command: &mut Command) -> Result<Self, Option<i32>> {
+        let process = command
             .stdout(Stdio::piped())
             .spawn()
             .expect("the program runs");

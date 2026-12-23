@@ -5,8 +5,9 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     io::{Read, Write},
-    net::TcpStream,
+    net::{Shutdown, TcpStream},
     path::{Path, PathBuf},
+    process::Command,
     time::Duration,
 };
 
@@ -15,7 +16,7 @@ use palimpsest_core::{record::RecordType, setting::Setting};
 #[path = "support/editors.rs"]
 mod editors;
 
-use editors::Editors;
+use editors::{Editors, PROGRAM};
 
 fn fixture(name: &str) -> PathBuf {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
@@ -59,19 +60,28 @@ fn text(html: &str) -> Vec<&str> {
     pieces.filter(|text| !text.is_empty()).collect()
 }
 
-/// Sends a request with exactly these lines, and gives the whole answer. No body
-/// follows, whatever the lines say.
-fn send(editors: &Editors, lines: &[&str]) -> String {
-    let mut stream = TcpStream::connect(host(editors)).unwrap();
+fn connect(editors: &Editors) -> TcpStream {
+    let stream = TcpStream::connect(host(editors)).unwrap();
+    let wait = Some(Duration::from_secs(30));
+    stream.set_read_timeout(wait).unwrap();
     stream
-        .set_read_timeout(Some(Duration::from_secs(30)))
-        .unwrap();
-    let request = format!("{}\r\nConnection: close\r\n\r\n", lines.join("\r\n"));
-    stream.write_all(request.as_bytes()).unwrap();
-    stream.shutdown(std::net::Shutdown::Write).unwrap();
+}
+
+/// Sends exactly these bytes, and gives the whole answer.
+fn send_bytes(editors: &Editors, bytes: &[u8]) -> String {
+    let mut stream = connect(editors);
+    stream.write_all(bytes).unwrap();
+    stream.shutdown(Shutdown::Write).unwrap();
     let mut answer = String::new();
     stream.read_to_string(&mut answer).unwrap();
     answer
+}
+
+/// Sends a request with exactly these lines, and gives the whole answer. No body
+/// follows, whatever the lines say.
+fn send(editors: &Editors, lines: &[&str]) -> String {
+    let request = format!("{}\r\nConnection: close\r\n\r\n", lines.join("\r\n"));
+    send_bytes(editors, request.as_bytes())
 }
 
 #[track_caller]
@@ -89,6 +99,10 @@ fn only_the_printed_host_is_served() {
     let port = host.strip_prefix("127.0.0.1:").unwrap();
     let get = "GET / HTTP/1.1";
     let right = format!("Host: {host}");
+
+    // The name of a header can have any case.
+    let shouted = format!("HOST: {host}");
+    assert_status(&send(&editors, &[get, &shouted]), 200);
 
     let answer = send(&editors, &[get, &right]);
     assert_status(&answer, 200);
@@ -162,23 +176,172 @@ fn a_body_has_a_known_length_and_at_most_one_mebibyte() {
     assert_status(&get("Content-Length: 1048577"), 413);
 }
 
+/// A web page can make a browser declare a body of any length: it makes one large blob
+/// out of many references to a small one. So no memory may be taken by that length.
+#[test]
+fn a_declared_length_does_not_end_the_editors() {
+    let editors = Editors::start(&demo());
+    let host = host(&editors);
+    let (to, origin) = (format!("Host: {host}"), format!("Origin: http://{host}"));
+    let foreign = "Origin: http://elsewhere.example";
+    // Two that browsers have sent, more than a process can address, the most that a
+    // number has room for, and one more than that.
+    for length in [
+        "274877906944",
+        "1099511627776",
+        "1000000000000000",
+        "18446744073709551615",
+        "18446744073709551616",
+    ] {
+        let length = format!("Content-Length: {length}");
+        let post = |origin| send(&editors, &["POST / HTTP/1.1", &to, origin, &length]);
+        assert_status(&post(&origin), 413);
+        assert_status(&post(foreign), 403);
+        assert_status(&send(&editors, &["GET / HTTP/1.1", &to, &length]), 413);
+        page(&editors, "/");
+    }
+}
+
+#[test]
+fn a_body_that_is_too_long_still_gets_its_answer() {
+    let editors = Editors::start(&demo());
+    let host = host(&editors);
+    let length = 32 << 20;
+    let mut request = format!(
+        "POST / HTTP/1.1\r\nHost: {host}\r\nOrigin: http://{host}\r\nContent-Length: {length}\r\n\r\n"
+    )
+    .into_bytes();
+    request.resize(request.len() + length, b'x');
+    assert_status(&send_bytes(&editors, &request), 413);
+}
+
+#[test]
+fn a_body_without_an_end_is_cut_off() {
+    let editors = Editors::start(&demo());
+    let mut stream = connect(&editors);
+    let host = host(&editors);
+    let head = format!("POST / HTTP/1.1\r\nHost: {host}\r\nContent-Length: 1099511627776\r\n\r\n");
+    stream.write_all(head.as_bytes()).unwrap();
+    let part = vec![b'x'; 1 << 20];
+    let sent = (0..1024).take_while(|_| stream.write_all(&part).is_ok());
+    let sent = sent.count();
+    assert!(sent < 1024, "the editors took {sent} MiB");
+}
+
+#[test]
+fn a_length_that_is_no_number_is_refused() {
+    let editors = Editors::start(&demo());
+    let host = host(&editors);
+    let (to, origin) = (format!("Host: {host}"), format!("Origin: http://{host}"));
+    let zero = "Content-Length: 0";
+    for wrong in ["abc", "", "-1", "+1", "1.0", "0x10", "1, 1", "1 1"] {
+        let wrong = format!("Content-Length: {wrong}");
+        for lines in [&[&wrong[..]][..], &[zero, &wrong], &[&wrong, zero]] {
+            let get = [&["GET / HTTP/1.1", &to[..]], lines].concat();
+            assert_status(&send(&editors, &get), 400);
+            let post = [&["POST / HTTP/1.1", &to[..], &origin], lines].concat();
+            assert_status(&send(&editors, &post), 400);
+        }
+    }
+    // Two lengths are one too many, also when they agree.
+    let twice = ["GET / HTTP/1.1", &to, zero, zero];
+    assert_status(&send(&editors, &twice), 400);
+    assert_status(&send(&editors, &["GET / HTTP/1.1", &to, zero]), 200);
+}
+
+#[test]
+fn what_is_not_a_request_is_refused() {
+    let editors = Editors::start(&demo());
+    let host = host(&editors);
+    let to = format!("Host: {host}");
+    let get = "GET / HTTP/1.1";
+    for lines in [
+        &["GET /", &to][..],
+        &["GET  / HTTP/1.1", &to],
+        &["GET / HTTP/1.1 ", &to],
+        &["GET / HTTP/2.0", &to],
+        &["", &to],
+        &[get, &to, "no colon"],
+        &[get, &to, ": no name"],
+        &[get, &to, "Origin : null"],
+        // The way to fold a line that is no longer allowed.
+        &[get, &to, " Origin: null"],
+        &[get, &to, "Name: a\nb"],
+        &[get, &to, "Name: a\rb"],
+        &[get, &to, "Name: a\0b"],
+    ] {
+        let answer = send(&editors, lines);
+        assert_status(&answer, 400);
+    }
+    let bytes = [
+        b"GET / HTTP/1.1\r\nHost: ",
+        host.as_bytes(),
+        b"\r\nName: \xff\r\n\r\n",
+    ];
+    assert_status(&send_bytes(&editors, &bytes.concat()), 400);
+    let old = ["GET / HTTP/1.0", &to];
+    assert_status(&send(&editors, &old), 200);
+    // The end is missing.
+    let cut = format!("{get}\r\n{to}\r\n");
+    assert_status(&send_bytes(&editors, cut.as_bytes()), 400);
+}
+
+#[test]
+fn a_head_has_at_most_64_kibibytes() {
+    let editors = Editors::start(&demo());
+    let head = |length| {
+        let start = format!("GET / HTTP/1.1\r\nHost: {}\r\nCookie: ", host(&editors));
+        let filler = "x".repeat(length - start.len() - 4);
+        format!("{start}{filler}\r\n\r\n")
+    };
+    assert_status(&send_bytes(&editors, head(65_536).as_bytes()), 200);
+    assert_status(&send_bytes(&editors, head(65_537).as_bytes()), 431);
+}
+
+/// Another web page chooses the body of its request, so that must never be read as a
+/// request of its own.
+#[test]
+fn a_body_is_not_a_request() {
+    let editors = Editors::start(&demo());
+    let inner = format!("GET / HTTP/1.1\r\nHost: {}\r\n\r\n", host(&editors));
+    for length in ["Content-Length: 1", "Transfer-Encoding: chunked"] {
+        let to = host(&editors);
+        let outer = format!("POST / HTTP/1.1\r\nHost: {to}\r\n{length}\r\n\r\n");
+        let answer = send_bytes(&editors, format!("{outer}{inner}").as_bytes());
+        assert_status(&answer, 403);
+        assert_eq!(answer.matches("HTTP/1.1 ").count(), 1, "{answer}");
+    }
+}
+
 #[test]
 fn a_client_that_sends_half_a_request_does_not_stop_the_others() {
     let editors = Editors::start(&demo());
-    let mut stalled = TcpStream::connect(host(&editors)).unwrap();
+    let silent = connect(&editors);
+    let mut half = connect(&editors);
+    half.write_all(b"GET / HT").unwrap();
+    let mut stalled = connect(&editors);
     let head = format!(
         "POST / HTTP/1.1\r\nHost: {}\r\nContent-Length: 5000\r\n\r\n",
         host(&editors)
     );
     stalled.write_all(head.as_bytes()).unwrap();
-    // It has its answer, so the server has begun to wait for the rest of its body.
-    stalled.read_exact(&mut [0; 12]).unwrap();
+    // The answer has an end, though the server still waits for the rest of the body.
+    let mut answer = String::new();
+    stalled.read_to_string(&mut answer).unwrap();
+    assert_status(&answer, 403);
     page(&editors, "/");
+    drop((silent, half, stalled));
+}
 
-    // More than any program can hold.
-    let length = format!("Content-Length: {}", u64::MAX);
-    let to = format!("Host: {}", host(&editors));
-    send(&editors, &["GET / HTTP/1.1", &to, &length]);
+#[test]
+fn too_many_connections_do_not_end_the_editors() {
+    // With so few files allowed, a program cannot accept them all.
+    let script = r#"ulimit -n 24; exec "$0" --setting "$1""#;
+    let mut limited = Command::new("sh");
+    limited.args(["-c", script, PROGRAM]).arg(demo());
+    let editors = Editors::run(&mut limited).expect("the editors start");
+    let many: Vec<_> = (0..60).map(|_| connect(&editors)).collect();
+    drop(many);
     page(&editors, "/");
 }
 

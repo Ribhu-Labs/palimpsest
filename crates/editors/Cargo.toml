@@ -7,7 +7,6 @@ publish.workspace = true
 [dependencies]
 form_urlencoded.workspace = true
 palimpsest-core = { path = "../core" }
-tiny_http.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

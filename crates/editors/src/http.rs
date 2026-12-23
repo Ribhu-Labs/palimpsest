@@ -1,0 +1,104 @@
+//! The little of HTTP/1.1 that the editors need: one request on each connection.
+//!
+//! A web page can send any request here, with a declared length of any size. So nothing
+//! takes memory by a length that the client gives, and what follows a request is thrown
+//! away and never read as another one.
+
+use std::{
+    io::{self, BufRead, BufReader, Read, Write},
+    net::{Shutdown, TcpStream},
+};
+
+/// The longest request line and headers, in bytes. A browser sends the cookies of every
+/// program on this address.
+const MOST_HEAD: u64 = 64 << 10;
+
+/// How much of a body that is not read is thrown away before the connection is cut.
+const MOST_SKIPPED: u64 = 64 << 20;
+
+/// A status, and for a person why it is not 200.
+pub type Refusal = (u16, &'static str);
+
+const MALFORMED: Refusal = (400, "This is not a request that the editors can read.");
+
+/// The request line and the headers.
+pub struct Request {
+    pub method: String,
+    pub url: String,
+    headers: Vec<(String, String)>,
+}
+
+impl Request {
+    /// Reads the head of a request. The body stays in `stream`.
+    pub fn read(stream: &TcpStream) -> Result<Self, Refusal> {
+        let mut stream = BufReader::new(stream).take(MOST_HEAD);
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            match stream.read_until(b'\n', &mut head) {
+                Ok(1..) => {}
+                Ok(0) if stream.limit() == 0 => {
+                    return Err((431, "The request line and headers have more than 64 KiB."));
+                }
+                // The client is gone, or has sent all that it will.
+                Ok(0) | Err(_) => return Err(MALFORMED),
+            }
+        }
+        str::from_utf8(&head)
+            .ok()
+            .and_then(Self::parse)
+            .ok_or(MALFORMED)
+    }
+
+    fn parse(head: &str) -> Option<Self> {
+        let mut lines = head.strip_suffix("\r\n\r\n")?.split("\r\n");
+        let line = lines.next()?;
+        let mut words = line.split(' ');
+        let (method, url, version) = (words.next()?, words.next()?, words.next()?);
+        if words.next().is_some() || !matches!(version, "HTTP/1.1" | "HTTP/1.0") {
+            return None;
+        }
+        let headers = lines.map(|line| {
+            let (name, value) = line.split_once(':')?;
+            // A space here is a folded line, or a name that others may read as another.
+            let named = !name.is_empty() && name.bytes().all(|b| b.is_ascii_graphic());
+            let clean = !value.contains(|c: char| c.is_control() && c != '\t');
+            let value = value.trim_matches([' ', '\t']);
+            (named && clean).then(|| (name.to_owned(), value.to_owned()))
+        });
+        Some(Self {
+            method: method.to_owned(),
+            url: url.to_owned(),
+            headers: headers.collect::<Option<_>>()?,
+        })
+    }
+
+    /// The value of each header with this name.
+    pub fn values(&self, name: &str) -> impl Iterator<Item = &str> {
+        let named = self
+            .headers
+            .iter()
+            .filter(move |(found, _)| found.eq_ignore_ascii_case(name));
+        named.map(|(_, value)| value.as_str())
+    }
+}
+
+/// Sends a page and closes the connection.
+pub fn respond(mut stream: TcpStream, status: u16, html: &str) -> io::Result<()> {
+    let allow = if status == 405 { "Allow: GET\r\n" } else { "" };
+    let length = html.len();
+    // The reason after the status may be empty.
+    write!(
+        stream,
+        "HTTP/1.1 {status} \r\n\
+         Content-Type: text/html; charset=utf-8\r\n\
+         Content-Length: {length}\r\n\
+         Connection: close\r\n\
+         {allow}\r\n\
+         {html}"
+    )?;
+    stream.shutdown(Shutdown::Write)?;
+    // Closed with a body that nobody has read, the connection is reset, and the client
+    // can lose the answer. A web page can send a body without an end, so this has one.
+    io::copy(&mut stream.take(MOST_SKIPPED), &mut io::sink())?;
+    Ok(())
+}

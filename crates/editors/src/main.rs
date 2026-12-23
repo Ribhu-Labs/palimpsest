@@ -2,24 +2,26 @@
 //! and has no rules of its own
 //! (`docs/adr/0014-editors-front-end-and-browser-test.md`).
 
+mod http;
 mod pages;
 
 use std::{
     env,
     ffi::OsString,
-    net::Ipv4Addr,
+    net::{Ipv4Addr, TcpListener, TcpStream},
     path::{Path, PathBuf},
     process::ExitCode,
     sync::Arc,
     thread,
+    time::Duration,
 };
 
-use tiny_http::{Header, Method, Request, Response, Server};
+use http::{Refusal, Request};
 
 const USAGE: &str = "usage: palimpsest-editors --setting <setting.toml> [--port <n>]";
 
 /// The longest body of a request, in bytes.
-const MOST_BODY: usize = 1 << 20;
+const MOST_BODY: u64 = 1 << 20;
 
 fn main() -> ExitCode {
     let Some((setting, port)) = arguments(env::args_os().skip(1)) else {
@@ -27,25 +29,30 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     // Never another address: the editors have no login.
-    let server = match Server::http((Ipv4Addr::LOCALHOST, port)) {
-        Ok(server) => server,
+    let listening = TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+        .and_then(|listener| Ok((listener.local_addr()?.to_string(), listener)));
+    let (host, listener) = match listening {
+        Ok(listening) => listening,
         Err(error) => {
             eprintln!("palimpsest-editors: cannot listen on port {port}: {error}");
             return ExitCode::FAILURE;
         }
     };
-    let host = server.server_addr().to_string();
     println!("http://{host}/");
 
     let shared = Arc::new((setting, host));
-    for request in server.incoming_requests() {
+    loop {
         let shared = shared.clone();
-        // `tiny_http` reads what is left of a body when the request is dropped. In a
-        // thread, a client that never sends it holds up only itself.
-        thread::spawn(move || answer(request, &shared.0, &shared.1));
+        // In a thread, a client that stops halfway holds up only itself.
+        let started = listener.accept().and_then(|(stream, _)| {
+            let answer = move || answer(stream, &shared.0, &shared.1);
+            thread::Builder::new().spawn(answer)
+        });
+        if started.is_err() {
+            // Too many files or threads are open. Some connections have to end first.
+            thread::sleep(Duration::from_millis(50));
+        }
     }
-    eprintln!("palimpsest-editors: cannot accept connections any more");
-    ExitCode::FAILURE
 }
 
 /// The setting's file and the port. Port 0 takes a free one.
@@ -62,48 +69,44 @@ fn arguments(mut arguments: impl Iterator<Item = OsString>) -> Option<(PathBuf, 
     Some((setting?, port))
 }
 
-fn answer(request: Request, setting: &Path, host: &str) {
-    let (status, html) = match refusal(&request, host) {
-        Some((status, why)) => (status, pages::message("Refused", why)),
-        None => pages::answer(setting, request.url()),
+fn answer(stream: TcpStream, setting: &Path, host: &str) {
+    let request = Request::read(&stream).and_then(|request| {
+        check(&request, host)?;
+        Ok(request)
+    });
+    let (status, html) = match request {
+        Ok(request) => pages::answer(setting, &request.url),
+        Err((status, why)) => (status, pages::message("Refused", why)),
     };
-    let header = |text: &str| text.parse::<Header>().expect("a valid header");
-    let mut response = Response::from_string(html)
-        .with_status_code(status)
-        .with_header(header("Content-Type: text/html; charset=utf-8"));
-    if status == 405 {
-        response.add_header(header("Allow: GET"));
-    }
     // An error here means that the client is gone.
-    _ = request.respond(response);
+    _ = http::respond(stream, status, &html);
 }
 
-/// Why a request is not served, if it is not. Any web page can make the user's browser
+/// Refuses what no page of the editors sends. Any web page can make the user's browser
 /// send requests here, and can give this address a host name of its own. The browser
 /// then says so in `Host` and in `Origin`.
-fn refusal(request: &Request, host: &str) -> Option<(u16, &'static str)> {
-    // Exactly one header of this name, with exactly this value.
-    let has = |name, value: &str| {
-        let mut found = request.headers().iter().filter(|h| h.field.equiv(name));
-        found.next().is_some_and(|h| h.value == value) && found.next().is_none()
-    };
-    if !has("Host", host) {
-        return Some((403, "Open the address that the editors printed."));
+fn check(request: &Request, host: &str) -> Result<(), Refusal> {
+    if !request.values("Host").eq([host]) {
+        return Err((403, "Open the address that the editors printed."));
     }
-    let get = *request.method() == Method::Get;
-    if !get && !has("Origin", &format!("http://{host}")) {
-        return Some((403, "This did not come from a page of the editors."));
+    let get = request.method == "GET";
+    let origin = format!("http://{host}");
+    if !get && !request.values("Origin").eq([origin.as_str()]) {
+        return Err((403, "This did not come from a page of the editors."));
     }
-    let too_long = match request.body_length() {
-        Some(length) => length > MOST_BODY,
-        None => request
-            .headers()
-            .iter()
-            .any(|h| h.field.equiv("Transfer-Encoding")),
-    };
-    if too_long {
+    let lengths: Vec<_> = request.values("Content-Length").collect();
+    let digits = |length: &str| !length.is_empty() && length.bytes().all(|b| b.is_ascii_digit());
+    if lengths.len() > 1 || !lengths.iter().all(|length| digits(length)) {
+        return Err((400, "The length of the body is not a number."));
+    }
+    // Digits that do not parse are a number that is too large.
+    let fits = |length: &&str| length.parse().is_ok_and(|n: u64| n <= MOST_BODY);
+    if !lengths.iter().all(fits) || request.values("Transfer-Encoding").next().is_some() {
         let why = "The body has more than 1 MiB, or does not give its length.";
-        return Some((413, why));
+        return Err((413, why));
     }
-    (!get).then_some((405, "This page can only be read."))
+    if !get {
+        return Err((405, "This page can only be read."));
+    }
+    Ok(())
 }
