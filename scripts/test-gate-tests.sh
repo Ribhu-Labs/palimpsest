@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Self-test for three parts of scripts/gate.sh, run by the gate: no test step may
-# pass when the tests did not run, and a .cargo directory and a build script of a
-# workspace crate each fail the gate. Runs the real gate on two scratch crates,
-# with the other scripts replaced by empty ones, and reads the results of those six
-# steps from the summary. The tests still run beside a .cargo directory or a build
-# script, so each step is judged on its own.
+# pass when the tests did not run, a .cargo directory fails the gate, and so does a
+# build script of a workspace crate, or a cargo that fails when asked for one. Runs
+# the real gate on two scratch crates, with the other scripts replaced by empty
+# ones, and reads the results of those six steps from the summary. The tests still
+# run when the .cargo step or the build script step fails, so each step is judged on
+# its own.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -139,5 +140,12 @@ echo 'fn main() {}' > "$r/helper/build.rs"
 printf '[dependencies]\nhelper = { path = "../../helper" }\n' >> "$editors/Cargo.toml"
 cargo generate-lockfile --quiet --manifest-path "$r/Cargo.toml"
 expect "pass FAIL pass pass pass pass" "tests that pass, with a build script in a path dependency outside crates/"
+
+# Only the metadata call fails, so only the build script step can see it.
+setup "$passing"
+mkdir "$tmp/no-metadata"
+printf '#!/bin/sh\n[ "$1" = metadata ] || exec "%s" "$@"\nexit 101\n' "$(command -v cargo)" > "$tmp/no-metadata/cargo"
+chmod +x "$tmp/no-metadata/cargo"
+PATH="$tmp/no-metadata:$PATH" expect "pass FAIL pass pass pass pass" "tests that pass, with a cargo that fails for metadata"
 
 exit "$failed"
