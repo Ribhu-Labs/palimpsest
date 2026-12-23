@@ -347,6 +347,34 @@ fn an_orientation_is_the_axes_that_turn_with_the_body() {
     assert_near(pole, [0.0, -1.0, 0.0]);
 }
 
+/// Two systems with a star each, and nothing else.
+fn two_systems(scratch: &Scratch) -> Setting {
+    let star = format!("radius = 1.0e9\nregion_grid = 1\n{}", rotation(1e6, 0.0));
+    let other = "[[system]]\nid = 'auth:/rim/other'\nname = 'Other'\n\
+                 [[body]]\nid = 'auth:/rim/other/star'\nname = 'x'\nkind = 'star'\n";
+    // The text of the second system follows on that of the first star.
+    scratch.setting(&[("star", format!("{star}{other}{star}"))])
+}
+
+#[test]
+fn each_system_has_an_origin_of_its_own() {
+    let scratch = Scratch::new("origins");
+    let setting = two_systems(&scratch);
+    for id in ["auth:/rim/lode/star", "auth:/rim/other/star"] {
+        let found = sky::position(&setting, &id.parse().unwrap(), GameTime(0));
+        assert_eq!(found.map(|found| found.position), Ok([0.0; 3]), "{id}");
+    }
+}
+
+#[test]
+fn a_sky_has_only_the_bodies_of_its_own_system() {
+    let scratch = Scratch::new("systems");
+    let setting = two_systems(&scratch);
+    let here = on("star", [0.0, 1e9, 0.0]);
+    let sky = sky::sky(&setting, &here, GameTime(0));
+    assert_eq!(sky, Ok(Vec::new()));
+}
+
 /// The second body is right where the player can be, over the first one.
 #[test]
 fn a_body_that_the_player_is_in_is_all_round() {
