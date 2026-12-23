@@ -158,8 +158,17 @@ otherwise.
   gives the path of each field in the order that `record.rs` declares them, such as
   `params.octaves`. The ID decides the fields of a `generator_params` record, and an
   unknown generator has none. The kind of value and whether a field is required stay
-  private: what is typed into a form is TOML text, which the loader judges, and its
-  refusal of a wrong value says what the field takes.
+  private: what is typed into a form is TOML text, which the loader judges. If a value is
+  not of its field's kind, the problem is on that field, and the message says what a field
+  of that kind takes.
+  - A generator's refusal says less, and a public kind would not help: that of
+    `params.octaves` takes any integer from 0 to 4294967295, and the generator at most 32.
+    The problem is on `params` as a whole, or, if the terrain is refused and no pack has a
+    `generator_params` record for `terrain`, on the body's `radius` (see Consequences). The
+    message is the generator's. That of the terrain gives all its parameters and the
+    body's radius, but not which of them is wrong, nor a limit. Its limits are in
+    [ADR 0003](0003-path-ids-generators-and-world-scale.md), Ranges of the terrain
+    parameters.
 - **D3. The check: `Setting::load_with_text`.** It takes the setting's file, a pack's ID,
   the path of a record file in that pack as `PackRecord::file` has it, and a text. It
   gives what `Setting::load` would give if that file had that text, a `Setting` or the
@@ -196,8 +205,15 @@ otherwise.
   directory that the pack was read from: the parent of the setting's file joined with the
   entry of `packs`. It is not canonicalized: who writes there does that first (#37). It is
   in `Setting` and not in `Pack`, because a `Pack` is what its text says, and
-  `Pack::parse` knows no directory. So two settings that were loaded from different paths
-  are not equal. It is no game truth (AGENTS.md rule 2): no save needs it.
+  `Pack::parse` knows no directory. It is no game truth (AGENTS.md rule 2): no save needs
+  it.
+  - So `==` compares these directories too, as paths. Two settings whose packs were read
+    from directories that were formed differently, such as with another `..` or from an
+    absolute path, are not equal, even when these are the same files. Only a `/` too many,
+    or a `.` that is not at the start, makes no difference.
+  - The path of the setting's file is not kept. So two setting files with the same `id`
+    and `packs` in one directory are equal, if both are loaded by the same path to that
+    directory.
 - **D7. The core writes no file.** The editors do.
 
 ## Considered options
@@ -217,8 +233,9 @@ otherwise.
 - What a generator refuses is reported for `params` as a whole, at the last pack that
   has the record. That may not be the pack that set the wrong value. The message has the
   values.
-- A body that is too small for its terrain is reported there too if a pack sets the
-  terrain's parameters, without the name of the body, and else at the body's `radius`.
+- A body that is too small for its terrain is reported there too if a pack has a
+  `generator_params` record for `terrain`, without the name of the body, and else at the
+  body's `radius`.
 - `record.rs` is where a field or a type is declared, and often not the only place to
   change. A generator's parameter must also be copied in `generator_params` in
   `setting.rs`: without that a pack that sets it loads, and the value is dropped without
