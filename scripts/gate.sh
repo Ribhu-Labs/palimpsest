@@ -124,6 +124,7 @@ step "test steps self-test" scripts/test-gate-tests.sh
 step "tests" native_tests --workspace -- --include-ignored
 # By name, so that a target that no longer builds or exists fails here.
 step "acceptance tests of the core" native_tests -p palimpsest-core --test acceptance -- --include-ignored
+step "browser test of the editors" native_tests -p palimpsest-editors --test browser -- --include-ignored
 
 # The linker and runner are set here, not in .cargo/config.toml: the base gate
 # does not cover that file, and the environment overrides it.

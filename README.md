@@ -10,6 +10,8 @@ a foundation on which other people build their own settings and mods. See
 - [CONTEXT.md](CONTEXT.md): the glossary, the words that the code and documents use.
 - [docs/adr/](docs/adr/): the decisions made so far, and why.
 - [crates/core/](crates/core/): the core, a Rust library with no game engine in it.
+- [crates/editors/](crates/editors/): the editors, a local web app on the core. So far
+  they only show: packs, merged records, and the mistakes in a setting that does not load.
 - [packs/](packs/): the demo content packs, as examples for your own. `demo` has the
   world; `demo-addon` depends on it, renames its site and adds an item kind.
 - [settings/demo/setting.toml](settings/demo/setting.toml): the demo setting, which
@@ -27,14 +29,28 @@ the demo setting this way.
 Both scripts work on aarch64 Linux only.
 
 1. Run `./scripts/ci-install.sh` once. It installs the pinned Rust toolchain,
-   the crates and the files for the x86_64 tests under your home directory. It
-   needs the network, `curl`, `sha256sum`, `dpkg-deb`, `cc` and `flock`, but not
-   root. Run it again when `scripts/ci-install.sh`, `rust-toolchain.toml` or
-   `Cargo.lock` changes: the gate itself downloads nothing.
+   the crates, the files for the x86_64 tests and the browser for the editors' test
+   under your home directory. It needs the network, `curl`, `sha256sum`, `dpkg-deb`,
+   `cc`, `flock` and `unzip`, but not root. The browser also needs system libraries:
+   if any is missing, the script stops and names them. As root on Debian 12 it
+   installs `unzip` and those libraries itself, with apt. Run it again when
+   `scripts/ci-install.sh`, `rust-toolchain.toml` or `Cargo.lock` changes: the gate
+   itself downloads nothing.
 2. Run `./scripts/gate.sh`, the checks every pull request must pass. It ends
    with a table of results and `gate: green.` or `gate: FAILED`.
 
 [docs/verification.md](docs/verification.md) says which tests prove a change and
 how the checks stay honest.
+
+## Run the editors
+
+After the setup, this starts the editors on the demo setting:
+
+```sh
+cargo run -p palimpsest-editors -- --setting settings/demo/setting.toml
+```
+
+Open the address that it prints in a browser on the same machine. Ctrl+C stops the
+editors. If the shell does not find `cargo`, the setup has put it in `~/.cargo/bin`.
 
 Copyright (c) 2026 Ashish Kansara

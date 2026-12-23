@@ -18,7 +18,7 @@ decided.
 - **D1. Layout.** One workspace, `members = ["crates/*"]`, edition 2024,
   `Cargo.lock` committed. Milestone 1's crates are `crates/core`
   (`palimpsest-core`), `crates/narrator-http`, `crates/editors` and
-  `crates/godot`. Only the first exists yet.
+  `crates/godot`. `crates/core` and `crates/editors` exist so far.
 - **D2. Pins.** Every dependency of milestone 1 is pinned with `=` in the root
   `[workspace.dependencies]`, once, so that later PRs do not edit the root
   manifest. Until a crate uses a pin, cargo warns that it is unused; the
@@ -106,11 +106,16 @@ decided.
   `Cargo.lock`, `rust-toolchain.toml` or the script changes. It installs to
   paths without a version: cargo in `$HOME/.cargo/bin`, unless rustup is
   already on the `PATH`, and the x86_64 files in
-  `$HOME/.cache/palimpsest/x86_64`. The base gate can run main's gate after a
+  `$HOME/.cache/palimpsest/x86_64`. The browser of the editors' test goes beside
+  them ([ADR 0014](0014-editors-front-end-and-browser-test.md), D7). The base gate
+  can run main's gate after a
   PR's install script, so a versioned path would break one of them. The
-  repository holds a SHA-256 for `rustup-init` and each `.deb`. For the
-  toolchain it holds a version, and rustup checks each component against the
-  channel manifest (run: a corrupted component failed).
+  repository holds a SHA-256 for `rustup-init`, each `.deb` of the x86_64 files
+  and both archives of the browser. It holds none for the system packages that
+  the script installs with apt as root on Debian 12: the date of a snapshot fixes
+  their versions (ADR 0014, D8). For the toolchain it holds a version, and
+  rustup checks each component against the channel manifest (run: a corrupted
+  component failed).
   - Every worktree of a user shares the x86_64 files, and another gate may be
     using them. So the script changes them only when it has to, and never
     unpacks in place (#49). A stamp in the directory holds the snapshot and each

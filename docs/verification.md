@@ -264,13 +264,13 @@ the gate go red.
 | 8 | state fields are private to the code that applies facts, so a change without a fact does not compile; a fact type whose cause is not the player can carry only macro-state changes, which include an NPC's own life, relationships, memories and goals |
 | 9 | the narrator returns a proposal type; only the validator makes a fact from one |
 
-**Skipped is not passed.** The gate runs cargo's tests in three steps: `tests`
-and `acceptance tests of the core` on aarch64, and `determinism on x86_64`. Each
-passes `--include-ignored` to the tests (rule 11), so ignoring a test does not
-take it out of the gate. Each fails unless every test binary that cargo ran
-reported a passing result and at least one test passed, doc tests not counted:
-cargo itself passes a binary that exits 0 and ran nothing.
-`scripts/test-gate-tests.sh` proves it on a scratch crate, and the gate runs it.
+**Skipped is not passed.** The gate runs cargo's tests in four steps: `tests`,
+`acceptance tests of the core` and `browser test of the editors` on aarch64, and
+`determinism on x86_64`. Each passes `--include-ignored` to the tests (rule 11), so
+ignoring a test does not take it out of the gate. Each fails unless every test
+binary that cargo ran reported a passing result and at least one test passed, doc
+tests not counted: cargo itself passes a binary that exits 0 and ran nothing.
+`scripts/test-gate-tests.sh` proves it on scratch crates, and the gate runs it.
 The count does not show that one test is missing among others that pass, and a
 program that prints a false result passes it. Both are left to review.
 
