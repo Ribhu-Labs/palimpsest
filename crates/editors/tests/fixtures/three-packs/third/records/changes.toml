@@ -1,0 +1,12 @@
+[[realm]]
+id = "auth:/place"
+name = "Three"
+
+# The same ID as the record below, with another type.
+[[item_kind]]
+id = "terrain"
+name = "Terrain"
+
+[[generator_params]]
+id = "terrain"
+params.amplitude = 200.0

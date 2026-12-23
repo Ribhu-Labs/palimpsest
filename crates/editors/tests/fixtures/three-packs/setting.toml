@@ -1,0 +1,3 @@
+# Not in load order: `third` needs `second`.
+id = "three-packs"
+packs = ["third", "first", "second"]

@@ -1,0 +1,10 @@
+[[realm]]
+id = "auth:/place"
+name = "One"
+
+[[generator_params]]
+id = "terrain"
+params.octaves = 4
+
+[[generator_params]]
+id = "resident"
