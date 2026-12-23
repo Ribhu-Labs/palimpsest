@@ -210,11 +210,11 @@ setup "$passing"
 runner <<< '[ "$1" = res://tests/session_a.gd ] || echo SESSION-OK'
 expect "pass pass pass pass pass pass FAIL" "two sessions, of which only the last says that it passed"
 
-# The environment. This cargo writes the names of the variables it was given, never a
-# value, and does nothing else.
+# The environment. This cargo writes the names of the variables and functions it was
+# given, never a value, and does nothing else.
 names="$tmp/names"
 mkdir "$tmp/names-only"
-printf '#!/usr/bin/env bash\ncompgen -e >> "%s"\n' "$names" > "$tmp/names-only/cargo"
+printf '#!/usr/bin/env bash\n{ compgen -e; compgen -A function; } >> "%s"\n' "$names" > "$tmp/names-only/cargo"
 chmod +x "$tmp/names-only/cargo"
 
 # [variable=value...]: runs the gate with that cargo and these variables, and sets rc.
@@ -243,6 +243,17 @@ check "a variable that is not on the list does not reach cargo" absent PALIMPSES
 for name in HOME PATH TMPDIR CARGO_HOME RUSTUP_HOME PWD OLDPWD SHLVL; do
     check "$name, which is on the list, reaches cargo" grep -qsx "$name" "$names"
 done
+
+# bash hands an exported function on under such a name. One called unset would run in place
+# of the command that cuts.
+gate_env PALIMPSEST_CANARY=x 'BASH_FUNC_palimpsest_canary%%=() { :; }' 'BASH_FUNC_unset%%=() { :; }'
+check "an exported function does not reach cargo" absent palimpsest_canary
+check "an exported function called unset does not stop the cut" absent PALIMPSEST_CANARY
+
+# bash does not take IFS from the environment, but it reads this file before the gate.
+echo "IFS=$'\n_'" > "$tmp/startup"
+gate_env PALIMPSEST_CANARY=x BASH_ENV="$tmp/startup"
+check "an IFS that splits names does not stop the cut" absent PALIMPSEST_CANARY
 
 # bash cannot unset SHELLOPTS.
 gate_env SHELLOPTS=braceexpand
