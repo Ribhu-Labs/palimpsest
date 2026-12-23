@@ -207,8 +207,9 @@ the docs under "Considered options". #119 added D14 on 2026-12-23.
 - **D14. The gate and the session runner cut their environment** to a list of names
   (#118, #119). "Run" below means run by the implementer of #119.
   - *Why.* Build scripts, tests and Godot inherited every variable of the caller,
-    credentials included, so one that prints its environment put them into a log that
-    agents paste into PRs. That happened in the review of #115 (#118).
+    credentials included, so one that prints its environment puts them into a log that
+    agents may paste into a PR. In the review of #115 a probe of the binding printed the
+    environment of its session into a reviewer's tool output (#118).
   - *How.* `scripts/clean-env.sh` unsets every exported name that is not on the list.
     `scripts/gate.sh` and `scripts/godot-session.sh` source it as their first command,
     and end with exit code 2 if it is missing or cannot unset a name: `gate.sh` has no
