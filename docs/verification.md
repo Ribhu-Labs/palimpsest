@@ -75,8 +75,11 @@ Pick the hardest test to fool that fits.
    can change what the data proves (see "The base gate does not catch"):
    - **Generator hashes** (A1, rule 6) live under `golden/`, one line per
      generator, version and seed: `terrain 3 seed=7 9f8e…`. A change to a
-     generator's output bumps its version and adds lines; the lines of
-     earlier versions stay.
+     generator's output, a changed default or a new parameter bumps its version
+     and adds lines; the lines of earlier versions stay. A default or a
+     parameter counts even if no content changes, because the hash covers the
+     inputs and the defaults too
+     ([ADR 0003](adr/0003-path-ids-generators-and-world-scale.md), D10).
    - **Saves** (A4, rule 7): every save format keeps a sample save, in its
      own file under `golden/saves/`, and a test loads each one.
    - **Architectures** (rule 4): the CI runner is aarch64. The gate also runs
@@ -133,17 +136,18 @@ The base gate does not catch:
   It neither compares nor restores those files. A runner in
   `.cargo/config.toml` takes no test out of the gate: each test step sets its
   own target and runner.
+- **an edit to the inputs of the generator hashes**, in
+  `crates/core/tests/support/golden_inputs.rs`. It can hide a changed output, so
+  review reads it like an edit to a golden line (ADR 0003, D10).
 - **what the PR's own code does to the tree or the machine.** The PR's
   `scripts/ci-install.sh`, gate, build scripts and tests run first, in the
   same job. They can rewrite a file or git's index, make a symlink that was
   never committed, or install a tool that reports a false pass.
 - **a line added to existing golden data.** Every old line is still there, but
-  the file can mean something else. A line inserted into a sample save can
-  make it a different save, and a second line for the same generator, version
-  and seed can let a changed output pass. No PR needs either: a new save
-  format is a new file, and a changed output has a new version. The PR that
-  adds the hash test must also make it fail on a repeated generator, version
-  and seed; that test does not exist yet.
+  the file can mean something else: a line inserted into a sample save can
+  make it a different save. No PR needs that, because a new save format is a new
+  file. In the generator hashes, a second line for the same generator, version
+  and seed fails the A1 test.
 - **a check that reached main after the run.** CI uses main as it is when the
   run starts, and the status stays when main moves on. Merging main into the
   branch starts a new run.
