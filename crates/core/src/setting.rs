@@ -3,8 +3,9 @@
 
 use std::{
     collections::BTreeMap,
+    fs,
     num::NonZeroU32,
-    path::{Component, Path},
+    path::{Component, Path, PathBuf},
     sync::Arc,
 };
 
@@ -18,7 +19,7 @@ use crate::{
         SiteKind, SiteParams, TerrainParams,
     },
     pack::{
-        MOST_TEXT, Pack, PackRecord, Problem, Problems, RecordKey, read_text, record_name,
+        MOST_TEXT, NewText, Pack, PackRecord, Problem, Problems, RecordKey, read_text, record_name,
         with_large_stack,
     },
     path_id::{Layer, PathId},
@@ -40,6 +41,8 @@ struct SettingFile {
 pub struct Setting {
     id: String,
     packs: Vec<Pack>,
+    /// Where each pack was read from, by its ID.
+    directories: BTreeMap<String, PathBuf>,
     records: BTreeMap<RecordKey, Record>,
     params: GeneratorParams,
 }
@@ -102,11 +105,35 @@ pub struct FieldSource<'a> {
 impl Setting {
     /// Reads the setting's file and its packs, or reports what is wrong with them.
     pub fn load(path: &Path) -> Result<Self, Problems> {
+        Self::read(path, None)
+    }
+
+    /// What [`Setting::load`] gives if a record file has this text. It writes nothing, so
+    /// an editor can check a change before it writes it. `pack` is the ID of a pack of the
+    /// setting, and `file` one of its record files, as [`PackRecord::file`] has it. There
+    /// is a problem if the setting has no such file.
+    pub fn load_with_text(
+        path: &Path,
+        pack: &str,
+        file: &str,
+        text: &str,
+    ) -> Result<Self, Problems> {
+        let mut new = NewText {
+            pack,
+            file,
+            text,
+            found: false,
+        };
+        Self::read(path, Some(&mut new))
+    }
+
+    fn read(path: &Path, mut new: Option<&mut NewText>) -> Result<Self, Problems> {
         let at = Problem {
             file: Some(path.display().to_string()),
             ..Problem::default()
         };
-        let text = read_text(path, &mut { MOST_TEXT }).map_err(|error| error.to_string());
+        let text = fs::File::open(path).and_then(|file| read_text(file, &mut { MOST_TEXT }));
+        let text = text.map_err(|error| error.to_string());
         let file = text.and_then(|text| {
             with_large_stack(|| toml::from_str(&text))
                 .map_err(|error| format!("cannot start a thread to read it: {error}"))?
@@ -120,6 +147,7 @@ impl Setting {
             problems.push(at.with(Some("id"), message));
         }
         let mut packs: Vec<Pack> = Vec::new();
+        let mut directories = BTreeMap::new();
         for name in names {
             let start = Path::new(&name).components().next();
             if let Some(Component::Prefix(_) | Component::RootDir) = start {
@@ -128,7 +156,7 @@ impl Setting {
                 continue;
             }
             let dir = path.parent().unwrap_or(Path::new("")).join(&name);
-            match Pack::read(&dir, &name) {
+            match Pack::read(&dir, &name, new.as_deref_mut()) {
                 Err(Problems(more)) => more.into_iter().for_each(|p| problems.push(p)),
                 Ok(pack) if packs.iter().any(|p| p.manifest.id == pack.manifest.id) => {
                     let at = Problem {
@@ -137,8 +165,22 @@ impl Setting {
                     };
                     problems.push(at.with(Some("packs"), "the setting has this pack twice"));
                 }
-                Ok(pack) => packs.push(pack),
+                Ok(pack) => {
+                    directories.insert(pack.manifest.id.clone(), dir);
+                    packs.push(pack);
+                }
             }
+        }
+        if let Some(new) = new.filter(|new| !new.found) {
+            let refused = Problem {
+                pack: Some(new.pack.to_owned()),
+                file: Some(new.file.to_owned()),
+                message: "the setting has no such pack, or the pack no such record file".into(),
+                ..Problem::default()
+            };
+            // First, so that a full report has it too.
+            problems.0.insert(0, refused);
+            problems.0.truncate(Problems::MOST);
         }
         let packs = in_load_order(problems.or(packs)?)?;
         let records = merge(&packs);
@@ -146,6 +188,7 @@ impl Setting {
         let setting = Self {
             id,
             packs,
+            directories,
             records,
             params,
         };
@@ -160,6 +203,12 @@ impl Setting {
     /// In load order.
     pub fn packs(&self) -> &[Pack] {
         &self.packs
+    }
+
+    /// The directory that the pack with this ID was read from: that of the setting's file
+    /// joined with the entry of the pack in it. Links and `..` are left as they are.
+    pub fn directory(&self, pack: &str) -> Option<&Path> {
+        self.directories.get(pack).map(PathBuf::as_path)
     }
 
     /// The records of a type with their IDs, in the order of the IDs.

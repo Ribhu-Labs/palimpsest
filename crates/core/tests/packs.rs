@@ -7,7 +7,10 @@ use std::{
     ffi::OsStr,
     fs,
     ops::Deref,
-    os::unix::{ffi::OsStrExt, fs::symlink},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{PermissionsExt, symlink},
+    },
     path::{Path, PathBuf},
     process::{self, Command},
     thread,
@@ -715,6 +718,24 @@ fn every_type_of_record_takes_only_its_ids() {
     }
 }
 
+#[test]
+fn the_field_paths_are_the_fields_that_the_loader_takes() {
+    let body = ["name", "kind", "parent", "radius", "region_grid"];
+    assert_eq!(RecordType::Body.field_paths("auth:/a/b/c"), body);
+    let terrain = ["params.amplitude", "params.wavelength", "params.octaves"];
+    let params = RecordType::GeneratorParams;
+    assert_eq!(params.field_paths("terrain"), terrain);
+    assert!(params.field_paths("weather").is_empty());
+
+    let setting = demo();
+    let report = setting.conflict_report();
+    assert!(!report.is_empty());
+    for source in report {
+        let paths = source.record_type.field_paths(source.id);
+        assert!(paths.contains(&source.field), "{source:?}");
+    }
+}
+
 /// A setting with a record of every type and every field that there is.
 const WHOLE: &str = "
 [[realm]]
@@ -1300,6 +1321,277 @@ fn a_pack_cannot_forge_a_line_of_the_report() {
     assert!(shown.lines().count() > 3, "{shown}");
 }
 
+// -- a record file with another text -------------------------------------------
+
+const ADDON: &str = "
+[[body]]
+id = 'auth:/rim/lode/anvil'
+name = 'Second Anvil'
+radius = 4_000_000.0
+[[item_kind]]
+id = 'rope'
+name = 'Rope'
+";
+
+/// `pack` with the records of `WHOLE`, and `addon`, which changes one of them.
+fn two_packs(name: &str) -> Scratch {
+    let dir = scratch(name);
+    fs::create_dir_all(dir.join("mods/addon/records")).unwrap();
+    for (file, text) in [
+        (
+            "setting.toml",
+            "id = 'scratch'\npacks = ['mods/addon', 'pack']",
+        ),
+        (
+            "mods/addon/pack.toml",
+            "id = 'addon'\nversion = '1.0.0'\n[[dependencies]]\nid = 'pack'\nversion = '1.0.0'",
+        ),
+        ("mods/addon/records/changes.toml", ADDON),
+        ("pack/records/a.toml", WHOLE),
+    ] {
+        fs::write(dir.join(file), text).unwrap();
+    }
+    dir
+}
+
+/// Every file under `dir` and what is in it.
+fn contents(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut files = BTreeMap::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            files.extend(contents(&path));
+        } else {
+            files.insert(path.clone(), fs::read(path).unwrap());
+        }
+    }
+    files
+}
+
+/// What the loader gives with `text` in place of a pack's file. It changes no file.
+fn with_text(dir: &Path, pack: &str, file: &str, text: &str) -> Result<Setting, Problems> {
+    let before = contents(dir);
+    let checked = Setting::load_with_text(&dir.join("setting.toml"), pack, file, text);
+    assert!(contents(dir) == before, "a file changed");
+    checked
+}
+
+/// The same, and then the file gets the text: loading the setting gives the same.
+fn checked(dir: &Path, pack: &str, file: &str, text: &str) -> Result<Setting, Problems> {
+    let checked = with_text(dir, pack, file, text);
+    let pack = if pack == "addon" { "mods/addon" } else { pack };
+    fs::write(dir.join(pack).join(file), text).unwrap();
+    assert_eq!(checked, Setting::load(&dir.join("setting.toml")));
+    checked
+}
+
+/// The one problem of a setting that does not load: its pack, file, record and field,
+/// and the message.
+fn only_problem(loaded: Result<Setting, Problems>) -> ([String; 4], String) {
+    let Problems(mut problems) = loaded.unwrap_err();
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    let problem = problems.remove(0);
+    let place = [problem.pack, problem.file, problem.record, problem.field];
+    (place.map(Option::unwrap_or_default), problem.message)
+}
+
+#[test]
+fn a_text_that_is_not_in_its_file_yet_gives_what_the_loader_gives() {
+    const FILE: &str = "records/changes.toml";
+    let anvil = "auth:/rim/lode/anvil";
+    let dir = two_packs("new-text");
+    let value = |setting: &Setting, field| {
+        let record = setting.record(RecordType::Body, anvil).unwrap();
+        record.get(field).unwrap().clone()
+    };
+
+    // A changed value.
+    let text = ADDON.replace("Second Anvil", "Third Anvil");
+    let setting = checked(&dir, "addon", FILE, &text).unwrap();
+    assert_eq!(value(&setting, "name"), Value::from("Third Anvil"));
+    let source = |setting: &Setting| {
+        let report = setting.conflict_report();
+        let mut sources = report
+            .iter()
+            .filter(|source| (source.id, source.field) == (anvil, "name"));
+        sources.next().unwrap().pack.to_owned()
+    };
+    assert_eq!(source(&setting), "addon");
+
+    // A field that the later pack no longer sets.
+    let text = ADDON.replace("name = 'Second Anvil'\n", "");
+    let setting = checked(&dir, "addon", FILE, &text).unwrap();
+    assert_eq!(value(&setting, "name"), Value::from("Anvil"));
+    assert_eq!(source(&setting), "pack");
+    assert_eq!(value(&setting, "radius"), Value::from(4_000_000.0));
+
+    // Mistakes. Each time the file still has the mistake before.
+    let body = format!("body {anvil:?}");
+    for (text, place, message) in [
+        (
+            ADDON.replace("4_000_000.0", "4_000_000"),
+            ["addon", FILE, &body, "radius"],
+            "must be a finite float above 0, such as 1.0, not 4000000",
+        ),
+        (
+            ADDON.replace("name = 'Rope'\n", ""),
+            ["addon", FILE, r#"item_kind "rope""#, "name"],
+            "is missing, and no pack sets it",
+        ),
+        (
+            "[[item]\n".to_owned(),
+            ["addon", FILE, "", ""],
+            "TOML parse error at line 1",
+        ),
+        (
+            format!(
+                "{ADDON}[[item]]\nid = '{anvil}/r0-0-0/camp/reel'\nkind = 'cord'\nposition = [1.0, 1.0]"
+            ),
+            [
+                "addon",
+                FILE,
+                r#"item "auth:/rim/lode/anvil/r0-0-0/camp/reel""#,
+                "kind",
+            ],
+            "no item_kind has the ID cord",
+        ),
+    ] {
+        let (found, shown) = only_problem(checked(&dir, "addon", FILE, &text));
+        assert_eq!(found, place, "{shown}");
+        assert!(shown.starts_with(message), "{shown}");
+    }
+
+    // The other pack. What is in its file does not matter, and could not be read.
+    checked(&dir, "addon", FILE, ADDON).unwrap();
+    fs::write(dir.join("pack/records/a.toml"), b"\xff").unwrap();
+    let text = WHOLE.replace("'Rim'", "'Edge'");
+    let setting = checked(&dir, "pack", "records/a.toml", &text).unwrap();
+    let realm = setting.record(RecordType::Realm, "auth:/rim").unwrap();
+    assert_eq!(realm.get("name"), Some(&Value::from("Edge")));
+}
+
+#[test]
+fn a_new_text_counts_towards_the_limit_of_its_pack() {
+    const MOST: usize = 1 << 20;
+    const FILE: &str = "records/changes.toml";
+    let dir = two_packs("new-text-too-large");
+    // A file of the pack that is read after the changed one.
+    let other = dir.join("mods/addon/records/other.toml");
+    fs::write(&other, "#".repeat(1000)).unwrap();
+    let manifest = fs::read(dir.join("mods/addon/pack.toml")).unwrap().len();
+    let fill = |more: usize| "#".repeat(MOST - 1000 - manifest - ADDON.len() + more);
+
+    // The old text does not count, however long it is.
+    fs::write(dir.join("mods/addon").join(FILE), "#".repeat(2 * MOST)).unwrap();
+    checked(&dir, "addon", FILE, &format!("{ADDON}{}", fill(0))).unwrap();
+    let ([pack, file, ..], message) =
+        only_problem(checked(&dir, "addon", FILE, &format!("{ADDON}{}", fill(1))));
+    assert_eq!([&*pack, &*file], ["mods/addon", "records/other.toml"]);
+    assert!(message.contains("more than 1 MiB"), "{message}");
+
+    // Alone in its pack, the text itself is too long.
+    fs::remove_file(other).unwrap();
+    checked(&dir, "addon", FILE, &format!("{ADDON}{}", fill(1000))).unwrap();
+    let ([pack, file, ..], message) = only_problem(checked(
+        &dir,
+        "addon",
+        FILE,
+        &format!("{ADDON}{}", fill(1001)),
+    ));
+    assert_eq!([&*pack, &*file], ["mods/addon", FILE]);
+    assert!(message.contains("more than 1 MiB"), "{message}");
+}
+
+#[test]
+fn the_deepest_new_text_gives_a_report_and_does_not_overflow_the_stack() {
+    // As in `the_deepest_file_gives_a_report_and_does_not_overflow_the_stack`.
+    let thread = thread::Builder::new().stack_size(2 << 20);
+    let check = || {
+        let dir = two_packs("new-text-deepest");
+        let text = format!("[[realm]]\nid = 'auth:/a'\n{}", deepest("realm", 80));
+        let new = checked(&dir, "addon", "records/changes.toml", &text);
+        assert_eq!(only_problem(new).1, "a realm has no such field");
+
+        // The check reads the manifests itself, to find the pack.
+        fs::write(dir.join("pack/pack.toml"), deepest("a", 80)).unwrap();
+        let new = with_text(&dir, "addon", "records/changes.toml", ADDON);
+        assert!(only_problem(new).1.contains("unknown field `a`"));
+    };
+    thread.spawn(check).unwrap().join().unwrap();
+}
+
+#[test]
+fn only_a_record_file_that_the_setting_has_can_get_another_text() {
+    let dir = two_packs("new-text-refused");
+    fs::write(dir.join("mods/addon/records/notes.txt"), "").unwrap();
+    for (pack, file) in [
+        ("gone", "records/a.toml"),
+        // Its directory, not its ID.
+        ("mods/addon", "records/changes.toml"),
+        ("addon", "records/none.toml"),
+        // The other pack has it.
+        ("addon", "records/a.toml"),
+        ("addon", "pack.toml"),
+        ("addon", "records/../pack.toml"),
+        ("addon", "records/./changes.toml"),
+        ("addon", "records/notes.txt"),
+    ] {
+        let (place, shown) = only_problem(with_text(&dir, pack, file, ADDON));
+        assert_eq!(place, [pack, file, "", ""]);
+        let message = "the setting has no such pack, or the pack no such record file";
+        assert_eq!(shown, message);
+    }
+
+    // What was asked for comes first in the report, also in a full one.
+    let many: String = (0..100).map(|k| format!("x{k} = 1\n")).collect();
+    let many = format!("[[realm]]\nid = 'auth:/a'\n{many}");
+    fs::write(dir.join("pack/records/a.toml"), many).unwrap();
+    assert_eq!(problems_of(&dir).len(), 100);
+    let refused = with_text(&dir, "addon", "records/none.toml", ADDON);
+    let Problems(problems) = refused.unwrap_err();
+    assert_eq!(problems.len(), 100);
+    assert_eq!(problems[0].file.as_deref(), Some("records/none.toml"));
+    assert_eq!(problems[1].pack.as_deref(), Some("pack"));
+}
+
+#[test]
+fn a_file_that_the_loader_refuses_is_refused_with_another_text_too() {
+    const FILE: &str = "records/changes.toml";
+    let dir = two_packs("new-text-linked");
+    let file = dir.join("mods/addon").join(FILE);
+    fs::remove_file(&file).unwrap();
+    fs::write(dir.join("outside.toml"), "").unwrap();
+    symlink("../../../outside.toml", &file).unwrap();
+    let (place, message) = only_problem(checked(&dir, "addon", FILE, ADDON));
+    assert_eq!(place, ["mods/addon", FILE, "", ""]);
+    assert!(message.contains("links are not followed"), "{message}");
+
+    // A file that nobody may read, unless they are root: then both load.
+    let dir = two_packs("new-text-unreadable");
+    let file = dir.join("mods/addon").join(FILE);
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o200)).unwrap();
+    let setting = dir.join("setting.toml");
+    let new = Setting::load_with_text(&setting, "addon", FILE, ADDON);
+    assert_eq!(new, Setting::load(&setting));
+}
+
+#[test]
+fn a_new_text_is_in_each_directory_that_has_the_id_of_the_pack() {
+    let dir = scratch("new-text-twice");
+    let file = "records/a.toml";
+    fs::write(dir.join("pack").join(file), "no TOML").unwrap();
+    fs::create_dir(dir.join("copy")).unwrap();
+    fs::copy(dir.join("pack/pack.toml"), dir.join("copy/pack.toml")).unwrap();
+    // The second one has no such file.
+    for packs in ["['pack', 'pack']", "['pack', 'copy']"] {
+        let setting = format!("id = 'scratch'\npacks = {packs}");
+        fs::write(dir.join("setting.toml"), setting).unwrap();
+        fs::write(dir.join("pack").join(file), "no TOML").unwrap();
+        let (_, message) = only_problem(checked(&dir, "pack", file, WHOLE));
+        assert_eq!(message, "the setting has this pack twice");
+    }
+}
+
 // -- generators ---------------------------------------------------------------
 
 const REGION: Region = Region {
@@ -1446,6 +1738,35 @@ fn the_demo_setting_loads() {
     assert!(items.contains(&"seal-gauge".to_owned()), "{items:?}");
 }
 
+#[test]
+fn a_setting_gives_the_directory_that_each_pack_came_from() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let settings = root.join("settings/demo");
+    let setting = demo();
+    // The entries of `packs` in the setting's file.
+    let packs = [
+        ("demo", "../../packs/demo"),
+        ("demo-addon", "../../packs/demo-addon"),
+    ];
+    assert_eq!(load_order(&setting), packs.map(|(id, _)| id));
+    for (pack, (id, entry)) in setting.packs().iter().zip(packs) {
+        let dir = setting.directory(id).unwrap();
+        assert_eq!(dir, settings.join(entry));
+        assert!(!pack.records.is_empty());
+        for record in pack.records.values() {
+            let file = dir.join(&record.file);
+            assert!(file.is_file(), "{}", file.display());
+        }
+    }
+    assert_eq!(setting.directory("gone"), None);
+    assert_eq!(setting.directory("../../packs/demo"), None);
+
+    // The same files by another path are another setting.
+    let other = Setting::load(&settings.join("../demo/setting.toml")).unwrap();
+    assert_eq!(other.packs(), setting.packs());
+    assert_ne!(other, setting);
+}
+
 // -- round trip ---------------------------------------------------------------
 
 const SEGMENT: &str = "[a-z0-9]{1,3}(-[a-z0-9]{1,3})?";
@@ -1539,5 +1860,17 @@ proptest! {
         let pack = Pack::parse("pack", &files).unwrap();
         prop_assert_eq!(pack.records.len(), seen.len());
         prop_assert_eq!(&Pack::parse("pack", &pack.write()).unwrap(), &pack);
+    }
+
+    #[test]
+    fn any_new_text_gives_what_the_loader_gives(records in vec(any_record(), 0..4), whole: bool) {
+        let dir = two_packs("any-new-text");
+        // After the whole of the pack, records can load. Alone, most lack a parent.
+        let mut text = if whole { WHOLE.to_owned() } else { String::new() };
+        for (record_type, record) in records {
+            let list = Value::Array(vec![record.into()]);
+            text += &Table::from_iter([(record_type.to_owned(), list)]).to_string();
+        }
+        _ = checked(&dir, "pack", "records/a.toml", &text);
     }
 }
