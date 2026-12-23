@@ -29,16 +29,16 @@ func _play() -> void:
 	_expect("the body of a new game", core.player_body(), PLANET)
 	_expect("the units of a game second", Core.SECOND * 3600, HOUR)
 
-	_expect("the answer to a wait", core.wait(HOUR), "")
+	_expect("the answer to a wait", core.wait(HOUR), "ok")
 	_expect("the time after an hour", core.time(), HOUR)
 
 	# Numbers that 32 bits cannot hold.
 	var place := PackedFloat64Array([1_100_000.1, -0.3, 7.0000000001])
-	_expect("the answer to a teleport", core.teleport(MOON, place), "")
+	_expect("the answer to a teleport", core.teleport(MOON, place), "ok")
 	_expect("the body after a teleport", core.player_body(), MOON)
 	_expect("the position after a teleport", core.player_position(), place)
 	_expect("the time after a teleport", core.time(), HOUR)
-	_expect("the answer to a teleport back", core.teleport(PLANET, place), "")
+	_expect("the answer to a teleport back", core.teleport(PLANET, place), "ok")
 	_expect("the body after a teleport back", core.player_body(), PLANET)
 
 
@@ -47,7 +47,7 @@ func _refuse() -> void:
 	var start := core.player_position()
 	var place := PackedFloat64Array([0.0, 0.0, 4_000_000.0])
 	_expect("a wait of less than no time", core.wait(-1), "a wait cannot be negative")
-	_expect("a teleport to two numbers", core.teleport(PLANET, place.slice(1)), "a position is three numbers, not 2")
+	_expect("a teleport to two numbers", core.teleport(PLANET, place.slice(1)), "a position has three coordinates, not 2")
 	_expect("a teleport to no path ID", core.teleport("Nowhere", place).contains("Nowhere"), true)
 	_expect("a teleport to no body", core.teleport("auth:/nowhere", place).contains("auth:/nowhere"), true)
 	_expect("the time after what was refused", core.time(), 0)
