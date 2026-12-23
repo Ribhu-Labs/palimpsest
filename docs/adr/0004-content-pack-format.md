@@ -164,13 +164,16 @@ otherwise.
   private: what is typed into a form is TOML text, which the loader judges. If a value is
   not of its field's kind, the problem is on that field, and the message says what a field
   of that kind takes.
-  - A generator's refusal says less, and a public kind would not help: that of
-    `params.octaves` takes any integer from 0 to 4294967295, and the generator at most 32.
-    The problem is on `params` as a whole, or, if the terrain is refused and no pack has a
-    `generator_params` record for `terrain`, on the body's `radius` (see Consequences). The
-    message is the generator's. That of the terrain gives all its parameters and the
-    body's radius, but not which of them is wrong, nor a limit. Its limits are in
-    [ADR 0003](0003-path-ids-generators-and-world-scale.md), Ranges of the terrain
+  - A generator can refuse a value that is of its field's kind, and a public kind would
+    not help: that of `params.octaves` takes any integer from 0 to 4294967295, far more
+    than the terrain does. The problem is then on `params` as a whole and not on a field
+    in it. The one exception: if the terrain is refused and no pack has a
+    `generator_params` record for `terrain`, the problem is on the body's `radius`.
+  - The message is the generator's. Those of `region`, `site` and `resident` state the
+    rule that is broken. One about chances lists all the chances of the generator, but
+    not the names of their fields. That of the terrain gives all its parameters and the
+    body's radius, but not which of them is wrong, nor a rule or a limit. Its limits are
+    in [ADR 0003](0003-path-ids-generators-and-world-scale.md), Ranges of the terrain
     parameters.
 - **D3. The check: `Setting::load_with_text`.** It takes the setting's file, a pack's ID,
   the path of a record file in that pack as `PackRecord::file` has it, and a text. It
@@ -233,12 +236,11 @@ otherwise.
 
 - A mistake that `toml` itself finds has a file, a line and a column, but no record
   and no field: a syntax error, a duplicate key, and an integer above `i64::MAX`.
-- What a generator refuses is reported for `params` as a whole, at the last pack that
-  has the record. That may not be the pack that set the wrong value. The message has the
-  values.
-- A body that is too small for its terrain is reported there too if a pack has a
-  `generator_params` record for `terrain`, without the name of the body, and else at the
-  body's `radius`.
+- Where the problem is put when a generator refuses its parameters is in What the editors
+  use, D2. If it is on `params`, it is at the last pack that has the record. That may not
+  be the pack that set the wrong value. The message has the values.
+- A body that is too small for its terrain is refused in the same way. If the problem is
+  on `params`, it does not have the name of the body.
 - `record.rs` is where a field or a type is declared, and often not the only place to
   change. A generator's parameter must also be copied in `generator_params` in
   `setting.rs`: without that a pack that sets it loads, and the value is dropped without
