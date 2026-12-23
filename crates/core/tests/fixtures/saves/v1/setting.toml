@@ -1,0 +1,4 @@
+# The setting of the sample save golden/saves/v1.jsonl. It is not the demo, because the
+# packs of the demo change with the game (docs/adr/0006-save-format.md, D15).
+id = "sample"
+packs = ["pack"]

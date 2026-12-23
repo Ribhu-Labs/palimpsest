@@ -1,7 +1,9 @@
 //! Game time. The core has no other clock (AGENTS.md, rule 4).
 
+use serde::{Deserialize, Serialize};
+
 /// A count of time units, from the start of the game or between two times.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct GameTime(pub u64);
 
 impl GameTime {

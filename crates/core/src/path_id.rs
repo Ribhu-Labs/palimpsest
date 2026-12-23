@@ -3,6 +3,8 @@
 
 use std::{fmt, str::FromStr};
 
+use serde::{Deserialize, Serialize};
+
 /// What made an entity. Its ID names this for life.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layer {
@@ -35,7 +37,8 @@ pub(crate) const MOST_SEGMENT: usize = 64;
 
 /// An entity's ID, such as `gen:/prime/sol-7/planet-3`. The first segment is the
 /// realm. IDs are ordered as their text is.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub struct PathId(String);
 
 impl PathId {
@@ -110,6 +113,20 @@ impl FromStr for PathId {
             _ => return Err(InvalidPathId(text.to_owned())),
         };
         Self::new(layer, path)
+    }
+}
+
+impl TryFrom<String> for PathId {
+    type Error = InvalidPathId;
+
+    fn try_from(text: String) -> Result<Self, InvalidPathId> {
+        text.parse()
+    }
+}
+
+impl From<PathId> for String {
+    fn from(id: PathId) -> Self {
+        id.0
     }
 }
 

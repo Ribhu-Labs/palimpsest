@@ -1,16 +1,21 @@
 //! The core: one game, which changes only by commands and is read by queries
-//! (`docs/adr/0005-core-api-facts-and-state.md`).
+//! (`docs/adr/0005-core-api-facts-and-state.md`; taking, dropping and saves:
+//! `docs/adr/0006-save-format.md`).
 
 use std::fmt;
 
 use crate::{
     clock::GameTime,
-    fact::{EndOfTime, Fact, FactKind, Player, PlayerFact, Position, State},
+    fact::{Fact, FactKind, Place, Player, PlayerFact, Position, State, StoredItem},
     generators::{GenerateError, GeneratorSet},
-    lookup::{Entity, LookupError, World},
+    lookup::{Entity, EntityKind, LookupError, World, distance},
     path_id::PathId,
+    save::{self, LoadError, LoadReport, SaveError},
     setting::Setting,
 };
+
+/// How far the player reaches to take an item, in metres.
+pub const REACH: f64 = 3.0;
 
 /// A game: all its truth, for one setting and one seed.
 pub struct Core {
@@ -27,6 +32,12 @@ pub enum Command {
     Teleport { to: Position },
     /// Lets `duration` pass.
     Wait { duration: GameTime },
+    /// Takes an item at most [`REACH`] from the player, out of whatever it is in. The player
+    /// then carries it.
+    Take { item: PathId },
+    /// Puts an item that the player carries where the player is: in the building there, or
+    /// else in the site, or else in the region.
+    Drop { item: PathId },
 }
 
 /// What a command made happen.
@@ -35,6 +46,8 @@ pub enum Command {
 pub enum Event {
     PlayerMoved { to: Position },
     TimePassed { now: GameTime },
+    ItemTaken { item: PathId },
+    ItemDropped { item: PathId },
 }
 
 /// Why a command did nothing.
@@ -47,6 +60,16 @@ pub enum CommandError {
     NoSuchPlace,
     /// The clock cannot count so far.
     EndOfTime,
+    /// Nothing in the world has this ID, or it is no item.
+    NoSuchItem(PathId),
+    /// The item is farther than [`REACH`] from the player, or on another body.
+    OutOfReach(PathId),
+    /// The player carries the item already.
+    AlreadyCarried(PathId),
+    /// The player does not carry the item.
+    NotCarried(PathId),
+    /// What is at the place cannot be told.
+    Lookup(LookupError),
 }
 
 /// Why no game starts.
@@ -79,11 +102,22 @@ impl fmt::Display for CommandError {
                 f.write_str("a place is three finite numbers that are not all zero")
             }
             Self::EndOfTime => f.write_str("the clock cannot count so far"),
+            Self::NoSuchItem(id) => write!(f, "no item has the ID {id}"),
+            Self::OutOfReach(id) => write!(f, "{id} is more than {REACH} m away"),
+            Self::AlreadyCarried(id) => write!(f, "the player already carries {id}"),
+            Self::NotCarried(id) => write!(f, "the player does not carry {id}"),
+            Self::Lookup(error) => error.fmt(f),
         }
     }
 }
 
 impl std::error::Error for CommandError {}
+
+impl From<LookupError> for CommandError {
+    fn from(error: LookupError) -> Self {
+        Self::Lookup(error)
+    }
+}
 
 impl fmt::Display for NewGameError {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
@@ -134,7 +168,7 @@ impl Core {
         let position = position.filter(|position| world.region(position).is_some());
         let position = position.ok_or(NewGameError::NoGround)?;
         Ok(Self {
-            state: State::new(seed, Player { id, position }),
+            state: State::new(seed, id, position),
             setting,
             generators,
         })
@@ -147,9 +181,15 @@ impl Core {
         for (seq, fact) in (0..).zip(facts) {
             match fact.kind() {
                 FactKind::Player(kind) => {
+                    let command = match kind.clone() {
+                        PlayerFact::Moved { to } => Command::Teleport { to },
+                        PlayerFact::Waited { duration } => Command::Wait { duration },
+                        PlayerFact::Took { item } => Command::Take { item },
+                        PlayerFact::Dropped { item, .. } => Command::Drop { item },
+                    };
                     // The same place in the log, and the same time. Its number too: a fact
                     // that takes the place of the one before it is the last one as well.
-                    let done = core.act(kind.clone());
+                    let done = core.command(command);
                     let made = core.facts().last();
                     if done.is_err() || made != Some(fact) || fact.seq() != seq {
                         return Err(ReplayError::Fact { seq });
@@ -163,30 +203,46 @@ impl Core {
 
     /// Does what the player wants and says what happened, or changes nothing.
     pub fn command(&mut self, command: Command) -> Result<Vec<Event>, CommandError> {
-        match command {
+        let event = match command {
             Command::Teleport { to } => {
-                self.act(PlayerFact::Moved { to: to.clone() })?;
-                Ok(vec![Event::PlayerMoved { to }])
+                check_place(&self.world(), &to)?;
+                self.state.act(PlayerFact::Moved { to: to.clone() }, None)?;
+                Event::PlayerMoved { to }
             }
             Command::Wait { duration } => {
-                self.act(PlayerFact::Waited { duration })?;
-                Ok(vec![Event::TimePassed { now: self.time() }])
+                self.state.act(PlayerFact::Waited { duration }, None)?;
+                Event::TimePassed { now: self.time() }
             }
-        }
-    }
-
-    /// Checks a fact of the player against the world, and adds it.
-    fn act(&mut self, kind: PlayerFact) -> Result<(), CommandError> {
-        if let PlayerFact::Moved { to } = &kind {
-            if self.setting.body(to.body.as_str()).is_none() {
-                return Err(CommandError::NoSuchBody(to.body.clone()));
+            Command::Take { item } => {
+                let Some(Entity {
+                    kind: EntityKind::Item(kind),
+                    position,
+                    ..
+                }) = self.entity(&item)?
+                else {
+                    return Err(CommandError::NoSuchItem(item));
+                };
+                if !in_reach(&position, &self.player().position) {
+                    return Err(CommandError::OutOfReach(item));
+                }
+                let fact = PlayerFact::Took { item: item.clone() };
+                self.state.act(fact, Some(&kind))?;
+                Event::ItemTaken { item }
             }
-            if self.world().region(to).is_none() {
-                return Err(CommandError::NoSuchPlace);
+            Command::Drop { item } => {
+                let position = self.player().position.clone();
+                let parent = self.world().building_or_site(&position)?;
+                let parent = parent.or_else(|| self.region(&position));
+                let fact = PlayerFact::Dropped {
+                    item: item.clone(),
+                    parent: parent.expect("a position is checked before it is stored"),
+                    position,
+                };
+                self.state.act(fact, None)?;
+                Event::ItemDropped { item }
             }
-        }
-        let done = self.state.act(kind);
-        done.map_err(|EndOfTime| CommandError::EndOfTime)
+        };
+        Ok(vec![event])
     }
 
     fn world(&self) -> World<'_> {
@@ -227,12 +283,100 @@ impl Core {
 
     /// The site, building, container or item with this ID, if it is in the world.
     pub fn entity(&self, id: &PathId) -> Result<Option<Entity>, LookupError> {
+        if let Some(item) = self.state.items().get(id) {
+            return Ok(Some(self.stored(id, item)));
+        }
         Ok(self.world().entity(id)?)
     }
 
     /// The sites, buildings, containers and items within `radius` metres of the player,
-    /// in a straight line, in the order of their IDs.
+    /// in a straight line, in the order of their IDs. What the player carries is not among
+    /// them: [`Player::carried`] has it.
     pub fn nearby(&self, radius: f64) -> Result<Vec<Entity>, LookupError> {
-        self.world().nearby(&self.player().position, radius)
+        let here = &self.player().position;
+        let below = self.world().nearby(here, radius)?;
+        Ok(self.with_stored(below, |item, entity| {
+            item.place != Place::Carried
+                && entity.position.body == here.body
+                && distance(entity.position.coordinates, here.coordinates) <= radius
+        }))
     }
+
+    /// What is directly in the region, site, building or container with this ID, in the
+    /// order of the IDs. For the ID of the player, what they carry.
+    pub fn contents(&self, id: &PathId) -> Result<Vec<Entity>, LookupError> {
+        let below = self.world().contents(id)?;
+        Ok(self.with_stored(below, |_, entity| entity.parent == *id))
+    }
+
+    /// A promoted item, as its stored state has it.
+    fn stored(&self, id: &PathId, item: &StoredItem) -> Entity {
+        let player = self.player();
+        let (parent, position) = match &item.place {
+            Place::Carried => (&player.id, &player.position),
+            Place::In { parent, position } => (parent, position),
+        };
+        Entity {
+            id: id.clone(),
+            kind: EntityKind::Item(item.item_kind.clone()),
+            parent: parent.clone(),
+            position: position.clone(),
+        }
+    }
+
+    /// Puts the saved layer over what the layers below give: the promoted items go, and the
+    /// `wanted` ones of them come back as they are stored.
+    /// shortcut: this looks at every promoted item; index them by region when a player has
+    /// touched hundreds of thousands.
+    fn with_stored(
+        &self,
+        mut found: Vec<Entity>,
+        wanted: impl Fn(&StoredItem, &Entity) -> bool,
+    ) -> Vec<Entity> {
+        let items = self.state.items();
+        found.retain(|entity| !items.contains_key(&entity.id));
+        for (id, item) in items {
+            let entity = self.stored(id, item);
+            if wanted(item, &entity) {
+                found.push(entity);
+            }
+        }
+        found.sort_by(|a, b| a.id.cmp(&b.id));
+        found
+    }
+
+    /// The save of this game (`docs/adr/0006-save-format.md`). The caller decides where the
+    /// bytes live.
+    pub fn save(&self) -> Result<Vec<u8>, SaveError> {
+        save::write(&self.setting, &self.generators, &self.state)
+    }
+
+    /// The game of a save, which can be any bytes. A save of another setting, or one whose
+    /// packs or generators are not the same now, is an error.
+    pub fn load(setting: Setting, bytes: &[u8]) -> Result<(Self, LoadReport), LoadError> {
+        let generators = GeneratorSet::standard();
+        let state = save::read(&setting, &generators, bytes)?;
+        let core = Self {
+            setting,
+            generators,
+            state,
+        };
+        Ok((core, LoadReport {}))
+    }
+}
+
+/// Whether a player who is `here` can take what lies at `position`.
+pub(crate) fn in_reach(position: &Position, here: &Position) -> bool {
+    position.body == here.body && distance(position.coordinates, here.coordinates) <= REACH
+}
+
+/// Refuses a place that the player cannot be at.
+pub(crate) fn check_place(world: &World, place: &Position) -> Result<(), CommandError> {
+    if world.setting.body(place.body.as_str()).is_none() {
+        return Err(CommandError::NoSuchBody(place.body.clone()));
+    }
+    world
+        .region(place)
+        .map(|_| ())
+        .ok_or(CommandError::NoSuchPlace)
 }

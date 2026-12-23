@@ -1,7 +1,13 @@
 //! What must be the same on every architecture. The gate runs this target
 //! natively and for x86_64, under qemu.
 
-use palimpsest_core::determinism::{ContentHasher, Rng, SplitMix64, child_seed, siphash24};
+use std::path::Path;
+
+use palimpsest_core::{
+    command::Core,
+    determinism::{ContentHasher, Rng, SplitMix64, child_seed, siphash24},
+    setting::Setting,
+};
 
 /// The golden comparison of generated content: the acceptance test itself.
 #[path = "acceptance/a1_deterministic_generation.rs"]
@@ -107,4 +113,15 @@ fn libm_gives_the_recorded_results() {
         }
     }
     assert_eq!(hasher.finish(), "0acf1a8c01cba4d1");
+}
+
+/// `saves.rs` checks what the sample save holds.
+#[test]
+fn the_sample_save_has_the_recorded_state_hash() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1/setting.toml"));
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let save = include_bytes!("../../../golden/saves/v1.jsonl");
+    let (core, _) = Core::load(setting, save).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(core.state_hash(), "e823d25be53480b7");
 }

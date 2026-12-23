@@ -84,7 +84,8 @@ left open there and settled while building it. "Run" and "read" mean what they m
 - **D10. Replay.** `Core::replay(setting, seed, facts)` applies a log to a new game and
   reaches the same state. `Core::state_hash()` is the content hash (ADR 0002, D5) of the
   stored state. Implementer:
-  - The hash covers the seed, the time, and the player's ID, body and coordinates. It leaves
+  - The hash covers the seed, the time, the player's ID, body and coordinates, and the ID,
+    item kind and place of each promoted item ([ADR 0006](0006-save-format.md)). It leaves
     out the setting and the fact log. The log is stored too, but it says how the state came
     about: a move and then a wait end at the same hash as the wait and then the move, and
     their logs differ. #26 asks that two waits end at the same hash as one that is as long,
