@@ -171,8 +171,8 @@ rows "in the code". A change to any of them here needs a new generator version.
 | Value | Default | Why |
 | --- | --- | --- |
 | terrain: `amplitude`, `wavelength`, `octaves` | 2,000 m, 200 km, 12 | On a body of 4,200 km the ground stays within 2.5 km of the reference radius and rises a median of 1.4% and at most 8% over a metre (run, one seed, 540,000 heights and 10,000 slopes): it can be walked. The smallest features are about 100 m wide. For the accepted ranges, see below. |
-| region: chance of a settlement, ruin, cave and wild site per slot | 0.1, 0.15, 0.15, 0.2 | On average 2.4 sites in a region, and a settlement in about every third region |
-| site: chance of a building, container and item per slot | 0.7, 0.6, 0.5 | Sites differ, and few are bare. The first building of each kind always stands, so that a settlement has a home and work. |
+| region: chance of a settlement, ruin, cave and wild site per slot | 0.1, 0.15, 0.15, 0.2 | On average 2.4 sites in a region, and a settlement in about every third region. For the accepted ranges, see below. |
+| site: chance of a building, container and item per slot | 0.7, 0.6, 0.5 | Sites differ, and few are bare. The first building of each kind always stands, so that a settlement has a home and work. For the accepted ranges, see below. |
 | site: `item_kinds` | none | Packs define items. Without a kind there are no items. |
 | resident: `residents` | 12 | For its maximum, see Consequences |
 | in the code: building slots | settlement: 8 houses, 3 workshops, 1 store; ruin: 4 ruins; cave: 1 shelter; wild: none | |
@@ -195,6 +195,19 @@ rows "in the code". A change to any of them here needs a new generator version.
   all its bodies. So a setting loads only if they are in range for every body with a
   region grid. The defaults can be out of range too: an amplitude of 2,000 m is
   refused on a body with a radius of 1,500 m (run).
+
+### Ranges of the region and site chances
+
+`region` and `site` refuse chances outside these ranges with an error (#97). Both ends
+of each range are accepted:
+
+| Parameter | Accepted range |
+| --- | --- |
+| region: `settlement`, `ruin`, `cave`, `wild` | each from 0 to 1, and together at most 1 + 1e-9 |
+| site: `building_chance`, `container_chance`, `item_chance` | each from 0 to 1, whatever they add up to |
+
+- The chances of `region` may add up to 1. The 1e-9 is for rounding: chances that add up
+  to 1 on paper can add up to a little more in `f64`.
 
 ## Considered options
 
