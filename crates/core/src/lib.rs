@@ -6,10 +6,12 @@
 //! [`Core::command`](command::Core::command). [`Core::save`](command::Core::save) gives its
 //! save, and [`Core::load`](command::Core::load) the game of a save.
 
+pub mod celestial;
 pub mod clock;
 pub mod command;
 pub mod determinism;
 pub mod fact;
+pub mod frame;
 pub mod generators;
 pub mod lookup;
 mod noise;
@@ -19,3 +21,4 @@ pub mod record;
 pub mod region;
 pub mod save;
 pub mod setting;
+pub mod sky;

@@ -28,8 +28,11 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | region | A part of a body's surface. |
 | region grid | How many regions a body has along each side of each of its six faces. |
 | site | A place within a region: a settlement, ruin, cave or wild area. |
-| frame | A coordinate space (system, body or surface) with 64-bit coordinates, nested in its parent. |
+| frame | A coordinate space (system, body or surface) with 64-bit coordinates, nested in its parent. The frame of a system holds that of every body in it, also of a moon, and the frame of a body holds the surface frames of its regions. |
 | on rails | Moving by a formula of game time (orbits, rotation), never by stepping a simulation. |
+| epoch | Game time 0, the start of the game. Where a body is then is part of its orbit. |
+| axial tilt | The angle between the north pole of a body and the third axis of the frame of its system. Not the angle to the plane of its orbit ([ADR 0007](docs/adr/0007-frames-and-celestial-motion.md), D1). |
+| sky | What a place of the player has around it at a game time: each other body of the system, with its direction along east, north and up of the player's region, and its angular radius. Bodies below the horizon are in it. |
 | floating origin | The client's practice of rendering around the player, moving the world instead of the camera far from zero. |
 
 ## State
@@ -46,7 +49,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | layer | One of three sources of an entity's state, each overriding the one before: generated, authored, saved. |
 | entity | Anything in the world with an identity: body, region, building, NPC, item, ship, quest, faction, market. |
 | path ID | An entity's ID, made from where it sits in the hierarchy, for example `gen:/prime/sol-7/planet-3/region-12/site-3/tavern/table-2`. |
-| position | A point on a body: the body's path ID, and three coordinates in metres from its centre, along axes that turn with it. |
+| position | A point on a body: the body's path ID, and three coordinates in metres from its centre, along axes that turn with it. Of a body itself: where its centre is in the frame of its system, or from the body that it goes round. That is computed, never stored. |
 | slot | The named place a generator gives an entity within its parent. Part of a generated path ID; never a spawn order number. |
 | decision | A choice made by the player, an NPC, the narrator or a simulation rule. |
 | macro state | Markets, production, factions, relations, territory, laws, settlements, populations, the transport network, and NPCs' own lives, relationships, memories and goals. The only state that NPCs, the narrator and simulation rules change. |

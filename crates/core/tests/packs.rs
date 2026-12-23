@@ -4,6 +4,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    f64::consts::PI,
     ffi::OsStr,
     fs,
     ops::Deref,
@@ -518,6 +519,12 @@ fn every_field_takes_its_values_and_refuses_others() {
         &["0", "4294967295"],
         &["-1", "4294967296", "9223372036854775807", "1.0"],
     );
+    // Its last number is the `f64` next to pi.
+    const HALF_TURN: (&[&str], &[&str], &str) = (
+        &["0.0", "3.141592653589793"],
+        &["3.1415926535897936", "-5.0e-324", "1", "inf", "nan"],
+        "must be a float from 0.0 to 3.141592653589793",
+    );
     let finite = |field| {
         let good: &[_] = &["0.0", "-1.7976931348623157e308"];
         let bad: &[_] = &["1", "inf", "-inf", "nan", "'1.0'"];
@@ -572,6 +579,52 @@ fn every_field_takes_its_values_and_refuses_others() {
                     &["0", "4294967296", "1.0"],
                     "must be an integer from 1 to 4294967295",
                 ),
+                (
+                    "gm",
+                    &["2.2250738585072014e-308", "1.7976931348623157e308"],
+                    &["0.0", "-1.0", "1", "inf", "nan"],
+                    "must be a finite float above 0",
+                ),
+                (
+                    "rotation_period",
+                    &["1.0e-3", "1.0e18"],
+                    &[
+                        "0.0009999999999999998",
+                        "1.0000000000000001e18",
+                        "0.0",
+                        "-1.0",
+                        "1",
+                        "inf",
+                        "nan",
+                    ],
+                    "must be a float from 1.0e-3 to 1.0e18",
+                ),
+                ("axial_tilt", HALF_TURN.0, HALF_TURN.1, HALF_TURN.2),
+                (
+                    "orbit.semi_major_axis",
+                    &["1.0", "1.0e18"],
+                    &[
+                        "0.9999999999999999",
+                        "1.0000000000000001e18",
+                        "0.0",
+                        "-1.0",
+                        "1",
+                        "inf",
+                        "nan",
+                    ],
+                    "must be a float from 1.0 to 1.0e18",
+                ),
+                (
+                    "orbit.eccentricity",
+                    // Up to the last number below 1.
+                    &["0.0", "0.9999999999999999"],
+                    &["1.0", "-5.0e-324", "0", "inf", "nan"],
+                    "must be a float from 0.0 to below 1.0",
+                ),
+                ("orbit.inclination", HALF_TURN.0, HALF_TURN.1, HALF_TURN.2),
+                finite("orbit.ascending_node"),
+                finite("orbit.argument_of_periapsis"),
+                finite("orbit.mean_anomaly_at_epoch"),
             ],
         ),
         (
@@ -720,7 +773,22 @@ fn every_type_of_record_takes_only_its_ids() {
 
 #[test]
 fn the_field_paths_are_the_fields_that_the_loader_takes() {
-    let body = ["name", "kind", "parent", "radius", "region_grid"];
+    let body = [
+        "name",
+        "kind",
+        "parent",
+        "radius",
+        "region_grid",
+        "gm",
+        "rotation_period",
+        "axial_tilt",
+        "orbit.semi_major_axis",
+        "orbit.eccentricity",
+        "orbit.inclination",
+        "orbit.ascending_node",
+        "orbit.argument_of_periapsis",
+        "orbit.mean_anomaly_at_epoch",
+    ];
     assert_eq!(RecordType::Body.field_paths("auth:/a/b/c"), body);
     let terrain = ["params.amplitude", "params.wavelength", "params.octaves"];
     let params = RecordType::GeneratorParams;
@@ -736,7 +804,8 @@ fn the_field_paths_are_the_fields_that_the_loader_takes() {
     }
 }
 
-/// A setting with a record of every type and every field that there is.
+/// A setting with a record of every type and every field that there is. A field that is
+/// marked `together` may be left out, but not alone: what else is there needs it.
 const WHOLE: &str = "
 [[realm]]
 id = 'auth:/rim'
@@ -757,6 +826,27 @@ kind = 'moon' # required
 radius = 1_000_000.0 # required
 parent = 'auth:/rim/lode/anvil' # optional
 region_grid = 100 # optional
+[[body]]
+id = 'auth:/rim/lode/centre'
+name = 'Centre' # required
+kind = 'star' # required
+radius = 2_000_000.0 # required
+gm = 4.0e13 # together
+[[body]]
+id = 'auth:/rim/lode/orbiting'
+name = 'Orbiting' # required
+kind = 'moon' # required
+radius = 500_000.0 # required
+parent = 'auth:/rim/lode/centre' # together
+gm = 1.0e12 # optional
+rotation_period = 90_000.0 # together
+axial_tilt = 0.1 # together
+orbit.semi_major_axis = 3.0e8 # together
+orbit.eccentricity = 0.1 # together
+orbit.inclination = 0.2 # together
+orbit.ascending_node = 0.3 # together
+orbit.argument_of_periapsis = 0.4 # together
+orbit.mean_anomaly_at_epoch = 0.5 # together
 [[site]]
 id = 'auth:/rim/lode/anvil/r0-0-0/camp'
 name = 'Camp' # required
@@ -829,6 +919,253 @@ fn a_setting_needs_every_required_field_and_no_other() {
         let field = line.split(' ').next();
         assert_eq!(problems[0].field.as_deref(), field, "{line}");
         assert!(problems[0].message.starts_with("is missing"), "{line}");
+    }
+}
+
+/// Two bodies with all that their motion needs.
+const ORBIT: &str = "
+[[realm]]
+id = 'auth:/rim'
+name = 'Rim'
+[[system]]
+id = 'auth:/rim/lode'
+name = 'Lode'
+[[body]]
+id = 'auth:/rim/lode/centre'
+name = 'Centre'
+kind = 'star'
+radius = 2_000_000.0
+gm = 4.0e13
+[[body]]
+id = 'auth:/rim/lode/orbiting'
+name = 'Orbiting'
+kind = 'moon'
+radius = 500_000.0
+parent = 'auth:/rim/lode/centre'
+rotation_period = 90_000.0
+axial_tilt = 0.1
+orbit.semi_major_axis = 3.0e8
+orbit.eccentricity = 0.1
+orbit.inclination = 0.2
+orbit.ascending_node = 0.3
+orbit.argument_of_periapsis = 0.4
+orbit.mean_anomaly_at_epoch = 0.5
+";
+
+/// `text` without the one line that sets `field`.
+fn without(text: &str, field: &str) -> String {
+    let start = format!("{field} = ");
+    let (gone, kept): (Vec<_>, Vec<_>) = text.lines().partition(|line| line.starts_with(&start));
+    assert_eq!(gone.len(), 1, "{field}");
+    kept.join("\n")
+}
+
+/// What the loader says of one pack with these records.
+fn load_records(dir: &Path, records: &str) -> Result<Setting, Problems> {
+    fs::write(dir.join("pack/records/a.toml"), records).unwrap();
+    Setting::load(&dir.join("setting.toml"))
+}
+
+#[test]
+fn a_part_of_an_orbit_or_of_a_rotation_is_not_enough() {
+    let dir = scratch("groups");
+    load_records(&dir, ORBIT).unwrap_or_else(|e| panic!("{e}"));
+    let (centre, orbiting) = ("auth:/rim/lode/centre", "auth:/rim/lode/orbiting");
+    for (body, field) in [
+        (orbiting, "orbit.semi_major_axis"),
+        (orbiting, "orbit.eccentricity"),
+        (orbiting, "orbit.inclination"),
+        (orbiting, "orbit.ascending_node"),
+        (orbiting, "orbit.argument_of_periapsis"),
+        (orbiting, "orbit.mean_anomaly_at_epoch"),
+        (orbiting, "parent"),
+        (centre, "gm"),
+        (orbiting, "rotation_period"),
+        (orbiting, "axial_tilt"),
+    ] {
+        let loaded = load_records(&dir, &without(ORBIT, field));
+        let (place, message) = only_problem(loaded);
+        let record = format!("body {body:?}");
+        assert_eq!(place, ["pack", "records/a.toml", &record, field]);
+        assert!(message.starts_with("is missing"), "{field}: {message}");
+    }
+}
+
+/// Each value is in its range, and so would the period be a number: about 2e173 seconds. The
+/// axis divided by the `gm` is none, and the period is worked out from that.
+#[test]
+fn an_axis_that_divided_by_the_gm_is_no_number_is_reported() {
+    let dir = scratch("no-period");
+    let text = ORBIT.replace("4.0e13", "1e-291");
+    load_records(&dir, &text).unwrap_or_else(|e| panic!("{e}"));
+    let text = text.replace(
+        "orbit.semi_major_axis = 3.0e8",
+        "orbit.semi_major_axis = 1.0e18",
+    );
+    let (place, message) = only_problem(load_records(&dir, &text));
+    let record = r#"body "auth:/rim/lode/orbiting""#;
+    let field = "orbit.semi_major_axis";
+    assert_eq!(place, ["pack", "records/a.toml", record, field]);
+    let expected = "divided by the `gm` of its parent, 1e-291, is too large for a number";
+    assert_eq!(message, expected);
+}
+
+#[test]
+fn a_later_pack_can_give_the_missing_part_of_an_orbit() {
+    let dir = two_packs("later-part");
+    let whole = ORBIT.to_owned() + "[[item_kind]]\nid = 'wire'\nname = 'Wire'\n";
+    fs::write(dir.join("mods/addon/records/changes.toml"), "").unwrap();
+    for field in ["orbit.eccentricity", "parent", "rotation_period"] {
+        let line = whole.lines().find(|line| line.starts_with(field)).unwrap();
+        assert!(load_records(&dir, &without(&whole, field)).is_err());
+        let later = format!("[[body]]\nid = 'auth:/rim/lode/orbiting'\n{line}\n");
+        fs::write(dir.join("mods/addon/records/changes.toml"), later).unwrap();
+        let setting = Setting::load(&dir.join("setting.toml")).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(load_order(&setting), ["pack", "addon"]);
+        fs::write(dir.join("mods/addon/records/changes.toml"), "").unwrap();
+    }
+}
+
+#[test]
+fn a_body_needs_no_motion() {
+    let dir = scratch("no-motion");
+    let mut text = ORBIT.to_owned();
+    // A rotation without an orbit, then neither, and `gm` last: what needs it is gone.
+    for part in [&["orbit."][..], &["rotation_period", "axial_tilt"], &["gm"]] {
+        let is_part = |line: &&str| part.iter().any(|start| line.starts_with(start));
+        let kept: Vec<_> = text.lines().filter(|line| !is_part(line)).collect();
+        assert!(kept.len() < text.lines().count());
+        text = kept.join("\n");
+        let setting = load_records(&dir, &text).unwrap_or_else(|e| panic!("{part:?}: {e}"));
+        let record = setting.record(RecordType::Body, "auth:/rim/lode/orbiting");
+        assert!(record.unwrap().get("parent").is_some());
+    }
+}
+
+/// Records of bodies directly under systems, each with its parent if it has one.
+fn with_parents<'a>(bodies: impl IntoIterator<Item = (String, Option<&'a str>)>) -> String {
+    let mut text = "[[realm]]\nid = 'auth:/rim'\nname = 'Rim'\n".to_owned();
+    for system in ["lode", "other"] {
+        text += &format!("[[system]]\nid = 'auth:/rim/{system}'\nname = 'x'\n");
+    }
+    for (id, parent) in bodies {
+        text +=
+            &format!("[[body]]\nid = 'auth:/rim/{id}'\nname = 'x'\nkind = 'moon'\nradius = 1.0\n");
+        if let Some(parent) = parent {
+            text += &format!("parent = 'auth:/rim/{parent}'\n");
+        }
+    }
+    text
+}
+
+/// Checks that the one problem is this one, on the `parent` of this body.
+#[track_caller]
+fn assert_parent_refused(loaded: Result<Setting, Problems>, body: &str, message: &str) {
+    let (place, found) = only_problem(loaded);
+    let record = format!("body {:?}", format!("auth:/rim/{body}"));
+    assert_eq!(place, ["pack", "records/a.toml", &record, "parent"]);
+    assert_eq!(found, message);
+}
+
+#[test]
+fn a_body_is_not_its_own_parent() {
+    let dir = scratch("own-parent");
+    let text = with_parents([("lode/a".to_owned(), Some("lode/a"))]);
+    assert_parent_refused(load_records(&dir, &text), "lode/a", "must be another body");
+}
+
+#[test]
+fn a_cycle_of_parents_is_reported_once_with_its_bodies() {
+    let dir = scratch("parent-cycle");
+    // The first and the last body lead into the cycle, and are not in it.
+    let bodies = ["a c", "b d", "c b", "d c", "e a"].map(|pair| {
+        let (body, parent) = pair.split_once(' ').unwrap();
+        (format!("lode/{body}"), format!("lode/{parent}"))
+    });
+    let bodies = bodies
+        .iter()
+        .map(|(id, parent)| (id.clone(), Some(parent.as_str())));
+    let message = "a cycle of parents: auth:/rim/lode/b, auth:/rim/lode/d, \
+                   auth:/rim/lode/c, auth:/rim/lode/b";
+    let loaded = load_records(&dir, &with_parents(bodies));
+    assert_parent_refused(loaded, "lode/b", message);
+}
+
+/// The walk along the parents ends after eight steps. By then it has met every body of a cycle of
+/// nine, and not of a longer one.
+#[test]
+fn a_cycle_of_more_than_nine_bodies_is_reported_by_the_limit_on_steps() {
+    let dir = scratch("parent-long-cycle");
+    let cycle = |length: usize| {
+        let name = |k: usize| format!("lode/b{}", k % length);
+        let parents: Vec<_> = (0..length).map(|k| name(k + 1)).collect();
+        let bodies = (0..length).map(|k| (name(k), Some(parents[k].as_str())));
+        load_records(&dir, &with_parents(bodies))
+    };
+    let ids: Vec<_> = (0..10)
+        .map(|k| format!("auth:/rim/lode/b{}", k % 9))
+        .collect();
+    let message = format!("a cycle of parents: {}", ids.join(", "));
+    assert_parent_refused(cycle(9), "lode/b0", &message);
+
+    let Err(Problems(problems)) = cycle(10) else {
+        panic!("it loads");
+    };
+    let found: Vec<_> = problems
+        .iter()
+        .map(|p| (p.record.clone().unwrap(), p.field.as_deref(), &*p.message))
+        .collect();
+    let message = "is more than 8 steps of `parent` from a body without one";
+    let expected: Vec<_> = (0..10)
+        .map(|k| {
+            (
+                format!("body \"auth:/rim/lode/b{k}\""),
+                Some("parent"),
+                message,
+            )
+        })
+        .collect();
+    assert_eq!(found, expected);
+}
+
+#[test]
+fn a_parent_is_in_the_same_system() {
+    let dir = scratch("parent-outside");
+    let bodies = [
+        ("other/a".to_owned(), None),
+        ("lode/b".to_owned(), Some("other/a")),
+        // Its own parent is where it should be.
+        ("lode/c".to_owned(), Some("lode/b")),
+    ];
+    let message = "must be directly under auth:/rim/lode, as this body is, not auth:/rim/other/a";
+    assert_parent_refused(load_records(&dir, &with_parents(bodies)), "lode/b", message);
+}
+
+#[test]
+fn a_body_is_at_most_eight_steps_from_one_without_a_parent() {
+    let dir = scratch("parent-steps");
+    let names: Vec<_> = (0..5_000).map(|k| format!("lode/b{k}")).collect();
+    let chain = |length: usize| {
+        let parents = [None]
+            .into_iter()
+            .chain(names.iter().map(|name| Some(name.as_str())));
+        names[..length].iter().cloned().zip(parents)
+    };
+    let message = "is more than 8 steps of `parent` from a body without one";
+    // From the last body to the first there is a step less than there are bodies.
+    load_records(&dir, &with_parents(chain(9))).unwrap_or_else(|e| panic!("{e}"));
+    let loaded = load_records(&dir, &with_parents(chain(10)));
+    assert_parent_refused(loaded, "lode/b9", message);
+
+    // Thousands of steps, and thousands that lead back to the start.
+    let long = with_parents(chain(5_000));
+    let round = with_parents(chain(5_000).map(|(id, parent)| (id, parent.or(Some("lode/b4999")))));
+    for text in [long, round] {
+        let Err(Problems(problems)) = load_records(&dir, &text) else {
+            panic!("it loads");
+        };
+        assert_eq!(problems.len(), Problems::MOST);
+        assert!(problems.iter().all(|problem| problem.message == message));
     }
 }
 
@@ -1726,7 +2063,7 @@ fn the_demo_setting_loads() {
     let count = |record_type| setting.records(record_type).count();
     assert_eq!(count(RecordType::Realm), 1);
     assert_eq!(count(RecordType::System), 1);
-    assert_eq!(count(RecordType::Body), 3);
+    assert_eq!(count(RecordType::Body), 4);
     assert_eq!(count(RecordType::Site), 1);
     assert_eq!(count(RecordType::Player), 1);
     let body = setting.body("auth:/corrowan/dassery/tannerow");
@@ -1807,18 +2144,30 @@ fn field<T: Into<Value>>(
 /// One record: its type, its ID and any of its fields, as a table of a pack file.
 fn any_record() -> impl Strategy<Value = (&'static str, Table)> {
     let table = |fields: Vec<Option<(String, Value)>>| fields.into_iter().flatten().collect();
+    let orbit = (
+        field("semi_major_axis", 1.0..=1.0e18),
+        field("eccentricity", 0.0..1.0),
+        field("inclination", 0.0..=PI),
+        field("ascending_node", finite()),
+        field("argument_of_periapsis", finite()),
+        field("mean_anomaly_at_epoch", finite()),
+    )
+        .prop_map(move |(a, b, c, d, e, f)| -> Table { table(vec![a, b, c, d, e, f]) });
     let body = (
         AUTHORED,
         field("name", any::<String>()),
         field("radius", positive()),
         field("region_grid", 1..=u32::MAX),
         field("parent", AUTHORED),
+        field("gm", positive()),
+        field("rotation_period", 1.0e-3..=1.0e18),
+        field("axial_tilt", 0.0..=PI),
+        option::of(orbit),
     )
-        .prop_map(move |(id, a, b, c, d)| {
-            (
-                "body",
-                table(vec![Some(("id".into(), id.into())), a, b, c, d]),
-            )
+        .prop_map(move |(id, a, b, c, d, e, f, g, orbit)| {
+            let orbit = orbit.map(|orbit| ("orbit".to_owned(), orbit.into()));
+            let id = Some(("id".into(), id.into()));
+            ("body", table(vec![id, a, b, c, d, e, f, g, orbit]))
         });
     let building = (
         AUTHORED,

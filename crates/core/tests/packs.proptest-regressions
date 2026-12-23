@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc b912b536ca9ce2fe338ef098b615c2977e67b94a14b91647cb081dcd91840253 # shrinks to pack_id = "a", version = [0, 0, 0], dependencies = [], records = [(0, ("body", {"axial_tilt": Float(0.0), "id": String("auth:/0")}))]
+cc 21472fe305a03bd1901b96cfb1e324b3aca8eccac006c66216be8bc4c812d904 # shrinks to pack_id = "a", version = [0, 0, 0], dependencies = [], records = [(0, ("body", {"id": String("auth:/a"), "orbit": Table({"eccentricity": Float(0.9911787022350083)})}))]

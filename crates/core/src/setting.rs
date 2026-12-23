@@ -2,7 +2,7 @@
 //! (`docs/adr/0004-content-pack-format.md`).
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     num::NonZeroU32,
     path::{Component, Path, PathBuf},
@@ -13,6 +13,8 @@ use serde::Deserialize;
 use toml::Value;
 
 use crate::{
+    celestial::{Orbit, Rotation},
+    clock::GameTime,
     fact::Position,
     generators::{
         self, Content, GenerateError, GeneratorSet, Params, RegionParams, ResidentParams, Site,
@@ -35,6 +37,9 @@ struct SettingFile {
     /// Directories, relative to the file.
     packs: Vec<String>,
 }
+
+/// The most steps of `parent` from a body to one without a parent.
+pub const MOST_PARENTS: usize = 8;
 
 /// One game: the authored layer of its world. `==` also compares the directory of each
 /// pack, as the path that was formed for it ([`Setting::directory`]), and the text of its
@@ -78,7 +83,7 @@ impl Record {
         self.0.get(path).map(|field| &field.value)
     }
 
-    fn float(&self, path: &str) -> Option<f64> {
+    pub(crate) fn float(&self, path: &str) -> Option<f64> {
         self.get(path)?.as_float()
     }
 
@@ -358,6 +363,12 @@ impl Setting {
     /// What the merged records lack: a field, or another record that they name.
     fn incomplete(&self) -> Problems {
         let mut problems = Problems::default();
+        // The bodies that another one orbits.
+        let bodies = self.records(RecordType::Body).map(|(_, body)| body);
+        let orbiting = bodies.filter(|body| body.0.keys().any(|path| path.starts_with("orbit.")));
+        let orbited: BTreeSet<_> = orbiting
+            .filter_map(|body| body.get("parent")?.as_str())
+            .collect();
         let first_player = self.records(RecordType::Player).next().map(|(id, _)| id);
         for (key, record) in &self.records {
             let (record_type, id) = (key.0, &key.1);
@@ -367,6 +378,30 @@ impl Setting {
             for field in record_type.fields(id) {
                 if field.required && record.get(field.path).is_none() {
                     add(field.path, "is missing, and no pack sets it".to_owned());
+                }
+            }
+            if record_type == RecordType::Body {
+                // A pack may set any part of a body, but its motion needs these together.
+                let paths = record_type.field_paths(id);
+                let orbit: Vec<_> = paths
+                    .into_iter()
+                    .filter(|p| p.starts_with("orbit."))
+                    .collect();
+                let has = |path: &&str| record.get(path).is_some();
+                let mut lacks: Vec<&str> = Vec::new();
+                if orbit.iter().any(has) {
+                    lacks.push("parent");
+                    lacks.extend(orbit);
+                }
+                if ["rotation_period", "axial_tilt"].iter().any(has) {
+                    lacks.extend(["rotation_period", "axial_tilt"]);
+                }
+                if orbited.contains(id.as_str()) {
+                    lacks.push("gm");
+                }
+                for path in lacks.iter().filter(|path| !has(path)) {
+                    let message = "is missing, and the motion that packs give needs it";
+                    add(path, message.to_owned());
                 }
             }
             let parents: &[_] = match record_type {
@@ -420,11 +455,90 @@ impl Setting {
         problems
     }
 
-    /// Complete records that cannot be used: a site or the start of the player outside
-    /// every region, and parameters that a standard generator refuses. The generators
-    /// know their own limits, so this runs each of them once.
+    /// The orbit of a body around its parent, and the `gm` of that. `None` if packs give the
+    /// body none.
+    pub(crate) fn orbit(&self, body: &Record) -> Option<(Orbit, f64)> {
+        let parent = self.record(RecordType::Body, body.get("parent")?.as_str()?)?;
+        let orbit = Orbit {
+            semi_major_axis: body.float("orbit.semi_major_axis")?,
+            eccentricity: body.float("orbit.eccentricity")?,
+            inclination: body.float("orbit.inclination")?,
+            ascending_node: body.float("orbit.ascending_node")?,
+            argument_of_periapsis: body.float("orbit.argument_of_periapsis")?,
+            mean_anomaly_at_epoch: body.float("orbit.mean_anomaly_at_epoch")?,
+        };
+        Some((orbit, parent.float("gm")?))
+    }
+
+    /// The rotation of a body. `None` if packs give it none.
+    pub(crate) fn rotation(&self, body: &Record) -> Option<Rotation> {
+        Some(Rotation {
+            period: body.float("rotation_period")?,
+            axial_tilt: body.float("axial_tilt")?,
+        })
+    }
+
+    /// What is wrong with the `parent` of a body, if anything is. The bodies of a system form
+    /// trees that are not deep.
+    fn wrong_parent(&self, id: &str) -> Option<String> {
+        let parent = |id: &str| self.record(RecordType::Body, id)?.get("parent")?.as_str();
+        let system = |id: &str| id.rsplit_once('/').map(|(system, _)| system.to_owned());
+        let mut chain = vec![id];
+        while let Some(next) = parent(chain[chain.len() - 1]) {
+            let is_first = chain.len() == 1;
+            if is_first && next == id {
+                return Some("must be another body".to_owned());
+            }
+            if system(next) != system(id) {
+                let system = system(id).unwrap_or_default();
+                let message =
+                    format!("must be directly under {system}, as this body is, not {next}");
+                return is_first.then_some(message);
+            }
+            if let Some(start) = chain.iter().position(|body| *body == next) {
+                // One body of a cycle reports it. One that only leads into it has no fault.
+                let reports = start == 0 && chain.iter().all(|body| id <= *body);
+                chain.push(next);
+                return reports.then(|| format!("a cycle of parents: {}", chain.join(", ")));
+            }
+            if chain.len() > MOST_PARENTS {
+                return Some(format!(
+                    "is more than {MOST_PARENTS} steps of `parent` from a body without one"
+                ));
+            }
+            chain.push(next);
+        }
+        None
+    }
+
+    /// Complete records that cannot be used: a parent that a body cannot have, an axis of an
+    /// orbit that is too large for the `gm` it goes with, a site or the start of the player
+    /// outside every region, and parameters that a standard generator refuses. The generators
+    /// know their own limits, and so does the motion, so this runs each of them once.
     fn unusable(&self) -> Problems {
         let mut problems = Problems::default();
+        for (id, body) in self.records(RecordType::Body) {
+            let mut add = |field, message| {
+                let key = (RecordType::Body, id.to_owned());
+                problems.push(self.problem(&key, field, message));
+            };
+            if let Some(message) = self.wrong_parent(id) {
+                add("parent", message);
+            }
+            // Whether there is an answer does not depend on the time.
+            if let Some((orbit, gm)) = self.orbit(body)
+                && orbit.position(gm, GameTime(0)).is_none()
+            {
+                let message =
+                    format!("divided by the `gm` of its parent, {gm:?}, is too large for a number");
+                add("orbit.semi_major_axis", message);
+            }
+            if let Some(rotation) = self.rotation(body)
+                && rotation.axes(GameTime(0)).is_none()
+            {
+                add("rotation_period", "gives no rotation".to_owned());
+            }
+        }
         for (id, _) in self.records(RecordType::Site) {
             if self.site(id).is_none() {
                 let key = (RecordType::Site, id.to_owned());

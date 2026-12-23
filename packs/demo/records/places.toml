@@ -13,6 +13,11 @@ id = "auth:/corrowan/dassery/dassery-prime"
 name = "Dassery Prime"
 kind = "star"
 radius = 590_000_000.0
+# How bodies move: docs/adr/0007-frames-and-celestial-motion.md. Angles are in radians and
+# times in seconds.
+gm = 9.1e19
+rotation_period = 2_100_000.0
+axial_tilt = 0.11
 
 [[body]]
 id = "auth:/corrowan/dassery/tannerow"
@@ -21,6 +26,15 @@ kind = "planet"
 parent = "auth:/corrowan/dassery/dassery-prime"
 radius = 3_900_000.0
 region_grid = 2048
+gm = 9.7e13
+rotation_period = 97_000.0
+axial_tilt = 0.31
+orbit.semi_major_axis = 9.4e10
+orbit.eccentricity = 0.04
+orbit.inclination = 0.03
+orbit.ascending_node = 1.9
+orbit.argument_of_periapsis = 0.7
+orbit.mean_anomaly_at_epoch = 2.6
 
 [[body]]
 id = "auth:/corrowan/dassery/pellerby"
@@ -29,3 +43,29 @@ kind = "moon"
 parent = "auth:/corrowan/dassery/tannerow"
 radius = 1_100_000.0
 region_grid = 512
+gm = 1.8e12
+rotation_period = 610_000.0
+axial_tilt = 0.08
+orbit.semi_major_axis = 1.2e8
+orbit.eccentricity = 0.07
+orbit.inclination = 0.19
+orbit.ascending_node = 4.1
+orbit.argument_of_periapsis = 5.3
+orbit.mean_anomaly_at_epoch = 0.9
+
+# It has no regions, so nobody can go there.
+[[body]]
+id = "auth:/corrowan/dassery/outer-planet"
+name = "Outer planet"
+kind = "planet"
+parent = "auth:/corrowan/dassery/dassery-prime"
+radius = 21_000_000.0
+gm = 2.6e15
+rotation_period = 41_000.0
+axial_tilt = 0.52
+orbit.semi_major_axis = 3.7e11
+orbit.eccentricity = 0.23
+orbit.inclination = 0.06
+orbit.ascending_node = 0.4
+orbit.argument_of_periapsis = 3.8
+orbit.mean_anomaly_at_epoch = 4.7
