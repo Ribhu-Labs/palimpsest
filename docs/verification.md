@@ -76,7 +76,10 @@ Pick the hardest test to fool that fits.
    it is `proptest-regressions/<module>.txt` for a module in `src/`,
    `tests/<name>.proptest-regressions` for the integration test
    `tests/<name>.rs`, and `tests/proptest-regressions/<module>.txt` for a module
-   in `tests/acceptance/`.
+   in `tests/acceptance/`. The rule holds for the red run of a PR too: if the
+   property as committed failed on the code before the change, the PR commits the
+   file saved in that run. Delete a file that was saved while the property itself
+   was wrong.
 3. **Golden and differential tests** compare with data recorded earlier, or
    on another architecture. The base gate fails a PR that removes or changes a
    line of a golden file. It lets a PR add lines anywhere, and an added line
