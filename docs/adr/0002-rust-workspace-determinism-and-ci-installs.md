@@ -10,7 +10,8 @@ The research team decided this on 2026-12-22 under AGENTS.md rule 12 (#23).
 "Run" below means run by the research team that day on an aarch64 host or in a
 `node:24-bookworm` container, unless it says otherwise. "Read" means read, not
 run. #50 tightened the rule 4 check the same day: it changed D6, D7, D9 and the
-consequences about the bans.
+consequences about the bans. It also recorded here what #48 (D4) and #49 (D9)
+decided.
 
 ## Decisions
 
@@ -32,7 +33,11 @@ consequences about the bans.
   `world seed (u64, little-endian) ‖ parent path ID (UTF-8) ‖ 0x00 ‖ generator
   name ‖ 0x00 ‖ slot name`. The generator's version is not hashed, so a new
   version changes only what its code changed. The zero bytes keep the parts
-  apart as long as no name holds one; whatever makes a path ID must refuse it.
+  apart as long as no name holds one, so `child_seed` refuses a NUL in any of
+  its three names (#48). It panics, because generator names are constants in the
+  code and a path ID or a slot cannot hold a NUL. Where a name comes from a
+  content pack, the generator returns an error first, as `site` does for an item
+  kind.
 - **D5. Content hashes** for golden data. The same SipHash-2-4 and key over a
   canonical byte stream: integers as 8 bytes, little-endian; floats as
   `f64::to_bits`; a length before every list and string; never `Debug` text. A
@@ -105,6 +110,18 @@ consequences about the bans.
   repository holds a SHA-256 for `rustup-init` and each `.deb`. For the
   toolchain it holds a version, and rustup checks each component against the
   channel manifest (run: a corrupted component failed).
+  - Every worktree of a user shares the x86_64 files, and another gate may be
+    using them. So the script changes them only when it has to, and never
+    unpacks in place (#49). A stamp in the directory holds the snapshot and each
+    `.deb` with its SHA-256, and when it matches the script's pins, nothing is
+    downloaded. Otherwise the script unpacks into a new directory beside the
+    installed one, and swaps it in once all four files are verified and
+    unpacked, so a failed download leaves the old files as they were.
+  - A lock makes a second run of the script wait for the first. The gate does not
+    take it.
+  - The swap is two renames, so for an instant the path is missing, and a gate
+    that reads it then goes red, never falsely green. We accept that until CI's
+    image has `mv --exchange` (coreutils 9.5).
 - **D10. x86_64.** Target `x86_64-unknown-linux-gnu`, linked with the
   toolchain's `rust-lld` against glibc from pinned Debian packages, run under
   `qemu-x86_64-static`: no root, no apt, no cross gcc. `scripts/gate.sh` sets
