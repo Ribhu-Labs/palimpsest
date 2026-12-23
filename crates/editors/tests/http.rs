@@ -190,7 +190,7 @@ fn a_body_has_a_known_length_and_at_most_one_mebibyte() {
     assert_status(&get("Transfer-Encoding: chunked"), 413);
 }
 
-/// A web page can make a browser declare a body of any length: it makes one large blob
+/// A web page can make a browser declare more than any memory holds: it makes one blob
 /// out of many references to a small one. So no memory may be taken by that length.
 #[test]
 fn a_declared_length_does_not_end_the_editors() {
@@ -198,8 +198,8 @@ fn a_declared_length_does_not_end_the_editors() {
     let host = host(&editors);
     let (to, origin) = (format!("Host: {host}"), format!("Origin: http://{host}"));
     let foreign = "Origin: http://elsewhere.example";
-    // Two that browsers have sent, more than a process can address, the most that a
-    // number has room for, and one more than that.
+    // 256 GiB, which a browser has sent, 1 TiB, more than a process can address, the most
+    // that a number has room for, and one more than that.
     for length in [
         "274877906944",
         "1099511627776",
@@ -393,7 +393,7 @@ fn a_client_that_stalls_is_let_go() {
 
 #[test]
 fn too_many_connections_do_not_end_the_editors() {
-    // With so few files allowed, a program cannot accept them all.
+    // With so few files allowed, a program cannot accept them all at once.
     let script = r#"ulimit -n 24; exec "$0" --setting "$1""#;
     let mut limited = Command::new("sh");
     limited.args(["-c", script, PROGRAM]).arg(demo());

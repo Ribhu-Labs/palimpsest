@@ -1,8 +1,8 @@
 //! The little of HTTP/1.1 that the editors need: one request on each connection.
 //!
-//! A web page can send any request here, with a declared length of any size. So nothing
-//! takes memory by a length that the client gives, and what follows a request is thrown
-//! away and never read as another one.
+//! A web page can make the browser send a request here that declares far more than any
+//! memory holds. So nothing takes memory by a length that the client gives, and what
+//! follows a request is never read as another one.
 
 use std::{
     io::{self, BufRead, BufReader, Read, Write},
@@ -17,7 +17,7 @@ pub const PATIENCE: Duration = Duration::from_secs(10);
 /// program on this address.
 const MOST_HEAD: u64 = 64 << 10;
 
-/// How much of a body that is not read is thrown away before the connection is cut.
+/// How much of what follows a request is thrown away before the connection is cut.
 const MOST_SKIPPED: u64 = 64 << 20;
 
 /// A status, and for a person why it is not 200.
@@ -33,9 +33,9 @@ pub struct Request {
 }
 
 impl Request {
-    /// Reads the head of a request. The body stays in `stream`. An error means that the
-    /// client is gone or stalls. It gets no answer: a browser can open a connection before
-    /// it has a request to send.
+    /// Reads the head of a request. The start of a body can be read with it and is then
+    /// lost: only the rest stays in `stream`. An error means that the connection broke or
+    /// that the client stalls. It gets no answer, because it has not asked for anything.
     pub fn read(stream: &TcpStream) -> io::Result<Result<Self, Refusal>> {
         let mut stream = BufReader::new(stream).take(MOST_HEAD);
         let mut head = Vec::new();
@@ -85,7 +85,7 @@ impl Request {
     }
 }
 
-/// Sends a page and closes the connection.
+/// Sends a page, throws away what the client still sends, and closes the connection.
 pub fn respond(mut stream: TcpStream, status: u16, html: &str) -> io::Result<()> {
     let allow = if status == 405 { "Allow: GET\r\n" } else { "" };
     let length = html.len();
@@ -101,7 +101,7 @@ pub fn respond(mut stream: TcpStream, status: u16, html: &str) -> io::Result<()>
     )?;
     stream.shutdown(Shutdown::Write)?;
     // Closed with a body that nobody has read, the connection is reset, and the client
-    // can lose the answer. A web page can send a body without an end, so this has one.
+    // can lose the answer. A web page can send hundreds of GiB, so this has a limit.
     io::copy(&mut stream.take(MOST_SKIPPED), &mut io::sink())?;
     Ok(())
 }

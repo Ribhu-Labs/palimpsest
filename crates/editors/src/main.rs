@@ -1,5 +1,5 @@
 //! The editors: a local web app for GMs and modders. It shows what the core computes
-//! and has no rules of its own
+//! from a setting and has no rules of its own for settings
 //! (`docs/adr/0014-editors-front-end-and-browser-test.md`).
 
 mod http;
@@ -50,7 +50,9 @@ fn main() -> ExitCode {
             thread::Builder::new().spawn(answer)
         });
         if started.is_err() {
-            // Too many files or threads are open. Some connections have to end first.
+            // Most likely too many files or threads are open, and some connections have to
+            // end first. One that was not accepted still waits for its turn. One that got
+            // no thread is closed without an answer.
             thread::sleep(Duration::from_millis(50));
         }
     }
@@ -76,7 +78,7 @@ fn arguments(mut arguments: impl Iterator<Item = OsString>) -> Option<(PathBuf, 
     Some((setting?, port))
 }
 
-/// An error means that the client is gone or stalls.
+/// An error means that the connection broke or that the client stalls.
 fn answer(stream: TcpStream, setting: &Path, host: &str) -> io::Result<()> {
     stream.set_read_timeout(Some(http::PATIENCE))?;
     stream.set_write_timeout(Some(http::PATIENCE))?;
@@ -91,9 +93,9 @@ fn answer(stream: TcpStream, setting: &Path, host: &str) -> io::Result<()> {
     http::respond(stream, status, &html)
 }
 
-/// Refuses what no page of the editors sends. Any web page can make the user's browser
-/// send requests here, and can give this address a host name of its own. The browser
-/// then says so in `Host` and in `Origin`.
+/// Refuses what other web pages can make the user's browser send here, but for a plain
+/// GET, which changes nothing. A page can also give this address a host name of its own.
+/// The browser then says that name in `Host`, and where a form came from in `Origin`.
 fn check(request: &Request, host: &str) -> Result<(), Refusal> {
     if !request.values("Host").eq([host]) {
         return Err((403, "Open the address that the editors printed."));
