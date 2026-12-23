@@ -170,13 +170,31 @@ rows "in the code". A change to any of them here needs a new generator version.
 
 | Value | Default | Why |
 | --- | --- | --- |
-| terrain: `amplitude`, `wavelength`, `octaves` | 2,000 m, 200 km, 12 | On a body of 4,200 km the ground stays within 2.5 km of the reference radius and rises a median of 1.4% and at most 8% over a metre (run, one seed, 540,000 heights and 10,000 slopes): it can be walked. The smallest features are about 100 m wide. |
+| terrain: `amplitude`, `wavelength`, `octaves` | 2,000 m, 200 km, 12 | On a body of 4,200 km the ground stays within 2.5 km of the reference radius and rises a median of 1.4% and at most 8% over a metre (run, one seed, 540,000 heights and 10,000 slopes): it can be walked. The smallest features are about 100 m wide. For the accepted ranges, see below. |
 | region: chance of a settlement, ruin, cave and wild site per slot | 0.1, 0.15, 0.15, 0.2 | On average 2.4 sites in a region, and a settlement in about every third region |
 | site: chance of a building, container and item per slot | 0.7, 0.6, 0.5 | Sites differ, and few are bare. The first building of each kind always stands, so that a settlement has a home and work. |
 | site: `item_kinds` | none | Packs define items. Without a kind there are no items. |
 | resident: `residents` | 12 | For its maximum, see Consequences |
 | in the code: building slots | settlement: 8 houses, 3 workshops, 1 store; ruin: 4 ruins; cave: 1 shelter; wild: none | |
 | in the code: other slots and sizes | 2 containers in a building; 3 items in a building and in a container; footprints of 6 to 12 m on lots of 24 m, in rows of four around the site's centre, at least 4 m apart; shifts of 6 to 10 hours that start from 5 to 14 | Each building slot has its own lot, so buildings never overlap although no slot knows of another |
+
+### Ranges of the terrain parameters
+
+`terrain` refuses parameters outside these ranges with an error (#71):
+
+| Parameter | Accepted range |
+| --- | --- |
+| `amplitude` | from 0 to the body's radius |
+| `wavelength` | above 0, and the body's radius is at most 2^20 times the wavelength: at least about 4 m on a body of 4,200 km |
+| `octaves` | from 0 to 32 |
+
+- With 0 octaves, or an amplitude of 0, the ground is flat (run).
+- With a radius of 2^20 wavelengths and 32 octaves, the last octave samples the noise
+  up to 2^51 from zero (worked out). It must stay within 2^53 (read: `noise.rs`).
+- Two ranges depend on the body, and a setting has one set of terrain parameters for
+  all its bodies. So a setting loads only if they are in range for every body with a
+  region grid. The defaults can be out of range too: an amplitude of 2,000 m is
+  refused on a body with a radius of 1,500 m (run).
 
 ## Considered options
 
