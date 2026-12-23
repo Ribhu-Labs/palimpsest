@@ -6,6 +6,7 @@
 //! [`Core::command`](command::Core::command). [`Core::save`](command::Core::save) gives its
 //! save, and [`Core::load`](command::Core::load) the game of a save.
 
+pub mod celestial;
 pub mod clock;
 pub mod command;
 pub mod determinism;
