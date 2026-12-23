@@ -154,8 +154,20 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
   without recursion. A line with 131,072 open brackets is an error and not a stack overflow
   (run, in a test).
 - **Counts** have no limit but the size of the save.
-- **Text.** An ID has to be a path ID and an item kind a plain name, so both are short. An error
-  can quote text of the save, and its control characters are escaped when it is shown.
+- **Why a line has a limit of its own** (#121, D4). It bounds what one line makes a load hold
+  beyond the bytes of the save: the line as parsed, and the message of an error, which escaping
+  can make six times as long as the line. A seed of 1,047,576 bytes of U+007F gives a message of
+  6.3 MB (run, in a test).
+- **Text.** An ID has to be a path ID and an item kind a plain name, so both are short. The fields
+  of an error can hold text of the save as it is. What is shown of it, the `Display` of
+  `LoadError`, is bounded (#121, D3), and so is that of a `Problem` of a pack or a setting:
+  - It has at most 1,024 bytes of each line of a message, and of each name or value beside it,
+    with control characters escaped. A longer text is cut between two characters and ends with
+    `... [cut]`, which is part of the 1,024 bytes. If a save differs from the game only in what
+    is cut, the two texts shown are the same.
+  - Implementer: a `Problem` shows at most 8 lines of its message, and then the mark, because a
+    value in a pack can have any number of line ends. So a report, which has at most 100
+    problems, has at most 1.24 MB.
 
 ## Considered options
 

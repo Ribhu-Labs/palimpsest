@@ -86,6 +86,10 @@ settled while building it. "Run" and "read" mean what they mean in
   it had already is in it.
 - **D9. A setting** is a file with an `id` and `packs`, a list of pack directories
   relative to that file. Implementer: an absolute path is an error; `..` is not.
+  - The path of the setting's file is the caller's choice and nothing confines it, so it
+    can name any file, and therefore the error for one that does not parse as a setting
+    gives the reason, the line and the column, and of the file's text only the name of a
+    field that a setting does not have (#121).
 - **D10. Numbers.** A float that is not finite is an error. An integer above
   `i64::MAX` is written as a string. No field is one yet.
 - **D11. Demo content.** `packs/demo`, `packs/demo-addon` and
