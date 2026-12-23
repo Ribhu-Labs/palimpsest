@@ -140,7 +140,60 @@ so is that `parent`, an item's `kind` and a player's `body` name a record.
   is there. A setting without a player loads, so that a mod can be checked without the
   pack that has the player, but no game can start in it.
 - **`Pack::write` gives the text of a pack's files** and touches no disk. It drops
-  comments. An editor that changes a file of an author uses `toml_edit` (D1).
+  comments. An editor that changes a file of an author uses `toml_edit` (D1), and checks
+  the new text with `Setting::load_with_text` before it writes it: see the next section.
+
+## What the editors use (#76, 2026-12-22)
+
+Pack editing (#37) needs three things that the loader knew and did not give. The research
+team made D1 to D8 of #76 on 2026-12-22 under AGENTS.md rule 12. The D-numbers in this
+section are those of #76, unless it says otherwise.
+
+- **D1. They are in the core,** in an Issue of their own, and #37 changes no file of the
+  core. #37 is reviewed for writing files from a web form; the loader is reviewed here,
+  with tests through its public API.
+- **D2. The fields of a record: `RecordType::field_paths`.** It takes the record's ID and
+  gives the path of each field in the order that `record.rs` declares them, such as
+  `params.octaves`. The ID decides the fields of a `generator_params` record, and an
+  unknown generator has none. The kind of value and whether a field is required stay
+  private: what is typed into a form is TOML text, which the loader judges, and its
+  refusal of a wrong value says what the field takes.
+- **D3. The check: `Setting::load_with_text`.** It takes the setting's file, a pack's ID,
+  the path of a record file in that pack as `PackRecord::file` has it, and a text. It
+  gives what `Setting::load` would give if that file had that text, a `Setting` or the
+  `Problems`, and writes nothing. It is the same code as `load`, and a property test
+  compares the two. Rejected:
+  - a public `Setting` from a list of packs: the editors would have to read the pack's
+    other files by the rules of D2 of this ADR themselves, or put records into a parsed
+    pack;
+  - a copy of the setting in a temporary directory: the path of a pack can hold `..`, so
+    the copy needs the list in the setting's file, which the editors would have to parse;
+  - write, load, and put the old text back if it fails: a refused save must write nothing,
+    and a crash in between leaves a pack that does not load.
+- **D4. One file, and one that exists.** The pack must be in the setting, and the file must
+  be one of the record files that the loader finds in it. Anything else, `pack.toml`
+  included, is a problem that names the pack and the file that were asked for. The name is
+  compared with the names that the loader found and never joined to a path. New files,
+  manifests and changes to two files at once are not possible, because milestone 1 has no
+  use for them.
+  - Implementer: this problem is the first of the report, before those that the setting has
+    anyway, so that a full report has it too. A pack whose manifest cannot be read has no
+    ID, so it is not found, and the report has the manifest's problem as well. If the
+    setting's own file cannot be read, the report has that problem only.
+  - Implementer: the file must still be a regular file that opens, as for a load. What is
+    in it is not read, so a file that is not UTF-8 or too long can be replaced.
+  - Implementer: a setting in which two entries give the pack's ID does not load. The text
+    then stands for the file in both, so that a pack that is listed twice is checked as it
+    would be loaded.
+- **D5. The limits hold.** The text counts towards the 1 MiB of its pack in place of what is
+  in the file, and it is parsed on the large stack (D2 of this ADR).
+- **D6. The directory of a pack: `Setting::directory`.** It takes a pack's ID and gives the
+  directory that the pack was read from: the parent of the setting's file joined with the
+  entry of `packs`. It is not canonicalized: who writes there does that first (#37). It is
+  in `Setting` and not in `Pack`, because a `Pack` is what its text says, and
+  `Pack::parse` knows no directory. So two settings that were loaded from different paths
+  are not equal. It is no game truth (AGENTS.md rule 2): no save needs it.
+- **D7. The core writes no file.** The editors do.
 
 ## Considered options
 
