@@ -21,7 +21,7 @@ uname -m
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-# CI's image lacks unzip and what the browser links against. The date pins every
+# CI's image lacks libraries that the browser links against. The date pins every
 # version. Elsewhere this script installs no system package, and names what is missing.
 if [ "$(id -u)" = 0 ] && [ "$(. /etc/os-release && echo "$ID ${VERSION_ID:-}")" = "debian 12" ]; then
     day=20261215T000000Z

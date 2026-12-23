@@ -68,8 +68,8 @@ impl Browser {
         });
         browser.session = format!("http://127.0.0.1:{}", port.expect("chromedriver starts"));
 
-        // CI runs as root in a container, where Chrome has no sandbox and /dev/shm is
-        // small. The browser opens only the page of the test.
+        // CI runs as root in a container, where Chrome does not start with its sandbox
+        // and /dev/shm is small. The browser opens only the page of the test.
         let options = json!({
             "binary": shell,
             "args": ["--headless", "--no-sandbox", "--disable-dev-shm-usage"],
