@@ -167,14 +167,27 @@ some of them as D7, D8, D10 and D11. D2 and D3 of this ADR were corrected with t
   - Implementer: by itself it does not keep every file. It writes each line end as LF, adds
     one after the last line, drops a byte order mark, and puts dotted keys of one table next
     to each other (seen). So the editors give the text its own line ends, last line and byte
-    order mark back. Before they change a value they also check that the unchanged file
-    comes back byte for byte. If it does not, the save gets 409 and writes nothing. That is
-    so for a file with both kinds of line ends, and for one in which another key stands
-    between two dotted keys of one table.
-  - Implementer: for `toml_edit` the comments above a field are a part of it. A field that
-    is taken out takes only its own lines with it, with a comment on them, and the comments
-    above stay. In a table in braces `toml_edit` takes it out, and a comment between the
-    braces can go with it (seen).
+    order mark back. Then they compare it with the text that they read. A save may change:
+    - for a new value of a field that is there: that value;
+    - for a field that is new or is taken out: whole lines that hold only that field, and a
+      comment on them if it is taken out. In braces on one line: the field, with the spaces
+      and the comma beside it.
+
+    With any other difference the save gets 409 and writes nothing. One is allowed: a last
+    line without a line end gets one if a new field follows it.
+  - So a new value and a new field are refused if the rest of the file has both kinds of line
+    ends, if another key stands between two dotted keys of one table, or if these write the
+    name of the table or the dot in different ways (seen). These are examples: the
+    comparison does not depend on a list.
+  - In braces over several lines a value can change, also with comments around it. A field
+    can be taken out if it has a line and a comma of its own, and no comment or empty line
+    beside or right before it. With the commas at the ends of the lines, these were refused
+    (seen): a field with a comment beside it or right before it, one with an empty line
+    before it, and the last one if it has no comma. So was every new field (seen).
+  - Implementer: for `toml_edit` the comments above a field are a part of it. So a field that
+    is not in braces is taken out without it: its lines are cut from the text, and the
+    comments above stay. But a browser posts every field, and sets those that keep a value
+    again. With both kinds of line ends, or keys that stand apart, that is refused (seen).
 - **D2. Validation first.** The text of the whole file goes to the core's
   `Setting::load_with_text`, and is written only if the setting loads with it. If not, the
   answer is the form with what was typed, below the core's report. The editors judge no
@@ -216,7 +229,8 @@ some of them as D7, D8, D10 and D11. D2 and D3 of this ADR were corrected with t
   saw that page outside a frame of another site. The pinned Chrome left such a frame empty,
   and showed the page in it without the header (seen).
 
-What a post to `/edit` can get. `tests/http.rs` tries each row:
+What a post to `/edit` can get. `tests/http.rs` tries each row, but for a file that has
+changed since it was read: a unit test in `edit.rs` tries that one.
 
 | Post | Status |
 | :--- | :--- |
@@ -228,7 +242,7 @@ What a post to `/edit` can get. `tests/http.rs` tries each row:
 | A field that the record does not have, or the same field twice | 400 |
 | A setting that does not load, before the change or with it | 422 |
 | A field that is not one TOML value | 422 |
-| A `.tmp` in the way, or a file that would change elsewhere | 409 |
+| A `.tmp` in the way, a file that has changed since it was read, or a file that would change elsewhere (D1) | 409 |
 | A file system that refuses the write | 500 |
 | A valid change | 303 |
 
@@ -244,7 +258,7 @@ arrives. There is no other limit of our own:
   stack of 128 MiB, as the core's has. In a debug build the deepest value passed with 3 MiB
   too, and not with 2 (seen). The 128 MiB are address space, not memory.
 - `toml_edit` and the core take many bytes for a byte of text. The worst post of 1 MB that
-  we tried took 933 MB and 2.5 s in a debug build (seen). Only a page of the editors, or a
+  we tried took 981 MB and 3.6 s in a debug build (seen). Only a page of the editors, or a
   program on this machine, can send one.
 
 **Left open.** Two tabs with the same form (#37, Open question 1). A form that is opened,
@@ -289,5 +303,6 @@ and saved after another save, sets the old value of every field that it has agai
   script does not run as root, the check of D8 names what is missing.
 - That a limit of 10 s never cuts off a real browser on a loaded machine. The browser test
   runs against it; nothing else was tried.
-- The limit on a write. It is set together with the one on a read, but no page is long
-  enough to make a write wait.
+- That the limit on a write ends a wait after 10 s. It is set together with the one on a
+  read. A refused form can be a page of 12.6 MB, for a post of 1 MiB. Of one of 10 MB, a
+  client that read nothing for 45 s got only the first 4.2 MB (seen). No test covers it.

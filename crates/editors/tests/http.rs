@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-use palimpsest_core::{record::RecordType, setting::Setting};
+use palimpsest_core::{determinism::SplitMix64, record::RecordType, setting::Setting};
 
 #[path = "support/directory.rs"]
 mod directory;
@@ -1239,7 +1239,7 @@ fn a_save_that_cannot_make_its_file_says_so() {
 struct OneFile {
     editors: Editors,
     file: PathBuf,
-    _directory: Directory,
+    directory: Directory,
 }
 
 impl OneFile {
@@ -1254,22 +1254,22 @@ impl OneFile {
         Self {
             editors: Editors::start(&setting),
             file: records.join("world.toml"),
-            _directory: directory,
+            directory,
         }
     }
 
-    /// Posts a field of the terrain's parameters while the file has the text `before`.
+    /// Posts fields of the terrain's parameters while the file has the text `before`.
     /// Gives the answer, and the text that the file then has.
-    fn save(&self, before: &str, field: (&str, &str)) -> (String, String) {
+    fn save(&self, before: &str, fields: &[(&str, &str)]) -> (String, String) {
         fs::write(&self.file, before).unwrap();
         let path = "/edit?pack=pack&type=generator_params&id=terrain";
-        let answer = post(&self.editors, path, &form(&[field]));
+        let answer = post(&self.editors, path, &form(fields));
         (answer, fs::read_to_string(&self.file).unwrap())
     }
 
     #[track_caller]
     fn assert_saves(&self, before: &str, field: (&str, &str), after: &str) {
-        let (answer, now) = self.save(before, field);
+        let (answer, now) = self.save(before, &[field]);
         assert!(answer.starts_with("HTTP/1.1 303 "), "{before:?}: {answer}");
         assert_eq!(now, after, "from {before:?}");
     }
@@ -1366,6 +1366,10 @@ fn a_new_field_goes_to_the_others_of_its_table() {
         let text = |lines| format!("{start}{lines}{next}");
         one.assert_saves(&text(before), amplitude, &text(after));
     }
+    // A last line without a line end.
+    let before = "[[generator_params]]\nid = \"terrain\"";
+    let after = format!("{before}\nparams.amplitude = 200.0");
+    one.assert_saves(before, amplitude, &after);
     // The loader takes a list in one line too.
     let before = "generator_params = [{ id = \"site\" }, { id = \"terrain\" }]\n";
     let after = before.replace("\"terrain\" }", "\"terrain\" , params.amplitude = 200.0 }");
@@ -1438,9 +1442,304 @@ fn a_file_that_would_change_elsewhere_is_not_written() {
         // The parameters are not next to each other.
         "[[generator_params]]\nparams.octaves = 4\nid = \"terrain\"\nparams.amplitude = 200.0\n",
     ] {
-        let (answer, now) = one.save(before, ("params.octaves", "5"));
+        let (answer, now) = one.save(before, &[("params.octaves", "5")]);
         let why = refusal(&answer, 409);
         assert!(why.contains("`records/world.toml`"), "{answer}");
         assert_eq!(now, before);
     }
+}
+
+/// In braces over several lines a comment beside a field is, for `toml_edit`, a part of the
+/// next field or of the end.
+#[test]
+fn a_change_in_braces_that_would_reach_another_line_is_not_written() {
+    let one = OneFile::start("braces");
+    let commented = "
+  amplitude = 1600.0, # high
+  octaves = 12, # twelve
+  wavelength = 180000.0, # long
+";
+    let text =
+        |lines| format!("[[generator_params]]\nid = \"terrain\"\nparams = {{{lines}}}\n# end\n");
+    let mut written = Vec::new();
+    for (what, lines, field) in [
+        (
+            "the comment beside the field before",
+            commented,
+            ("params.octaves", ""),
+        ),
+        (
+            "the comment beside the last field",
+            "\n  amplitude = 1600.0, # high\n  octaves = 12, # twelve\n",
+            ("params.wavelength", "180000.0"),
+        ),
+        (
+            "a comment above, which can be about more",
+            "\n  amplitude = 1600.0,\n  # a\n  octaves = 12,\n  wavelength = 180000.0,\n",
+            ("params.octaves", ""),
+        ),
+        (
+            "the line end of the field before",
+            "\n  amplitude = 1600.0,\n  octaves = 12\n",
+            ("params.octaves", ""),
+        ),
+        (
+            "the line of the last field",
+            "\n  amplitude = 1600.0,\n  octaves = 12,\n",
+            ("params.wavelength", "180000.0"),
+        ),
+    ] {
+        let before = text(lines);
+        let (answer, now) = one.save(&before, &[field]);
+        if answer.starts_with("HTTP/1.1 409 ") {
+            assert_eq!(now, before);
+        } else {
+            written.push(format!(
+                "{what}: {field:?}: {answer:.12}: from {before:?} to {now:?}"
+            ));
+        }
+    }
+    assert!(written.is_empty(), "written: {written:#?}");
+
+    // What stays on the lines of the field is saved.
+    let (before, five) = (text(commented), ("params.octaves", "5"));
+    one.assert_saves(&before, five, &before.replace("12", "5"));
+    let before = text("\n  amplitude = 1600.0,\n  octaves = 12,\n  wavelength = 180000.0,\n");
+    let after = before.replace("  octaves = 12,\n", "");
+    one.assert_saves(&before, ("params.octaves", ""), &after);
+}
+
+// -- any file, any change -----------------------------------------------------
+
+const PARAMETERS: [&str; 3] = ["amplitude", "octaves", "wavelength"];
+
+/// The numbers that choose the files below. They are the same in every run.
+struct Dice(SplitMix64);
+
+impl Dice {
+    /// From 0 to `sides` - 1.
+    fn roll(&mut self, sides: usize) -> usize {
+        (self.0.next_u64() % sides as u64) as usize
+    }
+
+    /// One of them, with a number in place of a `?`, so that no two comments are the same.
+    fn pick(&mut self, from: &[&str]) -> String {
+        let number = self.0.next_u64().to_string();
+        from[self.roll(from.len())].replace('?', &number)
+    }
+}
+
+/// A record file with the parameters of the terrain.
+struct Made {
+    text: String,
+    /// The parameters that the terrain has in it, and their values.
+    has: BTreeMap<&'static str, String>,
+    /// What is before the name of a parameter.
+    outer: &'static str,
+    /// The parameters are in braces, on one line or over several.
+    one_line: bool,
+    over_lines: bool,
+    /// `toml_edit` gives the file back as it is.
+    plain: bool,
+}
+
+impl Made {
+    fn new(dice: &mut Dice) -> Self {
+        // The parameters are in a table of their own, dotted keys, braces, the braces of a
+        // record in a list, or dotted keys in such a record.
+        let place = dice.roll(5);
+        let outer = if matches!(place, 1 | 4) {
+            "params."
+        } else {
+            ""
+        };
+        let id = "id = \"terrain\"";
+        let mut has = BTreeMap::new();
+        let mut fields = Vec::new();
+        for (name, values) in
+            PARAMETERS
+                .into_iter()
+                .zip([["1_600.0", "2e2"], ["12", "0x4"], ["180_000.0", "9.5e4"]])
+        {
+            if dice.roll(3) > 0 {
+                let value = dice.pick(&values);
+                let equals = dice.pick(&[" = ", "=", "  =  "]);
+                fields.insert(
+                    dice.roll(fields.len() + 1),
+                    format!("{outer}{name}{equals}{value}"),
+                );
+                has.insert(name, value);
+            }
+        }
+        let mut plain = true;
+        if !outer.is_empty() {
+            let at = dice.roll(fields.len() + 1);
+            // `toml_edit` puts the dotted keys of one table next to each other.
+            plain = at == 0 || at == fields.len();
+            fields.insert(at, id.to_owned());
+        }
+
+        let mut table = String::new();
+        if place < 2 {
+            for field in fields {
+                table += &dice.pick(&["", "", "\n", "# ?\n", "\n  # ?\n", "  "]);
+                table += &(field + &dice.pick(&["\n", " \n", " # ?\n"]));
+            }
+        } else {
+            let gaps: &[&str] = match dice.roll(4) {
+                0 => &["", " "],
+                1 => &["", " ", "\n  "],
+                _ => &["", " ", "\n  ", "\n\n  ", " # ?\n  ", "\n  # ?\n  "],
+            };
+            let last = fields.len();
+            for (i, field) in fields.into_iter().enumerate() {
+                table += &(dice.pick(gaps) + &field + &dice.pick(gaps));
+                if i + 1 < last || gaps.len() > 2 && dice.roll(2) == 0 {
+                    table += ",";
+                }
+            }
+            table = format!("{{{table}{}}}", dice.pick(gaps));
+        }
+        let over_lines = place >= 2 && table.contains('\n');
+        let next = "[[generator_params]]\nid = \"site\"\n";
+        let record = match place {
+            0 => format!("[[generator_params]]\n{id}\n[generator_params.params]\n{table}{next}"),
+            1 => format!("[[generator_params]]\n{table}\n# next\n{next}"),
+            2 => format!("[[generator_params]]\n{id}\nparams = {table} # end\n"),
+            3 => format!("generator_params = [\n  {{ {id}, params = {table} }}, # end\n]\n"),
+            _ => format!("generator_params = [{{ id = \"site\" }}, {table}] # end\n"),
+        };
+        let mut text = format!("# start\n{record}");
+        if dice.roll(4) == 0 {
+            text.pop();
+        }
+        match dice.roll(8) {
+            0 | 1 => text = windows(&text),
+            2 => {
+                text = text.replacen('\n', "\r\n", 1);
+                plain = false;
+            }
+            _ => {}
+        }
+        if dice.roll(6) == 0 {
+            text = marked(&text);
+        }
+        Self {
+            text,
+            has,
+            outer,
+            one_line: place >= 2 && !over_lines,
+            over_lines,
+            plain,
+        }
+    }
+}
+
+/// The lines of `text` that have `name`, and all others. The last line gets a line end if it
+/// has none.
+fn lines_with(name: &str, text: &str) -> (Vec<String>, Vec<String>) {
+    let end = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let end = if text.ends_with('\n') { "" } else { end };
+    let text = format!("{text}{end}");
+    let lines = text.split_inclusive('\n').map(str::to_owned);
+    lines.partition(|line| line.contains(name))
+}
+
+/// D1 in "Changing a field" of the ADR: a save changes the field and nothing else, or it
+/// writes nothing. The files and changes are made here, from one fixed seed.
+#[test]
+fn a_save_changes_only_the_field_or_nothing() {
+    let one = OneFile::start("only-the-field");
+    let setting = one.directory.0.join("setting.toml");
+    let values = || -> BTreeMap<_, _> {
+        let setting = Setting::load(&setting).unwrap();
+        let record = setting
+            .record(RecordType::GeneratorParams, "terrain")
+            .unwrap();
+        let value = |name| Some((name, record.get(&format!("params.{name}"))?.to_string()));
+        PARAMETERS.into_iter().filter_map(value).collect()
+    };
+    let mut dice = Dice(SplitMix64::new(37));
+    let mut count = BTreeMap::new();
+    for case in 0..1000 {
+        let made = Made::new(&mut dice);
+        let name = PARAMETERS[dice.roll(3)];
+        let new = match dice.roll(2) {
+            0 => "",
+            _ if name == "octaves" => "5",
+            _ => "200.5",
+        };
+        let change = match (made.has.get(name), new) {
+            (None, "") => continue,
+            (Some(_), "") => "take out",
+            (None, _) => "add",
+            (Some(_), _) => "set",
+        };
+        // The form has every parameter, as a browser sends it, or only the changed one.
+        let mut form = made.has.clone();
+        if dice.roll(2) == 0 {
+            form.clear();
+        }
+        form.insert(name, new.to_owned());
+        let paths: Vec<_> = form
+            .iter()
+            .map(|(n, v)| (format!("params.{n}"), v))
+            .collect();
+        let fields: Vec<_> = paths.iter().map(|(p, v)| (&p[..], &v[..])).collect();
+
+        fs::write(&one.file, &made.text).unwrap();
+        let mut expected = values();
+        let (answer, now) = one.save(&made.text, &fields);
+        let (before, status) = (&made.text, &answer[..12]);
+        let about = format!("case {case}, {fields:?}: {status}\n{before}\n--- now:\n{now}\n---");
+        *count.entry((change, status.to_owned())).or_insert(0) += 1;
+        if status.ends_with("409") {
+            assert_eq!(now, *before, "refused and written: {about}");
+            assert!(
+                !made.plain || made.over_lines && change != "set",
+                "refused for no reason: {about}"
+            );
+            continue;
+        }
+        assert!(status.ends_with("303"), "{about}");
+
+        if change == "set" {
+            // Its value stands once in the file, after its name.
+            let (start, rest) = before.split_once(name).unwrap();
+            let rest = rest.replacen(&made.has[name], new, 1);
+            assert_eq!(
+                now,
+                format!("{start}{name}{rest}"),
+                "not only the value: {about}"
+            );
+            continue;
+        }
+        let mut after = values();
+        let (with, without, value) = match change {
+            "add" => (&now, before, after.remove(name)),
+            _ => (before, &now, expected.remove(name)),
+        };
+        assert!(value.is_some(), "{about}");
+        assert_eq!(after, expected, "{about}");
+        let (own, others) = lines_with(name, with);
+        assert_eq!(own.len(), 1, "{about}");
+        if lines_with(name, without).1 == others {
+            continue;
+        }
+        // Only in braces on one line does the field have no line of its own.
+        assert!(made.one_line, "the line of something else: {about}");
+        let bare = |line: &str| line.replace([' ', ','], "");
+        let value = if change == "add" {
+            new
+        } else {
+            &made.has[name]
+        };
+        let left = bare(&own[0]).replacen(&format!("{}{name}={value}", made.outer), "", 1);
+        let (end, all) = lines_with("# end", without);
+        assert_eq!(bare(&end[0]), left, "not only the field: {about}");
+        assert_eq!(all, others, "other lines: {about}");
+    }
+    println!("{count:?}");
+    // Each of the changes was made, and each was refused.
+    assert_eq!(count.len(), 6, "{count:?}");
 }
