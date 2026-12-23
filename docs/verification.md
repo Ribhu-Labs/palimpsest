@@ -129,8 +129,10 @@ The base gate does not catch:
   or an acceptance test passes CI. Once merged, the weaker copy judges the
   next PR.
 - **an edit to any other file that decides what a check runs or reads**, such
-  as a test target in `Cargo.toml` or a runner in `.cargo/config.toml`. It
-  neither compares nor restores those files.
+  as a test target in `Cargo.toml` or a compiler flag in `.cargo/config.toml`.
+  It neither compares nor restores those files. A runner in
+  `.cargo/config.toml` takes no test out of the gate: each test step sets its
+  own target and runner.
 - **what the PR's own code does to the tree or the machine.** The PR's
   `scripts/ci-install.sh`, gate, build scripts and tests run first, in the
   same job. They can rewrite a file or git's index, make a symlink that was
@@ -253,8 +255,9 @@ the gate go red.
 | 8 | state fields are private to the code that applies facts, so a change without a fact does not compile; a fact type whose cause is not the player can carry only macro-state changes, which include an NPC's own life, relationships, memories and goals |
 | 9 | the narrator returns a proposal type; only the validator makes a fact from one |
 
-**Skipped is not passed.** The gate's two test steps, on aarch64 and for x86_64,
-pass `--include-ignored` to the tests (rule 11), so ignoring a test does not
+**Skipped is not passed.** The gate runs cargo's tests in three steps: `tests`
+and `acceptance tests of the core` on aarch64, and `determinism on x86_64`. Each
+passes `--include-ignored` to the tests (rule 11), so ignoring a test does not
 take it out of the gate.
 
 **A flaky test is a bug.** In a deterministic core, a test that passes and

@@ -97,9 +97,17 @@ no_core_build_script() {
 }
 step "no build script in the core (rule 4)" no_core_build_script
 step "core dependencies (A13, rules 3 and 4)" scripts/check-core-deps.sh
-step "tests" cargo test --workspace --locked -- --include-ignored
+
+# With `runner = "true"` in .cargo/config.toml, cargo runs no test and passes.
+# The target and runner set here override that file. The runner has to be a
+# program: `nice -n 0` runs the test binary unchanged.
+native_tests() {
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER="nice -n 0" \
+        cargo test --locked --target aarch64-unknown-linux-gnu "$@"
+}
+step "tests" native_tests --workspace -- --include-ignored
 # By name, so that a target that no longer builds or exists fails here.
-step "acceptance tests of the core" cargo test --locked -p palimpsest-core --test acceptance -- --include-ignored
+step "acceptance tests of the core" native_tests -p palimpsest-core --test acceptance -- --include-ignored
 
 # The linker and runner are set here, not in .cargo/config.toml: the base gate
 # does not cover that file, and the environment overrides it.
