@@ -94,10 +94,15 @@ params.wild = 0.1
 ";
 
 /// A setting with one pack, which has these records. `name` is the name of a directory
-/// for it, one for each test. Each process has its own, and leaves none behind.
+/// for it, one for each test. Runs of this binary can overlap, so the name also holds
+/// the process ID. The directory is removed once the setting is loaded.
 fn setting_of(name: &str, records: &str) -> Setting {
     let dir =
         Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("core-api-{name}-{}", process::id()));
+    // A process that was killed can have left one, and its ID can come back.
+    if dir.exists() {
+        fs::remove_dir_all(&dir).unwrap();
+    }
     fs::create_dir_all(dir.join("pack/records")).unwrap();
     fs::write(dir.join("setting.toml"), "id = 'scratch'\npacks = ['pack']").unwrap();
     fs::write(dir.join("pack/pack.toml"), "id = 'pack'\nversion = '1.0.0'").unwrap();
@@ -105,6 +110,17 @@ fn setting_of(name: &str, records: &str) -> Setting {
     let setting = Setting::load(&dir.join("setting.toml"));
     fs::remove_dir_all(&dir).unwrap();
     setting.unwrap_or_else(|e| panic!("{e}"))
+}
+
+#[test]
+fn a_directory_left_by_an_earlier_process_does_not_reach_a_test() {
+    let name = format!("core-api-leftover-{}", process::id());
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    fs::create_dir_all(dir.join("pack/records")).unwrap();
+    fs::write(dir.join("pack/records/b.toml"), "not a record").unwrap();
+    setting_of("leftover", SMALL);
+    // Still there, it was not where `setting_of` builds, and nothing was tested.
+    assert!(!dir.exists());
 }
 
 fn id(text: &str) -> PathId {
