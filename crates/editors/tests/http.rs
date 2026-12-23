@@ -46,9 +46,16 @@ fn get(editors: &Editors, path: &str) -> (u16, String) {
     (answer.status().as_u16(), html)
 }
 
+/// The title of the page that the server gives, also with status 200, when it cannot load
+/// the setting.
+const NOT_LOADED: &str = "The setting does not load";
+
+/// A page that shows something of the setting.
+#[track_caller]
 fn page(editors: &Editors, path: &str) -> String {
     let (status, html) = get(editors, path);
     assert_eq!(status, 200, "{path}: {html}");
+    assert_ne!(text(&html)[0], NOT_LOADED, "{path}: {html}");
     html
 }
 
@@ -564,12 +571,14 @@ fn a_setting_that_does_not_load_shows_every_mistake() {
     let place = "pack `pack`: file `records/world.toml`: \
                  record `realm &quot;auth:/place&quot;`: field";
     let expected = [
-        "The setting does not load",
+        NOT_LOADED,
         &format!("{place} `&lt;script&gt;`: a realm has no such field"),
         &format!("{place} `name`: must be a string, not 1"),
     ];
     for path in ["/", "/pack?id=pack", "/record?type=realm&id=auth:/place"] {
-        assert_eq!(text(&page(&editors, path)), expected, "{path}");
+        let (status, html) = get(&editors, path);
+        assert_eq!(status, 200, "{path}");
+        assert_eq!(text(&html), expected, "{path}");
     }
 }
 
