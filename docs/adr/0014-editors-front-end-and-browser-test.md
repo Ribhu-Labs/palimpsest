@@ -42,11 +42,11 @@ mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-install
 
     The names of headers are compared without case. #36 does not fix which rule answers
     where two refuse one request.
-  - It takes no memory by the length that a request declares. No page reads a body yet:
-    the server throws away up to 64 MiB of what follows a request, so that the client gets
-    its answer, and then cuts the connection. A client that went on sending was cut off
-    after 67 MiB, with what the sockets held (seen). `Request::read` can lose the start of
-    a body, which it reads together with the headers (seen).
+  - It takes no memory by the length that a request declares. Only a post to
+    `/edit` has its body read (see Changing a field, R6). Of everything else that follows
+    the headers the server throws away up to 64 MiB, so that the client gets its answer, and
+    then cuts the connection. A client that went on sending was cut off after 67 MiB, with
+    what the sockets held (seen).
   - It waits at most 10 s for a client, for each read and each write, and then ends the
     connection. Implementer: a client that stalls before the end of its headers gets no
     answer, because it has not asked for anything yet.
@@ -79,8 +79,8 @@ mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-install
     413. So does one with a `Transfer-Encoding`, which gives no length. A length that can
     be read in two ways gets 400. This holds for every method (#36, R8). Implementer: the
     limit is 1 MiB because a pack has at most that much text (ADR 0004, D2);
-  - nothing is written on a GET. The editors write no file at all yet (read), and a POST
-    that passes these checks gets 405;
+  - nothing is written on a GET. Only a POST to `/edit` that passes these checks writes a
+    file (see Changing a field), and a POST to another page gets 405;
   - all text that comes from a pack is escaped in the HTML.
 
   A form post of the pinned Chrome passed from a page of the editors, and got 403 from
@@ -159,9 +159,8 @@ mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-install
 
 The research team made D1 to D6, R6 and R7 of #37 on 2026-12-22 and 2026-12-23 under
 AGENTS.md rule 12, in that Issue and its comments. The D-numbers in this section are those
-of #37, unless it says otherwise. The section replaces what D2 and D3 of this ADR say of
-the time before it: that no page reads a body, that the start of a body can be lost, that
-the editors write no file, and that every POST that passes the checks gets 405.
+of #37, unless it says otherwise. The team accepted the choices marked "implementer",
+some of them as D7, D8, D10 and D11. D2 and D3 of this ADR were corrected with this section.
 
 - **D1. Writing uses `toml_edit`,** in the editors only. It keeps comments and the way a
   number is written, which `toml` does not (run).
@@ -203,6 +202,11 @@ the editors write no file, and that every POST that passes the checks gets 405.
     if it is no longer the text that the change was made in. Without this, a save that began
     before another one ended could undo it. Of 20 saves, four at a time, each was either
     written or refused (seen).
+  - Two things this does not cover (read). A program that is not the editors, such as a text
+    editor, that writes the record file between that comparison and the rename loses what it
+    wrote. And the core checks the setting before the `.tmp` is made, so two saves of two
+    different files at the same time can each pass and together leave a setting that does
+    not load: nothing is lost, and the next page shows the loader's report.
   - Implementer: the new file gets the permissions of the old one, and is on disk before it
     takes its place. A file that is read-only is replaced too (seen).
 - **R6. Reading a body.** Only a post to `/edit` has its body read, and only after the
@@ -237,9 +241,10 @@ arrives. There is no other limit of our own:
 - `toml_edit` refuses values nested more than 80 deep, and keys of more than 80 parts. The
   two together still allow thousands of tables in each other, and with the 2 MiB of a normal
   thread such a value of 13 KB ended the editors (seen). So the thread of a connection has a
-  stack of 128 MiB, as the core's has. That is address space, not memory.
+  stack of 128 MiB, as the core's has. In a debug build the deepest value passed with 3 MiB
+  too, and not with 2 (seen). The 128 MiB are address space, not memory.
 - `toml_edit` and the core take many bytes for a byte of text. The worst post of 1 MB that
-  we tried took 930 MB and 2.5 s in a debug build (seen). Only a page of the editors, or a
+  we tried took 933 MB and 2.5 s in a debug build (seen). Only a page of the editors, or a
   program on this machine, can send one.
 
 **Left open.** Two tabs with the same form (#37, Open question 1). A form that is opened,
