@@ -71,9 +71,10 @@ step "no .cargo directory" no_cargo_dir
 no_build_script() {
     local meta
     meta="$(cargo metadata --no-deps --format-version 1 --locked)" || { echo "gate: cargo metadata failed, so no crate was checked for a build script" >&2; return 1; }
-    [[ $meta != *custom-build* ]] || {
-        echo "gate: no crate of the workspace may have a build script; cargo lists:" >&2
-        grep -oP '"custom-build"[^}]*"src_path":"\K[^"]*' <<<"$meta" >&2
+    [[ $meta != *'"custom-build"'* ]] || {
+        echo "gate: no crate of the workspace may have a build script: it can take clippy's lint flags away or hide code from clippy (ADR 0002, D13). cargo lists:" >&2
+        grep -oP '"kind":\["custom-build"\][^}]*"src_path":"\K[^"]*' <<<"$meta" >&2 ||
+            echo "no build script target, but a string of its output is exactly custom-build" >&2
         return 1
     }
 }
