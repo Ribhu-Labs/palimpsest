@@ -62,13 +62,6 @@ impl Orbit {
             libm::fmod(self.mean_anomaly_at_epoch, TAU) + TAU * turned,
             TAU,
         );
-        let mean = if mean > PI {
-            mean - TAU
-        } else if mean < -PI {
-            mean + TAU
-        } else {
-            mean
-        };
         let e = self.eccentricity;
         let (anomaly, iterations) = eccentric_anomaly(mean, e);
 
@@ -133,12 +126,14 @@ fn turns(time: GameTime, period: f64) -> f64 {
 /// (measured: ADR 0007).
 const ITERATIONS: u32 = 40;
 
-/// The solution `E` of Kepler's equation, `E - e sin E = mean`, for a `mean` from -pi to pi,
+/// The solution `E` of Kepler's equation, `E - e sin E = mean`, for a `mean` from -2 pi to
+/// 2 pi,
 /// and the number of steps taken.
 fn eccentric_anomaly(mean: f64, e: f64) -> (f64, u32) {
     let (target, mut iterations) = (mean.abs(), 0);
-    // At or above the solution, where the left side curves upward up to pi. So each step of
-    // Newton's method comes nearer from above, and none leaps away.
+    // The left side curves upward to pi and downward from there. This start is above a
+    // solution below pi and below one above it, so each step of Newton's method comes nearer
+    // from the same side, and none leaps away.
     let mut anomaly = if target + e > PI { PI } else { target + e };
     while iterations < ITERATIONS {
         let (sin, cos) = libm::sincos(anomaly);
@@ -238,9 +233,9 @@ mod tests {
         }
     }
 
-    /// The root between 0 and pi by halving, which needs no good start.
+    /// The root between 0 and 2 pi by halving, which needs no good start.
     fn by_halving(mean: f64, eccentricity: f64) -> f64 {
-        let (mut low, mut high) = (0.0, PI);
+        let (mut low, mut high) = (0.0, TAU);
         for _ in 0..200 {
             let middle = (low + high) / 2.0;
             if middle - eccentricity * middle.sin() < mean {
@@ -266,10 +261,13 @@ mod tests {
                 let narrow = ((1.0 - eccentricity) * (1.0 + eccentricity)).sqrt();
                 [anomaly.cos() - eccentricity, narrow * anomaly.sin(), 0.0]
             };
-            for mean in &means {
-                let expected = by_halving(*mean, eccentricity);
-                let (found, _) = eccentric_anomaly(*mean, eccentricity);
-                assert_near(place(found), place(expected), 1e-12);
+            // Next to 2 pi, and with an eccentricity next to 1, the last bit of the mean
+            // anomaly moves the place by more than 1e-12.
+            let second = means.iter().map(|x| (TAU - x, 1e-9));
+            for (mean, within) in means.iter().map(|x| (*x, 1e-12)).chain(second) {
+                let expected = by_halving(mean, eccentricity);
+                let (found, _) = eccentric_anomaly(mean, eccentricity);
+                assert_near(place(found), place(expected), within);
                 assert_eq!(eccentric_anomaly(-mean, eccentricity).0, -found);
             }
         }
@@ -303,7 +301,9 @@ mod tests {
         let at = |time| orbit.position(1e15, GameTime(time)).unwrap();
         let first = at(0);
         assert!(first.iterations > 0);
-        for time in [1, GameTime::DAY.0, u64::MAX] {
+        // Over more than one revolution, which takes about 73 days.
+        let days = (1..100).map(|day| day * GameTime::DAY.0);
+        for time in days.chain([1, u64::MAX]) {
             assert_eq!(at(time).iterations, first.iterations);
         }
         assert_eq!(at(0), first);
