@@ -7,7 +7,7 @@ use std::{
     io::{ErrorKind, Read, Write},
     net::{Shutdown, TcpStream},
     path::{Path, PathBuf},
-    process::Command,
+    process::{self, Command},
     time::Duration,
 };
 
@@ -575,10 +575,13 @@ fn a_setting_that_does_not_load_shows_every_mistake() {
 
 #[test]
 fn a_page_shows_the_files_as_they_are_now() {
-    let setting = Path::new(env!("CARGO_TARGET_TMPDIR")).join("changing-setting.toml");
+    // Runs of this test can overlap, so each has a file of its own.
+    let name = format!("changing-setting-{}.toml", process::id());
+    let setting = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     fs::write(&setting, "id = 'before'\npacks = []\n").unwrap();
     let editors = Editors::start(&setting);
     assert_eq!(text(&page(&editors, "/"))[0], "Setting before");
     fs::write(&setting, "id = 'after'\npacks = []\n").unwrap();
     assert_eq!(text(&page(&editors, "/"))[0], "Setting after");
+    fs::remove_file(&setting).unwrap();
 }
