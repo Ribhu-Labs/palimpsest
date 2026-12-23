@@ -137,7 +137,7 @@ rows "in the code". A change to any of them here needs a new generator version.
 | region: chance of a settlement, ruin, cave and wild site per slot | 0.1, 0.15, 0.15, 0.2 | On average 2.4 sites in a region, and a settlement in about every third region |
 | site: chance of a building, container and item per slot | 0.7, 0.6, 0.5 | Sites differ, and few are bare. The first building of each kind always stands, so that a settlement has a home and work. |
 | site: `item_kinds` | none | Packs define items. Without a kind there are no items. |
-| resident: `residents` | 12 | |
+| resident: `residents` | 12 | For its maximum, see Consequences |
 | in the code: building slots | settlement: 8 houses, 3 workshops, 1 store; ruin: 4 ruins; cave: 1 shelter; wild: none | |
 | in the code: other slots and sizes | 2 containers in a building; 3 items in a building and in a container; footprints of 6 to 12 m on lots of 24 m, in rows of four around the site's centre, at least 4 m apart; shifts of 6 to 10 hours that start from 5 to 14 | Each building slot has its own lot, so buildings never overlap although no slot knows of another |
 
@@ -165,12 +165,18 @@ rows "in the code". A change to any of them here needs a new generator version.
   in regions narrower than about 700 m (worked out, not run) sites can overlap.
 - A generator refuses parameters outside its range with an error, because packs
   will set them.
+- `resident` refuses more than 1,000 residents (#62), because each one takes
+  memory and a pack will set the count. The default is 12 and a settlement has at
+  most 8 houses, so 1,000 leaves wide room. A higher maximum later breaks no pack
+  that loads; a lower one could.
 - A generator that starts to refuse an input keeps its version and gets no golden
-  line, if no pack, save or golden line can hold that input (#48, D6). What it
-  still accepts gives the same content and the same golden hash, so its output
-  has not changed in the sense of rule 6. If a pack, save or golden line can hold
-  the input, this does not apply. The first case is `site`, which stayed at
-  version 1 when it began to refuse an item kind that holds a NUL.
+  line, if no pack, save or golden line holds that input (#48, D6). What it still
+  accepts gives the same content and the same golden hash, so its output has not
+  changed in the sense of rule 6. If one of them holds the input, this does not
+  apply. Two generators stayed at version 1 this way: `site` when it began to
+  refuse an item kind that holds a NUL (#48), and `resident` with its maximum
+  (#62). There were no packs and no saves yet, and no golden line holds either
+  input.
 - `site` keeps that check also once the pack loader checks the names of item
   kinds (#48, D5). The loader's error can name the pack, file and record, but the
   generator's API is public and the editors will call it too. Without the check,
