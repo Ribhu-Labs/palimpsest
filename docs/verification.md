@@ -27,8 +27,11 @@ that.
   review finding.
 - It lands in the PR that makes it pass, and that PR shows it red without the
   change.
-- The gate runs it by name (`cargo test -p <crate> --test acceptance`), so a
-  change that stops it from building fails instead of skipping it.
+- The gate runs it by name, so a change that stops it from building fails
+  instead of skipping it. The step goes through `native_tests` in
+  `scripts/gate.sh` (`native_tests -p <crate> --test acceptance --
+  --include-ignored`), never through a bare `cargo test`, which can pass with
+  no test run.
 - Once on main, it is the owner's contract: a PR that edits or deletes it is
   judged by main's copy (see the base gate below). A change that needs to
   alter, move or delete one is a `needs-discussion` Issue.
@@ -135,7 +138,8 @@ The base gate does not catch:
   as a test target in `Cargo.toml` or a compiler flag in `.cargo/config.toml`.
   It neither compares nor restores those files. A runner in
   `.cargo/config.toml` takes no test out of the gate: each test step sets its
-  own target and runner.
+  own target and runner, and fails when a test binary reports no result (see
+  "Skipped is not passed" below).
 - **an edit to the inputs of the generator hashes**, in
   `crates/core/tests/support/golden_inputs.rs`. It can hide a changed output, so
   review reads it like an edit to a golden line (ADR 0003, D10).
@@ -255,7 +259,7 @@ the gate go red.
 | Rule | Check |
 | --- | --- |
 | 3 | the core crate's dependency graph has no Godot crate (A13) |
-| 4 | in the core's library, `scripts/core-bans.sh` runs clippy with `-F` on `disallowed-methods`, `disallowed-types` and `unsafe_code`, so no `#[allow]` can turn them off, for the dev and release profiles on this host and for x86_64. `scripts/clippy/clippy.toml` bans the std float functions whose results std does not specify, the clock methods of `std::time` and `std::fs::Metadata`, `Instant`, `SystemTime`, `HashMap`, `HashSet`, `RandomState`, `DefaultHasher` and `std::process::Command`; `scripts/test-determinism-bans.sh` proves that every ban fires. A search of every `.rs` file that git tracks or does not ignore, and of `crates/core/`, fails on the bare word `clippy`, whose cfg would hide code from the bans, and the core may not have a build script, which could do the same. `scripts/check-core-deps.sh` allows only listed crates from crates.io as the core's direct normal and build dependencies, and no `rand`, `rand_*`, `getrandom` or `fastrand` anywhere below them. The determinism tests also run for x86_64. Left to review: code under any other `cfg`; a std float method on no list; time learned from a file or a timeout; thread and process IDs, addresses and environment variables; and the code of a registry crate, which is not linted ([ADR 0002](adr/0002-rust-workspace-determinism-and-ci-installs.md)) |
+| 4 | in the core's library, `scripts/core-bans.sh` runs clippy with `-F` on `disallowed-methods`, `disallowed-types` and `unsafe_code`, so no `#[allow]` can turn them off, for the dev and release profiles on this host and for x86_64. `scripts/clippy/clippy.toml` bans the std float functions whose results std does not specify, the clock methods of `std::time` and `std::fs::Metadata`, `Instant`, `SystemTime`, `HashMap`, `HashSet`, `RandomState`, `DefaultHasher` and `std::process::Command`; `scripts/test-determinism-bans.sh` proves that every ban fires. A search of every `.rs` file that git tracks or does not ignore, and of `crates/core/`, fails on the bare word `clippy`, whose cfg would hide code from the bans, and the core may not have a build script, which could do the same. `scripts/check-core-deps.sh` allows only listed crates from crates.io as the core's direct normal and build dependencies, and no `rand`, `rand_*`, `getrandom` or `fastrand` anywhere below them. The determinism tests also run for x86_64. Left to review: code under any other `cfg`; code that the search cannot see (a file outside `crates/core/` that is not `.rs`, brought in by `include!`, `#[path]` or the `path` of `[lib]`, and a macro that builds the cfg); a std float method neither banned nor allowed in the ADR; time learned from a file, a socket or a timeout; thread and process IDs, addresses and environment variables; and the code of a registry crate, which is not linted, with a `[patch]` and what an allowed crate brings with it ([ADR 0002](adr/0002-rust-workspace-determinism-and-ci-installs.md)) |
 | 5 | an ID has one constructor, which takes a slot path |
 | 8 | state fields are private to the code that applies facts, so a change without a fact does not compile; a fact type whose cause is not the player can carry only macro-state changes, which include an NPC's own life, relationships, memories and goals |
 | 9 | the narrator returns a proposal type; only the validator makes a fact from one |
@@ -263,7 +267,12 @@ the gate go red.
 **Skipped is not passed.** The gate runs cargo's tests in three steps: `tests`
 and `acceptance tests of the core` on aarch64, and `determinism on x86_64`. Each
 passes `--include-ignored` to the tests (rule 11), so ignoring a test does not
-take it out of the gate.
+take it out of the gate. Each fails unless every test binary that cargo ran
+reported a passing result and at least one test passed, doc tests not counted:
+cargo itself passes a binary that exits 0 and ran nothing.
+`scripts/test-gate-tests.sh` proves it on a scratch crate, and the gate runs it.
+The count does not show that one test is missing among others that pass, and a
+program that prints a false result passes it. Both are left to review.
 
 **A flaky test is a bug.** In a deterministic core, a test that passes and
 fails on the same code has found nondeterminism (rule 4) or is itself wrong.
@@ -304,15 +313,14 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
   - `.forgejo/`, `.gitea/` and `.github/workflows/`. A PR that changes a file
     there and links no owner's decision is a `blocker`: it breaks rule 11;
   - in every `Cargo.toml`: `[lints]`, `[[test]]` targets, `autotests`,
-    `build` and `[profile]`;
+    `build`, `[profile]`, `[patch]` and the `path` of `[lib]`;
   - `build.rs`, `.cargo/`, `rust-toolchain.toml` and lint configuration;
   - test helpers and fixtures outside `tests/acceptance/`;
   - any `.env` or symlink, which must not be committed.
 - Read for what no check covers yet, by rule: 2 (game state held in Godot
-  nodes), 4 (every `cfg` in the core, because the bans see only code that
-  clippy compiles; and files, processes, foreign functions and timeouts there,
-  which can tell the time), 9 (a narrator call on the frame path or during
-  load) and 13 (original work).
+  nodes), 4 (what the rule 4 row [above](#keep-the-checks-honest) leaves to
+  review), 9 (a narrator call on the frame path or during load) and 13
+  (original work).
 - When you find a bug, name its class and search for its siblings; report
   them together.
 

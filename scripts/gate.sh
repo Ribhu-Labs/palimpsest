@@ -97,13 +97,30 @@ no_core_build_script() {
 step "no build script in the core (rule 4)" no_core_build_script
 step "core dependencies (A13, rules 3 and 4)" scripts/check-core-deps.sh
 
-# With `runner = "true"` in .cargo/config.toml, cargo runs no test and passes.
-# The target and runner set here override that file. The runner has to be a
-# program: `nice -n 0` runs the test binary unchanged.
-native_tests() {
-    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER="nice -n 0" \
-        cargo test --locked --target aarch64-unknown-linux-gnu "$@"
+# cargo passes a test binary that exits 0 and ran nothing, and a file such as
+# .cargo/config.toml can bring that about in many ways. So a test step passes only
+# if every test binary that cargo ran reported its result, and a test passed. A doc
+# test does not count: rustdoc calls it passed when its runner only exits 0.
+cargo_tests() {
+    cargo test --color never --locked "$@" 2>&1 | awk '
+        { print }
+        /^ +(Running|Doc-tests) / { silent += waiting; waiting = /^ +Running / }
+        waiting && /^test result: ok\. / { waiting = 0; passed += $4 }
+        END {
+            if (silent + waiting == 0 && passed > 0) exit 0
+            print "gate: a test binary reported no passing result, or no test passed"
+            exit 1
+        }'
 }
+
+# The target and runner set here override .cargo/config.toml. The runner has to be
+# a program: `nice -n 0` runs the test binary unchanged. Its path is absolute,
+# because an [env] table in that file can change the PATH that cargo finds it by.
+native_tests() {
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER="/usr/bin/nice -n 0" \
+        cargo_tests --target aarch64-unknown-linux-gnu "$@"
+}
+step "test steps self-test" scripts/test-gate-tests.sh
 step "tests" native_tests --workspace -- --include-ignored
 # By name, so that a target that no longer builds or exists fails here.
 step "acceptance tests of the core" native_tests -p palimpsest-core --test acceptance -- --include-ignored
@@ -116,7 +133,7 @@ x86_64_tests() {
     CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER=rust-lld \
     CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="-Clinker-flavor=ld.lld -Clink-arg=--sysroot=$x86 -Clink-arg=-L$lib -Clink-arg=$lib/Scrt1.o -Clink-arg=$lib/crti.o -Clink-arg=$lib/crtn.o -Clink-arg=--dynamic-linker=/lib/ld-linux-x86-64.so.2" \
     CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$x86/usr/bin/qemu-x86_64-static -L $x86/usr/x86_64-linux-gnu" \
-        cargo test --locked --target x86_64-unknown-linux-gnu "$@"
+        cargo_tests --target x86_64-unknown-linux-gnu "$@"
 }
 step "determinism on x86_64" x86_64_tests --release -p palimpsest-core --test determinism -- --include-ignored
 
