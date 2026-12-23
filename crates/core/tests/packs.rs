@@ -1705,6 +1705,56 @@ fn an_unknown_field_of_a_setting_is_named_without_its_value() {
     assert!(shown.contains("unknown field `key`"), "{shown}");
 }
 
+/// All that the error of a setting with this text has: as a person reads it, and its fields.
+/// The directory of the test is left out.
+fn error_of(name: &str, text: &str) -> String {
+    let dir = scratch(name);
+    fs::write(dir.join("setting.toml"), text).unwrap();
+    let problems = Setting::load(&dir.join("setting.toml")).unwrap_err();
+    format!("{problems}{problems:?}").replace(dir.to_str().unwrap(), "")
+}
+
+/// Such as a file of credentials, whose lines can be TOML.
+#[test]
+fn a_file_of_names_and_values_gives_one_name_and_no_value() {
+    let lines = [
+        ("QUARRY_LOGIN", "\"mossy-lantern\"", "mossy-lantern"),
+        ("QUARRY_PHRASE", "'seven wet kettles'", "seven wet kettles"),
+        ("QUARRY_PORT", "918273645", "918273645"),
+        ("QUARRY_VERBOSE", "true", "true"),
+    ];
+    let text: String = lines
+        .iter()
+        .map(|(name, value, _)| format!("{name} = {value}\n"))
+        .collect();
+    let error = error_of("names-and-values", &text);
+    let has = |part: &&str| error.contains(*part);
+    let values: Vec<_> = lines.iter().map(|line| line.2).filter(has).collect();
+    let names: Vec<_> = lines.iter().map(|line| line.0).filter(has).collect();
+    assert!(values.is_empty(), "values {values:?}, names {names:?}");
+    assert_eq!(names.len(), 1, "names {names:?}");
+}
+
+#[test]
+fn no_value_of_a_wrong_type_in_a_setting_is_quoted() {
+    let quoted: Vec<_> = [
+        ("id = 918273645\npacks = []", "918273645"),
+        ("id = 6.18273\npacks = []", "6.18273"),
+        ("id = true\npacks = []", "true"),
+        ("id = { key = 'mossy' }\npacks = []", "mossy"),
+        ("id = ['mossy']\npacks = []", "mossy"),
+        ("id = 'a'\npacks = [918273645]", "918273645"),
+    ]
+    .into_iter()
+    .filter(|(text, value)| {
+        let error = error_of("wrong-types", text);
+        assert!(error.contains("expected a string"), "{error}");
+        error.contains(value)
+    })
+    .collect();
+    assert!(quoted.is_empty(), "{quoted:?}");
+}
+
 /// The end of a text that is not shown whole.
 const CUT: &str = "... [cut]";
 
