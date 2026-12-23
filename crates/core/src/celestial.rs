@@ -122,7 +122,7 @@ fn turns(time: GameTime, period: f64) -> f64 {
     libm::fmod(time.0 as f64, units) / units
 }
 
-/// Enough for every eccentricity below 1. For 0.9, five give a place within 1e-9 of the axis
+/// Enough for every eccentricity below 1. For 0.9, seven give a place within 1e-9 of the axis
 /// (measured: ADR 0007).
 const ITERATIONS: u32 = 40;
 
