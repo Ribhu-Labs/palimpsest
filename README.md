@@ -19,6 +19,9 @@ a foundation on which other people build their own settings and mods. See
   world; `demo-addon` depends on it, renames its site and adds an item kind.
 - [settings/demo/setting.toml](settings/demo/setting.toml): the demo setting, which
   lists both packs.
+- [crates/godot/](crates/godot/): the binding, which gives the core to Godot as one class.
+- [godot/](godot/): the client, a Godot project. So far it starts a game in the demo
+  setting and shows the game time and the player's body as text.
 - [ADR 0004](docs/adr/0004-content-pack-format.md): the reference for the format of
   packs and settings.
 
@@ -32,8 +35,8 @@ the demo setting this way.
 Both scripts work on aarch64 Linux only.
 
 1. Run `./scripts/ci-install.sh` once. It installs the pinned Rust toolchain,
-   the crates, the files for the x86_64 tests and the browser for the editors' test
-   under your home directory. It needs the network, `curl`, `sha256sum`, `dpkg-deb`,
+   the crates, the files for the x86_64 tests, the browser for the editors' test and
+   Godot under your home directory. It needs the network, `curl`, `sha256sum`, `dpkg-deb`,
    `cc`, `flock` and `unzip`, but not root. The browser also needs system libraries:
    if any is missing, the script stops and names them. As root on Debian 12 it
    installs `unzip` and those libraries itself, with apt. Run it again when
@@ -55,5 +58,22 @@ cargo run -p palimpsest-editors -- --setting settings/demo/setting.toml
 
 Open the address that it prints in a browser on the same machine. Ctrl+C stops the
 editors. If the shell does not find `cargo`, the setup has put it in `~/.cargo/bin`.
+
+## Open the client
+
+After the setup, this builds the library that the project loads, imports the project and
+plays a short game without a window. Its last line is `SESSION-OK`. Run it again when the
+Rust code changes:
+
+```sh
+./scripts/godot-session.sh res://tests/session_smoke.gd
+```
+
+Then this opens the client, on a machine with a display. With `--editor` it opens the
+project in Godot's editor:
+
+```sh
+~/.cache/palimpsest/godot/godot --path godot
+```
 
 Copyright (c) 2026 Ashish Kansara
