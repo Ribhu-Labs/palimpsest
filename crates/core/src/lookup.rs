@@ -8,8 +8,8 @@ use toml::Value;
 use crate::{
     fact::Position,
     generators::{
-        Building, BuildingKind, Content, GenerateError, GeneratorSet, Item, Params, Site, SiteKind,
-        Terrain,
+        Building, BuildingKind, Container, Content, GenerateError, GeneratorSet, Item, Params,
+        Site, SiteKind, Terrain,
     },
     path_id::{Layer, PathId},
     record::{BUILDING_KINDS, RecordType},
@@ -23,7 +23,11 @@ use crate::{
 pub struct Entity {
     pub id: PathId,
     pub kind: EntityKind,
-    /// On the ground. That of a site or a building is its centre.
+    /// What it is directly in: a region, a site, a building or a container. That of an item
+    /// that the player carries is the player.
+    pub parent: PathId,
+    /// On the ground. That of a site or a building is its centre. An item that the player
+    /// dropped is where it was dropped, and one that they carry is where they are.
     pub position: Position,
 }
 
@@ -81,8 +85,11 @@ const SITE_REACH: f64 = 60.0;
 struct InSite {
     id: PathId,
     kind: EntityKind,
+    parent: PathId,
     /// In metres from the centre of its site.
     place: [f64; 2],
+    /// How large a building is along each axis. Zero for anything else.
+    footprint: [f64; 2],
 }
 
 /// The ground of one body.
@@ -103,25 +110,43 @@ impl Ground {
         }
     }
 
-    /// Puts an entity of `site` on the ground. Its place is on the plane that touches the
-    /// reference sphere at the centre of the site. The first axis there points the way that
-    /// `i` of the region grows. The second is a quarter turn to the left of it, seen from
-    /// above.
-    fn place(&self, site: &Site, InSite { id, kind, place }: InSite) -> Entity {
-        let up = site.direction;
-        // The face looks along this axis, and `i` counts along the next one.
-        let axis = usize::from(Region::at(up, NonZeroU32::MIN).face / 2);
-        let mut first = up.map(|x| -x * up[(axis + 1) % 3]);
-        first[(axis + 1) % 3] += 1.0;
-        let first = unit(first);
-        let point = [0, 1, 2].map(|k| {
-            let (a, b) = ((k + 1) % 3, (k + 2) % 3);
-            let second = up[a] * first[b] - up[b] * first[a];
-            up[k] * self.radius + first[k] * place[0] + second * place[1]
-        });
-        let position = self.at(unit(point));
-        Entity { id, kind, position }
+    /// Puts an entity of `site` on the ground. Its place is on the plane of the site.
+    fn place(&self, site: &Site, made: InSite) -> Entity {
+        let (up, [first, second]) = (site.direction, plane(site));
+        let [a, b] = made.place;
+        let point = [0, 1, 2].map(|k| up[k] * self.radius + first[k] * a + second[k] * b);
+        Entity {
+            id: made.id,
+            kind: made.kind,
+            parent: made.parent,
+            position: self.at(unit(point)),
+        }
     }
+
+    /// The place on the plane of `site` that [`Ground::place`] puts on the ground in this
+    /// direction, or above or below it. `None` if there is none: it is round the body.
+    fn in_site(&self, site: &Site, direction: [f64; 3]) -> Option<[f64; 2]> {
+        let along = dot(direction, site.direction);
+        let axes = plane(site);
+        (along > 0.0).then(|| axes.map(|axis| dot(direction, axis) * self.radius / along))
+    }
+}
+
+/// The axes of the plane that touches the reference sphere at the centre of a site. The
+/// first one points the way that `i` of the region grows. The second is a quarter turn to
+/// the left of it, seen from above.
+fn plane(site: &Site) -> [[f64; 3]; 2] {
+    let up = site.direction;
+    // The face looks along this axis, and `i` counts along the next one.
+    let axis = usize::from(Region::at(up, NonZeroU32::MIN).face / 2);
+    let mut first = up.map(|x| -x * up[(axis + 1) % 3]);
+    first[(axis + 1) % 3] += 1.0;
+    let first = unit(first);
+    let second = [0, 1, 2].map(|k| {
+        let (a, b) = ((k + 1) % 3, (k + 2) % 3);
+        up[a] * first[b] - up[b] * first[a]
+    });
+    [first, second]
 }
 
 impl World<'_> {
@@ -161,32 +186,55 @@ impl World<'_> {
         valid.then(|| Region::at(place, grid))
     }
 
-    /// Finds an entity from the top down: a body that a pack has, a region of its grid,
-    /// a site that is in the region, and then what is in the site. So a generator only
-    /// runs for a parent that is in the world (ADR 0003, D2).
+    /// The entity with this ID. No two have the same.
     pub fn entity(&self, id: &PathId) -> Result<Option<Entity>, GenerateError> {
+        Ok(self.at_path(id, |made| made.id == *id)?.pop())
+    }
+
+    /// Everything that is directly in the region, site, building or container with this ID.
+    pub fn contents(&self, id: &PathId) -> Result<Vec<Entity>, GenerateError> {
+        self.at_path(id, |made| made.parent == *id)
+    }
+
+    /// The `wanted` ones of the sites of a region, if `id` is that of a region, or else of a
+    /// site and all that is in it, if `id` is that of the site or of something in it.
+    ///
+    /// Goes from the top down: a body that a pack has, a region of its grid, a site that is
+    /// in the region, and then what is in the site. So a generator only runs for a parent
+    /// that is in the world (ADR 0003, D2).
+    fn at_path(
+        &self,
+        id: &PathId,
+        wanted: impl Fn(&InSite) -> bool,
+    ) -> Result<Vec<Entity>, GenerateError> {
         // Realm, system, body, region, site: a body is directly under a system, and that
         // under a realm.
         let mut slots = id.path().splitn(6, '/');
         let mut next = || slots.next();
-        let (Some(realm), Some(system), Some(body), Some(region), Some(slot)) =
-            (next(), next(), next(), next(), next())
+        let (Some(realm), Some(system), Some(body), Some(region)) =
+            (next(), next(), next(), next())
         else {
-            return Ok(None);
+            return Ok(Vec::new());
         };
+        let slot = next();
         let body = PathId::new(Layer::Auth, &format!("{realm}/{system}/{body}"))?;
         let Some(ground) = self.ground(&body)? else {
-            return Ok(None);
+            return Ok(Vec::new());
         };
         let Some(region) = Region::from_slot(region, ground.region_grid) else {
-            return Ok(None);
+            return Ok(Vec::new());
         };
-        let sites = self.sites(&ground, region)?;
-        let Some(site) = sites.iter().find(|site| site.id.slot() == slot) else {
-            return Ok(None);
-        };
-        let found = self.in_site(site)?.into_iter().find(|made| made.id == *id);
-        Ok(found.map(|made| ground.place(site, made)))
+        let mut found = Vec::new();
+        for site in self.sites(&ground, region)? {
+            let made = match slot {
+                None => vec![site_itself(&site)?],
+                Some(slot) if site.id.slot() == slot => self.in_site(&site)?,
+                Some(_) => continue,
+            };
+            let made = made.into_iter().filter(&wanted);
+            found.extend(made.map(|made| ground.place(&site, made)));
+        }
+        Ok(found)
     }
 
     /// Everything within `radius` of `from`, in the order of the IDs.
@@ -196,30 +244,66 @@ impl World<'_> {
             return Ok(Vec::new());
         };
         let mut found = Vec::new();
-        let mut add = |site: &Site| -> Result<(), GenerateError> {
-            let made = self.in_site(site)?.into_iter();
-            let near = |e: &Entity| distance(e.position.coordinates, from.coordinates) <= radius;
-            found.extend(made.map(|made| ground.place(site, made)).filter(near));
-            Ok(())
+        let near = |e: &Entity| distance(e.position.coordinates, from.coordinates) <= radius;
+        for site in self.sites_near(&ground, from.coordinates, radius)? {
+            let made = self.in_site(&site)?.into_iter();
+            found.extend(made.map(|made| ground.place(&site, made)).filter(near));
+        }
+        found.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(found)
+    }
+
+    /// The building that a position is in, or else the site. How high it is does not matter,
+    /// as it does not for the region. A site reaches as far as a generator can put a thing in
+    /// it, whoever made it. Where several overlap, it is the one whose ID comes first.
+    pub fn building_or_site(&self, position: &Position) -> Result<Option<PathId>, LookupError> {
+        let Some(ground) = self.ground(&position.body)? else {
+            return Ok(None);
         };
-        for region in regions_near(&ground, from.coordinates, radius)? {
-            for site in self.sites(&ground, region)? {
-                if site.id.layer() == Layer::Gen {
-                    add(&site)?;
+        let direction = unit(position.coordinates);
+        let (mut buildings, mut sites) = (Vec::new(), Vec::new());
+        for site in self.sites_near(&ground, direction, 0.0)? {
+            let Some(here) = ground.in_site(&site, direction) else {
+                continue;
+            };
+            for made in self.in_site(&site)? {
+                let within = |k: usize| (here[k] - made.place[k]).abs() <= made.footprint[k] / 2.0;
+                if matches!(made.kind, EntityKind::Building(_)) && within(0) && within(1) {
+                    buildings.push(made.id);
                 }
             }
+            if here[0] * here[0] + here[1] * here[1] <= SITE_REACH * SITE_REACH {
+                sites.push(site.id);
+            }
+        }
+        Ok(buildings
+            .into_iter()
+            .min()
+            .or_else(|| sites.into_iter().min()))
+    }
+
+    /// Every site that can have something within `radius` of `from`, and some more.
+    fn sites_near(
+        &self,
+        ground: &Ground,
+        from: [f64; 3],
+        radius: f64,
+    ) -> Result<Vec<Site>, LookupError> {
+        let mut found = Vec::new();
+        for region in regions_near(ground, from, radius)? {
+            let sites = self.sites(ground, region)?.into_iter();
+            found.extend(sites.filter(|site| site.id.layer() == Layer::Gen));
         }
         // A pack can put a thing any distance from the centre of its site.
-        // shortcut: this reads every authored site of the body and, for each, every
-        // authored building and item; index them when a setting has thousands.
+        // shortcut: this gives every authored site of the body, and for each its caller
+        // reads every authored building and item; index them when a setting has thousands.
         let prefix = format!("{}/", ground.body);
         for (id, _) in self.setting.records(RecordType::Site) {
             if id.starts_with(&prefix) {
                 let site = self.setting.site(id);
-                add(&site.expect("checked when the setting loaded"))?;
+                found.push(site.expect("checked when the setting loaded"));
             }
         }
-        found.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(found)
     }
 
@@ -234,9 +318,7 @@ impl World<'_> {
     /// A site that is in the world, and everything in it: what packs put in an authored
     /// one, and what the generator puts in a generated one.
     fn in_site(&self, site: &Site) -> Result<Vec<InSite>, GenerateError> {
-        let entity = |id, kind, place| InSite { id, kind, place };
-        let kind = EntityKind::Site(site.kind);
-        let mut found = vec![entity(site.id.clone(), kind, [0.0; 2])];
+        let mut found = vec![site_itself(site)?];
         if site.id.layer() == Layer::Auth {
             let prefix = format!("{}/", site.id);
             for record_type in [RecordType::Building, RecordType::Item] {
@@ -256,21 +338,46 @@ impl World<'_> {
         let Content::Site(buildings) = made else {
             unreachable!("the site generator makes buildings");
         };
-        let item = |item: Item| entity(item.id, EntityKind::Item(item.kind), item.position);
+        let thing = |parent: &PathId, id, kind, place| InSite {
+            id,
+            kind,
+            parent: parent.clone(),
+            place,
+            footprint: [0.0; 2],
+        };
+        let item = |parent: &PathId, item: Item| {
+            thing(parent, item.id, EntityKind::Item(item.kind), item.position)
+        };
         for building in buildings {
-            let Building {
-                id, kind, position, ..
-            } = building;
-            found.push(entity(id, EntityKind::Building(kind), position));
-            found.extend(building.items.into_iter().map(item));
+            let Building { id, items, .. } = building;
             for container in building.containers {
+                let Container { id: inside, .. } = container;
+                found.extend(container.items.into_iter().map(|i| item(&inside, i)));
                 let kind = EntityKind::Container;
-                found.push(entity(container.id, kind, container.position));
-                found.extend(container.items.into_iter().map(item));
+                found.push(thing(&id, inside, kind, container.position));
             }
+            found.extend(items.into_iter().map(|i| item(&id, i)));
+            let kind = EntityKind::Building(building.kind);
+            found.push(InSite {
+                footprint: building.footprint,
+                ..thing(&site.id, id, kind, building.position)
+            });
         }
         Ok(found)
     }
+}
+
+/// A site as a thing in its region.
+fn site_itself(site: &Site) -> Result<InSite, GenerateError> {
+    let (region, _) = site.id.path().rsplit_once('/').unwrap_or_default();
+    Ok(InSite {
+        id: site.id.clone(),
+        kind: EntityKind::Site(site.kind),
+        // A region has no record, so its ID is always a generated one.
+        parent: PathId::new(Layer::Gen, region)?,
+        place: [0.0; 2],
+        footprint: [0.0; 2],
+    })
 }
 
 /// A building or an item of a pack.
@@ -284,7 +391,9 @@ fn authored(record_type: RecordType, id: &str, record: &Record) -> Option<InSite
     Some(InSite {
         id: id.parse().ok()?,
         kind,
+        parent: id.rsplit_once('/')?.0.parse().ok()?,
         place: record.floats("position")?,
+        footprint: record.floats("footprint").unwrap_or_default(),
     })
 }
 
@@ -351,7 +460,11 @@ fn length(vector: [f64; 3]) -> f64 {
     (x * x + y * y + z * z).sqrt()
 }
 
-fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+pub(crate) fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
     length([0, 1, 2].map(|k| a[k] - b[k]))
 }
 

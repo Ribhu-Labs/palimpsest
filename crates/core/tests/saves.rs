@@ -1,0 +1,1237 @@
+//! Taking and dropping items, and saves, through the core's public API. The rules are in
+//! `docs/adr/0006-save-format.md`.
+
+use std::{collections::BTreeSet, fs, path::Path, process, sync::LazyLock};
+
+use palimpsest_core::{
+    clock::GameTime,
+    command::{Command, CommandError, Core, Event, ReplayError},
+    fact::{Cause, Fact, FactKind, PlayerFact, Position},
+    generators::GenerateError,
+    lookup::{Entity, EntityKind, LookupError},
+    path_id::PathId,
+    save::{LoadError, MOST_BYTES, MOST_LINE, SaveError},
+    setting::Setting,
+};
+use proptest::{collection::vec, prelude::*};
+
+/// The sample save of format 1.
+const GOLDEN: &str = include_str!("../../../golden/saves/v1.jsonl");
+
+/// The files of the one pack of the setting that the sample save was made with.
+const MANIFEST: &str = include_str!("fixtures/saves/v1/pack/pack.toml");
+const PACK: &str = include_str!("fixtures/saves/v1/pack/records/world.toml");
+
+const MOON: &str = "auth:/rim/lode/pebble";
+const OTHER_MOON: &str = "auth:/rim/lode/pebble-2";
+const PLAYER: &str = "auth:/rim/player";
+const CAMP: &str = "auth:/rim/lode/pebble/r0-3-3/site-1";
+const HUT: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/hut";
+const COIL: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/hut/coil";
+const LAMP: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/lamp";
+
+/// The setting of the sample save with these files in its pack. `name` is the name of a
+/// directory for it, one for each test. Runs of this binary can overlap, so the name also
+/// holds the process ID. The directory is removed once the setting is loaded.
+fn setting_of(name: &str, manifest: &str, records: &[(&str, &str)]) -> Setting {
+    let dir =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("saves-{name}-{}", process::id()));
+    // A process that was killed can have left one, and its ID can come back.
+    if dir.exists() {
+        fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::create_dir_all(dir.join("pack/records")).unwrap();
+    fs::write(dir.join("setting.toml"), "id = 'sample'\npacks = ['pack']").unwrap();
+    fs::write(dir.join("pack/pack.toml"), manifest).unwrap();
+    for (file, text) in records {
+        fs::write(dir.join("pack/records").join(file), text).unwrap();
+    }
+    let setting = Setting::load(&dir.join("setting.toml"));
+    fs::remove_dir_all(&dir).unwrap();
+    setting.unwrap_or_else(|e| panic!("{e}"))
+}
+
+static SAMPLE: LazyLock<Setting> = LazyLock::new(|| {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    Setting::load(&fixtures.join("saves/v1/setting.toml")).unwrap_or_else(|e| panic!("{e}"))
+});
+
+fn id(text: &str) -> PathId {
+    text.parse().unwrap()
+}
+
+fn new_game(seed: u64) -> Core {
+    Core::new_game(SAMPLE.clone(), seed).unwrap_or_else(|error| panic!("{error}"))
+}
+
+fn load(save: &[u8]) -> Result<Core, LoadError> {
+    Core::load(SAMPLE.clone(), save).map(|(core, _)| core)
+}
+
+/// The game of a save that loads.
+fn loaded(save: &[u8]) -> Core {
+    load(save).unwrap_or_else(|error| panic!("{error}"))
+}
+
+fn save(core: &Core) -> Vec<u8> {
+    core.save().unwrap()
+}
+
+fn text(core: &Core) -> String {
+    String::from_utf8(save(core)).unwrap()
+}
+
+fn entity(core: &Core, id: &PathId) -> Entity {
+    let found = core.entity(id).unwrap();
+    found.unwrap_or_else(|| panic!("{id} is not there"))
+}
+
+fn go(core: &mut Core, to: &Position) {
+    core.command(Command::Teleport { to: to.clone() }).unwrap();
+}
+
+fn take(core: &mut Core, item: &PathId) -> Result<Vec<Event>, CommandError> {
+    core.command(Command::Take { item: item.clone() })
+}
+
+fn put(core: &mut Core, item: &PathId) -> Result<Vec<Event>, CommandError> {
+    core.command(Command::Drop { item: item.clone() })
+}
+
+/// Goes to an item and takes it.
+fn fetch(core: &mut Core, item: &PathId) {
+    let place = entity(core, item).position;
+    go(core, &place);
+    let taken = Event::ItemTaken { item: item.clone() };
+    assert_eq!(take(core, item), Ok(vec![taken]));
+}
+
+fn wait(core: &mut Core, units: u64) {
+    let duration = GameTime(units);
+    core.command(Command::Wait { duration }).unwrap();
+}
+
+/// The position `by` metres farther along each axis.
+fn moved_by(position: &Position, by: [f64; 3]) -> Position {
+    Position {
+        body: position.body.clone(),
+        coordinates: [0, 1, 2].map(|k| position.coordinates[k] + by[k]),
+    }
+}
+
+fn higher(position: &Position, times: f64) -> Position {
+    Position {
+        body: position.body.clone(),
+        coordinates: position.coordinates.map(|x| x * times),
+    }
+}
+
+fn is_item(entity: &Entity) -> bool {
+    matches!(entity.kind, EntityKind::Item(_))
+}
+
+fn ids(entities: &[Entity]) -> Vec<&PathId> {
+    entities.iter().map(|entity| &entity.id).collect()
+}
+
+/// Every entity of the moon in the game of seed 7, before anybody touched one.
+static UNTOUCHED: LazyLock<Vec<Entity>> = LazyLock::new(|| new_game(7).nearby(10_000.0).unwrap());
+
+/// The generated containers with two items at least, each with these.
+fn full_lockers() -> impl Iterator<Item = (&'static Entity, Vec<&'static Entity>)> {
+    let lockers = UNTOUCHED.iter().filter(|e| e.kind == EntityKind::Container);
+    let with_items = lockers.map(|locker| {
+        let inside = UNTOUCHED.iter().filter(|e| e.parent == locker.id);
+        (locker, inside.collect::<Vec<_>>())
+    });
+    with_items.filter(|(_, items)| items.len() >= 2)
+}
+
+// -- taking and dropping ---------------------------------------------------------
+
+#[test]
+fn a_taken_item_is_with_the_player_and_nowhere_else() {
+    let mut core = new_game(7);
+    let (locker, inside) = full_lockers().next().unwrap();
+    let item = inside[0];
+    go(&mut core, &item.position);
+    assert_eq!(core.contents(&locker.id).unwrap().len(), inside.len());
+    assert!(core.nearby(1.0).unwrap().contains(item));
+
+    let events = take(&mut core, &item.id);
+    let taken = Event::ItemTaken {
+        item: item.id.clone(),
+    };
+    assert_eq!(events, Ok(vec![taken]));
+    assert_eq!(core.player().carried, BTreeSet::from([item.id.clone()]));
+    let rest = core.contents(&locker.id).unwrap();
+    assert_eq!(rest.iter().collect::<Vec<_>>(), inside[1..]);
+    let near = core.nearby(1.0).unwrap();
+    assert!(near.contains(locker) && !ids(&near).contains(&&item.id));
+
+    // It is where the player is, wherever they go.
+    go(&mut core, &higher(&item.position, 1.5));
+    let mut carried = item.clone();
+    carried.position = core.player().position.clone();
+    carried.parent = id(PLAYER);
+    assert_eq!(entity(&core, &item.id), carried);
+    assert_eq!(core.contents(&id(PLAYER)).unwrap(), [carried]);
+
+    let took = &core.facts()[1];
+    let kind = PlayerFact::Took {
+        item: item.id.clone(),
+    };
+    assert_eq!(took.cause(), &Cause::Player);
+    assert_eq!(*took.kind(), FactKind::Player(kind));
+}
+
+#[test]
+fn a_dropped_item_is_where_the_player_was() {
+    let mut core = new_game(7);
+    let item = &full_lockers().next().unwrap().1[0].id;
+    let camp = entity(&core, &id(CAMP)).position;
+    // On the ground of the hut, in the camp outside it, in the air over a region, and in
+    // that region of another moon.
+    let spots = [
+        (entity(&core, &id(HUT)).position, HUT.to_owned()),
+        (camp.clone(), CAMP.to_owned()),
+        (
+            Position {
+                body: id(MOON),
+                coordinates: [0.0, 0.0, -9_000.0],
+            },
+            format!("gen:/{}/r5-2-2", id(MOON).path()),
+        ),
+        (
+            Position {
+                body: id(OTHER_MOON),
+                coordinates: [0.0, 0.0, -9_000.0],
+            },
+            format!("gen:/{}/r5-2-2", id(OTHER_MOON).path()),
+        ),
+    ];
+    // So that the hut's centre is not the camp's, and nothing else is at the last two.
+    fetch(&mut core, item);
+    for (spot, parent) in &spots {
+        go(&mut core, spot);
+        let dropped = Event::ItemDropped { item: item.clone() };
+        assert_eq!(put(&mut core, item), Ok(vec![dropped]));
+        assert_eq!(core.player().carried, BTreeSet::new());
+        let last = core.facts().last().unwrap();
+        let kind = PlayerFact::Dropped {
+            item: item.clone(),
+            parent: id(parent),
+            position: spot.clone(),
+        };
+        assert_eq!(*last.kind(), FactKind::Player(kind));
+
+        go(&mut core, &higher(spot, 1.0001));
+        let found = entity(&core, item);
+        assert_eq!((&found.position, found.parent.as_str()), (spot, &**parent));
+        let near = core.nearby(5.0).unwrap();
+        assert_eq!(near.iter().filter(|e| e.id == *item).count(), 1);
+        assert!(core.contents(&id(parent)).unwrap().contains(&found));
+        let elsewhere = spots.iter().filter(|(_, other)| other != parent);
+        for (_, other) in elsewhere {
+            assert!(!ids(&core.contents(&id(other)).unwrap()).contains(&item));
+        }
+        // Not near from the same place on the other moon, nor from far away.
+        let body = if spot.body == id(MOON) {
+            OTHER_MOON
+        } else {
+            MOON
+        };
+        let body = id(body);
+        for place in [
+            Position {
+                body,
+                ..spot.clone()
+            },
+            higher(spot, 1.1),
+        ] {
+            go(&mut core, &place);
+            assert!(!ids(&core.nearby(5.0).unwrap()).contains(&item));
+        }
+        fetch(&mut core, item);
+    }
+    // One item was touched, however often.
+    let touched = text(&core).matches(r#""kind":"item""#).count();
+    assert_eq!(touched, 1);
+}
+
+/// VISION.md, Touch and promotion: the item is promoted, and nothing else.
+#[test]
+fn a_take_changes_no_other_entity() {
+    let mut core = new_game(7);
+    let (_, inside) = full_lockers().next().unwrap();
+    fetch(&mut core, &inside[0].id);
+    let far = Position {
+        body: id(MOON),
+        coordinates: core.player().position.coordinates.map(|x| -x),
+    };
+    go(&mut core, &far);
+    put(&mut core, &inside[0].id).unwrap();
+    let all = core.nearby(10_000.0).unwrap();
+    assert_eq!(all.len(), UNTOUCHED.len());
+    let changed: Vec<_> = all.iter().filter(|e| !UNTOUCHED.contains(e)).collect();
+    assert_eq!(changed, [&entity(&core, &inside[0].id)]);
+}
+
+#[test]
+fn an_item_is_taken_from_three_metres_and_no_farther() {
+    let mut core = new_game(7);
+    let lamp = entity(&core, &id(LAMP));
+    for (by, reached) in [
+        ([3.0, 0.0, 0.0], true),
+        ([0.0, -2.9, 0.0], true),
+        ([3.1, 0.0, 0.0], false),
+        ([2.0, 2.0, 2.0], false),
+        ([1.7, 1.7, 1.7], true),
+    ] {
+        let to = moved_by(&lamp.position, by);
+        // The sum of a coordinate and 3 is not always 3 more.
+        let off = [0, 1, 2].map(|k| to.coordinates[k] - lamp.position.coordinates[k]);
+        assert!(
+            !reached || off.iter().map(|x| x * x).sum::<f64>() <= 9.0,
+            "{off:?}"
+        );
+        go(&mut core, &to);
+        let before = save(&core);
+        let taken = take(&mut core, &lamp.id);
+        if reached {
+            assert!(taken.is_ok(), "{by:?}: {taken:?}");
+            put(&mut core, &lamp.id).unwrap();
+            // Back to where it lay.
+            core = new_game(7);
+        } else {
+            assert_eq!(taken, Err(CommandError::OutOfReach(lamp.id.clone())));
+            assert_eq!(save(&core), before);
+        }
+    }
+}
+
+#[test]
+fn a_take_or_a_drop_that_fails_changes_nothing() {
+    let mut core = new_game(7);
+    fetch(&mut core, &id(COIL));
+    let far = &full_lockers().next().unwrap().1[0].id;
+    let (item, gone) = (id(COIL), id("gen:/rim/lode/pebble/r0-0-0/site-9/item-1"));
+    let before = (save(&core), core.state_hash());
+    let hut = entity(&core, &id(HUT)).position;
+    for (command, error) in [
+        (
+            Command::Take { item: item.clone() },
+            CommandError::AlreadyCarried(item.clone()),
+        ),
+        // Within reach, and no items.
+        (
+            Command::Take { item: id(HUT) },
+            CommandError::NoSuchItem(id(HUT)),
+        ),
+        (
+            Command::Take { item: id(PLAYER) },
+            CommandError::NoSuchItem(id(PLAYER)),
+        ),
+        (
+            Command::Take { item: gone.clone() },
+            CommandError::NoSuchItem(gone.clone()),
+        ),
+        (
+            Command::Take { item: far.clone() },
+            CommandError::OutOfReach(far.clone()),
+        ),
+        // Never touched, and nowhere.
+        (
+            Command::Drop { item: id(LAMP) },
+            CommandError::NotCarried(id(LAMP)),
+        ),
+        (
+            Command::Drop { item: gone.clone() },
+            CommandError::NotCarried(gone),
+        ),
+    ] {
+        assert_eq!(core.command(command.clone()), Err(error), "{command:?}");
+        assert_eq!((save(&core), core.state_hash()), before, "{command:?}");
+    }
+
+    // Touched, and dropped again.
+    put(&mut core, &item).unwrap();
+    let before = save(&core);
+    assert_eq!(
+        put(&mut core, &item),
+        Err(CommandError::NotCarried(item.clone()))
+    );
+    assert_eq!(save(&core), before);
+
+    // At the same coordinates on the other moon.
+    let there = Position {
+        body: id(OTHER_MOON),
+        ..entity(&core, &item).position
+    };
+    go(&mut core, &there);
+    assert_eq!(
+        take(&mut core, &item),
+        Err(CommandError::OutOfReach(item.clone()))
+    );
+    go(&mut core, &hut);
+    assert!(take(&mut core, &item).is_ok());
+}
+
+/// A generator puts each thing in its parent, so dropping it there finds the same parent.
+/// That of an item in a container is the building that the container is in.
+#[test]
+fn a_drop_finds_the_building_or_site_around_the_player() {
+    let mut core = new_game(7);
+    fetch(&mut core, &id(COIL));
+    let place_of = |core: &mut Core, position: &Position| {
+        go(core, position);
+        put(core, &id(COIL)).unwrap();
+        let parent = entity(core, &id(COIL)).parent;
+        take(core, &id(COIL)).unwrap();
+        parent
+    };
+    let parent = |id: &PathId| UNTOUCHED.iter().find(|e| e.id == *id).unwrap();
+    let mut kinds = [0; 4];
+    // Every 23rd: there are thousands. How high the player is does not matter.
+    for (k, found) in UNTOUCHED.iter().step_by(23).enumerate() {
+        let (kind, around) = match found.kind {
+            EntityKind::Site(_) | EntityKind::Building(_) => (0, found),
+            EntityKind::Container => (1, parent(&found.parent)),
+            _ => match parent(&found.parent) {
+                locker if locker.kind == EntityKind::Container => (2, parent(&locker.parent)),
+                building => (3, building),
+            },
+        };
+        kinds[kind] += 1;
+        let spot = higher(&found.position, [1.0, 0.5, 40.0][k % 3]);
+        let actual = place_of(&mut core, &spot);
+        if matches!(found.kind, EntityKind::Site(_)) {
+            // A building can stand on the centre of its site.
+            assert!(actual.as_str().starts_with(found.id.as_str()), "{actual}");
+        } else {
+            assert_eq!(actual, around.id, "{}", found.id);
+        }
+    }
+    assert!(kinds.iter().all(|count| *count > 10), "{kinds:?}");
+}
+
+#[test]
+fn a_drop_measures_the_footprint_and_the_reach_of_a_site() {
+    let mut core = new_game(7);
+    fetch(&mut core, &id(COIL));
+    let camp = entity(&core, &id(CAMP)).position.coordinates;
+    let hut = entity(&core, &id(HUT)).position.coordinates;
+    let lamp = entity(&core, &id(LAMP)).position.coordinates;
+    // Of the plane of the camp, from two places on it: the hut is at (3, -2) and the lamp
+    // at (1, 1). Straight up is left out, because height does not matter.
+    let length = |v: [f64; 3]| v.iter().map(|x| x * x).sum::<f64>().sqrt();
+    let up = camp.map(|x| x / length(camp));
+    let on_plane = |v: [f64; 3]| {
+        let along: f64 = (0..3).map(|k| v[k] * up[k]).sum();
+        [0, 1, 2].map(|k| v[k] * 1_500.0 / along - up[k] * 1_500.0)
+    };
+    let (hut, lamp) = (on_plane(hut), on_plane(lamp));
+    // hut = 3a - 2b and lamp = a + b, so 5a = hut + 2 lamp and 5b = 3 lamp - hut.
+    let a = [0, 1, 2].map(|k| (hut[k] + 2.0 * lamp[k]) / 5.0);
+    let b = [0, 1, 2].map(|k| (3.0 * lamp[k] - hut[k]) / 5.0);
+    let region = format!("gen:/{}/r0-3-3", id(MOON).path());
+    for ([x, y], parent) in [
+        // 6 by 4 around (3, -2).
+        ([0.01, -2.0], HUT),
+        ([-0.01, -2.0], CAMP),
+        ([5.99, -3.99], HUT),
+        ([6.01, -3.99], CAMP),
+        ([5.99, -4.01], CAMP),
+        ([3.0, -0.01], HUT),
+        ([3.0, 0.01], CAMP),
+        // 60 m around the centre.
+        ([-59.9, 0.0], CAMP),
+        ([-60.1, 0.0], &region),
+        ([42.0, 42.0], CAMP),
+        ([43.0, 43.0], &region),
+    ] {
+        let coordinates = [0, 1, 2].map(|k| up[k] * 1_500.0 + x * a[k] + y * b[k]);
+        let spot = Position {
+            body: id(MOON),
+            coordinates,
+        };
+        go(&mut core, &spot);
+        put(&mut core, &id(COIL)).unwrap();
+        assert_eq!(entity(&core, &id(COIL)).parent.as_str(), parent, "{x} {y}");
+        take(&mut core, &id(COIL)).unwrap();
+    }
+}
+
+/// Where the 60 m of a site can touch more than 1,000 regions, a drop is refused.
+#[test]
+fn a_drop_where_no_place_can_be_told_is_an_error() {
+    let fine = PACK
+        .replace("region_grid = 5", "region_grid = 100_000")
+        .replace("/r0-3-3/", "/r0-60000-60000/");
+    let setting = setting_of("fine", MANIFEST, &[("world.toml", &fine)]);
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let coil = id(&COIL.replace("/r0-3-3/", "/r0-60000-60000/"));
+    fetch(&mut core, &coil);
+    let before = save(&core);
+    let error = CommandError::Lookup(LookupError::TooWide);
+    assert_eq!(put(&mut core, &coil), Err(error));
+    assert_eq!(save(&core), before);
+}
+
+#[test]
+fn a_command_error_says_what_is_wrong() {
+    let error = "".parse::<PathId>().unwrap_err();
+    let shown = [
+        CommandError::NoSuchItem(id(COIL)).to_string(),
+        CommandError::OutOfReach(id(COIL)).to_string(),
+        CommandError::AlreadyCarried(id(COIL)).to_string(),
+        CommandError::NotCarried(id(COIL)).to_string(),
+        CommandError::Lookup(LookupError::Generate(GenerateError::from(error))).to_string(),
+    ];
+    let expected = [
+        &format!("no item has the ID {COIL}"),
+        &format!("{COIL} is more than 3 m away"),
+        &format!("the player already carries {COIL}"),
+        &format!("the player does not carry {COIL}"),
+        "\"\" is not a path ID",
+    ];
+    assert_eq!(shown, expected);
+}
+
+#[test]
+fn a_log_with_a_take_or_a_drop_that_did_not_happen_is_not_replayed() {
+    let mut core = new_game(7);
+    fetch(&mut core, &id(COIL));
+    let hut = entity(&core, &id(HUT)).position;
+    go(&mut core, &hut);
+    put(&mut core, &id(COIL)).unwrap();
+    let good = core.facts().to_vec();
+    let again = Core::replay(SAMPLE.clone(), 7, &good).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(save(&again), save(&core));
+
+    let spot = core.player().position.clone();
+    let fact = |seq, kind| Fact::by_player(seq, GameTime(0), kind);
+    let dropped = |parent: &str, position: &Position| PlayerFact::Dropped {
+        item: id(COIL),
+        parent: id(parent),
+        position: position.clone(),
+    };
+    assert_eq!(good[3], fact(3, dropped(HUT, &spot)));
+    let gone = id(&format!("{HUT}/gone"));
+    let log = |k: usize, kind| [&good[..k], &[fact(k as u64, kind)]].concat();
+    for (facts, seq) in [
+        (log(3, dropped(CAMP, &spot)), 3),
+        (log(3, dropped(HUT, &higher(&spot, 1.1))), 3),
+        // Out of reach, not in the world, no item, and already carried.
+        (log(0, PlayerFact::Took { item: id(COIL) }), 0),
+        (log(1, PlayerFact::Took { item: gone }), 1),
+        (log(1, PlayerFact::Took { item: id(HUT) }), 1),
+        (log(2, PlayerFact::Took { item: id(COIL) }), 2),
+        (log(1, dropped(HUT, &good_place(&good))), 1),
+    ] {
+        let error = Core::replay(SAMPLE.clone(), 7, &facts).err();
+        assert_eq!(error, Some(ReplayError::Fact { seq }), "{facts:?}");
+    }
+}
+
+/// Where the first move of a log went.
+fn good_place(facts: &[Fact]) -> Position {
+    match facts[0].kind() {
+        FactKind::Player(PlayerFact::Moved { to }) => to.clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
+// -- the sample save ---------------------------------------------------------------
+
+const BUILDING: &str = "gen:/rim/lode/pebble/r5-0-2/site-1/house-4";
+
+/// The session that made `golden/saves/v1.jsonl`: a new game, a teleport into a generated
+/// building, two items taken from a container there, one of them dropped, and a wait.
+fn sample_session() -> Core {
+    let mut core = new_game(7);
+    let spot = entity(&core, &id(BUILDING)).position;
+    go(&mut core, &spot);
+    let [first, second] = in_locker();
+    for item in [&first, &second] {
+        take(&mut core, item).unwrap();
+    }
+    put(&mut core, &first).unwrap();
+    wait(&mut core, 30 * GameTime::DAY.0);
+    core
+}
+
+fn in_locker() -> [PathId; 2] {
+    ["item-1", "item-2"].map(|item| id(&format!("{BUILDING}/locker-2/{item}")))
+}
+
+/// AGENTS.md, rule 7.
+#[test]
+fn the_sample_save_loads_and_holds_the_session() {
+    let mut core = loaded(GOLDEN.as_bytes());
+    let month = GameTime(155_520_000);
+    assert_eq!(core.time(), month);
+
+    let spot = Position {
+        body: id(MOON),
+        coordinates: [-729.9983421514362, -52.26656261702015, -1390.2158595276856],
+    };
+    let [first, second] = in_locker();
+    let player = core.player();
+    assert_eq!((player.id.as_str(), &player.position), (PLAYER, &spot));
+    assert_eq!(player.carried, BTreeSet::from([second.clone()]));
+    let wire = entity(&core, &first);
+    assert_eq!(wire.kind, EntityKind::Item("wire".to_owned()));
+    assert_eq!((wire.parent.as_str(), &wire.position), (BUILDING, &spot));
+    let lamp = entity(&core, &second);
+    assert_eq!(lamp.kind, EntityKind::Item("hand-lamp".to_owned()));
+    assert_eq!((lamp.parent.as_str(), &lamp.position), (PLAYER, &spot));
+
+    let kinds = [
+        PlayerFact::Moved { to: spot.clone() },
+        PlayerFact::Took {
+            item: first.clone(),
+        },
+        PlayerFact::Took { item: second },
+        PlayerFact::Dropped {
+            item: first.clone(),
+            parent: id(BUILDING),
+            position: spot,
+        },
+        PlayerFact::Waited { duration: month },
+    ];
+    let facts: Vec<_> = (0..)
+        .zip(kinds)
+        .map(|(seq, kind)| Fact::by_player(seq, GameTime(0), kind))
+        .collect();
+    assert_eq!(core.facts(), facts);
+
+    // And the game goes on.
+    take(&mut core, &first).unwrap();
+    assert_eq!(core.player().carried.len(), 2);
+}
+
+/// Unlike the test above, this one goes when the core writes a later format or a generator
+/// has a new version: then nobody can make this save any more.
+#[test]
+fn the_session_makes_the_sample_save() {
+    assert_eq!(text(&sample_session()), GOLDEN);
+}
+
+// -- what does not load -------------------------------------------------------------
+
+/// The sample with `from` replaced by `to`, wherever it is.
+fn sample_with(from: &str, to: &str) -> String {
+    assert!(GOLDEN.contains(from), "{from}");
+    GOLDEN.replace(from, to)
+}
+
+/// The sample with line `line`, counted from 1, replaced by these lines.
+fn sample_with_line(line: usize, by: &[&str]) -> String {
+    let mut lines: Vec<_> = GOLDEN.lines().collect();
+    lines.splice(line - 1..line, by.iter().copied());
+    lines.join("\n") + "\n"
+}
+
+fn sample_line(line: usize) -> &'static str {
+    GOLDEN.lines().nth(line - 1).unwrap()
+}
+
+/// The sample with the first `from` in line `line` replaced by `to`.
+fn sample_changed(line: usize, from: &str, to: &str) -> String {
+    let old = sample_line(line);
+    assert!(old.contains(from), "{from} is not in line {line}");
+    sample_with_line(line, &[&old.replacen(from, to, 1)])
+}
+
+/// Checks that the save does not load because of this line, and that the message has this.
+fn assert_wrong(save: impl AsRef<[u8]>, line: usize, message: &str) {
+    match load(save.as_ref()).err() {
+        Some(LoadError::Line {
+            line: at,
+            message: found,
+        }) => {
+            let fits = at == line && found.contains(message);
+            assert!(fits, "not {line}: {message}, but {at}: {found}");
+        }
+        other => panic!("{other:?}, and not {line}: {message}"),
+    }
+}
+
+#[test]
+fn a_part_of_a_save_does_not_load() {
+    for length in 0..GOLDEN.len() {
+        let error = load(&GOLDEN.as_bytes()[..length]).err();
+        let error = error.unwrap_or_else(|| panic!("the first {length} bytes load"));
+        if !GOLDEN[..length].ends_with('\n') {
+            assert_eq!(error, LoadError::Cut);
+        }
+    }
+    for line in 1..=GOLDEN.lines().count() {
+        let save = sample_with_line(line, &[]);
+        assert!(load(save.as_bytes()).is_err(), "{line}");
+    }
+    let header = format!("{}\n", sample_line(1));
+    assert_eq!(load(header.as_bytes()).err(), Some(LoadError::NoPlayer));
+}
+
+#[test]
+fn a_save_of_another_format_does_not_load() {
+    for format in ["0", "2", "4294967295"] {
+        // Whatever else that format has in its lines.
+        let save = format!("{{\"format\":{format},\"more\":[]}}\nmore\n");
+        let error = LoadError::Format(format.parse().unwrap());
+        assert_eq!(load(save.as_bytes()).err(), Some(error));
+    }
+}
+
+#[test]
+fn a_save_of_another_setting_or_other_generators_or_packs_does_not_load() {
+    let packs = GOLDEN.find(r#""packs":["#).unwrap() + r#""packs":["#.len();
+    let pack = &GOLDEN[packs..GOLDEN.find("]}").unwrap()];
+    let twice = format!("{pack},{pack}");
+    for (from, to, what) in [
+        (r#""setting":"sample""#, r#""setting":"other""#, "setting"),
+        (r#""site":1"#, r#""site":2"#, "generators"),
+        (r#""site":1,"#, "", "generators"),
+        (r#""site":1,"#, r#""site":1,"smell":1,"#, "generators"),
+        (r#""id":"pack""#, r#""id":"other""#, "packs"),
+        (r#""version":"1.0.0""#, r#""version":"1.0.1""#, "packs"),
+        (r#""hash":""#, r#""hash":"0"#, "packs"),
+        (pack, "", "packs"),
+        (pack, &twice, "packs"),
+    ] {
+        let save = sample_with(from, to);
+        match load(save.as_bytes()).err() {
+            Some(LoadError::Differs {
+                what: found,
+                saved,
+                here,
+            }) => {
+                assert_eq!(found, what, "{from} {to}");
+                assert!(
+                    save.contains(&saved) && GOLDEN.contains(&here),
+                    "{saved} {here}"
+                );
+            }
+            other => panic!("{other:?} for {from} and {to}"),
+        }
+    }
+}
+
+/// The hash of a pack is that of the bytes of its files, comments included.
+#[test]
+fn a_changed_file_of_a_pack_is_another_content_hash() {
+    let hash = |setting: &Setting| setting.content_hash("pack").unwrap().to_owned();
+    let files = [("world.toml", PACK)];
+    let same = setting_of("same", MANIFEST, &files);
+    assert_eq!(hash(&same), hash(&SAMPLE));
+    assert!(Core::load(same, GOLDEN.as_bytes()).is_ok());
+    assert_eq!(SAMPLE.content_hash("gone"), None);
+
+    // One letter of a comment.
+    let comment = PACK.replacen("The world", "the world", 1);
+    let manifest = format!("{MANIFEST}# A comment.\n");
+    for (manifest, files) in [
+        (MANIFEST, &[("world.toml", &*comment)][..]),
+        (&manifest, &files),
+        (MANIFEST, &[("worlds.toml", PACK)]),
+        (MANIFEST, &[("world.toml", PACK), ("more.toml", "")]),
+    ] {
+        let setting = setting_of("changed", manifest, files);
+        assert_ne!(hash(&setting), hash(&SAMPLE));
+        let error = Core::load(setting, GOLDEN.as_bytes()).err();
+        let packs = matches!(error, Some(LoadError::Differs { what: "packs", .. }));
+        assert!(packs, "{error:?}");
+    }
+}
+
+/// An editor checks a text before it writes it, and gets the hash that the file will have.
+#[test]
+fn the_content_hash_of_a_text_in_place_of_a_file_is_that_of_the_text() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/saves/v1/setting.toml");
+    let hash = |text| {
+        let setting = Setting::load_with_text(&path, "pack", "records/world.toml", text).unwrap();
+        setting.content_hash("pack").unwrap().to_owned()
+    };
+    let changed = format!("{PACK}# A comment.\n");
+    let written = setting_of("new-text", MANIFEST, &[("world.toml", &changed)]);
+    assert_eq!(Some(&*hash(&changed)), written.content_hash("pack"));
+    assert_eq!(Some(&*hash(PACK)), SAMPLE.content_hash("pack"));
+}
+
+/// The save names the packs of the game as they were loaded.
+#[test]
+fn a_save_reads_no_file() {
+    // `setting_of` has removed the files.
+    let setting = setting_of("removed", MANIFEST, &[("world.toml", PACK)]);
+    assert!(!setting.directory("pack").unwrap().exists());
+    let core = Core::new_game(setting, 7).unwrap();
+    assert_eq!(save(&core), save(&new_game(7)));
+}
+
+#[test]
+fn a_line_that_is_no_line_of_a_save_is_named() {
+    for (line, text, message) in [
+        (1, "", "EOF"),
+        (1, "{}", "missing field `format`"),
+        (1, r#"{"format":1}"#, "missing field `setting`"),
+        (1, r#"{"format":"1"}"#, "invalid type"),
+        (1, r#"{"format":-1}"#, "invalid value"),
+        (3, "", "EOF"),
+        (3, "{", "EOF"),
+        (3, "nothing", "expected value"),
+        (3, "{}", "expected value"),
+        (3, r#"{"smell":{}}"#, "unknown variant `smell`"),
+        (3, r#"{"entity":{}}"#, "missing field `id`"),
+        (9, r#"{"fact":{}}"#, "missing field `seq`"),
+    ] {
+        assert_wrong(sample_with_line(line, &[text]), line, message);
+    }
+    // Two values in a line, and one in two lines.
+    let twice = format!("{0}{0}", sample_line(9));
+    assert_wrong(sample_with_line(9, &[&twice]), 9, "trailing");
+    let (start, end) = sample_line(9).split_at(20);
+    assert_wrong(sample_with_line(9, &[start, end]), 9, "EOF");
+    let mut bytes = GOLDEN.as_bytes().to_vec();
+    bytes[GOLDEN.find("hand-lamp").unwrap()] = 0xff;
+    assert_wrong(bytes, 4, "invalid unicode");
+}
+
+/// An unknown field or kind, and a value that is no value of its field.
+#[test]
+fn a_wrong_value_is_named() {
+    let more = r#""more":1,"#;
+    let wrong = |line, from: &str, to: &str, message: &str| {
+        assert_wrong(sample_changed(line, from, to), line, message);
+    };
+    let unknown_field = |line, after: &str| {
+        let with_more = format!("{after}{more}");
+        wrong(line, after, &with_more, "unknown field `more`");
+    };
+
+    unknown_field(1, "{");
+    unknown_field(1, r#""packs":[{"#);
+    for seed in ["07", "+7", "", "-1", "18446744073709551616"] {
+        let message = format!("{seed:?} is no seed");
+        wrong(1, r#""seed":"7""#, &format!(r#""seed":"{seed}""#), &message);
+    }
+    wrong(1, r#""seed":"7""#, r#""seed":7"#, "invalid type");
+    wrong(
+        1,
+        r#""version":"1.0.0""#,
+        r#""version":"1.0""#,
+        "is not a version",
+    );
+    wrong(1, r#""site":1"#, r#""site":1.5"#, "invalid type");
+
+    // The line of the player.
+    unknown_field(2, r#"{"entity":{"#);
+    unknown_field(2, r#""state":{"#);
+    unknown_field(2, r#""position":{"#);
+    wrong(
+        2,
+        r#""player""#,
+        r#""market""#,
+        r#"no kind of entity "market""#,
+    );
+    wrong(
+        2,
+        r#""kind":"player""#,
+        r#""kind":"item""#,
+        "unknown field `position`",
+    );
+    wrong(2, "/player", "/other", "auth:/rim/other is not the player");
+    wrong(2, "auth:/rim/player", "rim", r#""rim" is not a path ID"#);
+    wrong(
+        2,
+        "/pebble",
+        "/gone",
+        "no body with regions has the ID auth:/rim/lode/gone",
+    );
+    wrong(2, "[", "[1.0,", "trailing");
+    wrong(2, "[", "[1e999,", "out of range");
+    wrong(2, "[", "[null,", "invalid type");
+    wrong(2, "[", "[NaN,", "expected value");
+    let centre = {
+        let (start, rest) = sample_line(2).split_once('[').unwrap();
+        let (_, end) = rest.split_once(']').unwrap();
+        format!("{start}[0.0,-0.0,0]{end}")
+    };
+    assert_wrong(sample_with_line(2, &[&centre]), 2, "not all zero");
+
+    // Those of the items.
+    unknown_field(3, r#""state":{"#);
+    unknown_field(3, r#""in":{"#);
+    wrong(
+        3,
+        r#""kind":"item""#,
+        r#""kind":"player""#,
+        "unknown field `item_kind`",
+    );
+    wrong(3, r#""wire""#, r#""Wire""#, r#""Wire" is no plain name"#);
+    wrong(3, r#""in":{"#, r#""on":{"#, "unknown variant `on`");
+    wrong(4, r#""carried""#, r#""lost""#, "unknown variant `lost`");
+
+    // Those of the facts.
+    unknown_field(5, r#"{"fact":{"#);
+    unknown_field(5, r#""moved":{"#);
+    wrong(5, r#""moved""#, r#""flew""#, "unknown variant `flew`");
+    wrong(
+        5,
+        r#""cause":"player""#,
+        r#""cause":"narrator""#,
+        "unknown variant `narrator`",
+    );
+    wrong(9, r#""duration":"#, r#""duration":-"#, "invalid value");
+}
+
+#[test]
+fn a_line_in_the_wrong_place_is_named() {
+    let line = sample_line;
+    let order = "not in the order of their IDs";
+    assert_wrong(sample_with_line(3, &[line(4), line(3)]), 4, order);
+    assert_wrong(sample_with_line(3, &[line(3); 2]), 4, order);
+    assert_wrong(sample_with_line(2, &[line(2); 2]), 3, order);
+    let late = sample_with_line(5, &[line(5), line(4)]);
+    assert_wrong(late, 6, "an entity comes after a fact");
+    let without = sample_with_line(2, &[]);
+    assert_wrong(without, 4, "a fact comes before the line of the player");
+}
+
+/// ADR 0005, D13: no game has a log in another form.
+#[test]
+fn a_fact_that_cannot_follow_those_before_it_is_named() {
+    let line = sample_line;
+    let follow = "the fact cannot follow those before it";
+    assert_wrong(sample_changed(5, r#""seq":0"#, r#""seq":1"#), 5, follow);
+    assert_wrong(sample_changed(6, r#""seq":1"#, r#""seq":0"#), 6, follow);
+    assert_wrong(sample_changed(6, r#""time":0"#, r#""time":1"#), 6, follow);
+
+    let fact = |seq, time, kind: &str| {
+        format!(r#"{{"fact":{{"seq":{seq},"time":{time},"cause":"player","kind":{kind}}}}}"#)
+    };
+    let waited = |seq, time| fact(seq, time, r#"{"waited":{"duration":5}}"#);
+    let moved = |seq, time| {
+        let (_, kind) = line(5).split_once(r#""kind":"#).unwrap();
+        fact(seq, time, kind.strip_suffix("}}").unwrap())
+    };
+    assert_eq!(moved(0, 0), line(5));
+    // From the first fact of the sample on.
+    let with = |facts: &[String]| {
+        let start = [line(1), line(2), line(3), line(4)].join("\n");
+        format!("{start}\n{}\n", facts.join("\n"))
+    };
+    // These facts are good ones, and only what they lead to is not in the sample.
+    let error = load(with(&[waited(0, 0), moved(1, 5), waited(2, 5)]).as_bytes()).err();
+    assert_eq!(error, Some(LoadError::Facts { what: "time" }));
+    // The time goes back.
+    assert_wrong(with(&[waited(0, 0), moved(1, 5), waited(2, 4)]), 7, follow);
+    // Two waits side by side, and two moves with a wait between them or without.
+    assert_wrong(with(&[waited(0, 0), waited(1, 5)]), 6, follow);
+    assert_wrong(with(&[waited(0, 0), waited(0, 0)]), 6, follow);
+    assert_wrong(with(&[moved(0, 0), moved(1, 0)]), 6, follow);
+    assert_wrong(with(&[moved(0, 0), moved(0, 0)]), 6, follow);
+    assert_wrong(with(&[moved(0, 0), waited(1, 0), moved(2, 5)]), 7, follow);
+    let late = line(9).replace("155520000", "18446744073709551615");
+    let too_long = sample_with_line(9, &[line(9), &late]);
+    assert_wrong(too_long, 10, "cannot count so far");
+
+    // Taken twice, not taken, and in no line of an entity.
+    assert_wrong(sample_with_line(6, &[line(6); 2]), 7, "already carries");
+    assert_wrong(sample_with_line(8, &[line(8); 2]), 9, "does not carry");
+    assert_wrong(sample_changed(8, "item-1", "item-3"), 8, "does not carry");
+    assert_wrong(
+        sample_changed(6, "item-1", "item-3"),
+        6,
+        "no item has the ID",
+    );
+}
+
+/// AGENTS.md, rule 8: what a save holds is what its facts lead to.
+#[test]
+fn a_state_that_the_facts_do_not_lead_to_does_not_load() {
+    let untouched = sample_line(4).replace("item-2", "item-3");
+    for (save, what) in [
+        (sample_changed(1, "155520000", "155520001"), "time"),
+        (sample_with_line(9, &[]), "time"),
+        (sample_changed(2, "[-", "[-1"), "place of the player"),
+        (sample_changed(3, "[-", "[-1"), "items"),
+        (sample_changed(3, r#"house-4","#, r#"house-5","#), "items"),
+        (sample_with_line(4, &[sample_line(4), &untouched]), "items"),
+    ] {
+        let error = load(save.as_bytes()).err();
+        assert_eq!(error, Some(LoadError::Facts { what }), "{save}");
+    }
+}
+
+/// A save can come from anyone (`docs/adr/0006-save-format.md`, Limits).
+#[test]
+fn a_save_that_is_too_long_or_too_deep_is_refused() {
+    let error = load(&vec![0; MOST_BYTES + 1]).err();
+    assert_eq!(error, Some(LoadError::TooLong));
+
+    let padded = |length| {
+        let last = sample_line(9);
+        let line = format!("{last}{}", " ".repeat(length - last.len()));
+        sample_with_line(9, &[&line])
+    };
+    loaded(padded(MOST_LINE).as_bytes());
+    assert_wrong(padded(MOST_LINE + 1), 9, "has more than 1048576 bytes");
+
+    for (open, close) in [("[", "]"), (r#"{"a":"#, "}")] {
+        let count = MOST_LINE / 8;
+        let deep = format!("{}0{}", open.repeat(count), close.repeat(count));
+        let of_item = r#"{"entity":{"kind":"item","id":"#;
+        let fact = r#"{"fact":{"seq":0,"time":0,"cause":"player","kind":"#;
+        for (line, text) in [
+            (1, deep.clone()),
+            (1, format!(r#"{{"format":1,"a":{deep}}}"#)),
+            (1, format!(r#"{{"format":{deep}}}"#)),
+            (3, deep.clone()),
+            (3, format!(r#"{of_item}"gen:/a","state":{deep}}}}}"#)),
+            (3, format!(r#"{of_item}{deep},"state":0}}}}"#)),
+            (5, format!("{fact}{deep}}}}}")),
+        ] {
+            assert_wrong(sample_with_line(line, &[&text]), line, " at column ");
+        }
+    }
+}
+
+#[test]
+fn a_load_or_save_error_says_what_is_wrong() {
+    let differs = LoadError::Differs {
+        what: "packs",
+        saved: "a\u{1b}".into(),
+        here: "b\u{7}".into(),
+    };
+    let line = LoadError::Line {
+        line: 3,
+        message: "a\nb".into(),
+    };
+    let shown = [
+        LoadError::TooLong.to_string(),
+        LoadError::Cut.to_string(),
+        LoadError::Format(2).to_string(),
+        differs.to_string(),
+        line.to_string(),
+        LoadError::NoPlayer.to_string(),
+        LoadError::Facts { what: "items" }.to_string(),
+        SaveError::NonFinite.to_string(),
+        SaveError::TooLong.to_string(),
+    ];
+    let expected = [
+        "the save has more than 256 MiB",
+        "the save does not end with the end of a line",
+        "the save has format 2, and only 1 is read",
+        r"the save has the packs a\u{1b}, and here it is b\u{7}",
+        r"line 3: a\nb",
+        "the save has no line of the player",
+        "the facts of the save do not lead to the items in it",
+        "a coordinate is NaN or infinite",
+        "the save would be too long to load",
+    ];
+    assert_eq!(shown, expected);
+}
+
+// -- laws ----------------------------------------------------------------------------
+
+/// VISION.md, Touch and promotion: opening a container and closing it again is no touch.
+#[test]
+fn looking_leaves_the_save_as_it_is() {
+    let mut core = new_game(7);
+    let (locker, inside) = full_lockers().next().unwrap();
+    go(&mut core, &locker.position);
+    // Before anything was touched, and after.
+    for touched in [false, true] {
+        if touched {
+            take(&mut core, &inside[0].id).unwrap();
+        }
+        let before = (save(&core), core.state_hash());
+        for _ in 0..100 {
+            let found = core.contents(&locker.id).unwrap();
+            assert_eq!(found.len(), inside.len() - usize::from(touched));
+            assert_eq!(entity(&core, &locker.id), *locker);
+            for item in inside.iter().map(|item| &item.id) {
+                assert!(is_item(&entity(&core, item)));
+            }
+            assert!(!core.nearby(20.0).unwrap().is_empty());
+            assert!(core.region(&locker.position).is_some());
+        }
+        assert_eq!((save(&core), core.state_hash()), before);
+    }
+}
+
+#[test]
+fn the_state_hash_covers_the_items() {
+    let hash = |save: &str| loaded(save.as_bytes()).state_hash();
+    let parent = |id: &str| format!(r#""parent":"{id}""#);
+    let mut both = sample_session();
+    take(&mut both, &in_locker()[0]).unwrap();
+    let line = |k| sample_line(k).replacen("[-", "[-1", 1);
+    let farther = sample_with_line(3, &[&line(3)]).replace(sample_line(8), &line(8));
+    let hashes = [
+        hash(GOLDEN),
+        // Another kind of item, in another building, somewhere else, and carried.
+        hash(&sample_with(r#""wire""#, r#""rope""#)),
+        hash(&sample_with(&parent(BUILDING), &parent(HUT))),
+        hash(&farther),
+        both.state_hash(),
+        // Another item is carried.
+        hash(&sample_with("item-2", "item-3")),
+    ];
+    let different = BTreeSet::from_iter(&hashes);
+    assert_eq!(different.len(), hashes.len(), "{hashes:?}");
+}
+
+/// What a player does, with items picked from a list by number.
+#[derive(Clone, Debug)]
+enum Act {
+    /// To an item, wherever it is now.
+    Go(usize),
+    /// Anywhere on or off one of the moons.
+    Fly(bool, [f64; 3]),
+    Take(usize),
+    Drop(usize),
+    Wait(u64),
+    Look,
+}
+
+fn any_act() -> impl Strategy<Value = Act> {
+    let coordinates = [-3.0e3..3.0e3, -3.0e3..3.0e3, -3.0e3..3.0e3];
+    prop_oneof![
+        4 => (0..8usize).prop_map(Act::Go),
+        1 => (any::<bool>(), coordinates).prop_map(|(other, to)| Act::Fly(other, to)),
+        4 => (0..8usize).prop_map(Act::Take),
+        3 => (0..8usize).prop_map(Act::Drop),
+        2 => prop_oneof![8 => 0..10_000_000u64, 1 => any::<u64>()].prop_map(Act::Wait),
+        1 => Just(Act::Look),
+    ]
+}
+
+/// The game of `seed` after these acts. One that the game refuses changes nothing.
+fn after(seed: u64, acts: &[Act]) -> Core {
+    let mut core = new_game(seed);
+    let near = core.nearby(400.0).unwrap();
+    let mut items: Vec<_> = near.into_iter().filter(is_item).map(|e| e.id).collect();
+    items.extend([id(COIL), id(LAMP)]);
+    let item = |k: usize| items[items.len() - 1 - k % items.len()].clone();
+    for act in acts {
+        let command = match act {
+            Act::Go(k) => Command::Teleport {
+                to: entity(&core, &item(*k)).position,
+            },
+            Act::Fly(other, coordinates) => Command::Teleport {
+                to: Position {
+                    body: id(if *other { OTHER_MOON } else { MOON }),
+                    coordinates: *coordinates,
+                },
+            },
+            Act::Take(k) => Command::Take { item: item(*k) },
+            Act::Drop(k) => Command::Drop { item: item(*k) },
+            Act::Wait(units) => Command::Wait {
+                duration: GameTime(*units),
+            },
+            Act::Look => {
+                core.nearby(30.0).unwrap();
+                core.contents(&id(HUT)).unwrap();
+                continue;
+            }
+        };
+        let before = save(&core);
+        if core.command(command).is_err() {
+            assert_eq!(save(&core), before);
+        }
+    }
+    core
+}
+
+/// The IDs in the entity lines of a save.
+fn entity_lines(save: &str) -> Vec<PathId> {
+    let ids = save
+        .lines()
+        .filter_map(|line| line.strip_prefix(r#"{"entity":{"id":""#));
+    ids.map(|rest| id(rest.split_once('"').unwrap().0))
+        .collect()
+}
+
+proptest! {
+    /// "Round trip", "Replay" and "Invariants" of `docs/verification.md`.
+    #[test]
+    fn a_save_and_a_replay_give_the_same_game(
+        seed: u64,
+        acts in vec(any_act(), 0..=40),
+    ) {
+        let mut core = after(seed, &acts);
+        let saved = text(&core);
+        let mut again = loaded(saved.as_bytes());
+        prop_assert_eq!(&text(&again), &saved);
+        prop_assert_eq!(again.state_hash(), core.state_hash());
+        prop_assert_eq!(again.player(), core.player());
+        prop_assert_eq!(again.facts(), core.facts());
+        let replayed = Core::replay(SAMPLE.clone(), seed, core.facts());
+        let replayed = replayed.unwrap_or_else(|error| panic!("{error}"));
+        prop_assert_eq!(&text(&replayed), &saved);
+        prop_assert_eq!(replayed.state_hash(), core.state_hash());
+        prop_assert_eq!(replayed.facts(), core.facts());
+
+        // What the player does next has the same outcome in both.
+        for core in [&mut core, &mut again] {
+            for item in core.player().carried.clone() {
+                put(core, &item).unwrap();
+            }
+        }
+        prop_assert_eq!(core.nearby(30.0).unwrap(), again.nearby(30.0).unwrap());
+        prop_assert_eq!(text(&core), text(&again));
+    }
+
+    /// The player has a line, whatever they did.
+    #[test]
+    fn an_entity_whose_state_no_fact_changed_has_no_line(
+        seed: u64,
+        acts in vec(any_act(), 0..=40),
+    ) {
+        let core = after(seed, &acts);
+        let mut changed = BTreeSet::from([id(PLAYER)]);
+        for fact in core.facts() {
+            if let FactKind::Player(PlayerFact::Took { item }) = fact.kind() {
+                changed.insert(item.clone());
+            }
+        }
+        prop_assert_eq!(entity_lines(&text(&core)), Vec::from_iter(changed));
+    }
+
+    /// Whatever the bytes are, a load ends with a game or an error, and the game can be
+    /// played and saved.
+    #[test]
+    fn a_broken_save_is_an_error_or_a_game(
+        edits in vec((any::<prop::sample::Index>(), 0..4u8, any::<u8>()), 1..=3),
+    ) {
+        let mut bytes = GOLDEN.as_bytes().to_vec();
+        for (at, edit, by) in edits {
+            let at = at.index(bytes.len());
+            let digit = b'0' + by % 10;
+            match edit {
+                0 => bytes[at] = by,
+                1 => bytes[at] = digit,
+                2 => _ = bytes.remove(at),
+                _ => bytes.insert(at, digit),
+            }
+        }
+        if let Ok(mut core) = load(&bytes) {
+            let before = save(&core);
+            prop_assert_eq!(save(&loaded(&before)), before);
+            for item in core.player().carried.clone() {
+                put(&mut core, &item).unwrap();
+            }
+            wait(&mut core, 1);
+            core.nearby(10.0).unwrap();
+            prop_assert_eq!(loaded(&save(&core)).state_hash(), core.state_hash());
+        }
+    }
+
+    #[test]
+    fn bytes_that_are_no_save_are_an_error(bytes: Vec<u8>) {
+        prop_assert!(load(&bytes).is_err());
+    }
+}

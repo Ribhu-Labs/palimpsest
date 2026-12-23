@@ -14,7 +14,10 @@ use std::{
 use serde::{Deserialize, Serialize};
 use toml::{Table, Value};
 
-use crate::record::{Kind, RecordType};
+use crate::{
+    determinism::ContentHasher,
+    record::{Kind, RecordType},
+};
 
 /// `major.minor.patch`
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -136,9 +139,9 @@ impl fmt::Display for Problem {
     }
 }
 
-/// `text` with its control characters escaped: a pack may come from anyone, and a
-/// terminal obeys them.
-fn escape(text: &str) -> String {
+/// `text` with its control characters escaped: a pack or a save may come from anyone, and
+/// a terminal obeys them.
+pub(crate) fn escape(text: &str) -> String {
     let mut escaped = String::new();
     for c in text.chars() {
         if c.is_control() {
@@ -293,13 +296,13 @@ impl Pack {
         }
     }
 
-    /// Reads the pack in the directory `dir`, which the setting calls `name`. If it is
-    /// the pack of `new`, that text is in its file.
+    /// Reads the pack in the directory `dir`, which the setting calls `name`, and gives it
+    /// with its content hash. If it is the pack of `new`, that text is in its file.
     pub(crate) fn read(
         dir: &Path,
         name: &str,
         mut new: Option<&mut NewText>,
-    ) -> Result<Self, Problems> {
+    ) -> Result<(Self, String), Problems> {
         let mut problems = Problems::default();
         let mut problem = |file: &str, error: io::Error| {
             problems.push(Problem {
@@ -366,7 +369,7 @@ impl Pack {
             }
         }
         problems.or(())?;
-        Self::parse(name, &files)
+        Ok((Self::parse(name, &files)?, content_hash(&files)))
     }
 
     /// The text of each file of this pack, as [`Pack::parse`] reads it. Comments and
@@ -401,6 +404,18 @@ impl Pack {
         );
         files
     }
+}
+
+/// The hash of the files that the loader reads of a pack, with their names, in the order
+/// of these.
+fn content_hash(files: &BTreeMap<String, String>) -> String {
+    let mut hasher = ContentHasher::default();
+    hasher.len(files.len());
+    for (file, text) in files {
+        hasher.str(file);
+        hasher.str(text);
+    }
+    hasher.finish()
 }
 
 /// Refuses what is not `wanted` at `path`, before it is opened. A FIFO or a device

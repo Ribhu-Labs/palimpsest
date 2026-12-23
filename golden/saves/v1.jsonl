@@ -1,0 +1,9 @@
+{"format":1,"setting":"sample","seed":"7","time":155520000,"generators":{"region":1,"resident":1,"site":1,"terrain":1},"packs":[{"id":"pack","version":"1.0.0","hash":"d0cd3ce0f04f4b6b"}]}
+{"entity":{"id":"auth:/rim/player","kind":"player","state":{"position":{"body":"auth:/rim/lode/pebble","coordinates":[-729.9983421514362,-52.26656261702015,-1390.2158595276856]}}}}
+{"entity":{"id":"gen:/rim/lode/pebble/r5-0-2/site-1/house-4/locker-2/item-1","kind":"item","state":{"item_kind":"wire","place":{"in":{"parent":"gen:/rim/lode/pebble/r5-0-2/site-1/house-4","position":{"body":"auth:/rim/lode/pebble","coordinates":[-729.9983421514362,-52.26656261702015,-1390.2158595276856]}}}}}}
+{"entity":{"id":"gen:/rim/lode/pebble/r5-0-2/site-1/house-4/locker-2/item-2","kind":"item","state":{"item_kind":"hand-lamp","place":"carried"}}}
+{"fact":{"seq":0,"time":0,"cause":"player","kind":{"moved":{"to":{"body":"auth:/rim/lode/pebble","coordinates":[-729.9983421514362,-52.26656261702015,-1390.2158595276856]}}}}}
+{"fact":{"seq":1,"time":0,"cause":"player","kind":{"took":{"item":"gen:/rim/lode/pebble/r5-0-2/site-1/house-4/locker-2/item-1"}}}}
+{"fact":{"seq":2,"time":0,"cause":"player","kind":{"took":{"item":"gen:/rim/lode/pebble/r5-0-2/site-1/house-4/locker-2/item-2"}}}}
+{"fact":{"seq":3,"time":0,"cause":"player","kind":{"dropped":{"item":"gen:/rim/lode/pebble/r5-0-2/site-1/house-4/locker-2/item-1","parent":"gen:/rim/lode/pebble/r5-0-2/site-1/house-4","position":{"body":"auth:/rim/lode/pebble","coordinates":[-729.9983421514362,-52.26656261702015,-1390.2158595276856]}}}}}
+{"fact":{"seq":4,"time":0,"cause":"player","kind":{"waited":{"duration":155520000}}}}

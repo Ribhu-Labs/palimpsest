@@ -37,14 +37,16 @@ struct SettingFile {
 }
 
 /// One game: the authored layer of its world. `==` also compares the directory of each
-/// pack, as the path that was formed for it ([`Setting::directory`]), but not the path of
-/// the setting's file.
+/// pack, as the path that was formed for it ([`Setting::directory`]), and the text of its
+/// files by its hash, but not the path of the setting's file.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Setting {
     id: String,
     packs: Vec<Pack>,
     /// Where each pack was read from, by its ID.
     directories: BTreeMap<String, PathBuf>,
+    /// The content hash of each pack, by its ID.
+    hashes: BTreeMap<String, String>,
     records: BTreeMap<RecordKey, Record>,
     params: GeneratorParams,
 }
@@ -155,7 +157,7 @@ impl Setting {
             problems.push(at.with(Some("id"), message));
         }
         let mut packs: Vec<Pack> = Vec::new();
-        let mut directories = BTreeMap::new();
+        let (mut directories, mut hashes) = (BTreeMap::new(), BTreeMap::new());
         for name in names {
             let start = Path::new(&name).components().next();
             if let Some(Component::Prefix(_) | Component::RootDir) = start {
@@ -166,14 +168,15 @@ impl Setting {
             let dir = path.parent().unwrap_or(Path::new("")).join(&name);
             match Pack::read(&dir, &name, new.as_deref_mut()) {
                 Err(Problems(more)) => more.into_iter().for_each(|p| problems.push(p)),
-                Ok(pack) if packs.iter().any(|p| p.manifest.id == pack.manifest.id) => {
+                Ok((pack, _)) if packs.iter().any(|p| p.manifest.id == pack.manifest.id) => {
                     let at = Problem {
                         pack: Some(pack.manifest.id),
                         ..at.clone()
                     };
                     problems.push(at.with(Some("packs"), "the setting has this pack twice"));
                 }
-                Ok(pack) => {
+                Ok((pack, hash)) => {
+                    hashes.insert(pack.manifest.id.clone(), hash);
                     directories.insert(pack.manifest.id.clone(), dir);
                     packs.push(pack);
                 }
@@ -197,6 +200,7 @@ impl Setting {
             id,
             packs,
             directories,
+            hashes,
             records,
             params,
         };
@@ -217,6 +221,13 @@ impl Setting {
     /// joined with the entry of the pack in it. Links and `..` are left as they are.
     pub fn directory(&self, pack: &str) -> Option<&Path> {
         self.directories.get(pack).map(PathBuf::as_path)
+    }
+
+    /// The content hash of the pack with this ID: of the bytes of the files that were read,
+    /// `pack.toml` and the record files, and their names. With [`Setting::load_with_text`]
+    /// it is of that text for that file.
+    pub fn content_hash(&self, pack: &str) -> Option<&str> {
+        self.hashes.get(pack).map(String::as_str)
     }
 
     /// The records of a type with their IDs, in the order of the IDs.

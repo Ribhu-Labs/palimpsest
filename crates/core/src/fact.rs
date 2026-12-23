@@ -3,18 +3,34 @@
 //! in the core that replaces the whole state by that of a new game still does (AGENTS.md,
 //! rule 8; `docs/adr/0005-core-api-facts-and-state.md`, D5).
 
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize, Serializer, ser::Error};
+
 use crate::{
     clock::GameTime,
+    command::CommandError,
     determinism::{ContentHasher, NonFinite},
     path_id::PathId,
 };
 
 /// A point on or above a body, or under its ground.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Position {
     pub body: PathId,
     /// In metres from the centre of the body, along axes that turn with it.
+    #[serde(serialize_with = "finite")]
     pub coordinates: [f64; 3],
+}
+
+/// `serde_json` writes a float that is not finite as `null`, which does not load.
+fn finite<S: Serializer>(coordinates: &[f64; 3], serializer: S) -> Result<S::Ok, S::Error> {
+    if coordinates.iter().all(|x| x.is_finite()) {
+        coordinates.serialize(serializer)
+    } else {
+        Err(S::Error::custom(NonFinite))
+    }
 }
 
 /// The one human playing, as an entity of the world.
@@ -23,6 +39,27 @@ pub struct Position {
 pub struct Player {
     pub id: PathId,
     pub position: Position,
+    /// The IDs of the items that the player carries.
+    pub carried: BTreeSet<PathId>,
+}
+
+/// The full state of a promoted item: the saved layer has it, and the layers below no
+/// longer count for it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StoredItem {
+    pub item_kind: String,
+    pub place: Place,
+}
+
+/// Where a promoted item is.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum Place {
+    /// With the player.
+    Carried,
+    /// In a building, a site or a region.
+    In { parent: PathId, position: Position },
 }
 
 /// What happened, when, and who or what made it happen.
@@ -70,8 +107,10 @@ pub enum FactKind {
     Macro(MacroFact),
 }
 
-/// What only the player causes. It may change an individual entity.
-#[derive(Clone, Debug, PartialEq)]
+/// What only the player causes. It may change an individual entity. A save has these as
+/// they are here, so another name for one, or for a field of it, is another save format.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
 pub enum PlayerFact {
     /// The player is at `to` since the time of the fact.
@@ -79,6 +118,15 @@ pub enum PlayerFact {
     /// The player let `duration` pass, from the time of the fact on, in one command or
     /// in several.
     Waited { duration: GameTime },
+    /// The player carries `item` since the time of the fact.
+    Took { item: PathId },
+    /// The player put `item`, which they carried, at `position`. That is in `parent`: a
+    /// building, a site or a region.
+    Dropped {
+        item: PathId,
+        parent: PathId,
+        position: Position,
+    },
 }
 
 /// What changes macro state only. There is no macro state yet, and so no such fact.
@@ -128,29 +176,37 @@ pub(crate) struct State {
     seed: u64,
     time: GameTime,
     player: Player,
+    /// The promoted items.
+    items: BTreeMap<PathId, StoredItem>,
     facts: Vec<Fact>,
 }
 
-/// The clock would pass the end of game time.
-#[derive(Debug)]
-pub(crate) struct EndOfTime;
-
 impl State {
-    pub fn new(seed: u64, player: Player) -> Self {
+    /// The state at the start of a game.
+    pub fn new(seed: u64, player: PathId, position: Position) -> Self {
         Self {
             seed,
             time: GameTime::default(),
-            player,
+            player: Player {
+                id: player,
+                position,
+                carried: BTreeSet::new(),
+            },
+            items: BTreeMap::new(),
             facts: Vec::new(),
         }
     }
 
     /// Makes the change of a fact of the player, at the time it is now, and puts the fact
-    /// in the log.
+    /// in the log, or does nothing if the fact cannot follow those before it.
+    ///
+    /// The first take of an item promotes it. For that, `item_kind` is what the layers
+    /// below say that the item is. Its place, the rest of its state, is what the take
+    /// changes.
     ///
     /// Moves and waits touch nothing. Those at the end of the log become at most a wait, a
     /// move and a wait, so that a player who only looks around does not make it grow.
-    pub fn act(&mut self, kind: PlayerFact) -> Result<(), EndOfTime> {
+    pub fn act(&mut self, kind: PlayerFact, item_kind: Option<&str>) -> Result<(), CommandError> {
         let time = self.time;
         match &kind {
             PlayerFact::Moved { to } => {
@@ -171,8 +227,43 @@ impl State {
                 }
             }
             PlayerFact::Waited { duration } => {
-                let end = time.0.checked_add(duration.0).ok_or(EndOfTime)?;
+                let end = time
+                    .0
+                    .checked_add(duration.0)
+                    .ok_or(CommandError::EndOfTime)?;
                 self.time = GameTime(end);
+            }
+            PlayerFact::Took { item } => {
+                if self.player.carried.contains(item) {
+                    return Err(CommandError::AlreadyCarried(item.clone()));
+                }
+                match (self.items.get_mut(item), item_kind) {
+                    (Some(stored), _) => stored.place = Place::Carried,
+                    (None, Some(item_kind)) => {
+                        let stored = StoredItem {
+                            item_kind: item_kind.to_owned(),
+                            place: Place::Carried,
+                        };
+                        self.items.insert(item.clone(), stored);
+                    }
+                    (None, None) => return Err(CommandError::NoSuchItem(item.clone())),
+                }
+                self.player.carried.insert(item.clone());
+            }
+            PlayerFact::Dropped {
+                item,
+                parent,
+                position,
+            } => {
+                let stored = self.items.get_mut(item);
+                let Some(stored) = stored.filter(|stored| stored.place == Place::Carried) else {
+                    return Err(CommandError::NotCarried(item.clone()));
+                };
+                stored.place = Place::In {
+                    parent: parent.clone(),
+                    position: position.clone(),
+                };
+                self.player.carried.remove(item);
             }
         }
         self.log(time, kind);
@@ -206,6 +297,11 @@ impl State {
         &self.player
     }
 
+    /// The promoted items.
+    pub fn items(&self) -> &BTreeMap<PathId, StoredItem> {
+        &self.items
+    }
+
     pub fn facts(&self) -> &[Fact] {
         &self.facts
     }
@@ -216,12 +312,28 @@ impl State {
         let mut hasher = ContentHasher::default();
         hasher.u64(self.seed);
         hasher.u64(self.time.0);
-        let Player { id, position } = &self.player;
+        // What the player carries is in the state of the items.
+        let Player { id, position, .. } = &self.player;
         hasher.str(id.as_str());
-        hasher.str(position.body.as_str());
-        for x in position.coordinates {
-            hasher.f64(x)?;
+        hash_position(&mut hasher, position)?;
+        hasher.len(self.items.len());
+        for (id, StoredItem { item_kind, place }) in &self.items {
+            hasher.str(id.as_str());
+            hasher.str(item_kind);
+            match place {
+                Place::Carried => hasher.u64(0),
+                Place::In { parent, position } => {
+                    hasher.u64(1);
+                    hasher.str(parent.as_str());
+                    hash_position(&mut hasher, position)?;
+                }
+            }
         }
         Ok(hasher.finish())
     }
+}
+
+fn hash_position(hasher: &mut ContentHasher, position: &Position) -> Result<(), NonFinite> {
+    hasher.str(position.body.as_str());
+    position.coordinates.iter().try_for_each(|x| hasher.f64(*x))
 }

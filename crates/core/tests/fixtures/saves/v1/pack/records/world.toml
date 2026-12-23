@@ -1,0 +1,82 @@
+# The world of the sample save golden/saves/v1.jsonl. That save has the hash of the files
+# of this pack, so one changed byte, here or in pack.toml, and it no longer loads.
+
+[[realm]]
+id = "auth:/rim"
+name = "Rim"
+
+[[system]]
+id = "auth:/rim/lode"
+name = "Lode"
+
+[[body]]
+id = "auth:/rim/lode/pebble"
+name = "Pebble"
+kind = "moon"
+radius = 1_500.0
+region_grid = 5
+
+[[body]]
+id = "auth:/rim/lode/pebble-2"
+name = "Pebble 2"
+kind = "moon"
+radius = 1_500.0
+region_grid = 5
+
+[[player]]
+id = "auth:/rim/player"
+body = "auth:/rim/lode/pebble"
+position = [0.0, 0.0, -1.0]
+
+[[site]]
+id = "auth:/rim/lode/pebble/r0-3-3/site-1"
+name = "Camp"
+kind = "ruin"
+position = [0.5, 0.5]
+
+[[building]]
+id = "auth:/rim/lode/pebble/r0-3-3/site-1/hut"
+kind = "ruin"
+position = [3.0, -2.0]
+footprint = [6.0, 4.0]
+
+[[item]]
+id = "auth:/rim/lode/pebble/r0-3-3/site-1/hut/coil"
+kind = "wire"
+position = [2.0, -1.0]
+
+[[item]]
+id = "auth:/rim/lode/pebble/r0-3-3/site-1/lamp"
+kind = "hand-lamp"
+position = [1.0, 1.0]
+
+[[item_kind]]
+id = "hand-lamp"
+name = "Hand lamp"
+
+[[item_kind]]
+id = "wire"
+name = "Wire"
+
+[[generator_params]]
+id = "terrain"
+params.amplitude = 200.0
+params.wavelength = 2_000.0
+params.octaves = 4
+
+[[generator_params]]
+id = "region"
+params.settlement = 0.2
+params.ruin = 0.4
+params.cave = 0.3
+params.wild = 0.1
+
+[[generator_params]]
+id = "site"
+params.building_chance = 0.7
+params.container_chance = 0.6
+params.item_chance = 0.5
+
+[[generator_params]]
+id = "resident"
+params.residents = 12
