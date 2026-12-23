@@ -5,10 +5,10 @@ not grow (A3), and saves that every later version can read. So an item that the 
 takes is copied into the saved layer, and a save is a text file of what is stored: the
 header, the promoted entities, and the fact log.
 
-The research team made decisions D1 to D10 on 2026-12-22 under AGENTS.md rule 12 (#27), and
-D11 to D15 on 2026-12-23 (R8 to R12 in its comments, where R14 and R15 changed D9 and D7). The points marked "implementer" were left
-open there and settled while building it. "Run" and "read" mean what they mean in
-[ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
+The research team made decisions D1 to D10 on 2026-12-22 under AGENTS.md rule 12 (#27), and D11
+to D15 on 2026-12-23 (R8 to R12 in its comments, where R14 and R15 changed D9 and D7). The
+points marked "implementer" were left open there and settled while building it. "Run" and
+"read" mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
 This adds to [ADR 0005](0005-core-api-facts-and-state.md). Its D7 has two commands, and there
 are now four. Its "An entity is on the ground" holds for every entity but a promoted item.
