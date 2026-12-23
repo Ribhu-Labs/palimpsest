@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Self-test for two parts of scripts/gate.sh, run by the gate: no test step may
-# pass when the tests did not run, and a .cargo directory fails the gate. Runs the
-# real gate on two scratch crates, with the other scripts replaced by empty ones,
-# and reads the results of those five steps from the summary. The tests of a crate
-# with a .cargo directory still run, so the test steps are judged on their own.
+# Self-test for three parts of scripts/gate.sh, run by the gate: no test step may
+# pass when the tests did not run, and a .cargo directory and a build script of a
+# workspace crate each fail the gate. Runs the real gate on two scratch crates,
+# with the other scripts replaced by empty ones, and reads the results of those six
+# steps from the summary. The tests still run beside a .cargo directory or a build
+# script, so each step is judged on its own.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -43,12 +44,13 @@ chmod +x "$2"
 SH
 chmod +x "$tmp/bin/nice" "$tmp/linker"
 
-# <body of all integration tests>: resets the crates, and removes .cargo.
+# <body of all integration tests>: resets the crates, and removes .cargo and what
+# the cases with a build script add.
 setup() {
     printf '[package]\nname = "palimpsest-core"\nversion = "0.0.0"\nedition = "2024"\n' > "$core/Cargo.toml"
     printf '[package]\nname = "palimpsest-editors"\nversion = "0.0.0"\nedition = "2024"\n' > "$editors/Cargo.toml"
     echo "$1" | tee "$core/tests/determinism.rs" "$editors/tests/browser.rs" > "$core/tests/acceptance/main.rs"
-    rm -rf "$r/.cargo"
+    rm -rf "$r/.cargo" "$r/helper" "$editors/build.rs" "$core/script.rs"
     cargo generate-lockfile --quiet --manifest-path "$r/Cargo.toml"
 }
 passing='#[test] fn t() {}'
@@ -60,11 +62,12 @@ config() {
     cat > "$r/.cargo/${1:-config.toml}"
 }
 
-# <results of the steps .cargo, tests, acceptance, browser and determinism> <case>
+# <results of the steps .cargo, build script, tests, acceptance, browser and
+# determinism> <case>
 expect() {
     local out got
     out="$("$r/scripts/gate.sh" 2>&1)" || true
-    got="$(awk -F ' *[|] *' '$2 ~ /^(no [.]cargo directory|tests|acceptance tests of the core|browser test of the editors|determinism on x86_64)$/ { printf "%s ", $3 }' <<<"$out")"
+    got="$(awk -F ' *[|] *' '$2 ~ /^(no [.]cargo directory|no build script in the workspace [(]rules 4 and 11[)]|tests|acceptance tests of the core|browser test of the editors|determinism on x86_64)$/ { printf "%s ", $3 }' <<<"$out")"
     if [ "$got" = "$1 " ]; then
         echo "ok: $2"
     else
@@ -75,15 +78,15 @@ expect() {
 }
 
 setup "$passing"
-expect "pass pass pass pass pass" "tests that pass"
+expect "pass pass pass pass pass pass" "tests that pass"
 
 # cargo still reads the old file name.
 setup "$passing"
 printf '[env]\nCLIPPY_ARGS = { value = "", force = true }\n' | config config
-expect "FAIL pass pass pass pass" "tests that pass, with clippy's arguments replaced in .cargo/config"
+expect "FAIL pass pass pass pass pass" "tests that pass, with clippy's arguments replaced in .cargo/config"
 
 setup "$failing"
-expect "pass FAIL FAIL FAIL FAIL" "tests that fail"
+expect "pass pass FAIL FAIL FAIL FAIL" "tests that fail"
 
 setup "$failing"
 config <<'TOML'
@@ -92,27 +95,49 @@ runner = "true"
 [target.x86_64-unknown-linux-gnu]
 runner = "true"
 TOML
-expect "FAIL FAIL FAIL FAIL FAIL" "tests that fail, with a runner that runs nothing"
+expect "FAIL pass FAIL FAIL FAIL FAIL" "tests that fail, with a runner that runs nothing"
 
 setup "$failing"
 printf '[env]\nQEMU_VERSION = "1"\n' | config
-expect "FAIL FAIL FAIL FAIL FAIL" "tests that fail, with qemu told to print its version"
+expect "FAIL pass FAIL FAIL FAIL FAIL" "tests that fail, with qemu told to print its version"
 
 setup "$failing"
 printf '[env]\nPATH = { value = "%s", force = true }\n' "$tmp/bin:$PATH:$HOME/.cargo/bin" | config
-expect "FAIL FAIL FAIL FAIL FAIL" "tests that fail, with another nice first on the PATH"
+expect "FAIL pass FAIL FAIL FAIL FAIL" "tests that fail, with another nice first on the PATH"
 
 setup "$failing"
 printf '[target.aarch64-unknown-linux-gnu]\nlinker = "%s"\n' "$tmp/linker" | config
-expect "FAIL FAIL FAIL FAIL FAIL" "tests that fail, with a linker that links an empty program"
+expect "FAIL pass FAIL FAIL FAIL FAIL" "tests that fail, with a linker that links an empty program"
 
 setup 'fn main() {}'
 printf '[[test]]\nname = "%s"\nharness = false\n' acceptance determinism >> "$core/Cargo.toml"
 printf '[[test]]\nname = "browser"\nharness = false\n' >> "$editors/Cargo.toml"
-expect "pass FAIL FAIL FAIL FAIL" "test targets with no harness, which report no result"
+expect "pass pass FAIL FAIL FAIL FAIL" "test targets with no harness, which report no result"
 
 setup ''
 sed -i '/^#\[test\]/,$d' "$core/src/lib.rs"
-expect "pass FAIL FAIL FAIL FAIL" "crates with no test but a doc test"
+expect "pass pass FAIL FAIL FAIL FAIL" "crates with no test but a doc test"
+
+# cargo finds a build.rs that no key names.
+setup "$passing"
+echo 'fn main() { println!("cargo::rustc-env=CLIPPY_ARGS="); }' > "$editors/build.rs"
+expect "pass FAIL pass pass pass pass" "tests that pass, with clippy's arguments replaced by a build script"
+
+# TOML reads this key as `build`.
+setup "$passing"
+echo '"\u0062uild" = "script.rs"' >> "$core/Cargo.toml"
+echo 'fn main() {}' > "$core/script.rs"
+expect "pass FAIL pass pass pass pass" "tests that pass, with a build script under another name and an escaped key"
+
+# cargo makes a path dependency below the root a crate of the workspace. The new
+# dependency needs a new lockfile, or --locked fails the test steps.
+setup "$passing"
+mkdir -p "$r/helper/src"
+printf '[package]\nname = "helper"\nversion = "0.0.0"\nedition = "2024"\n' > "$r/helper/Cargo.toml"
+: > "$r/helper/src/lib.rs"
+echo 'fn main() {}' > "$r/helper/build.rs"
+printf '[dependencies]\nhelper = { path = "../../helper" }\n' >> "$editors/Cargo.toml"
+cargo generate-lockfile --quiet --manifest-path "$r/Cargo.toml"
+expect "pass FAIL pass pass pass pass" "tests that pass, with a build script in a path dependency outside crates/"
 
 exit "$failed"
