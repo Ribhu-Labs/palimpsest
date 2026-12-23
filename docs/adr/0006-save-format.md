@@ -133,9 +133,9 @@ are now four. Its "An entity is on the ground" holds for every entity but a prom
   `crates/core/tests/fixtures/saves/v1/`, because the packs of the demo change with the game and
   the hash of a changed pack no longer fits the save. Once on `main`, the files there do not
   change. The content hash (D14) guards `pack/pack.toml` and `pack/records/world.toml`: with one
-  changed byte in either, the sample does not load, and the tests that load it fail.
-  `setting.toml` is in no hash: with a changed comment there, the sample loads and every test
-  passes.
+  changed byte in either, the sample does not load, and tests fail, among them
+  `the_sample_save_loads_and_holds_the_session`. `setting.toml` is in no hash: with a changed
+  comment there, the sample loads and every test of the core passes.
 
 ## Limits
 
