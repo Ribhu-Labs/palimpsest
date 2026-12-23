@@ -11,8 +11,8 @@ Both scripts work on aarch64 Linux only.
 
 1. Run `./scripts/ci-install.sh` once. It installs the pinned Rust toolchain,
    the crates and the files for the x86_64 tests under your home directory. It
-   needs the network, `curl`, `sha256sum`, `dpkg-deb` and `cc`, but not root.
-   Run it again when `scripts/ci-install.sh`, `rust-toolchain.toml` or
+   needs the network, `curl`, `sha256sum`, `dpkg-deb`, `cc` and `flock`, but not
+   root. Run it again when `scripts/ci-install.sh`, `rust-toolchain.toml` or
    `Cargo.lock` changes: the gate itself downloads nothing.
 2. Run `./scripts/gate.sh`, the checks every pull request must pass. It ends
    with a table of results and `gate: green.` or `gate: FAILED`.
