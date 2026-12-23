@@ -36,7 +36,9 @@ struct SettingFile {
     packs: Vec<String>,
 }
 
-/// One game: the authored layer of its world.
+/// One game: the authored layer of its world. `==` also compares the directory of each
+/// pack, as the path that was formed for it ([`Setting::directory`]), but not the path of
+/// the setting's file.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Setting {
     id: String,
@@ -110,8 +112,14 @@ impl Setting {
 
     /// What [`Setting::load`] gives if a record file has this text. It writes nothing, so
     /// an editor can check a change before it writes it. `pack` is the ID of a pack of the
-    /// setting, and `file` one of its record files, as [`PackRecord::file`] has it. There
-    /// is a problem if the setting has no such file.
+    /// setting, and `file` one of its record files, as [`PackRecord::file`] has it, such as
+    /// `records/places.toml`.
+    ///
+    /// If the setting has no such pack or file, that is the first problem of the report,
+    /// except when the setting's own file cannot be read or parsed: then the report is that
+    /// of [`Setting::load`]. The file on disk must still be a regular file that opens, but
+    /// what is in it is not read: `text` counts towards the 1 MiB of the pack in place of it.
+    /// The reasons are in `docs/adr/0004-content-pack-format.md`, "What the editors use".
     pub fn load_with_text(
         path: &Path,
         pack: &str,
