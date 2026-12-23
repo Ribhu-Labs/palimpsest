@@ -751,7 +751,6 @@ fn a_changed_file_of_a_pack_is_another_content_hash() {
     let files = [("world.toml", PACK)];
     let same = setting_of("same", MANIFEST, &files);
     assert_eq!(hash(&same), hash(&SAMPLE));
-    assert!(Core::load(same, GOLDEN.as_bytes()).is_ok());
     assert_eq!(SAMPLE.content_hash("gone"), None);
 
     // One letter of a comment.
@@ -769,6 +768,7 @@ fn a_changed_file_of_a_pack_is_another_content_hash() {
         let packs = matches!(error, Some(LoadError::Differs { what: "packs", .. }));
         assert!(packs, "{error:?}");
     }
+    assert!(Core::load(same, GOLDEN.as_bytes()).is_ok());
 }
 
 /// An editor checks a text before it writes it, and gets the hash that the file will have.
@@ -978,7 +978,7 @@ fn a_fact_that_cannot_follow_those_before_it_is_named() {
 fn a_state_that_the_facts_do_not_lead_to_does_not_load() {
     let untouched = sample_line(4).replace("item-2", "item-3");
     let before_the_wait: String = (1..=9).map(|k| format!("{}\n", sample_line(k))).collect();
-    for (save, what) in [
+    let cases = [
         (sample_changed(1, "155520000", "155520001"), "time"),
         (before_the_wait, "time"),
         (sample_with_line(11, &[]), "place of the player"),
@@ -986,9 +986,10 @@ fn a_state_that_the_facts_do_not_lead_to_does_not_load() {
         (sample_changed(3, "[-", "[-1"), "items"),
         (sample_changed(3, r#"house-4","#, r#"house-5","#), "items"),
         (sample_with_line(4, &[sample_line(4), &untouched]), "items"),
-    ] {
+    ];
+    for (k, (save, what)) in cases.into_iter().enumerate() {
         let error = load(save.as_bytes()).err();
-        assert_eq!(error, Some(LoadError::Facts { what }), "{save}");
+        assert_eq!(error, Some(LoadError::Facts { what }), "case {k}");
     }
 }
 
@@ -1074,7 +1075,7 @@ fn looking_leaves_the_save_as_it_is() {
         if touched {
             take(&mut core, &inside[0].id).unwrap();
         }
-        let before = (save(&core), core.state_hash());
+        let before = (text(&core), core.state_hash());
         for _ in 0..100 {
             let found = core.contents(&locker.id).unwrap();
             assert_eq!(found.len(), inside.len() - usize::from(touched));
@@ -1085,7 +1086,7 @@ fn looking_leaves_the_save_as_it_is() {
             assert!(!core.nearby(20.0).unwrap().is_empty());
             assert!(core.region(&locker.position).is_some());
         }
-        assert_eq!((save(&core), core.state_hash()), before);
+        assert_eq!((text(&core), core.state_hash()), before);
     }
 }
 
