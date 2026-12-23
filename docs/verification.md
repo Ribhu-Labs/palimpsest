@@ -88,7 +88,7 @@ Pick the hardest test to fool that fits.
    - **Architectures** (rule 4): the CI runner is aarch64. The gate also runs
      the core's test target `determinism`, and only that one, for
      `x86_64-unknown-linux-gnu` under qemu. `scripts/gate.sh` sets the linker
-     and runner in the environment, which overrides `.cargo/config.toml`
+     and runner
      ([ADR 0002](adr/0002-rust-workspace-determinism-and-ci-installs.md), D10).
    - **Narrator transcripts** for the recorded fake are fixtures, not golden
      data: a PR that changes a prompt records them again and says why.
@@ -135,11 +135,11 @@ The base gate does not catch:
   or an acceptance test passes CI. Once merged, the weaker copy judges the
   next PR.
 - **an edit to any other file that decides what a check runs or reads**, such
-  as a test target in `Cargo.toml` or a compiler flag in `.cargo/config.toml`.
-  It neither compares nor restores those files. A runner in
-  `.cargo/config.toml` takes no test out of the gate: each test step sets its
-  own target and runner, and fails when a test binary reports no result (see
-  "Skipped is not passed" below).
+  as a test target in `Cargo.toml`, or a build script outside the core that
+  prints `cargo::rustc-env=CLIPPY_ARGS=...` and so takes `-D warnings` from its
+  crate. It neither compares nor restores those files. A cargo config is not one
+  of them: a `.cargo` directory fails the gate (see "Check configuration lives in
+  `scripts/`" below).
 - **an edit to the inputs of the generator hashes**, in
   `crates/core/tests/support/golden_inputs.rs`. It can hide a changed output, so
   review reads it like an edit to a golden line (ADR 0003, D10).
@@ -185,6 +185,11 @@ It exits with the base gate's own code: 0 is a pass. The copy stays in `$d`.
 rule 4 bans, `scripts/check-core-deps.sh` holds the list of crates that the core
 may depend on, and lint levels go on clippy's command line. The gate's workspace
 `clippy` step does not read `scripts/clippy/`.
+
+The gate fails if the repository root has a `.cargo` directory, committed or not:
+a cargo config in it can take `-D warnings` from the clippy step. Set what a step
+needs in `scripts/gate.sh`. `scripts/test-gate-tests.sh` proves the step, and [ADR 0002](adr/0002-rust-workspace-determinism-and-ci-installs.md), D12,
+says why it refuses the whole directory.
 
 **Changing a gate step or its configuration.** One PR is enough when its code
 also passes main's `scripts/`: a new step, or a stricter check. Otherwise the
@@ -314,7 +319,7 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
     there and links no owner's decision is a `blocker`: it breaks rule 11;
   - in every `Cargo.toml`: `[lints]`, `[[test]]` targets, `autotests`,
     `build`, `[profile]`, `[patch]` and the `path` of `[lib]`;
-  - `build.rs`, `.cargo/`, `rust-toolchain.toml` and lint configuration;
+  - `build.rs`, `rust-toolchain.toml` and lint configuration;
   - test helpers and fixtures outside `tests/acceptance/`;
   - any `.env` or symlink, which must not be committed.
 - Read for what no check covers yet, by rule: 2 (game state held in Godot
