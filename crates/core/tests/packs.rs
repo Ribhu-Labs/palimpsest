@@ -1552,6 +1552,18 @@ fn only_a_record_file_that_the_setting_has_can_get_another_text() {
     assert_eq!(problems.len(), 100);
     assert_eq!(problems[0].file.as_deref(), Some("records/none.toml"));
     assert_eq!(problems[1].pack.as_deref(), Some("pack"));
+
+    // A pack without an ID is not found, and the report says why it has none.
+    fs::write(dir.join("pack/records/a.toml"), WHOLE).unwrap();
+    fs::write(dir.join("mods/addon/pack.toml"), "id = 1").unwrap();
+    let without_id = with_text(&dir, "addon", "records/changes.toml", ADDON);
+    let Problems(mut problems) = without_id.unwrap_err();
+    assert_eq!(problems.remove(0).pack.as_deref(), Some("addon"));
+    assert_eq!(problems, problems_of(&dir));
+
+    fs::write(dir.join("setting.toml"), "id = 1").unwrap();
+    let without_packs = with_text(&dir, "addon", "records/changes.toml", ADDON);
+    assert_eq!(without_packs.unwrap_err().0, problems_of(&dir));
 }
 
 #[test]
