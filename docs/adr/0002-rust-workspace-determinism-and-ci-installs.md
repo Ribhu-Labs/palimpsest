@@ -11,7 +11,8 @@ The research team decided this on 2026-12-22 under AGENTS.md rule 12 (#23).
 `node:24-bookworm` container, unless it says otherwise. "Read" means read, not
 run. #50 tightened the rule 4 check the same day: it changed D6, D7, D9 and the
 consequences about the bans. It also recorded here what #48 (D4) and #49 (D9)
-decided. #73 added D12 on 2026-12-23.
+decided. #73 added D12 on 2026-12-23. #94 added D13 and changed D7 on
+2026-12-23.
 
 ## Decisions
 
@@ -77,18 +78,17 @@ decided. #73 added D12 on 2026-12-23.
     `crates/core`, and every `.rs` file of the repository that git tracks or does
     not ignore, because the core can include a file from anywhere with `#[path]`.
     A tracked file is read even where an ignore rule covers it.
-  - *No build script.* The step fails when `crates/core/build.rs` exists or
-    `crates/core/Cargo.toml` has a `build` key. A build script can see that
-    clippy is running, and can set a cfg that hides code.
+  - *No build script.* A build script can see that clippy is running, and can
+    set a cfg that hides code. The step asks cargo, and it covers every crate of
+    the workspace, not only the core (D13).
   - *The dependency check*, `scripts/check-core-deps.sh`. The core's direct
     normal and build dependencies are an allow-list: `libm`, `serde`,
     `serde_json` and `toml`, the pins of D2 that milestone 1 gives the core. Each
     must come from crates.io. A helper crate in the workspace is refused, because
-    it opens the ways around the search and the build script step again. Tests
-    may use other crates. In the whole normal and build tree, no crate may be
-    named `rand`, `rand_*`, `getrandom` or `fastrand`. This is checked by
-    dependency because a clippy path into a crate outside the graph matches
-    nothing (run).
+    it opens the ways around the search again. Tests may use other crates. In
+    the whole normal and build tree, no crate may be named `rand`, `rand_*`,
+    `getrandom` or `fastrand`. This is checked by dependency because a clippy
+    path into a crate outside the graph matches nothing (run).
   - *The x86_64 run* of the determinism tests (D10).
 
   The banned clock methods go beyond the list in #23, which had only the two
@@ -148,6 +148,41 @@ decided. #73 added D12 on 2026-12-23.
   gate sets what it needs itself. The same `[env]` table in `crates/core/.cargo`
   did not change the clippy step, because the gate runs cargo from the root (run). The step does not see a cargo config outside the
   repository, such as one in `$HOME/.cargo`.
+- **D13. No build script in the workspace.** The gate fails if any crate of the
+  workspace has one. "Run" below means run by the implementer of #94.
+  - *Why.* A build script that prints `cargo::rustc-env=CLIPPY_ARGS=` takes
+    `-D warnings` from its own crate: with one in `crates/editors`, the whole gate
+    was green on code that breaks a lint (run). It can also set a cfg that hides
+    code (D7). The workspace clippy step lints every crate, so one step for all of
+    them replaced the step for the core alone. No crate had a build script, and no
+    open Issue of milestone 1 needs one (read by the research team).
+  - *How.* cargo says which crates have one. The step runs
+    `cargo metadata --no-deps`, which lists the crates of the workspace and no
+    other, and fails if the output holds the text `custom-build`, the kind of a
+    build script's target, or if cargo fails. A crate that has the text only in
+    its description fails too: a false red, never a false green. `--locked` checks
+    nothing in this step, because with `--no-deps` cargo neither reads nor writes
+    `Cargo.lock` (run, cargo 1.100.1): it is there so that this step can never
+    write that file ahead of the steps that check it, and a lockfile that is out
+    of date fails the clippy step and the test steps (run).
+  - *What it does not see:* a package outside the workspace. Dependencies' build
+    scripts still run: without `--no-deps`, cargo listed 15 on 2026-12-23 (run).
+    A `path` dependency under `exclude` of `[workspace]`, or a `path` in
+    `[patch]`, is outside too. With a build script in either, this step passed,
+    and so did the workspace clippy step on code there that breaks a lint; under
+    `exclude` that needs no build script (run). Review reads `exclude`, `[patch]`
+    and `path` dependencies.
+  - *Rejected: a search of the manifests and for `build.rs`.* TOML has more than
+    one spelling of a key: the search that this step replaced missed
+    `"\u0062uild"` (run). A search also cannot tell a crate of the workspace from
+    a directory that is none.
+  - *Rejected: a clippy step that a build script cannot touch.* The research team
+    found no way to pass the lint levels that the crate's own build script could
+    not undo (reasoned, not tried), and the cfg would stay open.
+  - *If a crate ever needs one,* the research team decides it and records it here.
+    It lands by "Changing a gate step or its configuration"
+    (`docs/verification.md`): a first PR lets the step accept that one crate by
+    name, then comes the code. Review reads the script.
 
 ## Considered options
 

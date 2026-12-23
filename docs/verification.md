@@ -71,7 +71,15 @@ Pick the hardest test to fool that fits.
    | Invariants | stock never goes negative; a trade conserves money; untouched entities stay out of the save (A3) |
 
    The gate runs them with a fixed seed and case count, so a red reproduces.
-   Commit `proptest-regressions/`: each counterexample found stays a test.
+   Commit the file that proptest saves a counterexample in, so that each one
+   found stays a test. The failing run prints its path. In the crate's directory
+   it is `proptest-regressions/<module>.txt` for a module in `src/`,
+   `tests/<name>.proptest-regressions` for the integration test
+   `tests/<name>.rs`, and `tests/proptest-regressions/<module>.txt` for a module
+   in `tests/acceptance/`. The rule holds for the red run of a PR too: if the
+   property as committed failed on the code before the change, the PR commits the
+   file saved in that run. Delete a file that was saved while the property itself
+   was wrong.
 3. **Golden and differential tests** compare with data recorded earlier, or
    on another architecture. The base gate fails a PR that removes or changes a
    line of a golden file. It lets a PR add lines anywhere, and an added line
@@ -135,11 +143,10 @@ The base gate does not catch:
   or an acceptance test passes CI. Once merged, the weaker copy judges the
   next PR.
 - **an edit to any other file that decides what a check runs or reads**, such
-  as a test target in `Cargo.toml`, or a build script outside the core that
-  prints `cargo::rustc-env=CLIPPY_ARGS=...` and so takes `-D warnings` from its
-  crate. It neither compares nor restores those files. A cargo config is not one
-  of them: a `.cargo` directory fails the gate (see "Check configuration lives in
-  `scripts/`" below).
+  as a test target in `Cargo.toml`. It neither compares nor restores such a file.
+  A cargo config and a build script of a workspace crate do not get through this
+  way, because the gate fails on a `.cargo` directory at the repository root and
+  on such a build script (see "Check configuration lives in `scripts/`" below).
 - **an edit to the inputs of the generator hashes**, in
   `crates/core/tests/support/golden_inputs.rs`. It can hide a changed output, so
   review reads it like an edit to a golden line (ADR 0003, D10).
@@ -190,6 +197,13 @@ The gate fails if the repository root has a `.cargo` directory, committed or not
 a cargo config in it can take `-D warnings` from the clippy step. Set what a step
 needs in `scripts/gate.sh`. `scripts/test-gate-tests.sh` proves the step, and [ADR 0002](adr/0002-rust-workspace-determinism-and-ci-installs.md), D12,
 says why it refuses the whole directory.
+
+The gate also fails if a crate of the workspace has a build script, whatever its
+name: it can take `-D warnings` from its own crate, or hide code from clippy. The
+step asks cargo, and does not look at crates outside the workspace.
+`scripts/test-gate-tests.sh` proves that it fires, and
+[ADR 0002](adr/0002-rust-workspace-determinism-and-ci-installs.md), D13, says why
+and what it does not see.
 
 **Changing a gate step or its configuration.** One PR is enough when its code
 also passes main's `scripts/`: a new step, or a stricter check. Otherwise the
@@ -264,7 +278,7 @@ the gate go red.
 | Rule | Check |
 | --- | --- |
 | 3 | the core crate's dependency graph has no Godot crate (A13) |
-| 4 | in the core's library, `scripts/core-bans.sh` runs clippy with `-F` on `disallowed-methods`, `disallowed-types` and `unsafe_code`, so no `#[allow]` can turn them off, for the dev and release profiles on this host and for x86_64. `scripts/clippy/clippy.toml` bans the std float functions whose results std does not specify, the clock methods of `std::time` and `std::fs::Metadata`, `Instant`, `SystemTime`, `HashMap`, `HashSet`, `RandomState`, `DefaultHasher` and `std::process::Command`; `scripts/test-determinism-bans.sh` proves that every ban fires. A search of every `.rs` file that git tracks or does not ignore, and of `crates/core/`, fails on the bare word `clippy`, whose cfg would hide code from the bans, and the core may not have a build script, which could do the same. `scripts/check-core-deps.sh` allows only listed crates from crates.io as the core's direct normal and build dependencies, and no `rand`, `rand_*`, `getrandom` or `fastrand` anywhere below them. The determinism tests also run for x86_64. Left to review: code under any other `cfg`; code that the search cannot see (a file outside `crates/core/` that is not `.rs`, brought in by `include!`, `#[path]` or the `path` of `[lib]`, and a macro that builds the cfg); a std float method neither banned nor allowed in the ADR; time learned from a file, a socket or a timeout; thread and process IDs, addresses and environment variables; and the code of a registry crate, which is not linted, with a `[patch]` and what an allowed crate brings with it ([ADR 0002](adr/0002-rust-workspace-determinism-and-ci-installs.md)) |
+| 4 | in the core's library, `scripts/core-bans.sh` runs clippy with `-F` on `disallowed-methods`, `disallowed-types` and `unsafe_code`, so no `#[allow]` can turn them off, for the dev and release profiles on this host and for x86_64. `scripts/clippy/clippy.toml` bans the std float functions whose results std does not specify, the clock methods of `std::time` and `std::fs::Metadata`, `Instant`, `SystemTime`, `HashMap`, `HashSet`, `RandomState`, `DefaultHasher` and `std::process::Command`; `scripts/test-determinism-bans.sh` proves that every ban fires. A search of every `.rs` file that git tracks or does not ignore, and of `crates/core/`, fails on the bare word `clippy`, whose cfg would hide code from the bans, and no crate of the workspace may have a build script, which could do the same. `scripts/check-core-deps.sh` allows only listed crates from crates.io as the core's direct normal and build dependencies, and no `rand`, `rand_*`, `getrandom` or `fastrand` anywhere below them. The determinism tests also run for x86_64. Left to review: code under any other `cfg`; code that the search cannot see (a file outside `crates/core/` that is not `.rs`, brought in by `include!`, `#[path]` or the `path` of `[lib]`, and a macro that builds the cfg); a std float method neither banned nor allowed in the ADR; time learned from a file, a socket or a timeout; thread and process IDs, addresses and environment variables; and the code of a registry crate, which is not linted, with a `[patch]` and what an allowed crate brings with it ([ADR 0002](adr/0002-rust-workspace-determinism-and-ci-installs.md)) |
 | 5 | an ID has one constructor, which takes a slot path |
 | 8 | state fields are private to the code that applies facts, so a change without a fact does not compile; a fact type whose cause is not the player can carry only macro-state changes, which include an NPC's own life, relationships, memories and goals |
 | 9 | the narrator returns a proposal type; only the validator makes a fact from one |
@@ -318,7 +332,8 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
   - `.forgejo/`, `.gitea/` and `.github/workflows/`. A PR that changes a file
     there and links no owner's decision is a `blocker`: it breaks rule 11;
   - in every `Cargo.toml`: `[lints]`, `[[test]]` targets, `autotests`,
-    `build`, `[profile]`, `[patch]` and the `path` of `[lib]`;
+    `build`, `[profile]`, `[patch]`, the `path` of `[lib]`, `exclude` in
+    `[workspace]` and a `path` dependency that is not a crate of the workspace;
   - `build.rs`, `rust-toolchain.toml` and lint configuration;
   - test helpers and fixtures outside `tests/acceptance/`;
   - any `.env` or symlink, which must not be committed.

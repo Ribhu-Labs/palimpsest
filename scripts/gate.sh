@@ -64,6 +64,21 @@ no_cargo_dir() {
     [ ! -e .cargo ] || { echo "gate: the repository may not have a .cargo directory: its cargo config can change what the checks below run" >&2; return 1; }
 }
 step "no .cargo directory" no_cargo_dir
+
+# A build script can see that clippy is running and set a cfg that hides code, and
+# it can take the lint flags away from its own crate. cargo says which crates have
+# one: --no-deps lists the crates of the workspace and no other.
+no_build_script() {
+    local meta
+    meta="$(cargo metadata --no-deps --format-version 1 --locked)" || { echo "gate: cargo metadata failed, so no crate was checked for a build script" >&2; return 1; }
+    [[ $meta != *custom-build* ]] || {
+        echo "gate: no crate of the workspace may have a build script; cargo lists:" >&2
+        grep -oP '"custom-build"[^}]*"src_path":"\K[^"]*' <<<"$meta" >&2
+        return 1
+    }
+}
+step "no build script in the workspace (rules 4 and 11)" no_build_script
+
 step "format" cargo fmt --all --check
 # Lint levels go after `--`, never in RUSTFLAGS: a set RUSTFLAGS replaces the
 # flags that the x86_64 step links with. manual_clamp asks for the `clamp` that
@@ -93,14 +108,6 @@ no_bare_clippy() {
 }
 step "no bare clippy in Rust code (rule 4)" no_bare_clippy
 
-# A build script can see that clippy is running and set a cfg that hides code.
-no_core_build_script() {
-    local rc=0
-    [ ! -e crates/core/build.rs ] || { echo "gate: crates/core/build.rs: the core may not have a build script" >&2; return 1; }
-    grep -nE "(^|[^[:alnum:]_-])build[\"']?[[:space:]]*=" crates/core/Cargo.toml || rc=$?
-    [ "$rc" -eq 1 ] || { echo "gate: crates/core/Cargo.toml has a build key, or could not be read" >&2; return 1; }
-}
-step "no build script in the core (rule 4)" no_core_build_script
 step "core dependencies (A13, rules 3 and 4)" scripts/check-core-deps.sh
 
 # cargo passes a test binary that exits 0 and ran nothing, and a cargo config can
