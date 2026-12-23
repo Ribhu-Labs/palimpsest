@@ -104,12 +104,13 @@ settled while building it. "Run" and "read" mean what they mean in
 | `site` | under a region of a body | `name`; `kind`: settlement, ruin, cave or wild; `position` (D6) |
 | `building` | under a site | `kind`: house, workshop, store, ruin or shelter; `position` and `footprint` in metres, from the site's centre as in ADR 0003 |
 | `item` | under a site or a building | `kind`: an item kind; `position` as for a building |
+| `player` | under a realm | `body`: a body with a `region_grid`; `position`: three floats, in metres from the centre of the body, which turn with it. Where the player is when a game starts: [ADR 0005](0005-core-api-facts-and-state.md), D6 |
 | `item_kind` | a plain name | `name` |
 | `generator_params` | a generator's name | `params`*: a table with fields of the generator's parameters. What is left out keeps the generator's default |
 
 "Under" means directly under it, and some pack of the setting must have that record; a
 region has no record, so for a site it is the body. This is checked after the merge, and
-so is that `parent` and an item's `kind` name a record.
+so is that `parent`, an item's `kind` and a player's `body` name a record.
 
 ## What the implementer added
 
@@ -134,6 +135,10 @@ so is that `parent` and an item's `kind` name a record.
   Other characters that change how text looks, such as those that turn its direction, are
   not escaped. The fields of a `Problem` can hold any character, so a program that shows
   them escapes them itself.
+- **A setting has at most one player (#26).** A second `player` record is a problem, also
+  when another pack has it. To move the start, a pack sets the fields of the record that
+  is there. A setting without a player loads, so that a mod can be checked without the
+  pack that has the player, but no game can start in it.
 - **`Pack::write` gives the text of a pack's files** and touches no disk. It drops
   comments. An editor that changes a file of an author uses `toml_edit` (D1).
 

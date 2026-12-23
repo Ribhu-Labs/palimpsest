@@ -1,0 +1,7 @@
+# The player starts at the centre of the authored site, on the ground. A position
+# is in metres from the centre of the body, and only its direction counts here: how
+# high the ground is depends on the seed of the game.
+[[player]]
+id = "auth:/corrowan/player"
+body = "auth:/corrowan/dassery/tannerow"
+position = [-189_247.0, 3_888_720.0, 228_133.0]
