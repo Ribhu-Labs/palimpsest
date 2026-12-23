@@ -52,7 +52,7 @@ mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-install
     anything yet, and the connection ends. One that stalls in the body of a post to `/edit`
     gets a 400. After an answer the server waits for the client to close, up to another 10 s
     if nothing more comes, and then ends the connection. For such a post the answer came
-    after 10 s and the end after 20 s (seen).
+    after 10 s and the end after 20 s (seen by the implementer of #123).
   - A connection that cannot be accepted, or a thread that cannot be started, does not end
     the program. Implementer: in both cases the server waits 50 ms and goes on. A
     connection that was not accepted keeps its place and is accepted later. One that got
@@ -201,15 +201,16 @@ some of them as D7, D8, D10 and D11. D2 and D3 of this ADR were corrected with t
   field or record with it, and not a comment after it either. The core is asked only once
   every value is TOML. So a 422 has a reason for each value that is not TOML, or else the
   core's report. A value that is TOML and that the core refuses is named only after those
-  that are not TOML are put right (seen).
+  that are not TOML are put right (seen by the implementer of #123).
 - **D3. Where a write may go.** A request names a pack by its `id` and a record by its type
   and `id`. These are only compared with what the loader found, and anything else is 404.
   The path is the core's: the pack's directory and the record's file in it. Its parent is
   canonicalized and must be in the canonicalized directory of the pack.
 - **D4. One form for each record in each pack that has it:**
   `/edit?pack=<pack>&type=<type>&id=<id>`, with a link from the record's page. It has every
-  field of the type but the `id`, with the value as the author wrote it. A field that is left
-  empty is taken out of the pack. No record and no pack is made here.
+  field of the type but the `id`, or for a `generator_params` record the parameters of its
+  generator (read), with the value as the author wrote it. A field that is left empty is
+  taken out of the pack. No record and no pack is made here.
   - Implementer: after a save the answer is 303 to the merged record, so loading that page
     again saves nothing twice.
   - Implementer: a field that a post does not have keeps its value. A browser sends all.
