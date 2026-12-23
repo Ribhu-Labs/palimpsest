@@ -6,9 +6,10 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::OsStr,
     fs,
+    ops::Deref,
     os::unix::{ffi::OsStrExt, fs::symlink},
     path::{Path, PathBuf},
-    process::Command,
+    process::{self, Command},
     thread,
 };
 
@@ -1015,9 +1016,27 @@ fn an_id_or_a_name_that_is_too_long_is_reported_with_the_maximum() {
     check(&load(&long_pack, &whole), place, PLAIN, &long_pack);
 }
 
+/// A directory of one test in one process, removed at the end of the test.
+struct Scratch(PathBuf);
+
+impl Deref for Scratch {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        _ = fs::remove_dir_all(&self.0);
+    }
+}
+
 /// A new directory with `setting.toml` and one empty pack, `pack`. It is for files
 /// that the repository cannot hold.
-fn scratch(name: &str) -> PathBuf {
+fn scratch(name: &str) -> Scratch {
+    let name = format!("packs-{name}-{}", process::id());
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     if dir.exists() {
         fs::remove_dir_all(&dir).unwrap();
@@ -1025,7 +1044,7 @@ fn scratch(name: &str) -> PathBuf {
     fs::create_dir_all(dir.join("pack/records")).unwrap();
     fs::write(dir.join("setting.toml"), "id = 'scratch'\npacks = ['pack']").unwrap();
     fs::write(dir.join("pack/pack.toml"), "id = 'pack'\nversion = '1.0.0'").unwrap();
-    dir
+    Scratch(dir)
 }
 
 fn problems_of(dir: &Path) -> Vec<Problem> {
