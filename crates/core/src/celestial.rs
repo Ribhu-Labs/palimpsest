@@ -293,6 +293,35 @@ mod tests {
     }
 
     #[test]
+    fn a_whole_turn_of_the_mean_anomaly_changes_nothing() {
+        let gm = gm_for(1.0, 1_000.0);
+        for eccentricity in [0.0, 0.9, 0.999_999] {
+            let at = |mean_anomaly_at_epoch, time| {
+                let orbit = Orbit {
+                    eccentricity,
+                    mean_anomaly_at_epoch,
+                    ..circle(1.0)
+                };
+                orbit.position(gm, seconds(time)).unwrap().position
+            };
+            for time in 0..1_000 {
+                assert_near(at(6.0, time), at(6.0 - TAU, time), 1e-9);
+            }
+        }
+    }
+
+    #[test]
+    fn a_body_with_a_huge_mean_anomaly_still_moves() {
+        let orbit = Orbit {
+            mean_anomaly_at_epoch: 1e300,
+            ..circle(1.0)
+        };
+        let gm = gm_for(1.0, 240.0);
+        let at = |time| orbit.position(gm, seconds(time)).unwrap().position;
+        assert_near(at(120), at(0).map(|x| -x), 1e-9);
+    }
+
+    #[test]
     fn the_work_does_not_depend_on_the_time_or_on_an_earlier_call() {
         let orbit = Orbit {
             eccentricity: 0.6,
