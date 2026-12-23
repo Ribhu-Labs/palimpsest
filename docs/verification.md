@@ -75,8 +75,11 @@ Pick the hardest test to fool that fits.
    can change what the data proves (see "The base gate does not catch"):
    - **Generator hashes** (A1, rule 6) live under `golden/`, one line per
      generator, version and seed: `terrain 3 seed=7 9f8e…`. A change to a
-     generator's output bumps its version and adds lines; the lines of
-     earlier versions stay.
+     generator's output, a changed default or a new parameter bumps its version
+     and adds lines; the lines of earlier versions stay. A default or a
+     parameter counts even if no content changes, because the hash covers the
+     inputs and the defaults too
+     ([ADR 0003](adr/0003-path-ids-generators-and-world-scale.md), D10).
    - **Saves** (A4, rule 7): every save format keeps a sample save, in its
      own file under `golden/saves/`, and a test loads each one.
    - **Architectures** (rule 4): the CI runner is aarch64. The gate also runs
@@ -129,19 +132,22 @@ The base gate does not catch:
   or an acceptance test passes CI. Once merged, the weaker copy judges the
   next PR.
 - **an edit to any other file that decides what a check runs or reads**, such
-  as a test target in `Cargo.toml` or a runner in `.cargo/config.toml`. It
-  neither compares nor restores those files.
+  as a test target in `Cargo.toml` or a compiler flag in `.cargo/config.toml`.
+  It neither compares nor restores those files. A runner in
+  `.cargo/config.toml` takes no test out of the gate: each test step sets its
+  own target and runner.
+- **an edit to the inputs of the generator hashes**, in
+  `crates/core/tests/support/golden_inputs.rs`. It can hide a changed output, so
+  review reads it like an edit to a golden line (ADR 0003, D10).
 - **what the PR's own code does to the tree or the machine.** The PR's
   `scripts/ci-install.sh`, gate, build scripts and tests run first, in the
   same job. They can rewrite a file or git's index, make a symlink that was
   never committed, or install a tool that reports a false pass.
 - **a line added to existing golden data.** Every old line is still there, but
-  the file can mean something else. A line inserted into a sample save can
-  make it a different save, and a second line for the same generator, version
-  and seed can let a changed output pass. No PR needs either: a new save
-  format is a new file, and a changed output has a new version. The PR that
-  adds the hash test must also make it fail on a repeated generator, version
-  and seed; that test does not exist yet.
+  the file can mean something else: a line inserted into a sample save can
+  make it a different save. No PR needs that, because a new save format is a new
+  file. In the generator hashes, a second line for the same generator, version
+  and seed fails the A1 test.
 - **a check that reached main after the run.** CI uses main as it is when the
   run starts, and the status stays when main moves on. Merging main into the
   branch starts a new run.
@@ -171,19 +177,20 @@ git fetch origin main && d="$(mktemp -d)" && git clone -q . "$d" &&
 It exits with the base gate's own code: 0 is a pass. The copy stays in `$d`.
 
 **Check configuration lives in `scripts/`**, where the base gate covers it:
-clippy reads its configuration through `CLIPPY_CONF_DIR=scripts/clippy`,
-cargo-deny through `--config scripts/deny.toml`, and lint levels go on the
-gate's command line.
+`scripts/core-bans.sh` points clippy at `scripts/clippy/clippy.toml` for the
+rule 4 bans, `scripts/check-core-deps.sh` holds the list of crates that the core
+may depend on, and lint levels go on clippy's command line. The gate's workspace
+`clippy` step does not read `scripts/clippy/`.
 
 **Changing a gate step or its configuration.** One PR is enough when its code
 also passes main's `scripts/`: a new step, or a stricter check. Otherwise the
 base gate puts main's `scripts/` back and the PR goes red, for example when
-the code needs a licence that main's `scripts/deny.toml` does not allow. Such a
-change lands as separate PRs for the same Issue, and the last one closes it.
-It needs no owner's decision:
+the core needs a crate that main's `scripts/check-core-deps.sh` does not allow.
+Such a change lands as separate PRs for the same Issue, and the last one closes
+it. It needs no owner's decision:
 
 1. **The check.** The first PR changes only files under `scripts/`. The check
-   now accepts what the next PR needs and nothing more: one licence, not all
+   now accepts what the next PR needs and nothing more: one crate, not all
    of them. The PR body says what the next PR does and why it needs this.
 2. **The code.** The second PR makes the change the first one named, and
    follows at once. Until the first PR is on main, the second goes red, also
@@ -253,8 +260,9 @@ the gate go red.
 | 8 | state fields are private to the code that applies facts, so a change without a fact does not compile; a fact type whose cause is not the player can carry only macro-state changes, which include an NPC's own life, relationships, memories and goals |
 | 9 | the narrator returns a proposal type; only the validator makes a fact from one |
 
-**Skipped is not passed.** The gate's two test steps, on aarch64 and for x86_64,
-pass `--include-ignored` to the tests (rule 11), so ignoring a test does not
+**Skipped is not passed.** The gate runs cargo's tests in three steps: `tests`
+and `acceptance tests of the core` on aarch64, and `determinism on x86_64`. Each
+passes `--include-ignored` to the tests (rule 11), so ignoring a test does not
 take it out of the gate.
 
 **A flaky test is a bug.** In a deterministic core, a test that passes and
