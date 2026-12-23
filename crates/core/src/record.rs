@@ -64,8 +64,10 @@ impl RecordType {
         }
     }
 
-    /// The path of every field but the ID that the loader takes in the record `id`. The ID
-    /// decides it for the parameters of a generator, and an unknown generator has none.
+    /// The path of every field but the ID that the loader takes in the record `id`, in the
+    /// order in which `record.rs` declares them. That of a field in a table is
+    /// `<table>.<field>`, such as `params.octaves`. The ID decides them for the parameters
+    /// of a generator, and an unknown generator has none.
     pub fn field_paths(self, id: &str) -> Vec<&'static str> {
         self.fields(id).iter().map(|field| field.path).collect()
     }

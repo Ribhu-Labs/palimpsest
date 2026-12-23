@@ -1,6 +1,7 @@
-//! Facts, and the state that they make. State has private fields, and only
-//! [`State::act`] changes one, so a change without a fact does not compile (AGENTS.md,
-//! rule 8; `docs/adr/0005-core-api-facts-and-state.md`).
+//! Facts, and the state that they make. State has private fields, and outside this module
+//! only `State::act` changes them: code there that sets one itself does not compile. Code
+//! in the core that replaces the whole state by that of a new game still does (AGENTS.md,
+//! rule 8; `docs/adr/0005-core-api-facts-and-state.md`, D5).
 
 use crate::{
     clock::GameTime,
