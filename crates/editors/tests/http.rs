@@ -1026,21 +1026,29 @@ fn what_is_not_one_toml_value_is_refused() {
 fn a_deep_value_does_not_end_the_editors() {
     let demo = Demo::start("deep-value");
     let keys = |count| vec!["a"; count].join(".");
-    for deep in [
-        // The deepest that `toml_edit` takes.
-        format!(
-            "{}1{}",
-            format!("{{{}=", keys(80)).repeat(80),
-            "}".repeat(80)
+    let tables = |deep| {
+        let open = format!("{{{}=", keys(80)).repeat(deep);
+        format!("{open}1{}", "}".repeat(deep))
+    };
+    // `toml_edit` refuses a value by the name of its field. What it takes comes to the core,
+    // whose report starts with the pack.
+    let (core, editors) = ("pack `demo-addon`: ", "field `name`: ");
+    for (deep, refused_by) in [
+        (tables(80), core),
+        (tables(81), editors),
+        (format!("{{{}=1}}", keys(300_000)), editors),
+        ("[".repeat(1_000_000), editors),
+        (
+            format!("{}{}", "[".repeat(400_000), "]".repeat(400_000)),
+            editors,
         ),
-        format!("{{{}=1}}", keys(300_000)),
-        "[".repeat(1_000_000),
-        format!("{}{}", "[".repeat(400_000), "]".repeat(400_000)),
-        "{a=".repeat(300_000),
+        ("{a=".repeat(300_000), editors),
     ] {
         // Not as a browser encodes it, or the body would be three times as long.
         let answer = post(&demo.editors, &edit_site(), &format!("name={deep}"));
-        refusal(&answer, 422);
+        let why = refusal(&answer, 422);
+        let start: String = why.chars().take(200).collect();
+        assert!(start.starts_with(refused_by), "not {refused_by}{start}");
         demo.assert_untouched();
         page(&demo.editors, "/");
     }
@@ -1408,6 +1416,16 @@ fn a_field_that_is_taken_out_shows_the_value_of_an_earlier_pack() {
     let shown = page(&demo.editors, &format!("/record?{SITE}"));
     let row = ["name", "&quot;Gantry Nine&quot;", "demo"];
     assert!(text(&shown).windows(3).any(|cells| cells == row), "{shown}");
+}
+
+/// Only a field without any text is taken out.
+#[test]
+fn an_empty_string_is_saved_as_a_value() {
+    let demo = Demo::start("empty-string");
+    assert_saved(&demo.save(&[("name", "\"\"")]));
+    let expected = demo.before.replace("\"Gantry Nine Depot\"", "\"\"");
+    assert_ne!(expected, demo.before);
+    assert_eq!(demo.now(), expected);
 }
 
 /// `toml_edit` would write more of these files in another way than the field.
