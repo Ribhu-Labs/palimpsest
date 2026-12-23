@@ -13,6 +13,9 @@ a foundation on which other people build their own settings and mods. See
 - [crates/core/src/command.rs](crates/core/src/command.rs): `Core`, which is one game.
   `Core::new_game` starts it and `Core::command` drives it.
   [ADR 0005](docs/adr/0005-core-api-facts-and-state.md) has the rules and the reasons.
+- [crates/core/src/save.rs](crates/core/src/save.rs): the save of a game. `Core::save` gives
+  it as bytes, and `Core::load` makes the same game from them and the setting.
+  [ADR 0006](docs/adr/0006-save-format.md) has the format.
 - [crates/editors/](crates/editors/): the editors, a local web app on the core. They
   show packs, merged records, and the mistakes in a setting that does not load, and change
   the fields of a record in a pack.
@@ -60,18 +63,35 @@ cargo run -p palimpsest-editors -- --setting settings/demo/setting.toml
 Open the address that it prints in a browser on the same machine. Ctrl+C stops the
 editors. If the shell does not find `cargo`, the setup has put it in `~/.cargo/bin`.
 
+To change a record, open its page from the page of a pack. The record's page links to a form
+for each pack that has the record, such as "Edit in demo-addon". The values in the form are
+TOML, so a text has quotes around it. **Save changes the pack's file on disk**, and with the
+command above that is a file under `packs/` in this repository.
+
+To only try it, work on a copy. A setting names its packs relative to its own file, so copy
+`packs` and `settings` together:
+
+```sh
+copy="$(mktemp -d)"
+cp -r packs settings "$copy"
+cargo run -p palimpsest-editors -- --setting "$copy/settings/demo/setting.toml"
+```
+
+Or undo what you saved with `git restore packs`. It also undoes every other unstaged change
+to the tracked files there.
+
 ## Open the client
 
-After the setup, this builds the library that the project loads, imports the project and
-plays a short game without a window. Its last line is `SESSION-OK`. Run it again when the
+After the setup, this runner builds the library that the project loads, imports the project
+and plays a short game without a window. Its last line is `SESSION-OK`. Run it again when the
 Rust code changes:
 
 ```sh
 ./scripts/godot-session.sh res://tests/session_smoke.gd
 ```
 
-Before its first run the project opens with errors, because Godot does not know the class
-`Core` yet. After it, this opens the client, on a machine with a display:
+Before the runner's first run the project opens with errors, because Godot does not know
+the class `Core` yet. After it, this opens the client, on a machine with a display:
 
 ```sh
 ~/.cache/palimpsest/godot/godot --path godot
