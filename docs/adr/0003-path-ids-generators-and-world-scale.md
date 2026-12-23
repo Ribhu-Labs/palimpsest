@@ -8,8 +8,9 @@ slot its own random stream, build the world at true scale, and pin each
 generator's output with stored hashes.
 
 The research team made decisions D1 to D11 on 2026-12-22 under AGENTS.md rule 12
-(#24). The points marked "implementer" were left open there and settled while
-building it. "Run" and "read" mean what they mean in
+(#24), and the two in Consequences marked #48 the same day. The points marked
+"implementer" were left open in #24 and settled while building it. "Run" and
+"read" mean what they mean in
 [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
 ## Decisions
@@ -164,6 +165,17 @@ rows "in the code". A change to any of them here needs a new generator version.
   in regions narrower than about 700 m (worked out, not run) sites can overlap.
 - A generator refuses parameters outside its range with an error, because packs
   will set them.
+- A generator that starts to refuse an input keeps its version and gets no golden
+  line, if no pack, save or golden line can hold that input (#48, D6). What it
+  still accepts gives the same content and the same golden hash, so its output
+  has not changed in the sense of rule 6. If a pack, save or golden line can hold
+  the input, this does not apply. The first case is `site`, which stayed at
+  version 1 when it began to refuse an item kind that holds a NUL.
+- `site` keeps that check also once the pack loader checks the names of item
+  kinds (#48, D5). The loader's error can name the pack, file and record, but the
+  generator's API is public and the editors will call it too. Without the check,
+  the NUL would reach `child_seed`, which panics (ADR 0002, D4). `site` checks for
+  a NUL only: what else a valid name is belongs to the pack format (#25).
 
 ## Not verified
 
