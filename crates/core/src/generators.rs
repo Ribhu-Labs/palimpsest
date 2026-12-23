@@ -338,12 +338,18 @@ impl Generator for TerrainGenerator {
 const REGION: &str = "region";
 
 /// How likely it is that one of a region's site slots holds a site of each kind.
-/// The rest of 1 is the chance that it is empty.
+/// The rest of 1 is the chance that it is empty. The generator refuses a chance
+/// outside the range that its field names. It also refuses chances that add up to
+/// more than 1 + 1e-9: they may add up to 1, and the 1e-9 is for rounding.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RegionParams {
+    /// From 0 to 1, both included.
     pub settlement: f64,
+    /// From 0 to 1, both included.
     pub ruin: f64,
+    /// From 0 to 1, both included.
     pub cave: f64,
+    /// From 0 to 1, both included.
     pub wild: f64,
 }
 
@@ -452,15 +458,19 @@ impl Generator for RegionGenerator {
 
 const SITE: &str = "site";
 
+/// What can be in a site, and how likely it is that a slot in it is filled. The
+/// generator refuses a chance outside the range that its field names.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SiteParams {
     /// What an item can be. With none, there are no items. A kind with a NUL is
     /// refused.
     pub item_kinds: Vec<String>,
-    /// How likely it is that a building slot, a container slot and an item slot is
-    /// filled. A site's first building of each kind always stands.
+    /// How likely it is that a building slot is filled. From 0 to 1, both included.
+    /// A site's first building of each kind always stands.
     pub building_chance: f64,
+    /// How likely it is that a container slot is filled. From 0 to 1, both included.
     pub container_chance: f64,
+    /// How likely it is that an item slot is filled. From 0 to 1, both included.
     pub item_chance: f64,
 }
 
