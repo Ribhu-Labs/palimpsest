@@ -21,7 +21,7 @@ use palimpsest_core::{
     path_id::PathId,
     record::RecordType,
     region::Region,
-    setting::Setting,
+    setting::{GeneratorParams, Setting},
 };
 use proptest::{collection::vec, option, prelude::*};
 use toml::{Table, Value};
@@ -376,7 +376,9 @@ fn what_is_missing_from_the_merged_records_is_reported() {
         [pack, file, record, field, message]
     };
     let misspelt = r#"body "auth:/rim/lode/anvi""#;
+    let tongs = r#"body "auth:/rim/lode/tongs""#;
     let hut = r#"item "auth:/rim/lode/anvil/r0-0-0/site-0/hut""#;
+    let system = "must be directly under a system";
     assert_problems(
         "incomplete/setting.toml",
         &[
@@ -392,6 +394,7 @@ fn what_is_missing_from_the_merged_records_is_reported() {
                 "id",
                 "must be directly under a realm",
             ),
+            place("first", r#"body "auth:/rim/dust/cinder""#, "id", system),
             place("second", misspelt, "kind", "is missing"),
             place("second", misspelt, "radius", "is missing"),
             place(
@@ -401,13 +404,53 @@ fn what_is_missing_from_the_merged_records_is_reported() {
                 "no body has the ID auth:/rim/lode/hammer",
             ),
             place(
+                "first",
+                r#"body "auth:/rim/lode/anvil/cinder""#,
+                "id",
+                system,
+            ),
+            // The pack that set the field, although a later one has the record.
+            place(
+                "first",
+                r#"body "auth:/rim/lode/chisel""#,
+                "parent",
+                "no body has the ID auth:/rim/lode/no-first",
+            ),
+            // No pack set the radius, so the last one that has the record. Both set the
+            // parent, so the last one too.
+            place("second", tongs, "radius", "is missing"),
+            place(
+                "second",
+                tongs,
+                "parent",
+                "no body has the ID auth:/rim/lode/no-second",
+            ),
+            place(
+                "first",
+                r#"building "auth:/rim/lode/anvil/r0-0-0/site-0/hut/shed""#,
+                "id",
+                "must be directly under a site",
+            ),
+            place(
                 "second",
                 r#"building "auth:/rim/lode/anvil/r0-0-0/site-1/hut""#,
                 "id",
                 "must be directly under a site",
             ),
+            place(
+                "first",
+                r#"item "auth:/rim/lode/anvil/coil""#,
+                "id",
+                "must be directly under a site or a building",
+            ),
             place("second", hut, "id", "a building has this ID"),
             place("second", hut, "kind", "no item_kind has the ID rope"),
+            place(
+                "first",
+                r#"item "auth:/rim/lode/anvil/r0-0-0/site-1/coil""#,
+                "id",
+                "must be directly under a site or a building",
+            ),
         ],
     );
 }
@@ -444,6 +487,310 @@ fn what_no_region_or_generator_can_use_is_reported() {
             ),
         ],
     );
+}
+
+/// Reads one record of a pack, with the line `field` in it.
+fn parse_field(record_type: &str, id: &str, field: &str) -> Result<Pack, Problems> {
+    let record = format!("[[{record_type}]]\nid = '{id}'\n{field}");
+    let files = BTreeMap::from([
+        (
+            "pack.toml".to_owned(),
+            "id = 'pack'\nversion = '1.0.0'".to_owned(),
+        ),
+        ("records/a.toml".to_owned(), record),
+    ]);
+    Pack::parse("pack", &files)
+}
+
+#[test]
+fn every_field_takes_its_values_and_refuses_others() {
+    const NAME: (&str, &[&str], &[&str], &str) =
+        ("name", &["''", "'Any text'"], &["1"], "must be a string");
+    const INTEGER: (&[&str], &[&str]) = (
+        &["0", "4294967295"],
+        &["-1", "4294967296", "9223372036854775807", "1.0"],
+    );
+    let finite = |field| {
+        let good: &[_] = &["0.0", "-1.7976931348623157e308"];
+        let bad: &[_] = &["1", "inf", "-inf", "nan", "'1.0'"];
+        (field, good, bad, "must be a finite float, such as 1.0")
+    };
+    let count = |field| {
+        let what = "must be an integer from 0 to 4294967295";
+        (field, INTEGER.0, INTEGER.1, what)
+    };
+    // Metres, from the centre of the site.
+    let position = (
+        "position",
+        &["[0.0, -1.0e300]"][..],
+        &[
+            "[0.0]",
+            "[0.0, 0.0, 0.0]",
+            "[inf, 0.0]",
+            "[0.0, inf]",
+            "0.0",
+        ][..],
+        "must be two of these in brackets: a finite float, such as 1.0",
+    );
+    let fields = [
+        ("realm", "auth:/a", vec![NAME]),
+        ("system", "auth:/a", vec![NAME]),
+        (
+            "body",
+            "auth:/a",
+            vec![
+                NAME,
+                (
+                    "kind",
+                    &["'star'", "'planet'", "'moon'"],
+                    &["'comet'", "1"],
+                    "must be one of star, planet, moon",
+                ),
+                (
+                    "parent",
+                    &["'auth:/a/b'"],
+                    &["'gen:/a/b'", "'a/b'", "1"],
+                    "must be a path ID in the auth layer",
+                ),
+                (
+                    "radius",
+                    &["2.2250738585072014e-308", "1.7976931348623157e308"],
+                    &["0.0", "-1.0", "1", "inf", "nan"],
+                    "must be a finite float above 0",
+                ),
+                (
+                    "region_grid",
+                    &["1", "4294967295"],
+                    &["0", "4294967296", "1.0"],
+                    "must be an integer from 1 to 4294967295",
+                ),
+            ],
+        ),
+        (
+            "site",
+            "auth:/a",
+            vec![
+                NAME,
+                (
+                    "kind",
+                    &["'settlement'", "'ruin'", "'cave'", "'wild'"],
+                    &["'house'", "1"],
+                    "must be one of settlement, ruin, cave, wild",
+                ),
+                (
+                    "position",
+                    &["[0.001, 0.999]", "[0.999, 0.001]"],
+                    &[
+                        "[0.0009, 0.5]",
+                        "[0.5, 0.0009]",
+                        "[0.9991, 0.5]",
+                        "[0.5, 0.9991]",
+                        "[0.5]",
+                        "[0.5, 0.5, 0.5]",
+                        "0.5",
+                    ],
+                    "must be two of these in brackets: a float from 0.001 to 0.999",
+                ),
+            ],
+        ),
+        (
+            "building",
+            "auth:/a",
+            vec![
+                (
+                    "kind",
+                    &["'house'", "'workshop'", "'store'", "'ruin'", "'shelter'"],
+                    &["'cave'", "1"],
+                    "must be one of house, workshop, store, ruin, shelter",
+                ),
+                position,
+                (
+                    "footprint",
+                    &["[0.5, 12.0]"],
+                    &["[0.0, 1.0]", "[1.0, -1.0]", "[1.0]", "[1.0, 1.0, 1.0]"],
+                    "must be two of these in brackets: a finite float above 0",
+                ),
+            ],
+        ),
+        (
+            "item",
+            "auth:/a",
+            vec![
+                (
+                    "kind",
+                    &["'hand-lamp'"],
+                    &["'Hand lamp'", "''", "1"],
+                    "must be a plain name",
+                ),
+                position,
+            ],
+        ),
+        ("item_kind", "a", vec![NAME]),
+        (
+            "generator_params",
+            "region",
+            ["settlement", "ruin", "cave", "wild"].map(finite).to_vec(),
+        ),
+        ("generator_params", "resident", vec![count("residents")]),
+        (
+            "generator_params",
+            "site",
+            ["building_chance", "container_chance", "item_chance"]
+                .map(finite)
+                .to_vec(),
+        ),
+        (
+            "generator_params",
+            "terrain",
+            vec![finite("amplitude"), finite("wavelength"), count("octaves")],
+        ),
+    ];
+    for (record_type, id, fields) in fields {
+        for (name, good, bad, message) in fields {
+            let field = match record_type {
+                "generator_params" => format!("params.{name}"),
+                _ => name.to_owned(),
+            };
+            for value in good {
+                let read = parse_field(record_type, id, &format!("{field} = {value}"));
+                assert!(read.is_ok(), "{record_type} {field} = {value}: {read:?}");
+            }
+            for value in bad {
+                let read = parse_field(record_type, id, &format!("{field} = {value}"));
+                let Err(Problems(problems)) = read else {
+                    panic!("{record_type} takes {field} = {value}");
+                };
+                assert_eq!(problems.len(), 1, "{problems:?}");
+                assert_eq!(problems[0].field.as_deref(), Some(field.as_str()));
+                let shown = &problems[0].message;
+                assert!(shown.starts_with(message), "{field} = {value}: {shown}");
+            }
+        }
+    }
+}
+
+#[test]
+fn every_type_of_record_takes_only_its_ids() {
+    let types = RecordType::ALL.map(RecordType::name);
+    for record_type in types {
+        let takes: Vec<_> = ["auth:/a", "gen:/a", "a", "terrain"]
+            .into_iter()
+            .filter(|id| parse_field(record_type, id, "").is_ok())
+            .collect();
+        let expected: &[_] = match record_type {
+            "item_kind" => &["a", "terrain"],
+            "generator_params" => &["terrain"],
+            _ => &["auth:/a"],
+        };
+        assert_eq!(takes, expected, "{record_type}");
+    }
+}
+
+/// A setting with a record of every type and every field that there is.
+const WHOLE: &str = "
+[[realm]]
+id = 'auth:/rim'
+name = 'Rim' # required
+[[system]]
+id = 'auth:/rim/lode'
+name = 'Lode' # required
+[[body]]
+id = 'auth:/rim/lode/anvil'
+name = 'Anvil' # required
+kind = 'planet' # required
+radius = 3_000_000.0 # required
+region_grid = 1000
+[[body]]
+id = 'auth:/rim/lode/pebble'
+name = 'Pebble' # required
+kind = 'moon' # required
+radius = 1_000_000.0 # required
+parent = 'auth:/rim/lode/anvil' # optional
+region_grid = 100 # optional
+[[site]]
+id = 'auth:/rim/lode/anvil/r0-0-0/camp'
+name = 'Camp' # required
+kind = 'ruin' # required
+position = [0.5, 0.5] # required
+[[building]]
+id = 'auth:/rim/lode/anvil/r0-0-0/camp/hut'
+kind = 'ruin' # required
+position = [0.0, 0.0] # required
+footprint = [6.0, 6.0] # required
+[[item]]
+id = 'auth:/rim/lode/anvil/r0-0-0/camp/hut/coil'
+kind = 'wire' # required
+position = [0.0, 0.0] # required
+[[item]]
+id = 'auth:/rim/lode/anvil/r0-0-0/camp/coil'
+kind = 'wire' # required
+position = [0.0, 0.0] # required
+[[item_kind]]
+id = 'wire'
+name = 'Wire' # required
+[[generator_params]]
+id = 'region'
+params.settlement = 0.1 # optional
+params.ruin = 0.1 # optional
+params.cave = 0.1 # optional
+params.wild = 0.1 # optional
+[[generator_params]]
+id = 'resident'
+params.residents = 5 # optional
+[[generator_params]]
+id = 'site'
+params.building_chance = 0.5 # optional
+params.container_chance = 0.5 # optional
+params.item_chance = 0.5 # optional
+[[generator_params]]
+id = 'terrain'
+params.amplitude = 500.0 # optional
+params.wavelength = 90_000.0 # optional
+params.octaves = 6 # optional
+";
+
+#[test]
+fn a_setting_needs_every_required_field_and_no_other() {
+    let dir = scratch("whole");
+    let load = |text: &str| {
+        fs::write(dir.join("pack/records/a.toml"), text).unwrap();
+        Setting::load(&dir.join("setting.toml"))
+    };
+    load(WHOLE).unwrap();
+    let lines: Vec<_> = WHOLE.lines().collect();
+    for (k, line) in lines.iter().enumerate() {
+        if !line.contains('#') {
+            continue;
+        }
+        let without = [&lines[..k], &lines[k + 1..]].concat().join("\n");
+        let loaded = load(&without);
+        if line.ends_with("# optional") {
+            assert!(loaded.is_ok(), "{line}: {loaded:?}");
+            continue;
+        }
+        let Err(Problems(problems)) = loaded else {
+            panic!("it loads without {line}");
+        };
+        assert_eq!(problems.len(), 1, "{line}: {problems:?}");
+        let field = line.split(' ').next();
+        assert_eq!(problems[0].field.as_deref(), field, "{line}");
+        assert!(problems[0].message.starts_with("is missing"), "{line}");
+    }
+}
+
+#[test]
+fn a_refused_terrain_is_reported_where_a_pack_set_it() {
+    let dir = scratch("terrain");
+    let small = WHOLE.replace("1_000_000.0", "100.0");
+    fs::write(dir.join("pack/records/a.toml"), small).unwrap();
+    let problems = problems_of(&dir);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    let place = [&problems[0].record, &problems[0].field].map(|part| part.as_deref());
+    assert_eq!(
+        place,
+        [Some(r#"generator_params "terrain""#), Some("params")]
+    );
+    assert!(problems[0].message.contains("on a body of radius 100"));
 }
 
 // -- packs that are not to be trusted -----------------------------------------
@@ -679,12 +1026,14 @@ fn an_authored_site_replaces_the_generated_one_at_its_path() {
         for unchanged in [0, 2, 3] {
             assert_eq!(after[unchanged + 1], before[unchanged]);
         }
-        // Another region is as it was.
-        let other = Region { j: 41, ..REGION };
-        assert_eq!(
-            sites(&authored, seed, other),
-            sites(&generated, seed, other)
-        );
+        // Another region is as it was, also one whose slot starts the same.
+        for j in [41, 4] {
+            let other = Region { j, ..REGION };
+            assert_eq!(
+                sites(&authored, seed, other),
+                sites(&generated, seed, other)
+            );
+        }
     }
 }
 
@@ -708,13 +1057,13 @@ fn only_a_body_with_regions_has_sites() {
 fn the_parameters_of_the_packs_reach_the_generators() {
     let setting = load("site/generated.toml").unwrap();
     let params = setting.generator_params();
-    let quarter = RegionParams {
-        settlement: 0.25,
-        ruin: 0.25,
-        cave: 0.25,
-        wild: 0.25,
+    let region = RegionParams {
+        settlement: 0.1,
+        ruin: 0.2,
+        cave: 0.3,
+        wild: 0.4,
     };
-    assert_eq!(params.region, quarter);
+    assert_eq!(params.region, region);
     assert_eq!(params.resident.residents, 3);
     let terrain = TerrainParams {
         amplitude: 500.0,
@@ -726,7 +1075,7 @@ fn the_parameters_of_the_packs_reach_the_generators() {
         item_kinds: vec!["hand-lamp".into(), "rope".into()],
         building_chance: 1.0,
         container_chance: 0.25,
-        item_chance: 1.0,
+        item_chance: 0.75,
     };
     assert_eq!(params.site, site);
 
@@ -745,8 +1094,7 @@ fn the_parameters_of_the_packs_reach_the_generators() {
 
     // What no pack sets keeps its default.
     let plain = load("order/no-dependencies.toml").unwrap();
-    assert_eq!(plain.generator_params().terrain, TerrainParams::default());
-    assert_eq!(plain.generator_params().site, SiteParams::default());
+    assert_eq!(*plain.generator_params(), GeneratorParams::default());
 }
 
 // -- the demo -----------------------------------------------------------------

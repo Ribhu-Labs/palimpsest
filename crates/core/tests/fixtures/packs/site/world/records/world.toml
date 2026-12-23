@@ -13,13 +13,14 @@ kind = "planet"
 radius = 3_000_000.0
 region_grid = 1000
 
-# Every slot of every region has a site, whatever the seed is.
+# Every slot of every region has a site, whatever the seed is. No two values of a
+# generator are the same, so that a test sees one in the place of another.
 [[generator_params]]
 id = "region"
-params.settlement = 0.25
-params.ruin = 0.25
-params.cave = 0.25
-params.wild = 0.25
+params.settlement = 0.1
+params.ruin = 0.2
+params.cave = 0.3
+params.wild = 0.4
 
 [[generator_params]]
 id = "resident"
@@ -29,7 +30,7 @@ params.residents = 3
 id = "site"
 params.building_chance = 1.0
 params.container_chance = 0.25
-params.item_chance = 1.0
+params.item_chance = 0.75
 
 [[generator_params]]
 id = "terrain"
