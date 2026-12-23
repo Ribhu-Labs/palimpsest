@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize, de::IgnoredAny};
 
 use crate::{
     clock::GameTime,
-    command::{CommandError, check_place},
-    fact::{Fact, FactKind, PlayerFact, Position, State, StoredItem},
+    command::{CommandError, check_place, in_reach},
+    fact::{Fact, FactKind, Place, PlayerFact, Position, State, StoredItem},
     generators::GeneratorSet,
     lookup::World,
     pack::{Version, escape},
@@ -307,8 +307,10 @@ pub(crate) fn read(
     let mut last_id = None;
     let mut items = BTreeMap::new();
     // The state starts with the line of the player, and the facts change it. The player's
-    // place is that of the save from the start, until a fact says where they were.
+    // place is that of the save from the start, until a fact says where they were, which
+    // is `here`.
     let mut start: Option<(Position, State)> = None;
+    let mut here = None;
     let mut seq = 0;
     for next in lines {
         let (line, text) = next?;
@@ -369,12 +371,14 @@ pub(crate) fn read(
             PlayerFact::Took { item } => items.get(item).map(|item| item.item_kind.as_str()),
             _ => None,
         };
+        let can_follow = follow(&mut here, state, &kind);
+        can_follow.map_err(|message| wrong(line, message))?;
         let done = state.act(kind.clone(), item_kind);
         done.map_err(|error: CommandError| wrong(line, error.to_string()))?;
         // As in a replay: the fact that this made, at the end of the log.
         let fact = Fact::by_player(saved_seq, time, kind);
         if state.facts().last() != Some(&fact) || saved_seq != seq {
-            return Err(wrong(line, "the fact cannot follow those before it"));
+            return Err(wrong(line, CANNOT_FOLLOW));
         }
         seq += 1;
     }
@@ -384,7 +388,10 @@ pub(crate) fn read(
     };
     for (what, same) in [
         ("time", state.time() == saved.time),
-        ("place of the player", state.player().position == position),
+        (
+            "place of the player",
+            here.is_none_or(|here| here == position),
+        ),
         ("items", *state.items() == items),
     ] {
         if !same {
@@ -392,6 +399,41 @@ pub(crate) fn read(
         }
     }
     Ok(state)
+}
+
+const CANNOT_FOLLOW: &str = "the fact cannot follow those before it";
+
+/// Refuses a fact whose place is not what the facts before it lead to. In a game
+/// `Core::command` takes these places from the state, so [`State::act`] does not check them.
+/// What a command works out from the world is not checked: ADR 0006, D13. `here` is where the
+/// log has the player, from its first move or drop on.
+fn follow(here: &mut Option<Position>, state: &State, kind: &PlayerFact) -> Result<(), String> {
+    let place = match kind {
+        PlayerFact::Moved { to } => to,
+        PlayerFact::Dropped { position, .. } => {
+            if here.as_ref().is_some_and(|here| here != position) {
+                return Err(CANNOT_FOLLOW.into());
+            }
+            position
+        }
+        PlayerFact::Took { item } => {
+            // Whoever dropped it was somewhere, so `here` is known.
+            if let Some(Place::In { position, .. }) = state.items().get(item).map(|i| &i.place)
+                && let Some(here) = here
+                && !in_reach(position, here)
+            {
+                return Err(CommandError::OutOfReach(item.clone()).to_string());
+            }
+            return Ok(());
+        }
+        PlayerFact::Waited { .. } => return Ok(()),
+    };
+    // The centre of a body.
+    if place.coordinates == [0.0; 3] {
+        return Err(CommandError::NoSuchPlace.to_string());
+    }
+    *here = Some(place.clone());
+    Ok(())
 }
 
 /// The state in an entity line whose kind is known.

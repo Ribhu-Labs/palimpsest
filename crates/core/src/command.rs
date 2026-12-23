@@ -222,10 +222,7 @@ impl Core {
                 else {
                     return Err(CommandError::NoSuchItem(item));
                 };
-                let here = &self.player().position;
-                if position.body != here.body
-                    || distance(position.coordinates, here.coordinates) > REACH
-                {
+                if !in_reach(&position, &self.player().position) {
                     return Err(CommandError::OutOfReach(item));
                 }
                 let fact = PlayerFact::Took { item: item.clone() };
@@ -366,6 +363,11 @@ impl Core {
         };
         Ok((core, LoadReport {}))
     }
+}
+
+/// Whether a player who is `here` can take what lies at `position`.
+pub(crate) fn in_reach(position: &Position, here: &Position) -> bool {
+    position.body == here.body && distance(position.coordinates, here.coordinates) <= REACH
 }
 
 /// Refuses a place that the player cannot be at.

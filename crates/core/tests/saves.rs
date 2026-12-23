@@ -643,6 +643,52 @@ fn the_session_makes_the_sample_save() {
     assert_eq!(text(&sample_session()), GOLDEN);
 }
 
+// -- what loads though no new game writes it --------------------------------------------
+
+/// The sample, but `item-1` was dropped in the hut, which is not where that place is, and
+/// was taken again.
+fn with_a_wrong_parent() -> String {
+    let parent = |id: &str| format!(r#""parent":"{id}""#);
+    let carried = sample_line(4).replace("item-2", "item-1");
+    let dropped = sample_line(9).replace(&parent(BUILDING), &parent(HUT));
+    assert_ne!(dropped, sample_line(9));
+    let later = |line, from, to| sample_line(line).replace(from, to);
+    let mut lines: Vec<_> = (1..=8).map(|k| sample_line(k).to_owned()).collect();
+    lines[2] = carried.replace("hand-lamp", "wire");
+    lines.push(dropped);
+    lines.push(later(6, r#""seq":1"#, r#""seq":5"#));
+    lines.push(later(10, r#""seq":5"#, r#""seq":6"#));
+    lines.push(later(11, r#""seq":6"#, r#""seq":7"#));
+    lines.join("\n") + "\n"
+}
+
+/// A new game, but the player starts in the building of the sample.
+fn with_another_start() -> String {
+    let place = |position: &Position| format!("{:?}", position.coordinates).replace(", ", ",");
+    let core = new_game(7);
+    let start = place(&core.player().position);
+    let there = place(&entity(&core, &id(BUILDING)).position);
+    let save = text(&core);
+    assert!(save.contains(&start), "{start}");
+    save.replace(&start, &there)
+}
+
+/// ADR 0006, D13: a load does not check the parent of a drop, or the game could not be saved
+/// once it has the right one for the same place.
+#[test]
+fn a_game_with_a_wrong_parent_can_be_played_on() {
+    let item = &in_locker()[0];
+    let place = entity(&sample_session(), item).position;
+    let mut core = loaded(with_a_wrong_parent().as_bytes());
+    go(&mut core, &place);
+    put(&mut core, item).unwrap();
+    assert_eq!(entity(&core, item).parent, id(BUILDING));
+    let again = loaded(&save(&core));
+    assert_eq!(again.state_hash(), core.state_hash());
+    let error = Core::replay(SAMPLE.clone(), 7, core.facts()).err();
+    assert_eq!(error, Some(ReplayError::Fact { seq: 4 }));
+}
+
 // -- what does not load -------------------------------------------------------------
 
 /// The sample with `from` replaced by `to`, wherever it is.
@@ -973,6 +1019,107 @@ fn a_fact_that_cannot_follow_those_before_it_is_named() {
     );
 }
 
+/// The header and the entities of the sample with a log of these kinds of facts, all at the
+/// start of the time.
+fn sample_with_log(kinds: &[String]) -> String {
+    let start = (1..=4).map(|k| sample_line(k).to_owned());
+    let facts = kinds.iter().enumerate().map(|(seq, kind)| {
+        format!(r#"{{"fact":{{"seq":{seq},"time":0,"cause":"player","kind":{kind}}}}}"#)
+    });
+    start.chain(facts).map(|line| line + "\n").collect()
+}
+
+/// Checks that all these facts can follow each other. Then the load gets as far as the time,
+/// which is not that of the sample.
+fn assert_good_log(kinds: &[String]) {
+    let error = load(sample_with_log(kinds).as_bytes()).err();
+    assert_eq!(error, Some(LoadError::Facts { what: "time" }), "{kinds:?}");
+}
+
+fn place_at(body: &str, x: f64) -> String {
+    format!(r#"{{"body":"{body}","coordinates":[{x:?},0.0,0.0]}}"#)
+}
+
+fn moved_to(place: &str) -> String {
+    format!(r#"{{"moved":{{"to":{place}}}}}"#)
+}
+
+/// Item 1 or 2 of the sample.
+fn took(item: usize) -> String {
+    let item = &in_locker()[item - 1];
+    format!(r#"{{"took":{{"item":"{item}"}}}}"#)
+}
+
+fn dropped_at(item: usize, place: &str) -> String {
+    let item = &in_locker()[item - 1];
+    format!(r#"{{"dropped":{{"item":"{item}","parent":"{BUILDING}","position":{place}}}}}"#)
+}
+
+/// ADR 0006, D13: the log says where the player is from the first move or drop on.
+#[test]
+fn a_drop_where_the_player_is_not_is_named() {
+    let [here, there] = [1_000.0, 1_001.0].map(|x| place_at(MOON, x));
+    let other_moon = place_at(OTHER_MOON, 1_000.0);
+    let moved = [took(1), took(2), moved_to(&here)];
+    let dropped = [took(1), took(2), dropped_at(1, &here)];
+    let moved_on = [&dropped[..], &[moved_to(&there)]].concat();
+    for (log, good, bad) in [
+        (&moved[..], &here, [&there, &other_moon]),
+        (&dropped, &here, [&there, &other_moon]),
+        (&moved_on, &there, [&here, &other_moon]),
+    ] {
+        let with = |place| [log, &[dropped_at(2, place)]].concat();
+        assert_good_log(&with(good));
+        for place in bad {
+            let save = sample_with_log(&with(place));
+            let line = 5 + log.len();
+            assert_wrong(save, line, "the fact cannot follow those before it");
+        }
+    }
+}
+
+#[test]
+fn a_move_to_the_centre_of_a_body_or_a_drop_there_is_named() {
+    let centre = place_at(MOON, 0.0);
+    let away = moved_to(&place_at(MOON, 1_000.0));
+    let not_a_place = "three finite numbers that are not all zero";
+    let moved = [moved_to(&centre), took(1), away];
+    assert_wrong(sample_with_log(&moved), 5, not_a_place);
+    let dropped = [took(1), dropped_at(1, &centre)];
+    assert_wrong(sample_with_log(&dropped), 6, not_a_place);
+}
+
+#[test]
+fn a_take_of_a_dropped_item_that_is_out_of_reach_is_named() {
+    let dropped = [took(1), dropped_at(1, &place_at(MOON, 1_000.0))];
+    let from = |body, x| {
+        let log = [moved_to(&place_at(body, x)), took(1)];
+        [&dropped[..], &log].concat()
+    };
+    assert_good_log(&[&dropped[..], &[took(1)]].concat());
+    assert_good_log(&from(MOON, 1_003.0));
+    for far in [from(MOON, 1_003.1), from(OTHER_MOON, 1_000.0)] {
+        assert_wrong(sample_with_log(&far), 8, "is more than 3 m away");
+    }
+}
+
+/// With no move in the log, the player is where they were at the start.
+#[test]
+fn a_drop_before_any_move_is_where_the_player_is() {
+    let (_, place) = sample_line(2).split_once(r#""position":"#).unwrap();
+    let here = place.strip_suffix("}}}").unwrap();
+    let waited = r#"{"waited":{"duration":155520000}}"#;
+    let error = |place: &str| {
+        let log = [took(1), dropped_at(1, place), waited.to_owned()];
+        load(sample_with_log(&log).as_bytes()).err()
+    };
+    // The next thing that is wrong: in the sample the item is not there.
+    assert_eq!(error(here), Some(LoadError::Facts { what: "items" }));
+    let what = "place of the player";
+    let elsewhere = place_at(MOON, 1_000.0);
+    assert_eq!(error(&elsewhere), Some(LoadError::Facts { what }));
+}
+
 /// AGENTS.md, rule 8: what a save holds is what its facts lead to.
 #[test]
 fn a_state_that_the_facts_do_not_lead_to_does_not_load() {
@@ -1098,7 +1245,9 @@ fn the_state_hash_covers_the_items() {
     fetch(&mut both, &in_locker()[0]);
     go(&mut both, &elsewhere());
     let line = |k| sample_line(k).replacen("[-", "[-1", 1);
-    let farther = sample_with_line(3, &[&line(3)]).replace(sample_line(9), &line(9));
+    let farther = sample_with_line(3, &[&line(3)])
+        .replace(sample_line(8), &line(8))
+        .replace(sample_line(9), &line(9));
     let hashes = [
         hash(GOLDEN),
         // Another kind of item, in another building, somewhere else, and carried.
@@ -1118,6 +1267,8 @@ fn the_state_hash_covers_the_items() {
 enum Act {
     /// To an item, wherever it is now.
     Go(usize),
+    /// To a place that the fact log names.
+    Back(usize),
     /// Anywhere on or off one of the moons.
     Fly(bool, [f64; 3]),
     Take(usize),
@@ -1130,6 +1281,7 @@ fn any_act() -> impl Strategy<Value = Act> {
     let coordinates = [-3.0e3..3.0e3, -3.0e3..3.0e3, -3.0e3..3.0e3];
     prop_oneof![
         4 => (0..8usize).prop_map(Act::Go),
+        1 => any::<usize>().prop_map(Act::Back),
         1 => (any::<bool>(), coordinates).prop_map(|(other, to)| Act::Fly(other, to)),
         4 => (0..8usize).prop_map(Act::Take),
         3 => (0..8usize).prop_map(Act::Drop),
@@ -1138,18 +1290,40 @@ fn any_act() -> impl Strategy<Value = Act> {
     ]
 }
 
-/// The game of `seed` after these acts. One that the game refuses changes nothing.
+/// The game of `seed` after these acts.
 fn after(seed: u64, acts: &[Act]) -> Core {
     let mut core = new_game(seed);
     let near = core.nearby(400.0).unwrap();
     let mut items: Vec<_> = near.into_iter().filter(is_item).map(|e| e.id).collect();
     items.extend([id(COIL), id(LAMP)]);
+    play(&mut core, &items, acts);
+    core
+}
+
+/// Does these acts with these items. One that the game refuses changes nothing.
+fn play(core: &mut Core, items: &[PathId], acts: &[Act]) {
     let item = |k: usize| items[items.len() - 1 - k % items.len()].clone();
     for act in acts {
         let command = match act {
             Act::Go(k) => Command::Teleport {
-                to: entity(&core, &item(*k)).position,
+                to: entity(core, &item(*k)).position,
             },
+            Act::Back(k) => {
+                let places = core.facts().iter().filter_map(|fact| match fact.kind() {
+                    FactKind::Player(PlayerFact::Moved { to: place })
+                    | FactKind::Player(PlayerFact::Dropped {
+                        position: place, ..
+                    }) => Some(place),
+                    _ => None,
+                });
+                let places: Vec<_> = places.collect();
+                let Some(place) = places.get(k % places.len().max(1)) else {
+                    continue;
+                };
+                Command::Teleport {
+                    to: (*place).clone(),
+                }
+            }
             Act::Fly(other, coordinates) => Command::Teleport {
                 to: Position {
                     body: id(if *other { OTHER_MOON } else { MOON }),
@@ -1167,12 +1341,11 @@ fn after(seed: u64, acts: &[Act]) -> Core {
                 continue;
             }
         };
-        let before = save(&core);
+        let before = save(core);
         if core.command(command).is_err() {
-            assert_eq!(save(&core), before);
+            assert_eq!(save(core), before);
         }
     }
-    core
 }
 
 /// The IDs in the entity lines of a save.
@@ -1257,6 +1430,33 @@ proptest! {
             core.nearby(10.0).unwrap();
             prop_assert_eq!(loaded(&save(&core)).state_hash(), core.state_hash());
         }
+    }
+
+    /// R10 of issue 27: every game that a load gives can be played on, and every save of it
+    /// loads again. No new game writes these saves.
+    #[test]
+    fn a_game_that_only_a_load_gives_can_be_played_on(
+        save in prop::sample::select(vec![
+            with_a_wrong_parent(),
+            with_another_start(),
+            // An item that is not in the world, a building that is carried, a first take out
+            // of reach, and a move on a body that the setting does not have.
+            sample_with("locker-2/item-2", "locker-2/item-9"),
+            sample_with(&in_locker()[1].to_string(), &BUILDING.replace("house-4", "house-5")),
+            sample_changed(5, "[-", "[-1"),
+            sample_changed(5, r#"pebble""#, r#"gone""#),
+        ]),
+        acts in vec(any_act(), 0..=40),
+    ) {
+        let mut core = loaded(save.as_bytes());
+        let mut items = entity_lines(&save);
+        items.retain(|item| *item != id(PLAYER));
+        items.extend(in_locker());
+        play(&mut core, &items, &acts);
+        let saved = text(&core);
+        let again = loaded(saved.as_bytes());
+        prop_assert_eq!(again.state_hash(), core.state_hash());
+        prop_assert_eq!(text(&again), saved);
     }
 
     /// Alone, as a line, and as a line after a good header.
