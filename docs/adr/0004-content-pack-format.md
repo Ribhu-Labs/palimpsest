@@ -146,8 +146,10 @@ so is that `parent`, an item's `kind` and a player's `body` name a record.
 ## What the editors use (#76, 2026-12-22)
 
 Pack editing (#37) needs three things that the loader knew and did not give. The research
-team made D1 to D8 of #76 on 2026-12-22 under AGENTS.md rule 12. The D-numbers in this
-section are those of #76, unless it says otherwise.
+team made D1 to D8 of #76 on 2026-12-22 under AGENTS.md rule 12, and D9 to D11 on
+2026-12-23. The last three are the points marked "implementer" under D4, which it accepted
+as they were built. The D-numbers in this section are those of #76, unless it says
+otherwise.
 
 - **D1. They are in the core,** in an Issue of their own, and #37 changes no file of the
   core. #37 is reviewed for writing files from a web form; the loader is reviewed here,
@@ -176,15 +178,18 @@ section are those of #76, unless it says otherwise.
   compared with the names that the loader found and never joined to a path. New files,
   manifests and changes to two files at once are not possible, because milestone 1 has no
   use for them.
-  - Implementer: this problem is the first of the report, before those that the setting has
-    anyway, so that a full report has it too. A pack whose manifest cannot be read has no
-    ID, so it is not found, and the report has the manifest's problem as well. If the
-    setting's own file cannot be read, the report has that problem only.
-  - Implementer: the file must still be a regular file that opens, as for a load. What is
-    in it is not read, so a file that is not UTF-8 or too long can be replaced.
-  - Implementer: a setting in which two entries give the pack's ID does not load. The text
-    then stands for the file in both, so that a pack that is listed twice is checked as it
-    would be loaded.
+  - Implementer, D9: this problem is the first of the report, before those that the setting
+    has anyway, so that a full report has it too. A pack whose manifest cannot be read has
+    no ID, so it is not found, and the report has the manifest's problem as well. The
+    exception: if the setting's own file cannot be read or parsed, no pack is known, and the
+    report is that of `Setting::load` alone.
+  - Implementer, D10: the file must still be a regular file that opens, as for a load. What
+    is in it is not read, so a file that is not UTF-8 or too long can be replaced.
+  - Implementer, D11: a setting in which two entries give the pack's ID does not load. The
+    text then stands for the file in both, so that a pack that is listed twice is checked as
+    it would be loaded. If the entries are two different directories that both have the
+    file, the text is in both, which no single write does. The setting does not load then
+    either.
 - **D5. The limits hold.** The text counts towards the 1 MiB of its pack in place of what is
   in the file, and it is parsed on the large stack (D2 of this ADR).
 - **D6. The directory of a pack: `Setting::directory`.** It takes a pack's ID and gives the
