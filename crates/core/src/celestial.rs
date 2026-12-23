@@ -106,8 +106,13 @@ pub struct Rotation {
 impl Rotation {
     /// The three axes that turn with the body, at `time`, as unit vectors of the system
     /// frame. The third one is the pole. The first one is that of the system frame when the
-    /// game starts.
+    /// game starts. `None` if the period is not a finite number above 0, or if the tilt is
+    /// not finite.
     pub fn axes(&self, time: GameTime) -> Option<[[f64; 3]; 3]> {
+        let turns_at_all = (f64::MIN_POSITIVE..f64::INFINITY).contains(&self.period);
+        if !turns_at_all || !self.axial_tilt.is_finite() {
+            return None;
+        }
         let (sin, cos) = libm::sincos(TAU * turns(time, self.period));
         let (sin_t, cos_t) = libm::sincos(self.axial_tilt);
         Some([
