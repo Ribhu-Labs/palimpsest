@@ -991,9 +991,10 @@ fn a_part_of_an_orbit_or_of_a_rotation_is_not_enough() {
     }
 }
 
-/// Each value is in its range, and the two together are not.
+/// Each value is in its range, and so would the period be a number: about 2e173 seconds. The
+/// axis divided by the `gm` is none, and the period is worked out from that.
 #[test]
-fn an_orbit_whose_period_is_no_number_is_reported() {
+fn an_axis_that_divided_by_the_gm_is_no_number_is_reported() {
     let dir = scratch("no-period");
     let gm = "1e-291";
     let text = ORBIT.replace("4.0e13", gm);

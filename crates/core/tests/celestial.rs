@@ -1,5 +1,5 @@
 //! Bodies on rails, through the public API: the values of the demo, and what the queries of
-//! `celestial` give and refuse. The rules are in
+//! `sky` give and refuse. The rules are in
 //! `docs/adr/0007-frames-and-celestial-motion.md`, and Kepler's laws are in the acceptance
 //! test of A7.
 
@@ -532,8 +532,8 @@ fn motion(parent: Option<&'static str>) -> impl Strategy<Value = String> {
 }
 
 proptest! {
-    /// Within the ranges that load, whatever the time. The loader refuses the few pairs of an
-    /// axis and a `gm` that give no period, and says so.
+    /// Within the ranges that load, whatever the time. The loader refuses an axis that divided
+    /// by the `gm` is no number, and says so.
     #[test]
     fn a_query_gives_numbers_that_are_finite(
         star in motion(None),

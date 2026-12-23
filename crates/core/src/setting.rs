@@ -511,8 +511,8 @@ impl Setting {
         None
     }
 
-    /// Complete records that cannot be used: a parent that a body cannot have, a motion that
-    /// no number holds, a site or the start of the player outside every region, and
+    /// Complete records that cannot be used: a parent that a body cannot have, an axis of an
+    /// orbit that is too large for the `gm` it goes with, a site or the start of the player outside every region, and
     /// parameters that a standard generator refuses. The generators know their own limits, and
     /// so does the motion, so this runs each of them once.
     fn unusable(&self) -> Problems {
