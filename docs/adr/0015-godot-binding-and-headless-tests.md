@@ -251,10 +251,10 @@ In what #134 added, it means run by the implementer of #134.
       `is Core` check, and an answer that is not compared with `"ok"`;
     - a script that nothing loads: the runner loads the session and the main scene, and no
       other script or scene of the project by itself;
-    - a script that turns a warning off with `@warning_ignore` or `@warning_ignore_start`,
-      and one in a directory that is left out: `godot/addons/`, which Godot leaves out by
-      default, or one that `gdscript/warnings/directory_rules` in `godot/project.godot`
-      names.
+    - a script that turns one of the four warnings off with `@warning_ignore` or
+      `@warning_ignore_start`, and one in a directory that is left out: `godot/addons/`,
+      which Godot leaves out by default, or one that `gdscript/warnings/directory_rules` in
+      `godot/project.godot` names.
 
     A negative literal (`core.wait(-1)`) is not refused either, and breaks no rule: it is an
     `int`, and the script went on after a panic (D5).

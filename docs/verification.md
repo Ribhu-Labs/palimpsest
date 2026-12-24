@@ -343,8 +343,8 @@ through a `Variant`; an argument with no static type, or of type `Variant`; a `f
 - the result of `Core.new_game` that is not asked `is Core`, and an answer that is not
   compared with `"ok"`;
 - a script that no session and not the main scene loads;
-- a script that turns a warning off (`@warning_ignore`, `@warning_ignore_start`), is under
-  `godot/addons/`, or is in a directory that `gdscript/warnings/directory_rules` in
+- a script that turns one of the four off (`@warning_ignore`, `@warning_ignore_start`), is
+  under `godot/addons/`, or is in a directory that `gdscript/warnings/directory_rules` in
   `godot/project.godot` leaves out.
 
 **A flaky test is a bug.** In a deterministic core, a test that passes and
