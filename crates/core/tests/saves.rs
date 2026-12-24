@@ -1963,11 +1963,14 @@ fn a_save_keeps_its_player() {
         let setting = setting_of(name, MANIFEST, &[("world.toml", &records)]);
         let (mut core, found) = load_changed(&setting, GeneratorSet::standard(), GOLDEN);
         let saved = id(PLAYER);
-        assert_eq!(found, [content("pack"), Difference::Player { saved, here }]);
+        let player = Difference::Player { saved, here };
+        assert_eq!(found, [content("pack"), player.clone()]);
         assert_eq!(core.player(), loaded(GOLDEN.as_bytes()).player());
         assert_eq!(core.contents(&id(PLAYER)).unwrap().len(), 1);
         put(&mut core, &in_locker()[1]).unwrap();
-        let (again, _) = load_changed(&setting, GeneratorSet::standard(), &text(&core));
+        let (again, found) = load_changed(&setting, GeneratorSet::standard(), &text(&core));
+        // Not the line of the pack: this save was written in this world.
+        assert_eq!(found, [player]);
         assert_eq!(again.player(), core.player());
     }
 }

@@ -157,7 +157,8 @@ fn the_bodies_of_the_demo_are_at_the_recorded_places() {
     assert_eq!(hasher.finish(), "fb26f6767b89aabd");
 }
 
-/// `saves.rs` checks what the sample save holds.
+/// `saves.rs` checks what the sample save holds. This also checks that its load report is
+/// empty, which fails first if a pack hash or a generator version is another one.
 #[test]
 fn the_sample_save_has_the_recorded_state_hash() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
