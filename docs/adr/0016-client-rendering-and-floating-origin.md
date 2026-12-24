@@ -7,7 +7,8 @@ player, the origin, and asks the binding again on every frame for what is around
 
 The research team made decisions D2 to D8 and P1 to P2 on 2026-12-22 to 2026-12-24 under
 AGENTS.md rule 12 (#40 and #158, with their comments). They keep the numbers that they have
-there. The points marked "implementer" were left open and settled while building it. "Run" means
+there. The points marked "implementer" were left open and settled while building it. The research
+team read them before the PR and let them stand (#158, comment of 2026-12-24). "Run" means
 run by the implementer of #158 on 2026-12-24, on the aarch64 development host, "seen" means
 looked at in a frame of such a run, and "read" means read, not run. This part of the client only
 reads the game. What the player does (#159), and saving and loading (#40), are not in it.
@@ -21,12 +22,18 @@ reads the game. What the player does (#159), and saving and loading (#40), are n
   - The binding takes the difference to the origin in `f64` and only then makes the 32-bit
     numbers. The axes are those of the surface frame of the region that the origin is in
     (`Frame::surface`). Implementer: it brings both places into that frame, which starts at the
-    region's centre, and subtracts there. So the numbers that it subtracts are small.
+    region's centre, and subtracts there. The core has no public way to turn a difference alone,
+    and this loses nothing that a 32-bit number shows: at the radius of the demo's planet
+    neighbouring `f64` are 4.7e-10 m apart, and at 1,024 m neighbouring 32-bit numbers are
+    1.2e-4 m apart (worked out).
   - Implementer: +X is east, +Y is up and -Z is north. These are right-handed as Godot's axes
     are, and a camera that nobody turned looks along -Z, which is north.
   - The origin moves to the player when the player is on another body, in another region, or more
     than 1,024 m from it. Implementer: the first two are one comparison, of the path IDs that
-    `region` gives, because the ID of a region starts with that of its body.
+    `region` gives, because the ID of a region starts with that of its body. That needs a player
+    who is in a region, because `region` gives the same empty text for every place in none. Here
+    every player is in one: a game starts, and a teleport ends, only on a body with regions and
+    not at its centre. A load can give another one (#40).
   - The hydrated nodes and the camera get their places on every frame, so they follow a move of
     the origin with no code for it. The terrain is built when the origin moves, and only then.
   - An origin is no state that a save needs: any place near the player will do.
@@ -72,14 +79,15 @@ reads the game. What the player does (#159), and saving and loading (#40), are n
   - Each body is an unshaded ball, 20 km from the camera and as large there as its angular radius
     makes it, which is seen as a disc. The ground is in front of it. A size below 1e-6 radians is
     drawn as 1e-6, and one above a quarter turn as a quarter turn. From the demo's planet the star
-    and the moon are discs a few pixels wide (seen), and the outer planet, at 4e-5 radians, is
-    smaller than a pixel. The discs have no phases.
+    and the moon are discs a few pixels wide (seen), and the outer planet, at 4e-5 to 1.1e-4
+    radians, is smaller than a pixel. The discs have no phases. In an eclipse the body that looks
+    larger hides the other, and the light does not dim (worked out, not seen).
   - The background goes from space black, where the sine of the star's elevation is -0.1, to deep
     blue at 0.3. There is no lighter blue in D7. It is the same on every body, also on the demo's
     moon: no record says whether a body has air. A weak light from everywhere goes along with it,
     so that a night is not wholly black.
-  - Without a sky (the error of the query, ADR 0007, Consequences) there is no light, no disc and
-    a black background, and the overlay has the reason.
+  - Without a sky (the error of the query, ADR 0007, Consequences) there is no light from a star,
+    no disc and a black background, and the overlay has the reason.
 - **D6. The kit** (`godot/kit.gd`): each piece is a list of boxes, with a colour, a size and a
   place. Its ID is the `kind` of an entity, such as `building/house`, or the part before the
   slash, for every kind with that part. Today there are `site`, `building`, `container` and
@@ -114,15 +122,20 @@ argument is given as exactly that type.
 
 - Implementer: all but `region` are declared to give a `Variant`, because they give a `String`
   with the reason where there is no answer. That is the form of `Core.new_game`. The core says
-  why for `nearby`, `ground`, `sky` and `gravity`; the binding does for an origin that is no
-  place. A script asks for the type that it wants (`is Array`, `is float`) and shows anything
-  else as text.
+  why for `nearby`, `ground`, `sky` and `gravity`; the binding does for an origin that is in no
+  region of the player's body. A script asks for the type that it wants (`is Array`, `is float`)
+  and shows a `String` as the reason.
+- `nearby` has the binding's first `float` argument. A script gives it a `float`, not an `int`
+  variable (by the rule of ADR 0015, D8; not run).
 - A place that `player_place` gives may go straight into a `Vector3`, because the client's
   origin is always a place that the core gave.
 - After a panic such a query gives `null`. That is no answer of the right type, so the client
   goes on without one, and only the log has the panic. With a panic in `nearby`, `sky` and
   `gravity`, not committed, the entities, the discs and the light went, and the line of the
-  gravity had `<null>` (run).
+  gravity had `<null>` (run). With one in `player_place`, not committed, the client did not go
+  on: it puts the answer straight into a `Vector3`, which a `null` does not fit. So
+  `_move_origin` and `_process` each ended there with a `SCRIPT ERROR:`, on every frame, and the
+  scene stood still (run).
 - Implementer: the entities and the bodies are dictionaries, though ADR 0015, D8, rejected one
   for the answer of a command. There it would have held one word. Here each has three or four
   parts, and another Godot class for them would end "one class, `Core`" (`CONTEXT.md`).
@@ -152,7 +165,9 @@ the vertices themselves. What only a frame shows is written with
 - The camera's up is that of the middle of the region, not of the player's own place. ADR 0007,
   D4, has how much that can be.
 - `VISION.md` says that the client dehydrates objects back into the core when they leave. Here
-  nothing is written back, because a node holds nothing that the core does not have.
+  nothing is written back, because a node holds nothing that the core does not have. The research
+  team reads the two as one (#158): by the same section of `VISION.md` the client changes game
+  state only by commands, so what goes back into the core is nothing new.
 - A pack cannot replace a piece yet: the kit is in the client's code.
 
 ## Not verified

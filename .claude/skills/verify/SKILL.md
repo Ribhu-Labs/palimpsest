@@ -37,7 +37,7 @@ On 2026-12-23, on an aarch64 host, with no GPU in the container (Mesa's llvmpipe
 
 - the session wrote `smoke00000000.png` and printed `SESSION-OK`. It quits after one frame;
 - the main scene wrote `main00000000.png` to `main00000004.png`. Each is 1152 by 648 pixels
-  and shows the game time and the body of the player as two lines of white text on grey;
+  and showed the game time and the body of the player as two lines of white text on grey;
 - each also wrote a `.wav` file;
 - no container was left, also when the copying was made to fail, when the session did not
   load, and when SIGTERM went to the whole process group while the container ran.

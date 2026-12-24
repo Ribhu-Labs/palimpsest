@@ -165,7 +165,8 @@ what #134 added, it means run by the implementer of #134.
   - A query (`time`, `player_body`, `player_position`) promises no value that means failed.
     Its panic shows in the `ERROR:` line of the log. We accept that: the binding has no
     `last_error()` and keeps no state for errors. The queries that show the world can also
-    have no answer, and then give the reason
+    have no answer. They then give the reason, but for two cases: `region` gives an empty text
+    for a place in no region, and `ground` an empty array where there is no ground
     ([ADR 0016](0016-client-rendering-and-floating-origin.md), "The binding's read side").
   - The pattern is in two scripts that the gate loads. `godot/main.gd`, the script of the
     main scene, takes the game; `godot/tests/session_world.gd` checks what the scene shows with

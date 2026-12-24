@@ -254,4 +254,6 @@ queries `Core::setting`, `Core::ground` and `Core::gravity` to
 ## Not verified
 
 - Queries and commands on x86_64: the tests of the core's API run on aarch64 only.
-- How long a query takes in the client.
+- How long a query takes in the client with many entities near.
+  [ADR 0016](0016-client-rendering-and-floating-origin.md) has the times at the start of the
+  demo.

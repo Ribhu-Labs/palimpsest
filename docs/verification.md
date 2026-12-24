@@ -335,8 +335,9 @@ reach the log that the runner judges. Why it is so is in
 A script calls the binding as ADR 0015, D8, says. `godot/project.godot` sets four of
 GDScript's warnings to error, so Godot does not load a script that has one of these: a call
 of a method that the static type does not have, such as one through a `Variant`; an argument
-with no static type, or of type `Variant`; a `float` for an `int`; a variable, a parameter or
-a function with no static type. A red session in `godot/tests/judge/` holds each of the four.
+with no static type, or of type `Variant`; a `float` for an `int`; a variable, a parameter, the
+variable of a `for` or a function with no static type. A red session in `godot/tests/judge/`
+holds each of the four.
 Left to review, as far as is known:
 
 - an argument of another static type that Godot converts without a warning: an `Array`
