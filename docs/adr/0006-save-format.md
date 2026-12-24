@@ -90,6 +90,10 @@ are now four. Its D9 still says that nothing generated is stored, but a promoted
   - A save that loads need not replay. `Core::replay` plays a log in the world as it is, and a
     load does not ask the world (D13). A replay to the same state is promised only for the log
     of a game from `Core::new_game`, with the same setting, seed and generators.
+  - Since #29 a game can have live steps that are no facts yet. `Core::save` writes them as
+    the two facts of a commit, so its fact lines can differ from `Core::facts` of the running
+    game, and a load starts with the player at rest
+    ([ADR 0008](0008-live-level-and-gravity.md), D10 and Consequences).
 - **D9. The sample save,** `golden/saves/v1.jsonl`, comes from a session in
   `crates/core/tests/saves.rs`: a new game, a teleport into a generated building, two takes from
   one container, a teleport within the building, a drop, a wait of 30 standard days, and a

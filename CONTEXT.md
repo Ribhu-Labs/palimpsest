@@ -62,7 +62,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | event | What the core says that a command or a live step made happen. Not stored. |
 | replay | Applying a fact log to a new game with the same setting and seed, which gives the same state again. |
 | state hash | A hash of what a save of the game would store now, but for the fact log and what the header says of the format, the setting and the generators: the seed, the time and the stored state, with the live steps since the last commit. Tests and tools compare two games of one setting by it. |
-| save | What is stored of one game, as lines of JSON: a header, the state of the player and of each promoted entity, and the fact log. Loading it gives the same game ([ADR 0006](docs/adr/0006-save-format.md)). |
+| save | What is stored of one game, as lines of JSON: a header, the state of the player and of each promoted entity, and the fact log. Loading it gives the same game, with the player at rest: how fast they fall is not stored ([ADR 0006](docs/adr/0006-save-format.md); [ADR 0008](docs/adr/0008-live-level-and-gravity.md), Consequences). |
 | carried | With the player, and not in a place of its own. An item is so from when the player takes it until they drop it. |
 | touch | A player fact that changes an individual entity's state. Looking is not a touch. Only the player touches. |
 | promotion | Copying a touched entity's full state into the save, so that no change of a generator or a pack can change it. |

@@ -2,9 +2,9 @@
 
 The client, the editors and every acceptance test drive the core through one surface,
 and an acceptance test on `main` is the owner's contract (AGENTS.md, rule 10). A save
-will hold what this surface stores. So we put a game behind one type, change it only by
-commands, make every change a fact with a cause, and compute what is generated each time
-it is asked for.
+will hold what this surface stores. So we put a game behind one type, change what is stored
+of it only by commands, make every such change a fact with a cause, and compute what is
+generated each time it is asked for.
 
 The research team made decisions D1 to D12 on 2026-12-22 under AGENTS.md rule 12 (#26; D12
 is R8 of its comment), and D13 on the same day (#84). The points marked "implementer" were
@@ -12,9 +12,10 @@ left open there and settled while building it. "Run" and "read" mean what they m
 [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md). #130 changed D5 on
 2026-12-23: it named what the types do not stop, and its implementer ran what that list
 marks "run". #142 changed the list on 2026-12-23, and added the point after it on the setting
-and the generator set, which the research team decided. #29 added the live steps and their
-commit to D1, D3, D5, D10 and D13 on 2026-12-24; [ADR 0008](0008-live-level-and-gravity.md)
-says what they are.
+and the generator set, which the research team decided. #29 brought the
+opening, D1, D3, D5, D7, D10, D13 and one of the considered options in line with the live
+steps and their commit on 2026-12-24; [ADR 0008](0008-live-level-and-gravity.md) says what
+they are.
 
 ## Decisions
 
@@ -101,9 +102,9 @@ says what they are.
     bring about with a radius of 1.7e308 m.
 - **D7. Two commands,** `Teleport { to }` and `Wait { duration }`. Milestone 1 has no ships
   and no transport, so a teleport is how the client, the editors and the tests reach a
-  place. Implementer: it goes to any position whose coordinates are finite and not all zero,
-  on a body with regions, and leaves the player at that height, also above or under the
-  ground. A star has no regions, so nobody can go there yet.
+  place that is too far to walk to. Implementer: it goes to any position whose coordinates are
+  finite and not all zero, on a body with regions, and leaves the player at that height, also
+  above or under the ground. A star has no regions, so nobody can go there yet.
 - **D8. A move right after a move replaces it.** A `Moved` fact says where the player is
   since when. While it is the last fact, the next move takes its place and its `seq`.
   `VISION.md` A3 needs it: a player who visits many regions and touches nothing leaves one
@@ -152,10 +153,12 @@ says what they are.
     and would end the tail.
   - **The tail has at most one `Moved`, and no two `Waited` side by side.** So it has at most
     three facts: a `Waited`, the `Moved`, a `Waited`. A wait right after a `Waited` adds its
-    duration to that fact, whose time stays. A teleport takes the `Moved` of the tail out. If
-    two `Waited` become neighbours by that, they become one, with the time of the first and
-    both durations. Then the new `Moved` is added. `seq` stays the place in the log (D4), so a
-    `Waited` behind the `Moved` that went gets a new one. No fact before the tail changes.
+    duration to that fact, whose time stays, and so does the `Waited` of a commit
+    ([ADR 0008](0008-live-level-and-gravity.md), D11). A teleport, or the `Moved` of a commit,
+    takes the `Moved` of the tail out. If two `Waited` become neighbours by that, they become
+    one, with the time of the first and both durations. Then the new `Moved` is added. `seq`
+    stays the place in the log (D4), so a `Waited` behind the `Moved` that went gets a new one.
+    No fact before the tail changes.
   - **Every fact that stays is true.** A `Waited` says how much time the player let pass from
     its time on, in waits, in live steps or in both
     ([ADR 0008](0008-live-level-and-gravity.md), D9). A `Moved` says where the player is since
@@ -208,8 +211,8 @@ says what they are.
   the development host, `nearby` on the demo planet took about 0.1 ms or less for 50 m, 0.6 ms
   for 3 km and 47 ms for 40 km, which gave about 20,000 entities, and `entity` took less than
   0.03 ms (run, two seeds, two places).
-- **Entities at the reference radius (rejected).** That needs no terrain, but the player will
-  walk on the ground (#29), up to kilometres above or below them.
+- **Entities at the reference radius (rejected).** That needs no terrain, but the player
+  walks on the ground (#29), up to kilometres above or below them.
 - **A player who starts exactly where the record says (rejected).** With almost every seed
   that is inside the ground or in the air (D6).
 - **A setting that must have a player (rejected).** A mod alone could then not be loaded and

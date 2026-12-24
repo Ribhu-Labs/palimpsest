@@ -35,8 +35,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
     middle of a large region.
   - If one of the three numbers is not finite, the player stands still. The input can come
     from a device, and a position that is no number could not be saved.
-  - A jump counts for the next step only. In the air it does nothing, and is not kept for the
-    landing.
+  - A jump counts for the next step that is not refused, and for no other. In the air it does
+    nothing, and is not kept for the landing.
 - **D3. Gravity** is `gm / radius^2` of the body that the player is on, from its record, and
   points at the centre of the body. It is the same at every height. A step is semi-implicit
   Euler: the speed changes first, and the new speed moves the player. In the game of seed 7 a
@@ -119,8 +119,10 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
 
 ## Consequences
 
-- A save in the middle of a fall does not have the speed. After a load the player falls again
-  from rest. What is wanted there is a question about what a save holds.
+- A save in the middle of a fall has neither the speed nor the input. After a load the player
+  is at rest, and falls again from there. The research team accepts that for milestone 1
+  (#29, comment of 2026-12-24): the speed in a save would be another save format (AGENTS.md,
+  rule 7), and no acceptance criterion of milestone 1 saves in a fall.
 - Gravity does not change walking yet: the walking speed is the same on every body (D5), and
   only jumping and falling differ. `VISION.md`, Celestial simulation and gravity, names walking
   too; A8 asks for the fall.
