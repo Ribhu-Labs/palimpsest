@@ -3,5 +3,7 @@
 mod a1_deterministic_generation;
 mod a2_persistence;
 mod a3_bounded_saves;
+mod a4_generator_drift;
+mod a5_content_packs;
 mod a7_celestial_bodies;
 mod a8_gravity;

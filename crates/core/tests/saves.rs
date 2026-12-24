@@ -1,17 +1,18 @@
 //! Taking and dropping items, and saves, through the core's public API. The rules are in
 //! `docs/adr/0006-save-format.md`.
 
-use std::{collections::BTreeSet, fs, path::Path, process, sync::LazyLock};
+use std::{cell::Cell, collections::BTreeSet, fs, path::Path, process, rc::Rc, sync::LazyLock};
 
 use palimpsest_core::{
     clock::GameTime,
     command::{Command, CommandError, Core, Event, ReplayError},
     fact::{Cause, Fact, FactKind, PlayerFact, Position},
-    generators::GenerateError,
+    generators::{Building, Content, GenerateError, Generator, GeneratorSet, Params},
     lookup::{Entity, EntityKind, LookupError},
     path_id::PathId,
-    save::{LoadError, MOST_BYTES, MOST_LINE, SaveError},
+    save::{Difference, LoadError, MOST_BYTES, MOST_LINE, SaveError},
     setting::Setting,
+    sky::{SkyError, sky},
 };
 use proptest::{collection::vec, prelude::*};
 
@@ -30,22 +31,32 @@ const HUT: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/hut";
 const COIL: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/hut/coil";
 const LAMP: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/lamp";
 
-/// The setting of the sample save with these files in its pack. `name` is the name of a
-/// directory for it, one for each test. Runs of this binary can overlap, so the name also
-/// holds the process ID. The directory is removed once the setting is loaded.
+/// The setting of the sample save with these files in its pack.
 fn setting_of(name: &str, manifest: &str, records: &[(&str, &str)]) -> Setting {
+    setting_of_packs(name, &[(manifest, records)])
+}
+
+/// The setting of the sample save with these packs, each a manifest and record files. `name`
+/// is the name of a directory for it, one for each test. Runs of this binary can overlap, so
+/// the name also holds the process ID. The directory is removed once the setting is loaded.
+fn setting_of_packs(name: &str, packs: &[(&str, &[(&str, &str)])]) -> Setting {
     let dir =
         Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("saves-{name}-{}", process::id()));
     // A process that was killed can have left one, and its ID can come back.
     if dir.exists() {
         fs::remove_dir_all(&dir).unwrap();
     }
-    fs::create_dir_all(dir.join("pack/records")).unwrap();
-    fs::write(dir.join("setting.toml"), "id = 'sample'\npacks = ['pack']").unwrap();
-    fs::write(dir.join("pack/pack.toml"), manifest).unwrap();
-    for (file, text) in records {
-        fs::write(dir.join("pack/records").join(file), text).unwrap();
+    let names: Vec<_> = (0..packs.len()).map(|k| format!("pack-{k}")).collect();
+    for (name, (manifest, records)) in names.iter().zip(packs) {
+        let pack = dir.join(name);
+        fs::create_dir_all(pack.join("records")).unwrap();
+        fs::write(pack.join("pack.toml"), manifest).unwrap();
+        for (file, text) in *records {
+            fs::write(pack.join("records").join(file), text).unwrap();
+        }
     }
+    let text = format!("id = 'sample'\npacks = {names:?}");
+    fs::write(dir.join("setting.toml"), text).unwrap();
     let setting = Setting::load(&dir.join("setting.toml"));
     fs::remove_dir_all(&dir).unwrap();
     setting.unwrap_or_else(|e| panic!("{e}"))
@@ -643,7 +654,9 @@ fn in_locker() -> [PathId; 2] {
 /// AGENTS.md, rule 7.
 #[test]
 fn the_sample_save_loads_and_holds_the_session() {
-    let mut core = loaded(GOLDEN.as_bytes());
+    let (mut core, report) = Core::load(SAMPLE.clone(), GOLDEN.as_bytes()).unwrap();
+    // With one changed byte in a file of its pack this has a line (ADR 0006, D15).
+    assert_eq!(report.differences, []);
     let month = GameTime(155_520_000);
     assert_eq!(core.time(), month);
 
@@ -820,37 +833,14 @@ fn a_save_of_another_format_does_not_load() {
 }
 
 #[test]
-fn a_save_of_another_setting_or_other_generators_or_packs_does_not_load() {
-    let packs = GOLDEN.find(r#""packs":["#).unwrap() + r#""packs":["#.len();
-    let pack = &GOLDEN[packs..GOLDEN.find("]}").unwrap()];
-    let twice = format!("{pack},{pack}");
-    for (from, to, what) in [
-        (r#""setting":"sample""#, r#""setting":"other""#, "setting"),
-        (r#""site":1"#, r#""site":2"#, "generators"),
-        (r#""site":1,"#, "", "generators"),
-        (r#""site":1,"#, r#""site":1,"smell":1,"#, "generators"),
-        (r#""id":"pack""#, r#""id":"other""#, "packs"),
-        (r#""version":"1.0.0""#, r#""version":"1.0.1""#, "packs"),
-        (r#""hash":""#, r#""hash":"0"#, "packs"),
-        (pack, "", "packs"),
-        (pack, &twice, "packs"),
-    ] {
-        let save = sample_with(from, to);
-        match load(save.as_bytes()).err() {
-            Some(LoadError::Differs {
-                what: found,
-                saved,
-                here,
-            }) => {
-                assert_eq!(found, what, "{from} {to}");
-                assert!(
-                    save.contains(&saved) && GOLDEN.contains(&here),
-                    "{saved} {here}"
-                );
-            }
-            other => panic!("{other:?} for {from} and {to}"),
-        }
-    }
+fn a_save_of_another_setting_does_not_load() {
+    let save = sample_with(r#""setting":"sample""#, r#""setting":"other""#);
+    let error = LoadError::Differs {
+        what: "setting",
+        saved: r#""other""#.to_owned(),
+        here: r#""sample""#.to_owned(),
+    };
+    assert_eq!(load(save.as_bytes()).err(), Some(error));
 }
 
 /// The hash of a pack is that of the bytes of its files, comments included.
@@ -873,11 +863,11 @@ fn a_changed_file_of_a_pack_is_another_content_hash() {
     ] {
         let setting = setting_of("changed", manifest, files);
         assert_ne!(hash(&setting), hash(&SAMPLE));
-        let error = Core::load(setting, GOLDEN.as_bytes()).err();
-        let packs = matches!(error, Some(LoadError::Differs { what: "packs", .. }));
-        assert!(packs, "{error:?}");
+        let (_, report) = Core::load(setting, GOLDEN.as_bytes()).unwrap();
+        assert_eq!(report.differences, [content("pack")]);
     }
-    assert!(Core::load(same, GOLDEN.as_bytes()).is_ok());
+    let (_, report) = Core::load(same, GOLDEN.as_bytes()).unwrap();
+    assert_eq!(report.differences, []);
 }
 
 /// An editor checks a text before it writes it, and gets the hash that the pack will have.
@@ -975,14 +965,11 @@ fn a_wrong_value_is_named() {
         r#""kind":"item""#,
         "unknown field `position`",
     );
-    wrong(2, "/player", "/other", "auth:/rim/other is not the player");
+    for id in ["gen:/rim/player", "auth:/rim", COIL] {
+        let message = format!("{id} is no ID of a player");
+        wrong(2, "auth:/rim/player", id, &message);
+    }
     wrong(2, "auth:/rim/player", "rim", r#""rim" is not a path ID"#);
-    wrong(
-        2,
-        "/pebble-2",
-        "/gone",
-        "no body with regions has the ID auth:/rim/lode/gone",
-    );
     wrong(2, "[", "[1.0,", "trailing");
     wrong(2, "[", "[1e999,", "out of range");
     wrong(2, "[", "[null,", "invalid type");
@@ -992,6 +979,9 @@ fn a_wrong_value_is_named() {
         let (_, end) = rest.split_once(']').unwrap();
         format!("{start}[0.0,-0.0,0]{end}")
     };
+    assert_wrong(sample_with_line(2, &[&centre]), 2, "not all zero");
+    // The centre of a body that is not there is no place either.
+    let centre = centre.replace("/pebble-2", "/gone");
     assert_wrong(sample_with_line(2, &[&centre]), 2, "not all zero");
 
     // Those of the items.
@@ -1294,6 +1284,7 @@ fn a_load_or_save_error_says_what_is_wrong() {
         line.to_string(),
         LoadError::NoPlayer.to_string(),
         LoadError::Facts { what: "items" }.to_string(),
+        LoadError::Generate(no_id()).to_string(),
         SaveError::NonFinite.to_string(),
         SaveError::TooLong.to_string(),
     ];
@@ -1305,11 +1296,823 @@ fn a_load_or_save_error_says_what_is_wrong() {
         r"line 3: a\nb",
         "the save has no line of the player",
         "the facts of the save do not lead to the items in it",
+        "\"\" is not a path ID",
         "a coordinate is NaN or infinite",
         "the save would be too long to load",
     ];
     assert_eq!(shown, expected);
 }
+
+// -- a changed world ------------------------------------------------------------------
+
+/// An error of a generator.
+fn no_id() -> GenerateError {
+    "".parse::<PathId>().unwrap_err().into()
+}
+
+/// The records of a pack without these, each given by its type and ID.
+fn without(records: &str, gone: &[(&str, &str)]) -> String {
+    let mut text = format!("\n{records}");
+    for (record_type, id) in gone {
+        let start = text.find(&format!("\n[[{record_type}]]\nid = \"{id}\"\n"));
+        let start = start.unwrap_or_else(|| panic!("no {record_type} {id}"));
+        let end = text[start + 1..].find("\n[[").unwrap();
+        text.replace_range(start..start + 1 + end, "");
+    }
+    text
+}
+
+/// Everything that the pack of the sample has on `pebble`.
+const ON_PEBBLE: [(&str, &str); 5] = [
+    ("body", MOON),
+    ("site", CAMP),
+    ("building", HUT),
+    ("item", COIL),
+    ("item", LAMP),
+];
+
+/// The pack of the sample without `pebble`. The player would start on the other moon.
+fn without_pebble() -> String {
+    let start = |moon| format!("\nbody = \"{moon}\"");
+    without(PACK, &ON_PEBBLE).replace(&start(MOON), &start(OTHER_MOON))
+}
+
+/// The pack of the sample, but `pebble` or `pebble-2` has no regions.
+fn without_regions(moon: &str) -> String {
+    let at = PACK.find(&format!("id = \"{moon}\"\n")).unwrap();
+    let (before, after) = PACK.split_at(at);
+    let text = before.to_owned() + &after.replacen("region_grid = 5\n", "", 1);
+    if moon == OTHER_MOON {
+        return text;
+    }
+    // A site has to be in a region.
+    let start = |moon| format!("\nbody = \"{moon}\"");
+    without(&text, &ON_PEBBLE[1..]).replace(&start(MOON), &start(OTHER_MOON))
+}
+
+/// The standard `site` generator, whose buildings `change` changes, as version 2.
+struct Changed<F>(F);
+
+impl<F: Fn(Vec<Building>) -> Result<Vec<Building>, GenerateError>> Generator for Changed<F> {
+    fn name(&self) -> &'static str {
+        "site"
+    }
+
+    fn version(&self) -> u32 {
+        2
+    }
+
+    fn generate(
+        &self,
+        world_seed: u64,
+        parent: &PathId,
+        params: &Params,
+    ) -> Result<Content, GenerateError> {
+        match GeneratorSet::standard().generate(world_seed, parent, params)? {
+            Content::Site(buildings) => Ok(Content::Site(self.0(buildings)?)),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+fn with_site(
+    change: impl Fn(Vec<Building>) -> Result<Vec<Building>, GenerateError> + 'static,
+) -> GeneratorSet {
+    let mut set = GeneratorSet::standard();
+    set.insert(Box::new(Changed(change)));
+    set
+}
+
+/// No site has a `house-4`.
+fn without_house_4() -> GeneratorSet {
+    with_site(|mut buildings| {
+        buildings.retain(|building| building.id.slot() != "house-4");
+        Ok(buildings)
+    })
+}
+
+/// What a load says of [`Changed`].
+fn site_2() -> Difference {
+    Difference::Generator {
+        name: "site".to_owned(),
+        saved: Some(1),
+        here: Some(2),
+    }
+}
+
+fn content(pack: &str) -> Difference {
+    Difference::PackContent {
+        id: pack.to_owned(),
+        version: "1.0.0".parse().unwrap(),
+    }
+}
+
+/// `here` is where an item is that was dropped in `saved`.
+fn item_parent(item: &PathId, saved: &str, here: Option<&str>) -> Difference {
+    Difference::ItemParent {
+        item: item.clone(),
+        saved: id(saved),
+        here: here.map(id),
+    }
+}
+
+/// What is stored of a game: every line of its save but the header.
+fn stored(save: &str) -> &str {
+    save.split_once('\n').unwrap().1
+}
+
+/// The game of a save in another world, and what the load reports. The load changes nothing
+/// that is stored, so it writes no fact (AGENTS.md, rule 8).
+fn load_changed(
+    setting: &Setting,
+    generators: GeneratorSet,
+    save: &str,
+) -> (Core, Vec<Difference>) {
+    let (core, report) = Core::load_with(setting.clone(), generators, save.as_bytes())
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(stored(&text(&core)), stored(save));
+    (core, report.differences)
+}
+
+/// The header of the sample with one thing changed.
+#[test]
+fn other_generators_or_packs_are_in_the_report() {
+    let packs = GOLDEN.find(r#""packs":["#).unwrap() + r#""packs":["#.len();
+    let pack = &GOLDEN[packs..GOLDEN.find("]}").unwrap()];
+    let generator = |name: &str, saved, here| Difference::Generator {
+        name: name.to_owned(),
+        saved,
+        here,
+    };
+    let version = |text: &str| text.parse().unwrap();
+    let added = Difference::PackAdded {
+        id: "pack".to_owned(),
+        version: version("1.0.0"),
+    };
+    let missing = Difference::PackMissing {
+        id: "other".to_owned(),
+        version: version("1.0.0"),
+    };
+    let changed = Difference::PackVersion {
+        id: "pack".to_owned(),
+        saved: version("1.0.1"),
+        here: version("1.0.0"),
+    };
+    let all: String = ["region", "resident", "site", "terrain"]
+        .map(|name| format!("\"{name}\":1"))
+        .join(",");
+    let none = ["region", "resident", "site", "terrain"].map(|n| generator(n, None, Some(1)));
+    for (from, to, expected) in [
+        (
+            r#""site":1"#,
+            r#""site":2"#,
+            vec![generator("site", Some(2), Some(1))],
+        ),
+        (r#""site":1,"#, "", vec![generator("site", None, Some(1))]),
+        (
+            r#""site":1,"#,
+            r#""site":1,"smell":1,"#,
+            vec![generator("smell", Some(1), None)],
+        ),
+        (&all, "", none.to_vec()),
+        (
+            r#""id":"pack""#,
+            r#""id":"other""#,
+            vec![missing, added.clone()],
+        ),
+        (
+            r#""version":"1.0.0""#,
+            r#""version":"1.0.1""#,
+            vec![changed],
+        ),
+        (r#""hash":""#, r#""hash":"0"#, vec![content("pack")]),
+        (pack, "", vec![added]),
+    ] {
+        let save = sample_with(from, to);
+        let (core, found) = load_changed(&SAMPLE, GeneratorSet::standard(), &save);
+        assert_eq!(found, expected, "{from} {to}");
+        assert_eq!(core.state_hash(), loaded(GOLDEN.as_bytes()).state_hash());
+        // The next save is of this world.
+        assert_eq!(text(&core), GOLDEN);
+    }
+}
+
+#[test]
+fn a_header_with_one_pack_twice_is_named() {
+    let packs = GOLDEN.find(r#""packs":["#).unwrap() + r#""packs":["#.len();
+    let pack = &GOLDEN[packs..GOLDEN.find("]}").unwrap()];
+    let changed = pack.replace("1.0.0", "2.0.0");
+    for twice in [format!("{pack},{pack}"), format!("{pack},{changed}")] {
+        assert_wrong(sample_with(pack, &twice), 1, "the pack pack is there twice");
+    }
+}
+
+/// D1 to D3 and D6 of issue 30, all at once, with real packs.
+#[test]
+fn a_report_has_each_difference_in_a_fixed_order() {
+    let manifest = |id: &str, version: &str| format!("id = '{id}'\nversion = '{version}'");
+    let edited = manifest("edited", "1.0.0") + "# A comment.";
+    let [gone, older, before, left, right, newer, new_b, new_a] = [
+        manifest("gone", "0.3.0"),
+        manifest("older", "1.9.0"),
+        manifest("edited", "1.0.0"),
+        manifest("left", "1.0.0"),
+        manifest("right", "1.0.0"),
+        manifest("older", "1.10.0"),
+        manifest("new-b", "1.0.0"),
+        manifest("new-a", "1.0.0"),
+    ];
+    let records = [("world.toml", PACK)];
+    let old = setting_of_packs(
+        "order-old",
+        &[
+            (&right, &[]),
+            (MANIFEST, &records),
+            (&gone, &[]),
+            (&older, &[]),
+            (&before, &[]),
+            (&left, &[]),
+        ],
+    );
+    let changed = without(PACK, &[("body", OTHER_MOON)]).replace(PLAYER, "auth:/rim/pilot");
+    let records = [("world.toml", &*changed)];
+    let new = setting_of_packs(
+        "order-new",
+        &[
+            (&new_b, &[]),
+            (&left, &[]),
+            (&edited, &[]),
+            (MANIFEST, &records),
+            (&newer, &[]),
+            (&new_a, &[]),
+            (&right, &[]),
+        ],
+    );
+    let mut core = Core::new_game(old, 7).unwrap();
+    let items = in_locker();
+    for item in &items {
+        fetch(&mut core, item);
+    }
+    let house = entity(&core, &id(BUILDING)).position;
+    go(&mut core, &house);
+    for item in &items {
+        put(&mut core, item).unwrap();
+    }
+    go(&mut core, &elsewhere());
+    let save = text(&core).replace(r#""site":1,"#, r#""site":1,"smell":3,"#);
+
+    let version = |text: &str| text.parse().unwrap();
+    let names = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+    let added = |id: &str| Difference::PackAdded {
+        id: id.to_owned(),
+        version: version("1.0.0"),
+    };
+    let site = BUILDING.strip_suffix("/house-4").unwrap();
+    let expected = [
+        site_2(),
+        Difference::Generator {
+            name: "smell".to_owned(),
+            saved: Some(3),
+            here: None,
+        },
+        content("pack"),
+        Difference::PackMissing {
+            id: "gone".to_owned(),
+            version: version("0.3.0"),
+        },
+        Difference::PackVersion {
+            id: "older".to_owned(),
+            saved: version("1.9.0"),
+            here: version("1.10.0"),
+        },
+        content("edited"),
+        added("new-b"),
+        added("new-a"),
+        Difference::PackOrder {
+            saved: names(&["right", "pack", "older", "edited", "left"]),
+            here: names(&["left", "edited", "pack", "older", "right"]),
+        },
+        Difference::Player {
+            saved: id(PLAYER),
+            here: Some(id("auth:/rim/pilot")),
+        },
+        Difference::PlayerBody {
+            body: id(OTHER_MOON),
+        },
+        item_parent(&items[0], BUILDING, Some(site)),
+        item_parent(&items[1], BUILDING, Some(site)),
+    ];
+    let (_, found) = load_changed(&new, without_house_4(), &save);
+    assert_eq!(found, expected);
+}
+
+/// D2 and D7 of issue 30: the item stays, and the queries give the nearest step that is left.
+#[test]
+fn an_item_whose_building_is_gone_is_in_what_is_left_around_it() {
+    let mut session = new_game(7);
+    fetch(&mut session, &id(COIL));
+    let hut = entity(&session, &id(HUT)).position;
+    go(&mut session, &hut);
+    put(&mut session, &id(COIL)).unwrap();
+    let in_hut = text(&session);
+    let in_house = GOLDEN.to_owned();
+
+    let no_sites = ["settlement = 0.2", "ruin = 0.4", "cave = 0.3", "wild = 0.1"];
+    let no_sites = no_sites.iter().fold(PACK.to_owned(), |text, chance| {
+        assert!(text.contains(chance));
+        let (name, _) = chance.split_once(" =").unwrap();
+        text.replace(&format!("params.{chance}"), &format!("params.{name} = 0.0"))
+    });
+    let site_1 = format!("auth:/{}/r5-0-2/site-1", id(MOON).path());
+    let authored = format!(
+        "{PACK}\n[[site]]\nid = '{site_1}'\nname = 'New camp'\nkind = 'ruin'\nposition = [0.5, 0.5]\n"
+    );
+    let small = PACK
+        .replace("region_grid = 5", "region_grid = 2")
+        .replace("/r0-3-3/", "/r0-1-1/");
+    let hut_gone = [("building", HUT), ("item", COIL)];
+    let a_hut_to_carry = format!(
+        "{}\n[[item]]\nid = '{HUT}'\nkind = 'wire'\nposition = [3.0, -2.0]\n",
+        without(PACK, &hut_gone)
+    );
+
+    let site = BUILDING.strip_suffix("/house-4").unwrap();
+    let region = site.strip_suffix("/site-1").unwrap();
+    let region_of_camp = format!("gen:/{}/r0-3-3", id(MOON).path());
+    let wire = in_locker()[0].clone();
+    // The generated site of a slot is there again when the authored one is gone.
+    let camp_again = id(&format!("gen:/{}", id(CAMP).path()));
+    let no_camp = setting_of(
+        "gone-camp",
+        MANIFEST,
+        &[("world.toml", &without(PACK, &ON_PEBBLE[1..]))],
+    );
+    let game = Core::new_game(no_camp, 7).unwrap();
+    assert!(game.entity(&camp_again).unwrap().is_some());
+
+    let standard = GeneratorSet::standard;
+    for (name, records, set, save, item, saved, here) in [
+        (
+            "house",
+            PACK.to_owned(),
+            without_house_4(),
+            &in_house,
+            &wire,
+            BUILDING,
+            Some(site),
+        ),
+        (
+            "site",
+            no_sites,
+            standard(),
+            &in_house,
+            &wire,
+            BUILDING,
+            Some(region),
+        ),
+        (
+            "authored",
+            authored,
+            standard(),
+            &in_house,
+            &wire,
+            BUILDING,
+            Some(region),
+        ),
+        (
+            "region",
+            small,
+            standard(),
+            &in_house,
+            &wire,
+            BUILDING,
+            Some(MOON),
+        ),
+        (
+            "grid",
+            without_regions(MOON),
+            standard(),
+            &in_house,
+            &wire,
+            BUILDING,
+            Some(MOON),
+        ),
+        (
+            "body",
+            without_pebble(),
+            standard(),
+            &in_house,
+            &wire,
+            BUILDING,
+            None,
+        ),
+        (
+            "hut",
+            without(PACK, &hut_gone),
+            standard(),
+            &in_hut,
+            &id(COIL),
+            HUT,
+            Some(CAMP),
+        ),
+        (
+            "item",
+            a_hut_to_carry,
+            standard(),
+            &in_hut,
+            &id(COIL),
+            HUT,
+            Some(CAMP),
+        ),
+        (
+            "camp",
+            without(PACK, &ON_PEBBLE[1..]),
+            standard(),
+            &in_hut,
+            &id(COIL),
+            HUT,
+            Some(&region_of_camp),
+        ),
+    ] {
+        let old = loaded(save.as_bytes());
+        let mut expected = Vec::new();
+        if name == "house" {
+            expected.push(site_2());
+        }
+        if records != PACK {
+            expected.push(content("pack"));
+        }
+        expected.push(item_parent(item, saved, here));
+        let setting = setting_of(
+            &format!("gone-{name}"),
+            MANIFEST,
+            &[("world.toml", &records)],
+        );
+        let (mut core, found) = load_changed(&setting, set, save);
+        // The facts are among the lines that `load_changed` compares: the last drop there
+        // still names the parent of the save.
+        assert_eq!(found, expected, "{name}");
+        assert_eq!(core.state_hash(), old.state_hash(), "{name}");
+
+        let mut there = entity(&old, item);
+        assert_eq!(there.parent, id(saved));
+        let in_it = |core: &Core, parent: &str| {
+            let inside = core.contents(&id(parent)).unwrap();
+            assert!(inside.is_sorted_by_key(|e| &e.id));
+            inside.into_iter().find(|e| e.id == *item)
+        };
+        assert_eq!(in_it(&core, saved), None, "{name}");
+        let Some(here) = here else {
+            assert_eq!(core.entity(item), Ok(None));
+            for parent in [site, region, MOON] {
+                assert_eq!(in_it(&core, parent), None);
+            }
+            assert_eq!(
+                take(&mut core, item),
+                Err(CommandError::NoSuchItem(item.clone()))
+            );
+            continue;
+        };
+        there.parent = id(here);
+        assert_eq!(entity(&core, item), there, "{name}");
+        assert_eq!(in_it(&core, here), Some(there.clone()), "{name}");
+        if core.region(&there.position).is_some() {
+            go(&mut core, &there.position);
+            assert!(core.nearby(1.0).unwrap().contains(&there), "{name}");
+            take(&mut core, item).unwrap();
+        }
+    }
+}
+
+/// The game of a save in which the player is on `pebble-2` with `item-1`, and `item-2` lies
+/// beside them.
+fn session_on_the_other_moon() -> Core {
+    let mut core = new_game(7);
+    let [first, second] = in_locker();
+    fetch(&mut core, &first);
+    fetch(&mut core, &second);
+    go(&mut core, &elsewhere());
+    put(&mut core, &second).unwrap();
+    core
+}
+
+/// The two ways in which the world has no regions under that player: `pebble-2` is gone, or
+/// has no regions. The setting, the report of a load, and whether an item can lie there.
+fn worlds_without_regions(name: &str) -> [(Setting, Vec<Difference>, bool); 2] {
+    let [_, second] = in_locker();
+    let parent = entity(&session_on_the_other_moon(), &second).parent;
+    [
+        (without(PACK, &[("body", OTHER_MOON)]), None),
+        (without_regions(OTHER_MOON), Some(OTHER_MOON)),
+    ]
+    .map(|(records, here)| {
+        // For a live step.
+        let moon = format!("id = \"{MOON}\"\n");
+        let records = records.replacen(&moon, &format!("{moon}gm = 1.0e7\n"), 1);
+        let name = format!("{name}-{}", here.is_some());
+        let setting = setting_of(&name, MANIFEST, &[("world.toml", &records)]);
+        let report = vec![
+            content("pack"),
+            Difference::PlayerBody {
+                body: id(OTHER_MOON),
+            },
+            item_parent(&second, parent.as_str(), here),
+        ];
+        (setting, report, here.is_some())
+    })
+}
+
+/// D6 of issue 30: the game loads, and each query and command has an answer.
+#[test]
+fn a_player_can_be_where_the_world_has_no_regions() {
+    let old = session_on_the_other_moon();
+    let save = text(&old);
+    let [first, second] = in_locker();
+    let no_body = || CommandError::NoSuchBody(id(OTHER_MOON));
+    for (setting, report, has_body) in worlds_without_regions("no-regions") {
+        let load = || load_changed(&setting, GeneratorSet::standard(), &save);
+        let (mut core, found) = load();
+        assert_eq!(found, report);
+
+        // What asks no world.
+        assert_eq!(core.player(), old.player());
+        assert_eq!((core.time(), core.facts()), (old.time(), old.facts()));
+        assert_eq!(core.state_hash(), old.state_hash());
+        assert_eq!(*core.setting(), setting);
+
+        let here = elsewhere();
+        assert_eq!(core.region(&here), None);
+        assert_eq!(core.ground(&here), Ok(None));
+        assert_eq!(core.gravity(), Err(no_body()));
+        let error = if has_body {
+            SkyError::NoOrigin(id("auth:/rim/lode"))
+        } else {
+            SkyError::NoSuchBody(id(OTHER_MOON))
+        };
+        assert_eq!(sky(core.setting(), &here, core.time()), Err(error));
+        // What is carried is with the player, and what was promoted there still lies there.
+        let carried = entity(&core, &first);
+        assert_eq!(
+            (carried.parent.as_str(), &carried.position),
+            (PLAYER, &here)
+        );
+        assert_eq!(core.contents(&id(PLAYER)).unwrap(), [carried]);
+        let near = core.nearby(10_000.0).unwrap();
+        assert_eq!(near, Vec::from_iter(core.entity(&second).unwrap()));
+        assert_eq!(near.len(), usize::from(has_body));
+
+        // A step is refused. The input and the jump stay for the next one that is not.
+        core.set_move_input([0.0, 1.0], 0.0);
+        core.jump();
+        assert_eq!(core.step(), Err(no_body()));
+        assert_eq!(text(&core), text(&load().0));
+        let start = Position {
+            body: id(MOON),
+            coordinates: [900.0, 900.0, 900.0],
+        };
+        let start = core.ground(&start).unwrap().unwrap();
+        go(&mut core, &start);
+        assert_eq!(core.step(), Ok(vec![]));
+        let to = core.player().position.clone();
+        let below = core.ground(&to).unwrap().unwrap();
+        let far = |a: &Position, b: &Position| {
+            let [x, y, z] = [0, 1, 2].map(|k| a.coordinates[k] - b.coordinates[k]);
+            (x * x + y * y + z * z).sqrt()
+        };
+        assert!(far(&to, &below) > 0.04, "no jump: {}", far(&to, &below));
+        assert!(
+            far(&start, &below) > 0.05,
+            "no walk: {}",
+            far(&start, &below)
+        );
+
+        // The commands. For a drop see the test below.
+        let (mut core, _) = load();
+        let carried = Err(CommandError::AlreadyCarried(first.clone()));
+        assert_eq!(take(&mut core, &first), carried);
+        let taken = if has_body {
+            Ok(vec![Event::ItemTaken {
+                item: second.clone(),
+            }])
+        } else {
+            Err(CommandError::NoSuchItem(second.clone()))
+        };
+        assert_eq!(take(&mut core, &second), taken);
+        for (item, error) in [
+            (id(COIL), CommandError::OutOfReach(id(COIL))),
+            (id(HUT), CommandError::NoSuchItem(id(HUT))),
+        ] {
+            assert_eq!(take(&mut core, &item), Err(error));
+        }
+        wait(&mut core, 5);
+        assert_eq!(core.time(), GameTime(5));
+        // The next save loads in the same world, with the same player.
+        let (again, found) = load_changed(&setting, GeneratorSet::standard(), &text(&core));
+        assert_eq!(found[0], report[1]);
+        assert_eq!(again.state_hash(), core.state_hash());
+        // Away, and not back.
+        let to = here.clone();
+        assert_eq!(core.command(Command::Teleport { to }), Err(no_body()));
+        go(&mut core, &start);
+        assert!(core.region(&start).is_some());
+        put(&mut core, &first).unwrap();
+    }
+}
+
+/// The world has nothing there that an item can be in.
+#[test]
+fn a_drop_where_the_world_has_no_regions_is_refused() {
+    let save = text(&session_on_the_other_moon());
+    let [first, second] = in_locker();
+    for (setting, _, _) in worlds_without_regions("drop") {
+        let (mut core, _) = load_changed(&setting, GeneratorSet::standard(), &save);
+        let error = CommandError::NoSuchBody(id(OTHER_MOON));
+        assert_eq!(put(&mut core, &first), Err(error));
+        assert_eq!(core.player().carried, BTreeSet::from([first.clone()]));
+        assert_eq!(stored(&text(&core)), stored(&save));
+        // What is not carried is dropped nowhere.
+        let error = CommandError::NotCarried(second.clone());
+        assert_eq!(put(&mut core, &second), Err(error));
+    }
+}
+
+/// The other half of D6 of issue 30.
+#[test]
+fn a_save_keeps_its_player() {
+    let gone = without(PACK, &[("player", PLAYER)]);
+    let other = PACK.replace(PLAYER, "auth:/rim/other");
+    for (name, records, here) in [
+        ("no-player", gone, None),
+        ("other-player", other, Some(id("auth:/rim/other"))),
+    ] {
+        let setting = setting_of(name, MANIFEST, &[("world.toml", &records)]);
+        let (mut core, found) = load_changed(&setting, GeneratorSet::standard(), GOLDEN);
+        let saved = id(PLAYER);
+        assert_eq!(found, [content("pack"), Difference::Player { saved, here }]);
+        assert_eq!(core.player(), loaded(GOLDEN.as_bytes()).player());
+        assert_eq!(core.contents(&id(PLAYER)).unwrap().len(), 1);
+        put(&mut core, &in_locker()[1]).unwrap();
+        let (again, _) = load_changed(&setting, GeneratorSet::standard(), &text(&core));
+        assert_eq!(again.player(), core.player());
+    }
+}
+
+/// If it loaded, the player could take the coil, and the next save had two lines with one ID.
+#[test]
+fn a_player_with_the_id_of_an_item_does_not_load() {
+    let save = text(&new_game(7)).replace(PLAYER, COIL);
+    let played = load(save.as_bytes()).map(|mut core| {
+        fetch(&mut core, &id(COIL));
+        loaded(&self::save(&core));
+    });
+    let message = format!("{COIL} is no ID of a player");
+    assert_eq!(played.err(), Some(LoadError::Line { line: 2, message }));
+}
+
+/// ADR 0006, "What a load does not check": of these the report has only the parent that is
+/// gone, which has a test above.
+#[test]
+fn what_a_load_does_not_check_is_not_in_the_report() {
+    for save in [
+        // A parent that the world has, though it is not there; a start elsewhere.
+        with_a_wrong_parent(),
+        with_another_start(),
+        // An item that is not in the world, and a kind of item that no pack has.
+        sample_with("locker-2/item-2", "locker-2/item-9"),
+        sample_with(r#""wire""#, r#""rope""#),
+        // A first take out of reach, and a move on a body that the setting does not have.
+        sample_changed(5, "[-", "[-1"),
+        sample_changed(5, r#"pebble""#, r#"gone""#),
+    ] {
+        let (_, found) = load_changed(&SAMPLE, GeneratorSet::standard(), &save);
+        assert_eq!(found, []);
+    }
+}
+
+/// Such a save is no game's: two items on two moons in one place, and a building with a name
+/// that starts like that of another. They are looked for as what is gone is.
+#[test]
+fn a_parent_that_never_was_is_a_line_of_the_report() {
+    let mut core = new_game(7);
+    let [first, second] = in_locker();
+    fetch(&mut core, &first);
+    fetch(&mut core, &second);
+    let house = entity(&core, &id(BUILDING)).position;
+    go(&mut core, &house);
+    put(&mut core, &first).unwrap();
+    go(&mut core, &elsewhere());
+    put(&mut core, &second).unwrap();
+    let other_site = entity(&core, &second).parent;
+    let (region, _) = other_site.as_str().rsplit_once('/').unwrap();
+    let site = BUILDING.strip_suffix("/house-4").unwrap();
+    for (parent, here) in [
+        (format!("{region}/site-99"), [MOON, region]),
+        (format!("{BUILDING}0"), [site, site]),
+    ] {
+        let mut save = text(&core);
+        for old in [BUILDING, other_site.as_str()] {
+            let named = |id: &str| format!(r#""parent":"{id}""#);
+            assert_eq!(save.matches(&named(old)).count(), 2);
+            save = save.replace(&named(old), &named(&parent));
+        }
+        let (game, found) = load_changed(&SAMPLE, GeneratorSet::standard(), &save);
+        let items = [&first, &second];
+        let expected = [0, 1].map(|k| item_parent(items[k], &parent, Some(here[k])));
+        assert_eq!(found, expected);
+        for (item, here) in items.into_iter().zip(here) {
+            let inside = game.contents(&id(here)).unwrap();
+            assert!(inside.contains(&entity(&game, item)), "{item} {here}");
+        }
+    }
+}
+
+#[test]
+fn a_generator_that_gives_an_error_stops_a_load_that_needs_it() {
+    let broken = || with_site(|_| Err(no_id()));
+    let error = Core::load_with(SAMPLE.clone(), broken(), GOLDEN.as_bytes()).err();
+    assert_eq!(error, Some(LoadError::Generate(no_id())));
+    // Nothing was dropped, so nothing has to be looked for.
+    let (_, found) = load_changed(&SAMPLE, broken(), &text(&new_game(7)));
+    assert_eq!(found, [site_2()]);
+}
+
+/// How often the `site` generator runs: once for each parent, however many items it has, and
+/// in a query not for what the query does not give.
+#[test]
+fn the_parent_of_many_items_is_worked_out_once() {
+    let runs = Rc::new(Cell::new(0));
+    let counted = {
+        let runs = Rc::clone(&runs);
+        move || {
+            let runs = Rc::clone(&runs);
+            with_site(move |buildings| {
+                runs.set(runs.get() + 1);
+                Ok(buildings)
+            })
+        }
+    };
+    let house = entity(&new_game(7), &id(BUILDING)).position;
+    let far = entity(&new_game(7), &id(HUT)).position;
+    let count = |run: &mut dyn FnMut()| {
+        let before = runs.get();
+        run();
+        runs.get() - before
+    };
+    let counts = [1, 6].map(|items| {
+        let mut core = new_game(7);
+        let inside = core.nearby(10_000.0).unwrap().into_iter().filter(is_item);
+        for item in inside.take(items) {
+            fetch(&mut core, &item.id);
+            go(&mut core, &house);
+            put(&mut core, &item.id).unwrap();
+        }
+        let save = text(&core);
+        let mut game = None;
+        let load = count(&mut || game = Some(load_changed(&SAMPLE, counted(), &save).0));
+        let mut core = game.unwrap();
+        go(&mut core, &house);
+        let near = count(&mut || assert!(core.nearby(0.0).unwrap().len() >= items));
+        let inside = count(&mut || assert!(core.contents(&id(BUILDING)).unwrap().len() >= items));
+        go(&mut core, &far);
+        let elsewhere = count(&mut || _ = core.nearby(1.0).unwrap());
+        let other = count(&mut || _ = core.contents(&id(HUT)).unwrap());
+        [load, near, inside, elsewhere, other]
+    });
+    assert_eq!(counts[0], counts[1]);
+    let [load, _, inside, elsewhere, other] = counts[0];
+    assert_eq!((load, inside), (1, 2));
+    // As many as without a promoted item.
+    let (mut core, _) = load_changed(&SAMPLE, counted(), &text(&new_game(7)));
+    go(&mut core, &far);
+    let without = count(&mut || _ = core.nearby(1.0).unwrap());
+    assert_eq!((elsewhere, other), (without, 0));
+}
+
+/// Worlds for the setting of the sample save. No two are the same.
+static WORLDS: LazyLock<Vec<Setting>> = LazyLock::new(|| {
+    let moon = format!("id = \"{MOON}\"\n");
+    let small = PACK
+        .replace("region_grid = 5", "region_grid = 2")
+        .replace("/r0-3-3/", "/r0-1-1/");
+    let worlds = [
+        // With gravity on one of the moons, for live steps.
+        PACK.replacen(&moon, &format!("{moon}gm = 1.0e7\n"), 1),
+        without(PACK, &[("body", OTHER_MOON)]),
+        without_pebble(),
+        without_regions(MOON),
+        without_regions(OTHER_MOON),
+        small,
+        without(
+            PACK,
+            &[("player", PLAYER), ("building", HUT), ("item", COIL)],
+        ),
+        without(PACK, &ON_PEBBLE[1..]).replace("ruin = 0.4", "ruin = 0.0"),
+    ];
+    let worlds = worlds.iter().enumerate().map(|(k, records)| {
+        setting_of(&format!("world-{k}"), MANIFEST, &[("world.toml", records)])
+    });
+    worlds.collect()
+});
 
 // -- laws ----------------------------------------------------------------------------
 
@@ -1559,6 +2362,43 @@ proptest! {
         let again = loaded(saved.as_bytes());
         prop_assert_eq!(again.state_hash(), core.state_hash());
         prop_assert_eq!(text(&again), saved);
+    }
+
+    /// Issue 30: the rule of R10 of issue 27 across changed worlds. A game goes from one world
+    /// into the next, and is played in each.
+    #[test]
+    fn a_game_that_is_loaded_into_other_worlds_can_be_played_on(
+        worlds in vec((0..WORLDS.len(), any::<bool>(), vec(any_act(), 0..=12)), 1..=4),
+    ) {
+        let mut saved = GOLDEN.to_owned();
+        for (world, drifts, acts) in worlds {
+            let setting = &WORLDS[world];
+            let set = || if drifts { without_house_4() } else { GeneratorSet::standard() };
+            let (mut core, _) = load_changed(setting, set(), &saved);
+            let mut items = entity_lines(&saved);
+            items.extend(in_locker());
+            items.extend([id(COIL), id(LAMP)]);
+            // `play` goes to an item, so it has to be in this world.
+            items.retain(|item| core.entity(item).unwrap().is_some());
+            // The player is no item, and is never among them. What they carry always is.
+            prop_assert!(!items.is_empty() || core.player().carried.is_empty());
+            if !items.is_empty() {
+                play(&mut core, &items, &acts);
+            }
+            _ = core.step();
+            saved = text(&core);
+            let (again, found) = load_changed(setting, set(), &saved);
+            prop_assert_eq!(again.state_hash(), core.state_hash());
+            prop_assert_eq!(&text(&again), &saved);
+            // Only what the game still has from another world.
+            let left = |found: &Difference| matches!(
+                found,
+                Difference::Player { .. }
+                    | Difference::PlayerBody { .. }
+                    | Difference::ItemParent { .. }
+            );
+            prop_assert!(found.iter().all(left), "{:?}", found);
+        }
     }
 
     /// Alone, as a line, and as a line after a good header.

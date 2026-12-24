@@ -1,0 +1,7 @@
+[[body]]
+id = "auth:/tally/brae/knoll"
+name = "Lit Knoll"
+
+[[item_kind]]
+id = "lantern"
+name = "Storm lantern"

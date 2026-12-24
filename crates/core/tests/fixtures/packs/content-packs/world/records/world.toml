@@ -1,0 +1,47 @@
+[[realm]]
+id = "auth:/tally"
+name = "Tally"
+
+[[system]]
+id = "auth:/tally/brae"
+name = "Brae"
+
+[[body]]
+id = "auth:/tally/brae/knoll"
+name = "Knoll"
+kind = "moon"
+radius = 2_000.0
+region_grid = 4
+
+[[player]]
+id = "auth:/tally/walker"
+body = "auth:/tally/brae/knoll"
+position = [1.0, 0.0, 0.0]
+
+[[item_kind]]
+id = "hand-bell"
+name = "Hand bell"
+
+[[item_kind]]
+id = "lantern"
+name = "Lantern"
+
+# Every slot of every region has a settlement, and every slot in it is full.
+[[generator_params]]
+id = "region"
+params.settlement = 1.0
+params.ruin = 0.0
+params.cave = 0.0
+params.wild = 0.0
+
+[[generator_params]]
+id = "site"
+params.building_chance = 1.0
+params.container_chance = 1.0
+params.item_chance = 1.0
+
+[[generator_params]]
+id = "terrain"
+params.amplitude = 20.0
+params.wavelength = 1_000.0
+params.octaves = 3

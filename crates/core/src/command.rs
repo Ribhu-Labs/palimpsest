@@ -9,7 +9,7 @@ use crate::{
     fact::{Fact, FactKind, Place, Player, PlayerFact, Position, State, StoredItem},
     generators::{GenerateError, GeneratorSet},
     live::{self, Live},
-    lookup::{Entity, EntityKind, LookupError, World, distance},
+    lookup::{Entity, EntityKind, LookupError, Parents, World, distance, is_step},
     path_id::PathId,
     save::{self, LoadError, LoadReport, SaveError},
     setting::Setting,
@@ -39,7 +39,8 @@ pub enum Command {
     /// then carries it.
     Take { item: PathId },
     /// Puts an item that the player carries where the player is: in the building there, or
-    /// else in the site, or else in the region.
+    /// else in the site, or else in the region. Refused with `NoSuchBody` where the world has no
+    /// body with regions under the player: there is nothing to put the item in.
     Drop { item: PathId },
 }
 
@@ -258,9 +259,10 @@ impl Core {
                 let position = self.player().position.clone();
                 let parent = self.world().building_or_site(&position)?;
                 let parent = parent.or_else(|| self.region(&position));
+                let no_regions = || CommandError::NoSuchBody(position.body.clone());
                 let fact = PlayerFact::Dropped {
                     item: item.clone(),
-                    parent: parent.expect("a position is checked before it is stored"),
+                    parent: parent.ok_or_else(no_regions)?,
                     position,
                 };
                 self.state.act(fact, None)?;
@@ -353,7 +355,7 @@ impl Core {
 
     /// The place on the ground straight above or below a position. `None` where
     /// [`Core::region`] gives `None`, and where the ground is too far from the centre of the
-    /// body for a number.
+    /// body for a number. An error says that the terrain of the body cannot be made.
     pub fn ground(&self, position: &Position) -> Result<Option<Position>, LookupError> {
         Ok(self.world().on_ground(position)?)
     }
@@ -368,8 +370,8 @@ impl Core {
 
     /// The site, building, container or item with this ID, if it is in the world.
     pub fn entity(&self, id: &PathId) -> Result<Option<Entity>, LookupError> {
-        if let Some(item) = self.state.items().get(id) {
-            return Ok(Some(self.stored(id, item)));
+        if let Some((id, item)) = self.state.items().get_key_value(id) {
+            return self.stored(id, item, &mut Parents::new(self.world()));
         }
         Ok(self.world().entity(id)?)
     }
@@ -380,54 +382,69 @@ impl Core {
     pub fn nearby(&self, radius: f64) -> Result<Vec<Entity>, LookupError> {
         let here = &self.player().position;
         let below = self.world().nearby(here, radius)?;
-        Ok(self.with_stored(below, |item, entity| {
-            item.place != Place::Carried
-                && entity.position.body == here.body
-                && distance(entity.position.coordinates, here.coordinates) <= radius
-        }))
+        self.with_stored(below, |place| match place {
+            Place::Carried => false,
+            Place::In { position, .. } => {
+                position.body == here.body
+                    && distance(position.coordinates, here.coordinates) <= radius
+            }
+        })
     }
 
     /// What is directly in the region, site, building or container with this ID, in the
-    /// order of the IDs. For the ID of the player, what they carry.
+    /// order of the IDs. For the ID of the player, what they carry. For the ID of a body, the
+    /// promoted items whose region the world no longer has.
     pub fn contents(&self, id: &PathId) -> Result<Vec<Entity>, LookupError> {
         let below = self.world().contents(id)?;
-        Ok(self.with_stored(below, |_, entity| entity.parent == *id))
+        // What an item is in now is a step of what it was dropped in, or its body.
+        let mut found = self.with_stored(below, |place| match place {
+            Place::Carried => *id == self.player().id,
+            Place::In { parent, position } => {
+                is_step(id.path(), parent.path()) || *id == position.body
+            }
+        })?;
+        found.retain(|entity| entity.parent == *id);
+        Ok(found)
     }
 
-    /// A promoted item, as its stored state has it.
-    fn stored(&self, id: &PathId, item: &StoredItem) -> Entity {
+    /// A promoted item, as its stored state has it, in what the world has around it now. `None`
+    /// if no pack has its body.
+    fn stored<'a>(
+        &'a self,
+        id: &PathId,
+        item: &'a StoredItem,
+        parents: &mut Parents<'a>,
+    ) -> Result<Option<Entity>, LookupError> {
         let player = self.player();
         let (parent, position) = match &item.place {
-            Place::Carried => (&player.id, &player.position),
-            Place::In { parent, position } => (parent, position),
+            Place::Carried => (Some(player.id.clone()), &player.position),
+            Place::In { parent, position } => (parents.now(parent, &position.body)?, position),
         };
-        Entity {
+        Ok(parent.map(|parent| Entity {
             id: id.clone(),
             kind: EntityKind::Item(item.item_kind.clone()),
-            parent: parent.clone(),
+            parent,
             position: position.clone(),
-        }
+        }))
     }
 
-    /// Puts the saved layer over what the layers below give: the promoted items go, and the
-    /// `wanted` ones of them come back as they are stored.
+    /// Puts the saved layer over what the layers below give: the promoted items go, and those
+    /// in a `wanted` place come back as they are stored.
     /// shortcut: this looks at every promoted item; index them by region when a player has
     /// touched hundreds of thousands.
     fn with_stored(
         &self,
         mut found: Vec<Entity>,
-        wanted: impl Fn(&StoredItem, &Entity) -> bool,
-    ) -> Vec<Entity> {
+        wanted: impl Fn(&Place) -> bool,
+    ) -> Result<Vec<Entity>, LookupError> {
         let items = self.state.items();
         found.retain(|entity| !items.contains_key(&entity.id));
-        for (id, item) in items {
-            let entity = self.stored(id, item);
-            if wanted(item, &entity) {
-                found.push(entity);
-            }
+        let mut parents = Parents::new(self.world());
+        for (id, item) in items.iter().filter(|(_, item)| wanted(&item.place)) {
+            found.extend(self.stored(id, item, &mut parents)?);
         }
         found.sort_by(|a, b| a.id.cmp(&b.id));
-        found
+        Ok(found)
     }
 
     /// The save of this game (`docs/adr/0006-save-format.md`), with the live steps in its fact
@@ -438,18 +455,30 @@ impl Core {
         self.live.committed(&self.state, write)
     }
 
-    /// The game of a save, which can be any bytes. A save of another setting, or one whose
-    /// packs or generators are not the same now, is an error.
+    /// The game of a save, which can be any bytes, in this setting. A save of another setting is
+    /// an error, and so is one that no game writes (`docs/adr/0006-save-format.md`, D13). If the
+    /// generators, the packs or what they made are not as they were, the game loads with all
+    /// that the save has, and the report says what differs.
     pub fn load(setting: Setting, bytes: &[u8]) -> Result<(Self, LoadReport), LoadError> {
-        let generators = GeneratorSet::standard();
-        let state = save::read(&setting, &generators, bytes)?;
+        Self::load_with(setting, GeneratorSet::standard(), bytes)
+    }
+
+    /// As [`Core::load`], with these generators in place of the standard ones. A generator that
+    /// gives another kind of content than its name stands for is a fault of the caller, and a
+    /// query that meets it panics.
+    pub fn load_with(
+        setting: Setting,
+        generators: GeneratorSet,
+        bytes: &[u8],
+    ) -> Result<(Self, LoadReport), LoadError> {
+        let (state, report) = save::read(&setting, &generators, bytes)?;
         let core = Self {
             setting,
             generators,
             live: Live::new(state.player()),
             state,
         };
-        Ok((core, LoadReport {}))
+        Ok((core, report))
     }
 }
 
@@ -459,7 +488,7 @@ pub(crate) fn in_reach(position: &Position, here: &Position) -> bool {
 }
 
 /// Refuses a place that the player cannot be at.
-pub(crate) fn check_place(world: &World, place: &Position) -> Result<(), CommandError> {
+fn check_place(world: &World, place: &Position) -> Result<(), CommandError> {
     if world.setting.body(place.body.as_str()).is_none() {
         return Err(CommandError::NoSuchBody(place.body.clone()));
     }
