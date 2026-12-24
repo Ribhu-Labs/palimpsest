@@ -467,6 +467,7 @@ name = "palimpsest-godot"
 version = "0.0.0"
 dependencies = [
  "godot",
+ "libm",
  "palimpsest-core",
 ]
 

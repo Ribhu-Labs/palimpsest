@@ -9,4 +9,5 @@ crate-type = ["cdylib"]
 
 [dependencies]
 godot.workspace = true
+libm.workspace = true
 palimpsest-core = { path = "../core" }

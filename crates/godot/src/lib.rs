@@ -142,7 +142,8 @@ impl Core {
         answer(views.map(|(from, to)| {
             let ends = [0.0, 1.0].map(|north| from.frame.to_parent([0.0, north, 0.0]));
             let [start, end] = ends.map(|end| to.frame.to_child(end));
-            (end[0] - start[0]).atan2(end[1] - start[1])
+            // Not that of std: the heading goes into the core (AGENTS.md rule 4).
+            libm::atan2(end[0] - start[0], end[1] - start[1])
         }))
     }
 
