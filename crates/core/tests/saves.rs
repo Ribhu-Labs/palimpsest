@@ -476,6 +476,12 @@ fn a_drop_where_no_place_can_be_told_is_an_error() {
     let error = CommandError::Lookup(LookupError::TooWide);
     assert_eq!(put(&mut core, &coil), Err(error));
     assert_eq!(save(&core), before);
+
+    // What is not carried is dropped nowhere, so the place does not matter.
+    let lamp = id(&LAMP.replace("/r0-3-3/", "/r0-60000-60000/"));
+    let error = CommandError::NotCarried(lamp.clone());
+    assert_eq!(put(&mut core, &lamp), Err(error));
+    assert_eq!(save(&core), before);
 }
 
 #[test]
