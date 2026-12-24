@@ -141,7 +141,7 @@ setup
 echo 41 > "$r/core/src/value"
 echo 41 > "$r/core/tests/acceptance/expected"
 echo 'exit 0' > "$r/.env"
-expect 1 "broken code with a .env that ends the gate fails" ".env"
+expect 1 "broken code with a .env that ends the gate fails" "not committed"
 
 # The change's own gate, here one that sources .env, runs first, and .env can delete itself.
 setup
@@ -161,6 +161,28 @@ mkdir "$r/core/"$'caf\303\251'
 touch "$r/core/"$'caf\303\251/.env'
 git -C "$r" add -f core
 expect 1 "a committed .env in a directory whose name git quotes fails" '/.env"'
+
+# Without this locale the next two cases run in C, where grep reads a line with a byte above 127 as text.
+if [ "$(LC_ALL=C.UTF-8 locale charmap 2>/dev/null)" != UTF-8 ]; then
+    echo "FAIL: C.UTF-8 is not a UTF-8 locale of this host, so the next two cases do not test what they say" >&2
+    failed=1
+fi
+
+# With core.quotePath off, git writes a byte above 127 as it is, and in a UTF-8
+# locale grep prints no match from a line with a byte that is not valid UTF-8.
+setup
+git -C "$r" config core.quotePath false
+mkdir "$r/core/"$'bad\377'
+touch "$r/core/"$'bad\377/.env'
+git -C "$r" add -f core
+LC_ALL=C.UTF-8 expect 1 "a committed .env in a directory whose name is not valid UTF-8 fails" 'bad\377/.env"'
+
+setup
+git -C "$r" config core.quotePath false
+mkdir "$r/core/"$'bad\377'
+ln -s ../src/value "$r/core/"$'bad\377/link'
+git -C "$r" add -f core
+LC_ALL=C.UTF-8 expect 1 "a committed symlink in a directory whose name is not valid UTF-8 fails" 'bad\377/link"'
 
 setup
 touch "$r/core/a.env" "$r/core/.env.local"
