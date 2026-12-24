@@ -500,7 +500,7 @@ fn an_error_says_what_is_wrong() {
     ];
     let expected = [
         "no body with regions has the ID auth:/corrowan/dassery/tannerow",
-        "a place is three finite numbers that are not all zero",
+        "a position has three finite coordinates that are not all zero",
         "the clock cannot count so far",
         "no pack of the setting has a player",
         "the player cannot stand on the ground of its body",
