@@ -115,13 +115,10 @@ pub struct LoadReport {
 }
 
 /// One thing that a save has, `saved`, and that is not the same in the world that it is loaded
-/// into, `here`. The lines of generators and packs compare the header of the save, so they are
-/// gone when the next save is loaded here. The others compare what the game holds, and a load
-/// changes none of that. So they come back at every load here, also of a save that was made
-/// here: that of the player as long as the setting has another one, that of their body until
-/// they are on another one, and that of an item until the player takes it. The names of
-/// generators and packs are as the save or the setting has them, whole and with any character
-/// in them.
+/// into, `here`. The lines of generators and packs are gone when the next save is loaded here.
+/// The others come back at every load until the game or this world changes; until when is in
+/// `docs/adr/0006-save-format.md`, "A save in a changed world". The names of generators and
+/// packs are as the save or the setting has them, whole and with any character in them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Difference {
@@ -139,7 +136,7 @@ pub enum Difference {
         saved: Version,
         here: Version,
     },
-    /// The pack has the same version, and other text in its files.
+    /// The pack has the same version, and its files have other text or other names.
     PackContent { id: String, version: Version },
     /// The setting has this pack, and the save does not.
     PackAdded { id: String, version: Version },
@@ -346,11 +343,6 @@ pub(crate) fn read(
 
     let (line, text) = lines.next().expect("a split gives at least one part")?;
     let (seed, saved_time, mut differences) = read_header(setting, generators, line, text)?;
-    let world = World {
-        setting,
-        generators,
-        seed,
-    };
     let mut last_id = None;
     let mut items = BTreeMap::new();
     // The state starts with the line of the player, and the facts change it. The player's
@@ -384,15 +376,6 @@ pub(crate) fn read(
                         check_centre(&position).map_err(|message| wrong(line, message))?;
                         if start.is_some() {
                             return Err(wrong(line, "there is a second line of the player"));
-                        }
-                        let here = setting.player().map(|(player, _)| player);
-                        if here.as_ref() != Some(&id) {
-                            let saved = id.clone();
-                            differences.push(Difference::Player { saved, here });
-                        }
-                        if world.region(&position).is_none() {
-                            let body = position.body.clone();
-                            differences.push(Difference::PlayerBody { body });
                         }
                         let state = State::new(seed, id.clone(), position.clone());
                         start = Some((position, state));
@@ -458,13 +441,35 @@ pub(crate) fn read(
             return Err(LoadError::Facts { what });
         }
     }
+    let world = World {
+        setting,
+        generators,
+        seed,
+    };
+    differences.extend(not_here(world, &state).map_err(LoadError::Generate)?);
+    Ok((state, LoadReport { differences }))
+}
+
+/// What a game holds and `world` does not have: the player, regions under them, and what each
+/// item was dropped in.
+fn not_here(world: World, state: &State) -> Result<Vec<Difference>, GenerateError> {
+    let mut found = Vec::new();
+    let player = state.player();
+    let here = world.setting.player().map(|(id, _)| id);
+    if here.as_ref() != Some(&player.id) {
+        let saved = player.id.clone();
+        found.push(Difference::Player { saved, here });
+    }
+    if world.region(&player.position).is_none() {
+        let body = player.position.body.clone();
+        found.push(Difference::PlayerBody { body });
+    }
     let mut parents = Parents::new(world);
     for (id, item) in state.items() {
         if let Place::In { parent, position } = &item.place {
-            let here = parents.now(parent, &position.body);
-            let here = here.map_err(LoadError::Generate)?;
+            let here = parents.now(parent, &position.body)?;
             if here.as_ref() != Some(parent) {
-                differences.push(Difference::ItemParent {
+                found.push(Difference::ItemParent {
                     item: id.clone(),
                     saved: parent.clone(),
                     here,
@@ -472,7 +477,7 @@ pub(crate) fn read(
             }
         }
     }
-    Ok((state, LoadReport { differences }))
+    Ok(found)
 }
 
 /// Reads line 1: the seed, the time, and what differs in the generators and the packs.
