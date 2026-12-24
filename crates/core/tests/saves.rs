@@ -2001,8 +2001,8 @@ fn a_player_with_the_id_of_an_item_does_not_load() {
     assert_eq!(played.err(), Some(LoadError::Line { line: 2, message }));
 }
 
-/// ADR 0006, "What a load does not check": the report has only what this world does not have (a
-/// parent, the body of the player, a generator or a pack). Each of these has a test above.
+/// ADR 0006, "What a load does not check": of these the report has only what this world does not
+/// have (a parent, the body of the player, a generator or a pack). Each of these has a test above.
 #[test]
 fn what_a_load_does_not_check_is_not_in_the_report() {
     for save in [
@@ -2324,8 +2324,8 @@ proptest! {
         prop_assert_eq!(text(&core), text(&again));
     }
 
-    /// The player has a line, whatever they did. And the save of a game has no difference from
-    /// the world that it was made in.
+    /// The player has a line, whatever they did. And the save of a game that was only ever in one
+    /// world has no difference from it.
     #[test]
     fn an_entity_whose_state_no_fact_changed_has_no_line(
         seed: u64,
