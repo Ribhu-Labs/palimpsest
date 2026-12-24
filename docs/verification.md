@@ -135,7 +135,8 @@ targets, and:
 - fails the PR if a file under any `golden/` directory was deleted, or lost
   or changed a line: golden data is append-only by line, and lines can be
   added anywhere;
-- fails the PR if it commits a `.env`, which can hold credentials;
+- fails the PR if it commits a file named `.env`, in any directory: it can hold
+  credentials. Another name, such as `.env.local`, is left to review;
 - fails the PR if it commits a symlink anywhere: a symlink can make the base
   gate compare main with itself;
 - fails the PR if the crate or project that holds acceptance tests on main is
