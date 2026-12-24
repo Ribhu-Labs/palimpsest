@@ -29,7 +29,7 @@ impl Frame {
     /// The frame of a region in the frame of its body: from the centre of the region on the
     /// reference sphere, with the axes east, north and up. At a pole, where nothing is east,
     /// the second axis of the body stands in for it. `None` if the grid of the body does not
-    /// have the region, or if its radius is not a finite number above 0.
+    /// have the region, or if its radius is not a normal number above 0.
     pub fn surface(region: Region, body: Body) -> Option<Self> {
         let Region { face, i, j } = region;
         let n = body.region_grid.get();

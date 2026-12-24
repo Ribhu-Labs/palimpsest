@@ -1,0 +1,27 @@
+# `lights` sets this name too.
+[[body]]
+id = "auth:/tally/brae/knoll"
+name = "Settled Knoll"
+
+# In the place of a generated site.
+[[site]]
+id = "auth:/tally/brae/knoll/r0-1-1/site-2"
+name = "Fallow yard"
+kind = "ruin"
+position = [0.5, 0.5]
+
+[[building]]
+id = "auth:/tally/brae/knoll/r0-1-1/site-2/shed"
+kind = "store"
+position = [2.0, 1.0]
+footprint = [6.0, 4.0]
+
+[[item]]
+id = "auth:/tally/brae/knoll/r0-1-1/site-2/shed/bell"
+kind = "hand-bell"
+position = [3.0, 1.0]
+
+[[item]]
+id = "auth:/tally/brae/knoll/r0-1-1/site-2/lantern"
+kind = "lantern"
+position = [-4.0, 0.0]

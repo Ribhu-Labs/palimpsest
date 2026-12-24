@@ -1,18 +1,21 @@
 //! Saves: what is stored of a game, as lines of JSON (`docs/adr/0006-save-format.md`).
 //! The core reads and writes no file: its caller has the bytes.
 
-use std::{collections::BTreeMap, fmt};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+};
 
 use serde::{Deserialize, Serialize, de::IgnoredAny};
 
 use crate::{
     clock::GameTime,
-    command::{CommandError, check_place, in_reach},
+    command::{CommandError, in_reach},
     fact::{Fact, FactKind, Place, PlayerFact, Position, State, StoredItem},
-    generators::GeneratorSet,
-    lookup::World,
+    generators::{GenerateError, GeneratorSet},
+    lookup::{Parents, World},
     pack::{Version, shown},
-    path_id::{MOST_SEGMENT, PathId, is_segment},
+    path_id::{Layer, MOST_SEGMENT, PathId, is_segment},
     setting::Setting,
 };
 
@@ -58,7 +61,7 @@ pub enum LoadError {
     Cut,
     /// It has this format, which this version does not read.
     Format(u32),
-    /// Its setting, generators or packs are not those of the game that loads it.
+    /// Its setting is not that of the game that loads it. `what` is always `setting`.
     Differs {
         what: &'static str,
         saved: String,
@@ -70,6 +73,9 @@ pub enum LoadError {
     NoPlayer,
     /// The facts end with something else than the header or an entity line says.
     Facts { what: &'static str },
+    /// A generator gave an error while the load looked for what an item is in now. The
+    /// standard generators do not, for a setting that loaded.
+    Generate(GenerateError),
 }
 
 impl fmt::Display for LoadError {
@@ -89,17 +95,71 @@ impl fmt::Display for LoadError {
             Self::Facts { what } => {
                 write!(f, "the facts of the save do not lead to the {what} in it")
             }
+            Self::Generate(error) => error.fmt(f),
         }
     }
 }
 
 impl std::error::Error for LoadError {}
 
-/// What a load found that is no error. Nothing yet: a save that differs from the game that
-/// loads it does not load.
+/// What a load found that is no error.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
-pub struct LoadReport {}
+pub struct LoadReport {
+    /// In the order of the variants of [`Difference`], but for the packs of the save: of
+    /// these it says one after the other what became of each. An empty list says that this
+    /// world has the generators and packs of the save, its player, regions on the body of the
+    /// player, and what each item was dropped in. One that is not empty does not always say
+    /// that the world has changed since the save: see [`Difference`].
+    pub differences: Vec<Difference>,
+}
+
+/// One thing that a save has, `saved`, and that is not the same in the world that it is loaded
+/// into, `here`. The lines of generators and packs compare the header of the save, so they are
+/// gone when the next save is loaded here. The others compare what the game holds, and a load
+/// changes none of that. So they come back at every load here, also of a save that was made
+/// here: that of the player as long as the setting has another one, that of their body until
+/// they are on another one, and that of an item until the player takes it. The names of
+/// generators and packs are as the save or the setting has them, whole and with any character
+/// in them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Difference {
+    /// A generator has another version. `None` where there is no generator with this name.
+    Generator {
+        name: String,
+        saved: Option<u32>,
+        here: Option<u32>,
+    },
+    /// The save has this pack, and the setting does not.
+    PackMissing { id: String, version: Version },
+    /// The pack has another version. Whether its files differ is not said.
+    PackVersion {
+        id: String,
+        saved: Version,
+        here: Version,
+    },
+    /// The pack has the same version, and other text in its files.
+    PackContent { id: String, version: Version },
+    /// The setting has this pack, and the save does not.
+    PackAdded { id: String, version: Version },
+    /// The packs that both have, by their IDs, in the load order of each.
+    PackOrder {
+        saved: Vec<String>,
+        here: Vec<String>,
+    },
+    /// The setting has another player, or none. The game keeps that of the save.
+    Player { saved: PathId, here: Option<PathId> },
+    /// The player is on this body, and the setting does not have it, or not with regions.
+    PlayerBody { body: PathId },
+    /// The item was dropped in `saved`, which is not in the world. It is at the same place, in
+    /// `here`. With `None` no pack has its body, and it is only in the save.
+    ItemParent {
+        item: PathId,
+        saved: PathId,
+        here: Option<PathId>,
+    },
+}
 
 /// Line 1.
 #[derive(Serialize, Deserialize)]
@@ -270,7 +330,7 @@ pub(crate) fn read(
     setting: &Setting,
     generators: &GeneratorSet,
     bytes: &[u8],
-) -> Result<State, LoadError> {
+) -> Result<(State, LoadReport), LoadError> {
     if bytes.len() > MOST_BYTES {
         return Err(LoadError::TooLong);
     }
@@ -285,20 +345,7 @@ pub(crate) fn read(
         });
 
     let (line, text) = lines.next().expect("a split gives at least one part")?;
-    let AnyHeader { format } = parse(line, text)?;
-    if format != FORMAT {
-        return Err(LoadError::Format(format));
-    }
-    let saved: Header = parse(line, text)?;
-    // Written back, `+7` and `07` differ from the text.
-    let seed = saved.seed.parse::<u64>().ok();
-    let seed = seed.filter(|seed| seed.to_string() == saved.seed);
-    let seed = seed.ok_or_else(|| wrong(line, format!("{:?} is no seed", saved.seed)))?;
-    let here = header(setting, generators, seed, saved.time);
-    check_same("setting", &saved.setting, &here.setting)?;
-    check_same("generators", &saved.generators, &here.generators)?;
-    check_same("packs", &saved.packs, &here.packs)?;
-
+    let (seed, saved_time, mut differences) = read_header(setting, generators, line, text)?;
     let world = World {
         setting,
         generators,
@@ -308,9 +355,9 @@ pub(crate) fn read(
     let mut items = BTreeMap::new();
     // The state starts with the line of the player, and the facts change it. The player's
     // place is that of the save from the start, until a fact says where they were, which
-    // is `here`.
+    // is `last_place`.
     let mut start: Option<(Position, State)> = None;
-    let mut here = None;
+    let mut last_place = None;
     let mut seq = 0;
     for next in lines {
         let (line, text) = next?;
@@ -329,11 +376,24 @@ pub(crate) fn read(
                 match kind.as_str() {
                     PLAYER => {
                         let PlayerState { position } = state_of(line, text)?;
-                        if setting.player().is_none_or(|(player, _)| player != id) {
-                            return Err(wrong(line, format!("{id} is not the player here")));
+                        // A player is directly under a realm, whose ID has one segment. If
+                        // it could be the ID of an item, a take would give two lines one ID.
+                        if id.layer() != Layer::Auth || id.path().split('/').count() != 2 {
+                            return Err(wrong(line, format!("{id} is no ID of a player")));
                         }
-                        let here = check_place(&world, &position);
-                        here.map_err(|error| wrong(line, error.to_string()))?;
+                        check_centre(&position).map_err(|message| wrong(line, message))?;
+                        if start.is_some() {
+                            return Err(wrong(line, "there is a second line of the player"));
+                        }
+                        let here = setting.player().map(|(player, _)| player);
+                        if here.as_ref() != Some(&id) {
+                            let saved = id.clone();
+                            differences.push(Difference::Player { saved, here });
+                        }
+                        if world.region(&position).is_none() {
+                            let body = position.body.clone();
+                            differences.push(Difference::PlayerBody { body });
+                        }
                         let state = State::new(seed, id.clone(), position.clone());
                         start = Some((position, state));
                     }
@@ -371,7 +431,7 @@ pub(crate) fn read(
             PlayerFact::Took { item } => items.get(item).map(|item| item.item_kind.as_str()),
             _ => None,
         };
-        let can_follow = follow(&mut here, state, &kind);
+        let can_follow = follow(&mut last_place, state, &kind);
         can_follow.map_err(|message| wrong(line, message))?;
         let done = state.act(kind.clone(), item_kind);
         done.map_err(|error: CommandError| wrong(line, error.to_string()))?;
@@ -387,10 +447,10 @@ pub(crate) fn read(
         return Err(LoadError::NoPlayer);
     };
     for (what, same) in [
-        ("time", state.time() == saved.time),
+        ("time", state.time() == saved_time),
         (
             "place of the player",
-            here.is_none_or(|here| here == position),
+            last_place.is_none_or(|place| place == position),
         ),
         ("items", *state.items() == items),
     ] {
@@ -398,29 +458,123 @@ pub(crate) fn read(
             return Err(LoadError::Facts { what });
         }
     }
-    Ok(state)
+    let mut parents = Parents::new(world);
+    for (id, item) in state.items() {
+        if let Place::In { parent, position } = &item.place {
+            let here = parents.now(parent, &position.body);
+            let here = here.map_err(LoadError::Generate)?;
+            if here.as_ref() != Some(parent) {
+                differences.push(Difference::ItemParent {
+                    item: id.clone(),
+                    saved: parent.clone(),
+                    here,
+                });
+            }
+        }
+    }
+    Ok((state, LoadReport { differences }))
+}
+
+/// Reads line 1: the seed, the time, and what differs in the generators and the packs.
+fn read_header(
+    setting: &Setting,
+    generators: &GeneratorSet,
+    line: usize,
+    text: &[u8],
+) -> Result<(u64, GameTime, Vec<Difference>), LoadError> {
+    let AnyHeader { format } = parse(line, text)?;
+    if format != FORMAT {
+        return Err(LoadError::Format(format));
+    }
+    let saved: Header = parse(line, text)?;
+    // Written back, `+7` and `07` differ from the text.
+    let seed = saved.seed.parse::<u64>().ok();
+    let seed = seed.filter(|seed| seed.to_string() == saved.seed);
+    let seed = seed.ok_or_else(|| wrong(line, format!("{:?} is no seed", saved.seed)))?;
+    let here = header(setting, generators, seed, saved.time);
+    if saved.setting != here.setting {
+        let json = |text| serde_json::to_string(text).expect("a text");
+        return Err(LoadError::Differs {
+            what: "setting",
+            saved: json(&saved.setting),
+            here: json(&here.setting),
+        });
+    }
+    let mut ids = BTreeSet::new();
+    if let Some(twice) = saved.packs.iter().find(|pack| !ids.insert(&pack.id)) {
+        return Err(wrong(line, format!("the pack {} is there twice", twice.id)));
+    }
+    Ok((seed, saved.time, differences(&saved, &here)))
+}
+
+/// What differs in the generators and the packs of two headers.
+fn differences(saved: &Header, here: &Header) -> Vec<Difference> {
+    let mut found = Vec::new();
+    let names = saved.generators.keys().chain(here.generators.keys());
+    for name in BTreeSet::from_iter(names) {
+        let [saved, here] = [saved, here].map(|header| header.generators.get(name).copied());
+        if saved != here {
+            let name = name.clone();
+            found.push(Difference::Generator { name, saved, here });
+        }
+    }
+    let of = |header: &Header, id: &str| header.packs.iter().position(|pack| pack.id == id);
+    for PackLine { id, version, hash } in &saved.packs {
+        let (id, version) = (id.clone(), *version);
+        match of(here, &id).map(|k| &here.packs[k]) {
+            None => found.push(Difference::PackMissing { id, version }),
+            Some(pack) if pack.version != version => found.push(Difference::PackVersion {
+                id,
+                saved: version,
+                here: pack.version,
+            }),
+            Some(pack) if pack.hash != *hash => {
+                found.push(Difference::PackContent { id, version });
+            }
+            Some(_) => {}
+        }
+    }
+    for PackLine { id, version, .. } in &here.packs {
+        if of(saved, id).is_none() {
+            let (id, version) = (id.clone(), *version);
+            found.push(Difference::PackAdded { id, version });
+        }
+    }
+    let common = |header: &Header, other: &Header| -> Vec<String> {
+        let ids = header.packs.iter().map(|pack| &pack.id);
+        ids.filter(|id| of(other, id).is_some()).cloned().collect()
+    };
+    let (saved, here) = (common(saved, here), common(here, saved));
+    if saved != here {
+        found.push(Difference::PackOrder { saved, here });
+    }
+    found
 }
 
 const CANNOT_FOLLOW: &str = "the fact cannot follow those before it";
 
 /// Refuses a fact whose place is not what the facts before it lead to. In a game
 /// `Core::command` takes these places from the state, so [`State::act`] does not check them.
-/// What a command works out from the world is not checked: ADR 0006, D13. `here` is where the
-/// log has the player, from its first move or drop on.
-fn follow(here: &mut Option<Position>, state: &State, kind: &PlayerFact) -> Result<(), String> {
+/// What a command works out from the world is not checked: ADR 0006, D13. `last_place` is where
+/// the log has the player, from its first move or drop on.
+fn follow(
+    last_place: &mut Option<Position>,
+    state: &State,
+    kind: &PlayerFact,
+) -> Result<(), String> {
     let place = match kind {
         PlayerFact::Moved { to } => to,
         PlayerFact::Dropped { position, .. } => {
-            if here.as_ref().is_some_and(|here| here != position) {
+            if last_place.as_ref().is_some_and(|last| last != position) {
                 return Err(CANNOT_FOLLOW.into());
             }
             position
         }
         PlayerFact::Took { item } => {
-            // Whoever dropped it was somewhere, so `here` is known.
+            // Whoever dropped it was somewhere, so the last place is known.
             if let Some(Place::In { position, .. }) = state.items().get(item).map(|i| &i.place)
-                && let Some(here) = here
-                && !in_reach(position, here)
+                && let Some(last) = last_place
+                && !in_reach(position, last)
             {
                 return Err(CommandError::OutOfReach(item.clone()).to_string());
             }
@@ -428,11 +582,16 @@ fn follow(here: &mut Option<Position>, state: &State, kind: &PlayerFact) -> Resu
         }
         PlayerFact::Waited { .. } => return Ok(()),
     };
-    // The centre of a body.
+    check_centre(place)?;
+    *last_place = Some(place.clone());
+    Ok(())
+}
+
+/// Refuses the centre of a body, which is no place in any world.
+fn check_centre(place: &Position) -> Result<(), String> {
     if place.coordinates == [0.0; 3] {
         return Err(CommandError::NoSuchPlace.to_string());
     }
-    *here = Some(place.clone());
     Ok(())
 }
 
@@ -441,16 +600,6 @@ fn state_of<'a, S: Deserialize<'a>>(line: usize, text: &'a [u8]) -> Result<S, Lo
     match parse(line, text)? {
         Line::Entity(EntityLine { state, .. }) => Ok(state),
         Line::Fact(_) => unreachable!("it was the line of an entity"),
-    }
-}
-
-fn check_same<T: Serialize>(what: &'static str, saved: &T, here: &T) -> Result<(), LoadError> {
-    let json = |value| serde_json::to_string(value).expect("text and integers only");
-    let (saved, here) = (json(saved), json(here));
-    if saved == here {
-        Ok(())
-    } else {
-        Err(LoadError::Differs { what, saved, here })
     }
 }
 

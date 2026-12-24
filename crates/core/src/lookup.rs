@@ -1,7 +1,7 @@
 //! The entities of the world, built from the layers when asked for and never stored
 //! (`docs/adr/0005-core-api-facts-and-state.md`).
 
-use std::{fmt, num::NonZeroU32};
+use std::{collections::BTreeMap, fmt, num::NonZeroU32};
 
 use toml::Value;
 
@@ -24,7 +24,8 @@ pub struct Entity {
     pub id: PathId,
     pub kind: EntityKind,
     /// What it is directly in: a region, a site, a building or a container. That of an item
-    /// that the player carries is the player.
+    /// that the player carries is the player, and that of a promoted item whose region the
+    /// world no longer has is the body.
     pub parent: PathId,
     /// On the ground. That of a site or a building is its centre. An item that the player
     /// dropped is where it was dropped, and one that they carry is where they are.
@@ -95,7 +96,7 @@ struct InSite {
 /// The ground of one body.
 pub(crate) struct Ground {
     body: PathId,
-    pub radius: f64,
+    radius: f64,
     region_grid: NonZeroU32,
     terrain: Terrain,
 }
@@ -179,9 +180,6 @@ impl World<'_> {
     /// The ground above or below a position. `None` if there is no such place, or if the
     /// ground is too far from the centre of the body for a number.
     pub fn on_ground(&self, position: &Position) -> Result<Option<Position>, GenerateError> {
-        if self.region(position).is_none() {
-            return Ok(None);
-        }
         let ground = self.ground(&position.body)?;
         let place = ground.map(|ground| ground.at(unit(position.coordinates)));
         Ok(place.filter(|place| self.region(place).is_some()))
@@ -245,6 +243,31 @@ impl World<'_> {
             found.extend(made.map(|made| ground.place(&site, made)));
         }
         Ok(found)
+    }
+
+    /// What a promoted item is in that was dropped in `parent`, at a place on `body`
+    /// (`docs/adr/0006-save-format.md`, W7): the nearest step of the ID of `parent` that is in
+    /// the world, itself included, or else the body. `None` if no pack has the body.
+    fn nearest(&self, parent: &PathId, body: &PathId) -> Result<Option<PathId>, GenerateError> {
+        let has_body = self.setting.record(RecordType::Body, body.as_str());
+        if has_body.is_none() {
+            return Ok(None);
+        }
+        // Nothing is in an item.
+        let holds = |made: &InSite| {
+            is_step(made.id.as_str(), parent.as_str()) && !matches!(made.kind, EntityKind::Item(_))
+        };
+        let steps = self.at_path(parent, holds)?.into_iter().map(|made| made.id);
+        if let Some(nearest) = steps.max_by_key(|id| id.as_str().len()) {
+            return Ok(Some(nearest));
+        }
+        let region = || {
+            let grid = self.setting.body(body.as_str())?.region_grid;
+            let below = parent.path().strip_prefix(body.path())?.strip_prefix('/')?;
+            let region = Region::from_slot(below.split('/').next()?, grid)?;
+            body.child(&region.slot()).ok()
+        };
+        Ok(Some(region().unwrap_or_else(|| body.clone())))
     }
 
     /// Everything within `radius` of `from`, in the order of the IDs.
@@ -375,6 +398,41 @@ impl World<'_> {
         }
         Ok(found)
     }
+}
+
+/// What promoted items are in now, for one query or one load. It works out each parent once.
+pub(crate) struct Parents<'a> {
+    world: World<'a>,
+    /// By the parent and the body that the save has.
+    known: BTreeMap<(&'a PathId, &'a PathId), Option<PathId>>,
+}
+
+impl<'a> Parents<'a> {
+    pub fn new(world: World<'a>) -> Self {
+        let known = BTreeMap::new();
+        Self { world, known }
+    }
+
+    /// What an item is in that was dropped in `parent`, at a place on `body`. `None` if no pack
+    /// has the body.
+    pub fn now(
+        &mut self,
+        parent: &'a PathId,
+        body: &'a PathId,
+    ) -> Result<Option<PathId>, GenerateError> {
+        if let Some(known) = self.known.get(&(parent, body)) {
+            return Ok(known.clone());
+        }
+        let now = self.world.nearest(parent, body)?;
+        self.known.insert((parent, body), now.clone());
+        Ok(now)
+    }
+}
+
+/// Whether `step` is `path` or a step above it. Both are IDs, or both are paths of IDs.
+pub(crate) fn is_step(step: &str, path: &str) -> bool {
+    let below = path.strip_prefix(step);
+    below.is_some_and(|below| below.is_empty() || below.starts_with('/'))
 }
 
 /// A site as a thing in its region.
