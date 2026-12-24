@@ -127,9 +127,12 @@ are now four. Its D9 still says that nothing generated is stored, but a promoted
     with two segments, which is what "directly under a realm" comes to in every world. Else a
     save could give the player the ID of an item of the world, and after a take of that item
     the save had two lines with one ID and did not load again (run, #30);
+  - a second line of a player, whatever its ID: a game has one, and the load would drop the other.
+    Two lines with one ID are refused by their order (D5);
   - a header that names one pack twice.
-- **What a load does not check,** and takes as the save has it. Of these the load report has
-  only a parent that the world no longer has (W7):
+- **What a load does not check,** and takes as the save has it.
+  Of these the load report has only what this world does not have: the parent of a drop (W7),
+  the body of the player (W6), and a generator or a pack (W1, W3):
   - the parent of a drop, or whether it exists, not even against other drops at the same place.
     So a log with two parents for one place loads, although no new game writes it: a game that
     goes on from a save with a wrong parent writes the right one at its next drop there;
@@ -138,13 +141,16 @@ are now four. Its D9 still says that nothing generated is stored, but a promoted
   - the reach of a take of an item that was not dropped before;
   - the place where the game started. The log says it only with a drop before the first move,
     and with no move it is the place in the player's line;
-  - the kind of an item, which is in its entity line.
+  - the kind of an item, which is in its entity line;
+  - whether any world could have the body of the player's place, or a generator or a pack that
+    the header names;
+  - a generator that the header names twice: the last version counts (run).
 - **Of the world, only another setting's ID refuses a save** (D8), and a generator that gives
   an error (below W8). What the header says of the generators and the packs, the ID in the
   player's line, the body of the player's place and what the promoted items are in are
   compared with the world, and a difference is a line of the load report (W1, W3, W6 and W7).
-  What the player's line shows to be wrong in every world is still refused: an ID that no
-  player can have, and the centre of a body (D13).
+  Of what the player's line shows to be wrong in every world, a load refuses an ID that no
+  player can have, a second player, and the centre of a body (D13).
 - **D14. The content hash of a pack is over the bytes of its files** (R11): `pack.toml` and the
   record files, each with its name, in the order of the names, through the hasher of ADR 0002,
   D5. So a change in a comment is a change. The loader takes it when it reads the files, and the

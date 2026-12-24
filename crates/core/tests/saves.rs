@@ -1960,6 +1960,21 @@ fn a_save_keeps_its_player() {
     }
 }
 
+/// A game has one player. If the save loaded, one of the two was lost.
+#[test]
+fn a_save_with_two_players_does_not_load() {
+    let player = sample_line(2);
+    let other = |id: &str| player.replace(PLAYER, id);
+    // After the player, and before them with an item between the two.
+    let save = sample_with_line(2, &[player, &other("auth:/rim/player-2")]);
+    assert_wrong(save, 3, "there is a second line of the player");
+    let coil = sample_line(4).replace(in_locker()[1].as_str(), COIL);
+    let save = sample_with_line(2, &[&other("auth:/rim/a"), &coil, player]);
+    assert_wrong(save, 4, "there is a second line of the player");
+    let save = sample_with_line(2, &[player, player]);
+    assert_wrong(save, 3, "not in the order of their IDs");
+}
+
 /// If it loaded, the player could take the coil, and the next save had two lines with one ID.
 #[test]
 fn a_player_with_the_id_of_an_item_does_not_load() {

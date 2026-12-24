@@ -374,6 +374,9 @@ pub(crate) fn read(
                             return Err(wrong(line, format!("{id} is no ID of a player")));
                         }
                         check_centre(&position).map_err(|message| wrong(line, message))?;
+                        if start.is_some() {
+                            return Err(wrong(line, "there is a second line of the player"));
+                        }
                         let here = setting.player().map(|(player, _)| player);
                         if here.as_ref() != Some(&id) {
                             let saved = id.clone();
