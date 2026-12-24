@@ -628,6 +628,34 @@ fn any_command() -> impl Strategy<Value = Command> {
     prop_oneof![teleport, wait]
 }
 
+/// ADR 0005, D13, for a player who touched nothing: the log is at most a wait, a move and a
+/// wait, and what they say is so. The move is `last_move`, the last one that there was.
+fn tail_rule(core: &Core, last_move: &Option<(GameTime, Position)>) -> Result<(), TestCaseError> {
+    prop_assert!(core.facts().len() <= 3, "{:?}", core.facts());
+    let (mut now, mut moves, mut after_wait) = (0, Vec::new(), false);
+    for (seq, fact) in (0..).zip(core.facts()) {
+        prop_assert_eq!((fact.seq(), fact.time()), (seq, GameTime(now)));
+        match fact.kind() {
+            FactKind::Player(PlayerFact::Waited { duration }) => {
+                prop_assert!(!after_wait, "{:?}", core.facts());
+                after_wait = true;
+                now += duration.0;
+            }
+            FactKind::Player(PlayerFact::Moved { to }) => {
+                after_wait = false;
+                moves.push((fact.time(), to.clone()));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    prop_assert_eq!(GameTime(now), core.time());
+    prop_assert_eq!(&moves, &Vec::from_iter(last_move.clone()));
+    if let Some((_, to)) = last_move {
+        prop_assert_eq!(to, &core.player().position);
+    }
+    Ok(())
+}
+
 proptest! {
     /// "Replay" of `docs/verification.md`.
     #[test]
@@ -663,28 +691,7 @@ proptest! {
                 last_move = Some((core.time(), to));
             }
 
-            prop_assert!(core.facts().len() <= 3, "{:?}", core.facts());
-            let (mut now, mut moves, mut after_wait) = (0, Vec::new(), false);
-            for (seq, fact) in (0..).zip(core.facts()) {
-                prop_assert_eq!((fact.seq(), fact.time()), (seq, GameTime(now)));
-                match fact.kind() {
-                    FactKind::Player(PlayerFact::Waited { duration }) => {
-                        prop_assert!(!after_wait, "{:?}", core.facts());
-                        after_wait = true;
-                        now += duration.0;
-                    }
-                    FactKind::Player(PlayerFact::Moved { to }) => {
-                        after_wait = false;
-                        moves.push((fact.time(), to.clone()));
-                    }
-                    other => panic!("{other:?}"),
-                }
-            }
-            prop_assert_eq!(GameTime(now), core.time());
-            prop_assert_eq!(&moves, &Vec::from_iter(last_move.clone()));
-            if let Some((_, to)) = &last_move {
-                prop_assert_eq!(to, &core.player().position);
-            }
+            tail_rule(&core, &last_move)?;
         }
     }
 
@@ -1402,6 +1409,29 @@ fn walking_is_as_fast_far_from_the_middle_of_a_region() {
     }
 }
 
+/// With a gravity by the square of the distance from the centre it takes more steps.
+#[test]
+fn gravity_is_the_same_far_above_the_ground() {
+    let high = above(&ground(7, PLANET, [1.0, 2.0, 3.0]), 50_000.0);
+    let steps = fall(&mut game_at(&high)) as f64;
+    let expected = (2.0 * 50_000.0 / 6.3774f64).sqrt() * 60.0;
+    let off = (steps - expected).abs();
+    assert!(off <= 2.0, "{steps} steps and not {expected}");
+}
+
+#[test]
+fn a_fall_ends_within_a_millimetre_of_the_ground() {
+    let surface = ground(7, PLANET, [1.0, 2.0, 3.0]);
+    // The first step of a fall goes 1.77 mm down.
+    let mut core = game_at(&above(&surface, 0.0026));
+    assert_eq!(core.step(), Ok(vec![Event::Landed]));
+    let off = distance(core.player().position.coordinates, surface.coordinates);
+    assert!(off < 1e-6, "{off}");
+
+    let mut core = game_at(&above(&surface, 0.0029));
+    quiet_steps(&mut core, 1);
+}
+
 #[test]
 fn a_step_puts_a_player_below_the_ground_on_it() {
     let surface = ground(7, PLANET, [1.0, 2.0, 3.0]);
@@ -1454,6 +1484,12 @@ fn the_input_stays_after_a_teleport() {
     quiet_steps(&mut core, 60);
     let walked = distance(core.player().position.coordinates, start.coordinates);
     assert!((walked - 4.0).abs() < 0.04, "{walked}");
+
+    // A jump that waits, too.
+    core.jump();
+    teleport(&mut core, &start);
+    quiet_steps(&mut core, 1);
+    assert!(from_centre(&core.player().position) - from_centre(&start) > 0.03);
 }
 
 /// How the facts look that A5 of issue 29 asks for, and what a replay of them gives.
@@ -1620,6 +1656,17 @@ fn a_step_far_from_a_body_has_a_place_or_is_refused() {
     assert_eq!(state(&core), before);
 }
 
+#[test]
+fn a_refused_step_keeps_the_jump() {
+    let mut core = game_at(&at(PLANET, [f64::MAX; 3]));
+    core.jump();
+    assert_eq!(core.step(), Err(CommandError::NoSuchPlace));
+    let start = ground(7, PLANET, [1.0, 2.0, 3.0]);
+    teleport(&mut core, &start);
+    quiet_steps(&mut core, 1);
+    assert!(from_centre(&core.player().position) - from_centre(&start) > 0.03);
+}
+
 proptest! {
     /// Whatever a pack makes of the radius, the gravity and the ground of a body.
     #[test]
@@ -1685,8 +1732,9 @@ fn any_act() -> impl Strategy<Value = Act> {
     ]
 }
 
-/// Does an act that is no save. `false` if it is a command that the game refuses. Where the
-/// clock ends, the steps do too.
+/// Does an act that is no save. `false` if it is a command that the game refuses. No step is
+/// refused but where the clock ends: every place that a command of [`any_command`] leads to
+/// has a ground.
 fn act(core: &mut Core, act: Act) -> bool {
     match act {
         Act::Command(command) => return core.command(command).is_ok(),
@@ -1694,9 +1742,13 @@ fn act(core: &mut Core, act: Act) -> bool {
         Act::Jump => core.jump(),
         Act::Steps(steps) => {
             for _ in 0..steps {
-                let end = core.time().0.checked_add(STEP).is_none();
-                let refused = core.step() == Err(CommandError::EndOfTime);
-                assert_eq!(refused, end);
+                match core.time().0.checked_add(STEP) {
+                    Some(after) => {
+                        core.step().unwrap();
+                        assert_eq!(core.time(), GameTime(after));
+                    }
+                    None => assert_eq!(core.step(), Err(CommandError::EndOfTime)),
+                }
             }
         }
         Act::Save => {}
@@ -1786,28 +1838,7 @@ proptest! {
                 _ => {}
             }
 
-            prop_assert!(core.facts().len() <= 3, "{:?}", core.facts());
-            let (mut now, mut moves, mut after_wait) = (0, Vec::new(), false);
-            for (seq, fact) in (0..).zip(core.facts()) {
-                prop_assert_eq!((fact.seq(), fact.time()), (seq, GameTime(now)));
-                match fact.kind() {
-                    FactKind::Player(PlayerFact::Waited { duration }) => {
-                        prop_assert!(!after_wait, "{:?}", core.facts());
-                        after_wait = true;
-                        now += duration.0;
-                    }
-                    FactKind::Player(PlayerFact::Moved { to }) => {
-                        after_wait = false;
-                        moves.push((fact.time(), to.clone()));
-                    }
-                    other => panic!("{other:?}"),
-                }
-            }
-            prop_assert_eq!(GameTime(now), core.time());
-            prop_assert_eq!(&moves, &Vec::from_iter(last_move.clone()));
-            if let Some((_, to)) = &last_move {
-                prop_assert_eq!(to, &core.player().position);
-            }
+            tail_rule(&core, &last_move)?;
             let again = replay(seed, core.facts());
             let again = again.unwrap_or_else(|error| panic!("{error}"));
             prop_assert_eq!(state(&again), state(&core));
