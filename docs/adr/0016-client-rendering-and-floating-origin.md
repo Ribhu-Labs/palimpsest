@@ -166,8 +166,9 @@ D8 but for saving and loading came with #159, and D9 with #40. For each of these
     axis the binding refuses the origin. The client treats the two alike. `ground` and `nearby`
     give their reason, so there is no patch and no node, and the camera stays where it was. The
     lines `Ground`, `Near`, `In reach`, `Step` and `Sky` say why, and so does `Gravity` where the
-    body is gone. The player can still wait, save and load (run, for both). At 1.7e308 the line
-    `Position` has 939 characters, and pushes `Near`, `Ground` and `Sky` out of the window (run).
+    player is in no region. The player can still wait, save and load (run, for both). At 1.7e308
+    the line `Position` has 939 characters, and pushes `Near`, `Ground` and `Sky` out of the
+    window (run).
 - **P1.** The scene gives a command only for a key (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
