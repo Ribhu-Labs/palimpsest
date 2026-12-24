@@ -19,8 +19,9 @@ struct Palimpsest;
 #[gdextension]
 unsafe impl ExtensionLibrary for Palimpsest {}
 
-/// One game. A command answers with an empty text if it was done, and else with the reason
-/// why not, and then it changed nothing.
+/// One game. A command answers with `ok` if it was done, and else with the reason why not,
+/// and then it changed nothing. An empty answer means that the call itself failed: gdext
+/// caught a panic.
 #[derive(GodotClass)]
 #[class(no_init)]
 struct Core {
@@ -91,7 +92,7 @@ impl Core {
             let events = self.game.command(command);
             events.map_err(|error| error.to_string())
         });
-        GString::from(&done.err().unwrap_or_default())
+        GString::from(&done.err().unwrap_or_else(|| "ok".to_owned()))
     }
 }
 
@@ -101,6 +102,6 @@ fn place(body: &GString, position: &PackedFloat64Array) -> Result<Position, Stri
         body: PathId::from_str(&body.to_string()).map_err(|error| error.to_string())?,
         coordinates: numbers
             .try_into()
-            .map_err(|_| format!("a position is three numbers, not {}", numbers.len()))?,
+            .map_err(|_| format!("a position has three coordinates, not {}", numbers.len()))?,
     })
 }

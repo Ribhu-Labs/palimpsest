@@ -152,7 +152,7 @@ impl Setting {
         let file = text.and_then(|text| {
             with_large_stack(|| toml::from_str(&text))
                 .map_err(|error| format!("cannot start a thread to read it: {error}"))?
-                .map_err(|error| error.to_string().trim_end().to_owned())
+                .map_err(|error| no_setting(&text, &error))
         });
         let SettingFile { id, packs: names } =
             file.map_err(|message| Problems(vec![at.with(None, message)]))?;
@@ -613,6 +613,29 @@ impl Setting {
         }
         problems
     }
+}
+
+/// Why `text` does not parse as a setting. Its path is the caller's choice, so it can be the
+/// text of any file, and the `Display` of `error` would quote it. This has nothing of it but
+/// the name of a field that a setting does not have.
+fn no_setting(text: &str, error: &toml::de::Error) -> String {
+    let start = error.span().map_or(0, |span| span.start);
+    let (mut line, mut column) = (1, 1);
+    for (_, c) in text.char_indices().take_while(|(at, _)| *at < start) {
+        (line, column) = match c {
+            '\n' => (line + 1, 1),
+            _ => (line, column + 1),
+        };
+    }
+    // For a value of the wrong type `serde` quotes the value, and then says what fits.
+    let message = error.message();
+    let reason = match message.rsplit_once(", expected ") {
+        Some((start, fits)) if start.starts_with("invalid type: ") => {
+            format!("invalid type, expected {fits}")
+        }
+        _ => message.to_owned(),
+    };
+    format!("TOML parse error at line {line}, column {column}: {reason}")
 }
 
 /// Each pack after its dependencies: the next pack is always the first one of the

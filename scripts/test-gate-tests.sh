@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Self-test for four parts of scripts/gate.sh, run by the gate: no test step may
+# Self-test for five parts of scripts/gate.sh, run by the gate: no test step may
 # pass when the tests did not run, a .cargo directory fails the gate, and so does a
 # build script of a workspace crate, with a message that says why, or a cargo that
 # fails when asked for one. The step of the client sessions may not pass when a session
 # did not say that it passed, or when there is none. Runs the real gate on two scratch
-# crates, with the other scripts replaced by empty ones, but for the session runner,
-# which has a stand-in, and reads the results of those seven steps from the summary. The
-# tests still run when the .cargo step or the build script step fails, so each step is
-# judged on its own.
+# crates, with the other scripts replaced by empty ones, but for scripts/clean-env.sh,
+# which is the real one, and the session runner, which has a stand-in, and reads the
+# results of those seven steps from the summary. The tests still run when the .cargo step
+# or the build script step fails, so each step is judged on its own. The fifth part is
+# what of the caller's environment reaches cargo.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -23,7 +24,7 @@ for f in scripts/*.sh; do
     printf '#!/bin/sh\n' > "$r/$f"
     chmod +x "$r/$f"
 done
-cp scripts/gate.sh "$r/scripts/gate.sh"
+cp scripts/gate.sh scripts/clean-env.sh "$r/scripts/"
 cp rust-toolchain.toml "$r/"
 printf '[workspace]\nresolver = "3"\nmembers = ["crates/*"]\n' > "$r/Cargo.toml"
 : > "$editors/src/lib.rs"
@@ -208,5 +209,89 @@ setup "$passing"
 : > "$r/godot/tests/session_b.gd"
 runner <<< '[ "$1" = res://tests/session_a.gd ] || echo SESSION-OK'
 expect "pass pass pass pass pass pass FAIL" "two sessions, of which only the last says that it passed"
+
+# The environment. This cargo writes the names of the variables and functions it was
+# given, never a value, and does nothing else.
+names="$tmp/names"
+mkdir "$tmp/names-only"
+printf '#!/usr/bin/env bash\n{ compgen -e; compgen -A function; } >> "%s"\n' "$names" > "$tmp/names-only/cargo"
+chmod +x "$tmp/names-only/cargo"
+
+# [variable=value...]: runs the gate with that cargo and these variables, and sets rc and
+# out. No case prints out: it can have names of the caller's environment in it.
+gate_env() {
+    rm -f "$names"
+    rc=0
+    out="$(env PATH="$tmp/names-only:$PATH" "$@" "$r/scripts/gate.sh" 2>&1)" || rc=$?
+}
+
+# <case> <command...>
+check() {
+    if "${@:2}"; then
+        echo "ok: $1"
+    else
+        echo "FAIL: $1" >&2
+        failed=1
+    fi
+}
+absent() { [ -s "$names" ] && ! grep -qx "$1" "$names"; }
+stopped() { [ "$rc" -eq 2 ] && [ ! -e "$names" ]; }
+
+setup "$passing"
+gate_env PALIMPSEST_CANARY=x TMPDIR="$tmp" CARGO_HOME="$tmp" RUSTUP_HOME="$tmp" OLDPWD="$tmp"
+check "a variable that is not on the list does not reach cargo" absent PALIMPSEST_CANARY
+# The bash of this cargo sets PWD and SHLVL itself, so those two show only that it ran.
+for name in HOME PATH TMPDIR CARGO_HOME RUSTUP_HOME PWD OLDPWD SHLVL; do
+    check "$name, which is on the list, reaches cargo" grep -qsx "$name" "$names"
+done
+
+# bash hands an exported function on under such a name. One called unset would run in place
+# of the command that cuts.
+gate_env PALIMPSEST_CANARY=x 'BASH_FUNC_palimpsest_canary%%=() { :; }' 'BASH_FUNC_unset%%=() { :; }'
+check "an exported function does not reach cargo" absent palimpsest_canary
+check "an exported function called unset does not stop the cut" absent PALIMPSEST_CANARY
+
+# bash does not take IFS from the environment, but it reads this file before the gate.
+echo "IFS=$'\n_'" > "$tmp/startup"
+gate_env PALIMPSEST_CANARY=x BASH_ENV="$tmp/startup"
+check "an IFS that splits names does not stop the cut" absent PALIMPSEST_CANARY
+
+# People keep credentials in this file, and it could be read after the cut.
+echo 'PALIMPSEST_CANARY=x' > "$r/.env"
+gate_env
+check "a variable of a .env does not reach cargo" absent PALIMPSEST_CANARY
+rm "$r/.env"
+
+gate_env PALIMPSEST_CANARY=x name=x names=x allowed=x left=x
+check "variables called like those of the helper do not stop the gate" absent PALIMPSEST_CANARY
+
+# What the loops leave. bash cannot hold a name with a dot, and hands it on.
+gate_env 'palimpsest.canary=x'
+check "a gate that cannot cut a name ends with 2 and runs no cargo" stopped
+gate_env 'BASH_FUNC_builtin%%=() { :; }'
+check "a gate that cannot cut a function ends with 2 and runs no cargo" stopped
+
+# <text of the message> <text of a value>: the gate stopped and printed only the first.
+prints_no_value() { stopped && [[ $out == *"$1"* && $out != *"$2"* ]]; }
+gate_env $'palimpsest.canary=x\npalimpsest_value=x'
+check "a gate that stops prints the name and no line of its value" prints_no_value palimpsest.canary palimpsest_value
+# bash drops an entry with no = from the environment, so a stand-in for env has to give one.
+mkdir "$tmp/no-name"
+printf '#!/bin/sh\nprintf "PATH=x\\0palimpsest_value"\n' > "$tmp/no-name/env"
+chmod +x "$tmp/no-name/env"
+gate_env PATH="$tmp/no-name:$tmp/names-only:$PATH"
+check "a gate that stops at an entry with no name prints none of it" prints_no_value "(no name)" palimpsest_value
+printf -v long '%01000d' 0
+gate_env $(printf "palimpsest.%s.$long=x " {1..100})
+short() { stopped && [ "${#out}" -lt 3000 ]; }
+check "a gate that stops at many long names prints little" short
+
+# bash cannot unset SHELLOPTS.
+gate_env SHELLOPTS=braceexpand
+check "a gate that cannot unset a variable ends with 2 and runs no cargo" stopped
+
+rm "$r/scripts/clean-env.sh"
+gate_env
+check "a gate without scripts/clean-env.sh ends with 2 and runs no cargo" stopped
 
 exit "$failed"
