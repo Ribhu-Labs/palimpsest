@@ -197,13 +197,13 @@ fn the_conflict_report_names_the_pack_that_set_each_field() {
 }
 
 /// Clause 6: "a save loaded with one of its packs removed reports it and keeps its facts", and
-/// its promoted entities. `town` is removed, which made two of the three items and the site and
-/// the building that one was dropped in.
+/// its promoted entities. `town` is removed, which made two of the three items, and the site and
+/// the building that two of the three were dropped in.
 #[test]
 fn a_save_without_one_of_its_packs_reports_it_and_keeps_its_facts() {
     let mut core = new_game(&load("setting.toml"));
     let shed = entity(&core, &id(SHED)).position;
-    let in_containers = |core: &Core| -> Vec<PathId> {
+    let generated_items = |core: &Core| -> Vec<PathId> {
         let near = core.nearby(5_000.0).unwrap();
         let items = near
             .iter()
@@ -211,7 +211,7 @@ fn a_save_without_one_of_its_packs_reports_it_and_keeps_its_facts() {
         let generated = items.filter(|e| e.id.layer() == Layer::Gen);
         generated.map(|e| e.id.clone()).collect()
     };
-    let generated = in_containers(&core)[0].clone();
+    let generated = generated_items(&core)[0].clone();
     let items = [id(BELL), id(LANTERN), generated];
     let play = |core: &mut Core, command| core.command(command).unwrap();
     for item in &items {

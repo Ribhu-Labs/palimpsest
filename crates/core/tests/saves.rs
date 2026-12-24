@@ -1502,7 +1502,12 @@ fn a_header_with_one_pack_twice_is_named() {
     let packs = GOLDEN.find(r#""packs":["#).unwrap() + r#""packs":["#.len();
     let pack = &GOLDEN[packs..GOLDEN.find("]}").unwrap()];
     let changed = pack.replace("1.0.0", "2.0.0");
-    for twice in [format!("{pack},{pack}"), format!("{pack},{changed}")] {
+    let other = pack.replace(r#""id":"pack""#, r#""id":"other""#);
+    for twice in [
+        format!("{pack},{pack}"),
+        format!("{pack},{changed}"),
+        format!("{pack},{other},{pack}"),
+    ] {
         assert_wrong(sample_with(pack, &twice), 1, "the pack pack is there twice");
     }
 }
@@ -1919,6 +1924,15 @@ fn a_player_can_be_where_the_world_has_no_regions() {
         go(&mut core, &start);
         assert!(core.region(&start).is_some());
         put(&mut core, &first).unwrap();
+        // Nor is the item back in the container that it was generated in.
+        let (mut core, _) = load();
+        let locker = id(second.as_str().rsplit_once('/').unwrap().0);
+        let has = |found: &[Entity], id: &PathId| found.iter().any(|e| e.id == *id);
+        assert!(!has(&core.contents(&locker).unwrap(), &second));
+        let there = entity(&core, &locker).position;
+        go(&mut core, &there);
+        let near = core.nearby(100.0).unwrap();
+        assert!(has(&near, &locker) && !has(&near, &second));
     }
 }
 
