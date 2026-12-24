@@ -29,8 +29,9 @@ are now four. Its "An entity is on the ground" holds for every entity but a prom
   - The fact of a drop names that parent and the position. They could be worked out again from
     the place of the player, but then a new version of a generator could change what an old
     fact says.
-  - On a body with very small regions, where 60 m reach more than 1,000 of them, a drop fails
-    with the error of `nearby`, `TooWide`.
+  - On a body with very small regions, where 60 m reach more than 1,000 of them, a drop of a
+    carried item fails with the error of `nearby`, `TooWide`. Whether the item is carried is
+    checked first (#125).
 - **D2. Where an item is, is state of the item:** carried, or a parent and a position. What is
   in a container or a building follows from that: what the generator or the packs put there,
   without the items that are elsewhere now, and with those that are there now. So taking an
