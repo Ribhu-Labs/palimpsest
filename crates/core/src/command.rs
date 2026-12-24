@@ -360,7 +360,8 @@ impl Core {
 
     /// The gravity under the player, in metres per second squared, as the next live step uses
     /// it. It points at the centre of the body and is the same at every height. Where a step
-    /// is refused for want of it, this gives the same error.
+    /// is refused for want of it, this gives the same error. A pack can give a `gm` and a radius
+    /// with which it is infinite or 0.
     pub fn gravity(&self) -> Result<f64, CommandError> {
         live::gravity(&self.setting, &self.player().position.body)
     }

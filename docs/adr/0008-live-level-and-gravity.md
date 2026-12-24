@@ -8,8 +8,11 @@ become two facts.
 
 The research team made decisions D1 to D7 on 2026-12-22 under AGENTS.md rule 12 (#29), D8 to
 D13 on 2026-12-23 and D14 on 2026-12-24, in comments there. The points marked "implementer"
-were left open there and settled while building it. The research team read those points before
-the PR and let them stand (#29, comment of 2026-12-24). "Run" and "read" mean what they mean in
+were left open there and settled while building it. The research team read those points
+before the PR and let them stand (#29, comment of 2026-12-24). #152 changed on 2026-12-24
+what the opening says of A8, and added `Core::gravity` to D3, the axes of the region of the
+step to D2, the jump that waits to the point on a teleport, and the point on the test of A8
+to Consequences. "Run" and "read" mean what they mean in
 [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
 The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The code is in
