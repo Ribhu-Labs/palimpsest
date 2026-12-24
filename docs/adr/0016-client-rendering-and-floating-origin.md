@@ -129,8 +129,9 @@ argument is given as exactly that type.
   and shows a `String` as the reason.
 - `nearby` has the binding's first `float` argument. A script gives it a `float`, not an `int`
   variable (by the rule of ADR 0015, D8; not run).
-- A place that `player_place` gives may go straight into a `Vector3`, because the client's
-  origin is always a place that the core gave.
+- What `player_place` gives may go straight into a `Vector3`, because the client asks only with
+  an origin that is in the player's region: `_move_origin` compares the regions first, and moves
+  the origin if they differ. That too needs a player who is in a region (D2).
 - After a panic such a query gives `null`. That is no answer of the right type, so the client
   goes on without one, and only the log has the panic. With a panic in `nearby`, `sky` and
   `gravity`, not committed, the entities, the discs and the light went, and the line of the
@@ -148,8 +149,9 @@ argument is given as exactly that type.
 game. It compares the scene with the binding, and the binding with places that the session works
 out itself in GDScript from the axes of [ADR 0007](0007-frames-and-celestial-motion.md), D1. A
 headless Godot gives back the arrays of a mesh that a script built (run), so the session compares
-the vertices themselves. What only a frame shows is written with
-`.claude/skills/verify/SKILL.md`.
+the vertices themselves, where their node puts them. It also checks that the camera draws the
+ground, each piece and each disc: they are visible in the tree and on a layer of the camera. What
+only a frame shows is written with `.claude/skills/verify/SKILL.md`.
 
 ## Considered options
 
