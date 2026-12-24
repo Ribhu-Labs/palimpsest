@@ -1,5 +1,5 @@
-//! A5: content packs and mods. Each test has one or two of the six clauses of the criterion,
-//! which it names. The packs are in `tests/fixtures/packs/content-packs/`: `world`, and `town`
+//! A5: content packs and mods. Each test has one of the six clauses of the criterion, which it
+//! names. The packs are in `tests/fixtures/packs/content-packs/`: `world`, and `town`
 //! and `lights`, which both depend on it.
 
 use std::{collections::BTreeMap, path::Path};

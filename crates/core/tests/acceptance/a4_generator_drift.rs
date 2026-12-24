@@ -32,7 +32,7 @@ fn standard_version() -> u32 {
 }
 
 /// The next version of the generator of buildings. Everything is 1 m farther along the first
-/// axis, and no building has a first locker.
+/// axis, and the first container of each building is gone.
 struct NextSite;
 
 impl Generator for NextSite {
@@ -57,7 +57,8 @@ impl Generator for NextSite {
         for building in &mut buildings {
             building.position[0] += 1.0;
             building.items.iter_mut().for_each(|i| i.position[0] += 1.0);
-            building.containers.retain(|c| c.id.slot() != "locker-1");
+            let first = building.containers.len().min(1);
+            building.containers.drain(..first);
             for container in &mut building.containers {
                 container.position[0] += 1.0;
                 container

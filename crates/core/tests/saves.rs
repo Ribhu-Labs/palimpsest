@@ -1839,6 +1839,9 @@ fn a_player_can_be_where_the_world_has_no_regions() {
         assert_eq!((core.time(), core.facts()), (old.time(), old.facts()));
         assert_eq!(core.state_hash(), old.state_hash());
         assert_eq!(*core.setting(), setting);
+        // What lies elsewhere does not depend on where the player is.
+        assert_eq!(core.entity(&id(HUT)), old.entity(&id(HUT)));
+        assert_eq!(core.contents(&id(HUT)), old.contents(&id(HUT)));
 
         let here = elsewhere();
         assert_eq!(core.region(&here), None);
@@ -2329,7 +2332,13 @@ proptest! {
             let before = save(&core);
             prop_assert_eq!(save(&loaded(&before)), before);
             for item in core.player().carried.clone() {
-                put(&mut core, &item).unwrap();
+                let place = core.player().position.clone();
+                let dropped = put(&mut core, &item).map(|_| ());
+                let expected = match core.region(&place) {
+                    Some(_) => Ok(()),
+                    None => Err(CommandError::NoSuchBody(place.body)),
+                };
+                prop_assert_eq!(dropped, expected);
             }
             wait(&mut core, 1);
             core.nearby(10.0).unwrap();
