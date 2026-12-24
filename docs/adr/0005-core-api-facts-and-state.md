@@ -30,8 +30,9 @@ left open there and settled while building it. "Run" and "read" mean what they m
   `time` is when it happened, and for a wait when the wait began. Its fields are private,
   so that a cause and a kind that do not belong together cannot be put into one.
 - **D5. Rule 8 as types.** The state has private fields, in `crates/core/src/fact.rs`, the
-  module that applies facts. A change anywhere else does not compile, not even in the rest
-  of the core (run: "field `time` of struct `State` is private"). `Core::player`
+  module that applies facts. Code anywhere else that sets one of them does not compile, not
+  even in the rest of the core (run: "field `time` of struct `State` is private"). What the
+  types do not stop is listed below. `Core::player`
   gives a reference that cannot be written through. Facts have two enums of kinds:
   `PlayerFact` may change an individual entity, and `MacroFact` may change macro state
   only. `Fact::by_rule` takes a `MacroFact` and nothing else, so this does not compile:
@@ -52,8 +53,16 @@ left open there and settled while building it. "Run" and "read" mean what they m
   `MacroFact` that does compile. Implementer:
   - `MacroFact` has no variant yet, because there is no macro state, so no fact of a rule
     can be made. The macro tick (#32) adds the first one.
-  - What the types do not stop: code in the core can still replace the whole state by that
-    of a new game (run: it compiles). Review reads for that.
+  - What the types do not stop. Review reads for these cases, by the row for rule 8 in
+    [verification.md](../verification.md#keep-the-checks-honest). The row repeats this list,
+    and a change to one is a change to the other:
+    - Code in the core can still replace the whole state by that of a new game (run: it
+      compiles).
+    - Code in the core outside `fact.rs` can call `State::act` with a `PlayerFact` where there
+      is no command of the player and no load of a save. If a rule does that, the log names
+      the player as the cause (run, with a `Took` from a method of `Core` that is no command).
+    - Code in `fact.rs` itself can change the state without a fact, or change an individual
+      entity for a `MacroFact` (run: both compile).
 - **D6. The player** is an entity that a pack makes: a `player` record with a `body` and a
   `position` ([ADR 0004](0004-content-pack-format.md)). A position is the path ID of a body
   and three coordinates in metres from its centre, which turn with it. The region comes from
