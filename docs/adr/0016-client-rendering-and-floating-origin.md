@@ -81,7 +81,11 @@ reads the game. What the player does (#159), and saving and loading (#40), are n
     drawn as 1e-6, and one above a quarter turn as a quarter turn. From the demo's planet the star
     and the moon are discs a few pixels wide (seen), and the outer planet, at 4e-5 to 1.1e-4
     radians, is smaller than a pixel. The discs have no phases. In an eclipse the body that looks
-    larger hides the other, and the light does not dim (worked out, not seen).
+    larger hides the other once it covers all of it. Before and after that, the edge between the
+    two is a straight line and not the rim of the larger one, because the balls have their centres
+    equally far away. For the star and the moon from the demo's planet that shows at most 3.1e-3
+    radians too much of the star, one or two pixels in a frame 648 pixels high. The light does not
+    dim (worked out, not seen).
   - The background goes from space black, where the sine of the star's elevation is -0.1, to deep
     blue at 0.3. There is no lighter blue in D7. It is the same on every body, also on the demo's
     moon: no record says whether a body has air. A weak light from everywhere goes along with it,
