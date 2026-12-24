@@ -68,7 +68,7 @@ pub enum CommandError {
     AlreadyCarried(PathId),
     /// The player does not carry the item.
     NotCarried(PathId),
-    /// What is at the place cannot be told.
+    /// What the item of a take is, or what is at the place of a drop, cannot be told.
     Lookup(LookupError),
 }
 

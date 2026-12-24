@@ -880,7 +880,7 @@ fn a_changed_file_of_a_pack_is_another_content_hash() {
     assert!(Core::load(same, GOLDEN.as_bytes()).is_ok());
 }
 
-/// An editor checks a text before it writes it, and gets the hash that the file will have.
+/// An editor checks a text before it writes it, and gets the hash that the pack will have.
 #[test]
 fn the_content_hash_of_a_text_in_place_of_a_file_is_that_of_the_text() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/saves/v1/setting.toml");
