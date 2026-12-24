@@ -24,6 +24,8 @@ id = "auth:/corrowan/dassery/tannerow"
 name = "Tannerow"
 kind = "planet"
 parent = "auth:/corrowan/dassery/dassery-prime"
+# Another radius or gm here can turn the acceptance test of A8 red though gravity is right:
+# docs/adr/0008-live-level-and-gravity.md, Consequences. Run that test after a change.
 radius = 3_900_000.0
 region_grid = 2048
 gm = 9.7e13
@@ -41,6 +43,8 @@ id = "auth:/corrowan/dassery/pellerby"
 name = "Pellerby"
 kind = "moon"
 parent = "auth:/corrowan/dassery/tannerow"
+# Another radius or gm here can turn the acceptance test of A8 red though gravity is right:
+# docs/adr/0008-live-level-and-gravity.md, Consequences. Run that test after a change.
 radius = 1_100_000.0
 region_grid = 512
 gm = 1.8e12
