@@ -343,11 +343,6 @@ pub(crate) fn read(
 
     let (line, text) = lines.next().expect("a split gives at least one part")?;
     let (seed, saved_time, mut differences) = read_header(setting, generators, line, text)?;
-    let world = World {
-        setting,
-        generators,
-        seed,
-    };
     let mut last_id = None;
     let mut items = BTreeMap::new();
     // The state starts with the line of the player, and the facts change it. The player's
@@ -381,15 +376,6 @@ pub(crate) fn read(
                         check_centre(&position).map_err(|message| wrong(line, message))?;
                         if start.is_some() {
                             return Err(wrong(line, "there is a second line of the player"));
-                        }
-                        let here = setting.player().map(|(player, _)| player);
-                        if here.as_ref() != Some(&id) {
-                            let saved = id.clone();
-                            differences.push(Difference::Player { saved, here });
-                        }
-                        if world.region(&position).is_none() {
-                            let body = position.body.clone();
-                            differences.push(Difference::PlayerBody { body });
                         }
                         let state = State::new(seed, id.clone(), position.clone());
                         start = Some((position, state));
@@ -455,13 +441,35 @@ pub(crate) fn read(
             return Err(LoadError::Facts { what });
         }
     }
+    let world = World {
+        setting,
+        generators,
+        seed,
+    };
+    differences.extend(not_here(world, &state).map_err(LoadError::Generate)?);
+    Ok((state, LoadReport { differences }))
+}
+
+/// What a game holds and `world` does not have: the player, regions under them, and what each
+/// item was dropped in.
+fn not_here(world: World, state: &State) -> Result<Vec<Difference>, GenerateError> {
+    let mut found = Vec::new();
+    let player = state.player();
+    let here = world.setting.player().map(|(id, _)| id);
+    if here.as_ref() != Some(&player.id) {
+        let saved = player.id.clone();
+        found.push(Difference::Player { saved, here });
+    }
+    if world.region(&player.position).is_none() {
+        let body = player.position.body.clone();
+        found.push(Difference::PlayerBody { body });
+    }
     let mut parents = Parents::new(world);
     for (id, item) in state.items() {
         if let Place::In { parent, position } = &item.place {
-            let here = parents.now(parent, &position.body);
-            let here = here.map_err(LoadError::Generate)?;
+            let here = parents.now(parent, &position.body)?;
             if here.as_ref() != Some(parent) {
-                differences.push(Difference::ItemParent {
+                found.push(Difference::ItemParent {
                     item: id.clone(),
                     saved: parent.clone(),
                     here,
@@ -469,7 +477,7 @@ pub(crate) fn read(
             }
         }
     }
-    Ok((state, LoadReport { differences }))
+    Ok(found)
 }
 
 /// Reads line 1: the seed, the time, and what differs in the generators and the packs.
