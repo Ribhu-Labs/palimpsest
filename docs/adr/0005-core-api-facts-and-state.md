@@ -16,7 +16,8 @@ the generator set, which the research team decided. #29 brought the opening, D1,
 D10, D13 and one of the considered options in line with the live steps and their commit on
 2026-12-24; [ADR 0008](0008-live-level-and-gravity.md) says what they are. #152 added the
 queries `Core::setting`, `Core::ground` and `Core::gravity` to
-[What a query gives](#what-a-query-gives) on 2026-12-24.
+[What a query gives](#what-a-query-gives) on 2026-12-24. #31 added residents to the kinds of
+entity there on 2026-12-24.
 
 ## Decisions
 
@@ -143,7 +144,9 @@ queries `Core::setting`, `Core::ground` and `Core::gravity` to
     generated is under that path, whichever layer an ID names.
   - `entity` gives `None` for an ID that is not in the world, and `nearby` lists no such
     entity. Without this rule it would answer: a generator is a pure function, and gives
-    buildings for a site that does not exist too (run, in the tests of A6).
+    buildings for a site that does not exist too (run, in the tests of A6). A promoted item is
+    the exception: `entity` and `nearby` give it as long as a pack has its body
+    ([ADR 0006](0006-save-format.md), W7).
 - **D13. Moves and waits do not pile up** (2026-12-22, #84). `VISION.md` A3 says that visiting
   many regions without touching anything does not grow the save, and a move or a wait is no
   touch (`CONTEXT.md`). With D8 alone, 100 teleports with a wait of 1 unit after each left 200
@@ -186,10 +189,11 @@ queries `Core::setting`, `Core::ground` and `Core::gravity` to
 
 ## What a query gives
 
-- **Four kinds of entity:** sites, buildings, containers and items, each with its ID, kind
-  and position. For any other ID `entity` gives `None`, also for that of a body, a region or
-  the player, which exist. The player has a query of its own. Residents come with #31, and
-  bodies get positions with #28.
+- **Five kinds of entity:** sites, buildings, containers, items and residents, each with its
+  ID, kind and position. For any other ID `entity` gives `None`, also for that of a body, a
+  region or the player, which exist. The player has a query of its own, and `sky::position`
+  says where a body is ([ADR 0007](0007-frames-and-celestial-motion.md), D4). Where a
+  resident is follows from the game time ([ADR 0009](0009-lazy-resident-schedules.md)).
 - **An entity is on the ground.** Generators and packs give a place in a site in metres from
   its centre, on a plane without a height (ADR 0003, Consequences). The core puts that plane
   against the reference sphere at the centre of the site, and moves each place straight up or
@@ -211,8 +215,8 @@ queries `Core::setting`, `Core::ground` and `Core::gravity` to
   `Frame::surface`, through `Setting::body` and `Region::at`. So there is one accessor, and no
   wrapper for each function.
 - **`Core::ground` gives the place on the ground** straight above or below a position, with the
-  terrain of this game's seed and generators (#152). A live step puts a player who is below the
-  ground, and neither walks nor jumps, at the same place
+  terrain of this game's seed and generators (#152). A live step puts a player who is more
+  than 1 mm below the ground, and neither walks nor jumps, at the same place
   ([ADR 0008](0008-live-level-and-gravity.md), D4). It is `None` where `Core::region` gives
   `None`: at the centre of the body, for coordinates that are not finite, and for a body that
   the setting does not have or that has no regions. Implementer: also where the ground is so

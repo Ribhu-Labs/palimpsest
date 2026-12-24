@@ -1,0 +1,116 @@
+# Lazy resident schedules
+
+`VISION.md` A6 wants a resident who, after a wait, is where their schedule puts them, without
+the core stepping through the hours in between. So the place of a resident is a function of
+what the `resident` generator gives and of the game time. It is worked out when a query asks for
+it, and nothing of it is stored.
+
+The research team made decisions D1 to D5 under AGENTS.md rule 12 (#31), and the rulings S1 to
+S9 on what they leave open on 2026-12-24, in a comment there. The points marked "implementer"
+were left open there and settled while building it. "Run" and "read" mean what they mean in
+[ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md), and "worked out" is arithmetic.
+
+The words "resident", "schedule" and "local hour" are in [CONTEXT.md](../../CONTEXT.md). The code
+is in `crates/core/src/schedule.rs`, and in `World::with_residents` in `lookup.rs`.
+
+## Decisions
+
+- **D1. A schedule is a pure function** of the home, the work building, the start and the length
+  of the shift, which the generator gives, of the local hour at the site, and of the game time.
+- **S1. The local hour follows the star.** `rotation_period` is a turn against the stars
+  ([ADR 0007](0007-frames-and-celestial-motion.md), D2). A year of the demo's planet is about 196
+  turns, so shifts tied to the rotation alone would be 12 hours off the daylight after half a
+  year (worked out).
+  - The way to the star is minus `sky::position` of the body, along the axes that
+    `sky::orientation` gives. The longitude of the star is the `atan2` of its second and first
+    coordinate there, and that of the site the `atan2` of those of its direction.
+  - `hour = 12 + (longitude of the site - longitude of the star) * 12 / pi`, brought into 0 to
+    24. So 12 is when the star is highest there.
+  - An hour lasts `rotation_period / 24` seconds, which is only used for the walk of S2. That
+    leaves out the way round the star: 0.5% of an hour on the demo's planet, and 3% on its moon
+    (worked out).
+  - **Where there is no such hour,** the hour is that of the standard day from the start of the
+    game, the same on the whole body, and lasts 3,600 s. That is so for a body without a
+    rotation, in a system without one origin, and for the body that is itself the origin. A pack
+    can leave the optional fields out and still have residents.
+- **D2. The schedule gives a place for every time:** at home, at work, or on the straight line
+  between the two. Nothing about a resident is stored, and no fact is made (AGENTS.md, rule 8:
+  computed state).
+- **S2. The shift has the way in it.** A resident leaves home when the shift starts and is home
+  again when it ends. `away` is the lesser of `hour - start` and `end - hour`, in seconds.
+  - If `away` is 0 or less, they are at the centre of the home building, exactly.
+  - Else they have walked `away * speed` metres from the centre of the home towards that of the
+    work building, on the plane of the site. If that is the whole way or more, they are at the
+    centre of the work building, exactly.
+  - So a day that is too short for the way needs no case of its own: they turn back halfway.
+- **S3. The speed is that of the player,** worked out from `WALK_SPEED` and `STEP` in
+  `crates/core/src/live.rs`: 4 m in a second of motion, which is 24 game seconds
+  ([ADR 0008](0008-live-level-and-gravity.md), D1 and D5). The longest way in a settlement is
+  about 100 m, 10 game minutes (worked out).
+- **D3. The cost of asking does not depend on how much time has passed.** S8:
+  `Core::schedule_evaluations()` gives how many times the place of a resident was worked out in
+  this game since it was made or loaded. It is in no save, no state hash and no fact. A wait and
+  a live step add nothing to it.
+- **D4. Residents near the player are in `nearby`.** S4: a resident is an entity, of the kind
+  `EntityKind::Resident`. `Core::entity`, `Core::nearby` and `Core::contents` give them at the
+  time of `Core::time`, which has the live steps in it.
+  - The parent is the home or the work building, and the site when they are on the way.
+  - The position is on the ground, as that of every entity
+    ([ADR 0005](0005-core-api-facts-and-state.md), What a query gives).
+- **S5. Only generated settlements have residents.** Nothing generated is in an authored site
+  ([ADR 0004](0004-content-pack-format.md), D6). A settlement without a house, or without a
+  workshop or a store, has none either: the generator gives none.
+- **S6. Nothing is in a resident.** The code that looks for what an item or the player is in does
+  not see them. If a save names one as the parent of an item, the item is in the site after the
+  load ([ADR 0006](0006-save-format.md), W7).
+- **S7. A query runs the `site` generator once for each site.** The residents take the buildings
+  that it has made.
+- **D5. No command targets a resident** in milestone 1. S9: a take of one gives `NoSuchItem`, as
+  that of a building does.
+- **Implementer: a query evaluates only the schedules that can matter.** `entity` evaluates that
+  of the resident with the ID, `contents` of a building those of who lives or works there, and
+  `nearby` those of all residents of each settlement that it reads.
+- **Implementer: a resident whose home or work building is not in the site is left out.** The
+  standard generator gives no such resident, but another generator could.
+
+## Considered options
+
+- **Shifts tied to the rotation alone (rejected).** See S1.
+- **Residents who leave home before the shift starts (rejected).** They would not be "at home
+  outside the shift" (#31, open question 1), and a walk could go past midnight.
+- **A public query for a resident at any game time (rejected).** Milestone 1 uses none
+  (AGENTS.md, rule 1).
+- **Residents who are moved in steps (rejected).** `VISION.md` rules it out in A6, and a wait
+  would take time in proportion to its length.
+
+## Consequences
+
+- **Buildings do not stop a walk,** as they do not stop the player (ADR 0008, D4), and several
+  residents can be at one place: all who are at home in a house are at its centre.
+- On a body that turns about as slowly as it goes round its star, an hour by the star is much
+  longer than `rotation_period / 24`, so residents walk at another speed there.
+- When a game starts, a resident whose shift has begun is at work already. They did not walk
+  there.
+- After a load into a changed world, the residents are where the generators and packs that are
+  there now, and the time of the save, put them. The save format and the generators did not
+  change for them.
+- The walk is a line between two places in the site, so it reaches no farther than `SITE_REACH`
+  (read), and `nearby` misses nobody.
+- **Time of a query,** in a release build on the development host, with other work running on it
+  (run: the median of 2,001 calls, for seeds 7 and 8, at one settlement each):
+
+  | Query | Before #31 | 12 residents | 1,000 residents |
+  | --- | --- | --- | --- |
+  | `nearby(50.0)` in the settlement | 0.09 to 0.13 ms | 0.11 to 0.16 ms | 1.8 to 2.0 ms |
+  | `entity` of a building there | 0.05 to 0.06 ms | 0.07 to 0.08 ms | 1.4 to 1.5 ms |
+  | `entity` of a resident there | none | 0.07 to 0.08 ms | 1.4 to 1.5 ms |
+
+  1,000 is the most that a pack can ask for. Most of that time goes into the generator, which
+  makes all residents of a site for each query. `nearby(40_000.0)` at the same places went from
+  45 to 47 ms to 53 to 57 ms with 12 residents (run, 21 calls).
+
+## Not verified
+
+- Residents on x86_64. The code uses only what ADR 0002, D6, allows (the gate checks the bans),
+  but its tests run on aarch64 only.
+- How residents look to a player (A15).

@@ -16,10 +16,10 @@ use crate::{
 const SECONDS: f64 = 1.0 / 60.0;
 
 /// The time units of one live step: 24 times as long as its motion.
-const STEP: u64 = 24;
+pub(crate) const STEP: u64 = 24;
 
 /// In metres per second.
-const WALK_SPEED: f64 = 4.0;
+pub(crate) const WALK_SPEED: f64 = 4.0;
 const JUMP_SPEED: f64 = 3.0;
 
 /// A player at rest is on the ground up to this height above it, and a fall ends there. In
