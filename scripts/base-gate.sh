@@ -35,7 +35,7 @@ if links="$(grep '^120000 ' <<<"$index")"; then
 fi
 
 if [ -f .env ] || grep -q $'\t\\.env$' <<<"$index"; then
-    echo "base-gate: the change has a .env, which scripts/gate.sh would source; remove it" >&2
+    echo "base-gate: the change has a .env, which can hold credentials and must not be committed; remove it" >&2
     fail=1
 fi
 

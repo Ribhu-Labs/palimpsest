@@ -4,6 +4,9 @@
 # It exits with 0 only if the session passed, and else prints one line that says which rule
 # it broke. No option and no variable of its own changes what runs or how it is judged.
 # Why each step is as it is: docs/adr/0015-godot-binding-and-headless-tests.md
+
+# Unsets the caller's functions, and its variables that are not on a list (ADR 0002, D14).
+. "$(dirname "$0")/clean-env.sh" || exit 2
 set -euo pipefail
 
 cd "$(dirname "$0")/.."

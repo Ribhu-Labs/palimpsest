@@ -6,6 +6,7 @@
 # code, and a helper crate opens ways around the gate's searches, so what the
 # core ships depends directly on the crates listed here and on no other.
 # Compares crate names and sources, never the core's own path.
+# The gate runs this with its environment cut; this does not cut it (ADR 0002, D14).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
