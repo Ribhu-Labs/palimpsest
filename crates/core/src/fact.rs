@@ -1,7 +1,7 @@
 //! Facts, and the state that they make. State has private fields, and outside this module
 //! only `State::act` changes them: code there that sets one itself does not compile. What
-//! the types do not stop is listed in `docs/adr/0005-core-api-facts-and-state.md`, D5
-//! (AGENTS.md, rule 8).
+//! the types are known not to stop is listed in
+//! `docs/adr/0005-core-api-facts-and-state.md`, D5 (AGENTS.md, rule 8).
 
 use std::collections::{BTreeMap, BTreeSet};
 

@@ -93,17 +93,22 @@ struct InSite {
 }
 
 /// The ground of one body.
-struct Ground {
+pub(crate) struct Ground {
     body: PathId,
-    radius: f64,
+    pub radius: f64,
     region_grid: NonZeroU32,
     terrain: Terrain,
 }
 
 impl Ground {
+    /// How far the ground is from the centre of the body along the unit vector `direction`.
+    pub fn radius_at(&self, direction: [f64; 3]) -> f64 {
+        self.radius + self.terrain.height(direction)
+    }
+
     /// Where the unit vector `direction` meets the ground.
     fn at(&self, direction: [f64; 3]) -> Position {
-        let height = self.radius + self.terrain.height(direction);
+        let height = self.radius_at(direction);
         Position {
             body: self.body.clone(),
             coordinates: direction.map(|x| x * height),
@@ -152,7 +157,7 @@ fn plane(site: &Site) -> [[f64; 3]; 2] {
 impl World<'_> {
     /// `None` if no pack has the body, or if it has no regions. No generator makes a
     /// body, so every body in the world has a record.
-    fn ground(&self, body: &PathId) -> Result<Option<Ground>, GenerateError> {
+    pub fn ground(&self, body: &PathId) -> Result<Option<Ground>, GenerateError> {
         let Some(shape) = self.setting.body(body.as_str()) else {
             return Ok(None);
         };
@@ -460,7 +465,7 @@ fn length(vector: [f64; 3]) -> f64 {
     (x * x + y * y + z * z).sqrt()
 }
 
-fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+pub(crate) fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
@@ -469,7 +474,7 @@ pub(crate) fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
 }
 
 /// The unit vector in the direction of `vector`, which is not zero.
-fn unit(vector: [f64; 3]) -> [f64; 3] {
+pub(crate) fn unit(vector: [f64; 3]) -> [f64; 3] {
     // The square of a very large or a very small number is no number of use.
     let most = vector
         .iter()

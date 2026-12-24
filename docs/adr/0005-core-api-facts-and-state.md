@@ -11,22 +11,26 @@ is R8 of its comment), and D13 on the same day (#84). The points marked "impleme
 left open there and settled while building it. "Run" and "read" mean what they mean in
 [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md). #130 changed D5 on
 2026-12-23: it named what the types do not stop, and its implementer ran what that list
-marks "run". #142 changed the list on 2026-12-23.
+marks "run". #142 changed the list on 2026-12-23, and added the point after it on the setting
+and the generator set, which the research team decided.
 
 ## Decisions
 
 - **D1. One type, `Core`.** `Core::new_game(setting, seed)` starts a game. State changes
   only through `Core::command(Command)`, which returns the events that it caused, or an
-  error, and then it has changed nothing. Reads are `&self` methods. The core does no file
-  I/O apart from the loader reading packs.
+  error, and then it has changed nothing, but for the commit of the live steps before it
+  ([ADR 0008](0008-live-level-and-gravity.md), D10). Reads are `&self` methods. The core does
+  no file I/O apart from the loader reading packs.
 - **D2. The API only grows.** `Command`, `Event`, the kinds of fact, the causes and the
   error types are `#[non_exhaustive]`, and so are `Player`, `Entity` and `EntityKind`. A
   later Issue adds a variant, a field or a method. It changes and removes none.
 - **D3. Game time** is `GameTime`, a `u64` count of time units, for a time and for a
   duration. 60 units are one game second, and a standard day has 86,400 game seconds. Only a
-  command moves the clock. Implementer: a wait that would pass the largest `u64` is an
-  error, `EndOfTime`. A wait of 0 is allowed, and goes into the log like any other: right
-  after a wait it changes nothing there, and else it is a fact (D13).
+  command moves the stored clock, by a wait or by the commit of the live steps before it
+  ([ADR 0008](0008-live-level-and-gravity.md), D8 to D10). Implementer: a wait
+  that would pass the largest `u64` is an error, `EndOfTime`. A wait of 0 is allowed, and goes
+  into the log like any other: right after a wait it changes nothing there, and else it is a
+  fact (D13).
 - **D4. A fact** is `{ seq, time, cause, kind }`. The causes are the player, and a
   simulation rule by its name. Implementer: `seq` is the fact's place in the log, from 0.
   `time` is when it happened, and for a wait when the wait began. Its fields are private,
@@ -69,21 +73,17 @@ marks "run". #142 changed the list on 2026-12-23.
       the player as the cause (run, with a `Took` from a method of `Core` that is no command).
     - Code in `fact.rs` itself can change the state without a fact, or change an individual
       entity for a `MacroFact` (run: both compile).
-  - Not a case of rule 8: the setting and the generator set of a game. They are fields of
-    `Core`, not of the state, and a method of `Core` that gives a game another setting
-    compiles. The implementer of #142 ran one. The state did not change: the state hash, the
-    log and every line of a save after its header stayed as they were. Two things changed.
-    What a query gives is computed and never stored, which rule 8 leaves out: `nearby` gave
-    other entities. And the header of a later save named the other setting and its one pack.
-    The header says which setting, packs and generators a game was made with, so that a load
-    can compare them ([ADR 0006](0006-save-format.md), D5 and D8); that is no state that a
-    fact could change. Such a save loaded with neither setting. The setting and the
-    generators are what a game is made with: `VISION.md` lets them differ between a save and
-    a load with no fact (A4, A5). A game gets them when it is made (`Core::new_game`,
-    `Core::replay`, `Core::load`) and keeps them, because packs are read-only at play time
-    (`VISION.md`, State model). Code that changes them in a running game is a finding
-    against that, not against rule 8. What a load does when they differ from those of the
-    save is in ADR 0006, D8.
+  - Not a case of rule 8 (the research team, #142): the setting and the generator set of a
+    game. They are fields of `Core`, not of the state. Giving a running game another
+    setting changed no state (run by the implementer of #142: the same state hash, log and
+    save lines after the header); it changed what queries compute, which is never stored,
+    and the header of a later save, which says what a game was made with
+    ([ADR 0006](0006-save-format.md), D5 and D8). `VISION.md` lets both differ between a
+    save and a load with no fact (A4, A5). A game gets them when it is made and keeps them:
+    the setting because packs are read-only at play time, the generator set because the
+    generated layer is a generator's output for a seed and a generator version
+    (`VISION.md`, State model). Code that changes either in a running game is a finding
+    against that, not against rule 8.
 - **D6. The player** is an entity that a pack makes: a `player` record with a `body` and a
   `position` ([ADR 0004](0004-content-pack-format.md)). A position is the path ID of a body
   and three coordinates in metres from its centre, which turn with it. The region comes from

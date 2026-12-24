@@ -1,6 +1,6 @@
-//! The core: one game, which changes only by commands and is read by queries
+//! The core: one game, which changes only by commands and live steps and is read by queries
 //! (`docs/adr/0005-core-api-facts-and-state.md`; taking, dropping and saves:
-//! `docs/adr/0006-save-format.md`).
+//! `docs/adr/0006-save-format.md`; live steps: `docs/adr/0008-live-level-and-gravity.md`).
 
 use std::fmt;
 
@@ -8,6 +8,7 @@ use crate::{
     clock::GameTime,
     fact::{Fact, FactKind, Place, Player, PlayerFact, Position, State, StoredItem},
     generators::{GenerateError, GeneratorSet},
+    live::Live,
     lookup::{Entity, EntityKind, LookupError, World, distance},
     path_id::PathId,
     save::{self, LoadError, LoadReport, SaveError},
@@ -21,7 +22,9 @@ pub const REACH: f64 = 3.0;
 pub struct Core {
     setting: Setting,
     generators: GeneratorSet,
+    /// As the last commit left it.
     state: State,
+    live: Live,
 }
 
 /// What the player does.
@@ -40,17 +43,27 @@ pub enum Command {
     Drop { item: PathId },
 }
 
-/// What a command made happen.
+/// What a command or a live step made happen.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Event {
-    PlayerMoved { to: Position },
-    TimePassed { now: GameTime },
-    ItemTaken { item: PathId },
-    ItemDropped { item: PathId },
+    PlayerMoved {
+        to: Position,
+    },
+    TimePassed {
+        now: GameTime,
+    },
+    ItemTaken {
+        item: PathId,
+    },
+    ItemDropped {
+        item: PathId,
+    },
+    /// The player, who was in the air, is on the ground.
+    Landed,
 }
 
-/// Why a command did nothing.
+/// Why a command or a live step did nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CommandError {
@@ -70,6 +83,8 @@ pub enum CommandError {
     NotCarried(PathId),
     /// What the item of a take is, or what is at the place of a drop, cannot be told.
     Lookup(LookupError),
+    /// A live step needs this field of the body that the player is on, and no pack gives it.
+    Lacks { body: PathId, field: &'static str },
 }
 
 /// Why no game starts.
@@ -107,6 +122,7 @@ impl fmt::Display for CommandError {
             Self::AlreadyCarried(id) => write!(f, "the player already carries {id}"),
             Self::NotCarried(id) => write!(f, "the player does not carry {id}"),
             Self::Lookup(error) => error.fmt(f),
+            Self::Lacks { body, field } => write!(f, "{body} has no {field}"),
         }
     }
 }
@@ -167,8 +183,10 @@ impl Core {
         let position = world.on_ground(&start)?;
         let position = position.filter(|position| world.region(position).is_some());
         let position = position.ok_or(NewGameError::NoGround)?;
+        let state = State::new(seed, id, position);
         Ok(Self {
-            state: State::new(seed, id, position),
+            live: Live::new(state.player()),
+            state,
             setting,
             generators,
         })
@@ -201,12 +219,15 @@ impl Core {
         Ok(core)
     }
 
-    /// Does what the player wants and says what happened, or changes nothing.
+    /// Does what the player wants and says what happened, or changes nothing. In both cases
+    /// the live steps before it go into the fact log first.
     pub fn command(&mut self, command: Command) -> Result<Vec<Event>, CommandError> {
+        self.live.commit(&mut self.state);
         let event = match command {
             Command::Teleport { to } => {
                 check_place(&self.world(), &to)?;
                 self.state.act(PlayerFact::Moved { to: to.clone() }, None)?;
+                self.live.stop();
                 Event::PlayerMoved { to }
             }
             Command::Wait { duration } => {
@@ -245,7 +266,36 @@ impl Core {
                 Event::ItemDropped { item }
             }
         };
+        self.live.player = self.state.player().clone();
         Ok(vec![event])
+    }
+
+    /// What the next steps do: the player walks in `direction`, which has a part to the right
+    /// and a part forward, as seen from `heading`. That is an angle in radians from north to
+    /// east, along the axes of the player's region. A `direction` of length 1 is as fast as
+    /// the player walks, a shorter one is slower, and a longer one is no faster. If one of the
+    /// three numbers is not finite, the player stands still.
+    pub fn set_move_input(&mut self, direction: [f64; 2], heading: f64) {
+        self.live.set_move_input(direction, heading);
+    }
+
+    /// In the next step the player jumps, if they are on the ground.
+    pub fn jump(&mut self) {
+        self.live.jump();
+    }
+
+    /// Takes one live step, a sixtieth of a second of the player's motion, and says what
+    /// happened in it, or changes nothing. It makes no fact: the next command does that, and
+    /// a save, for all the steps before it.
+    pub fn step(&mut self) -> Result<Vec<Event>, CommandError> {
+        let now = self.time();
+        let world = World {
+            setting: &self.setting,
+            generators: &self.generators,
+            seed: self.state.seed(),
+        };
+        let landed = self.live.step(&world, now)?;
+        Ok(if landed { vec![Event::Landed] } else { vec![] })
     }
 
     fn world(&self) -> World<'_> {
@@ -256,24 +306,27 @@ impl Core {
         }
     }
 
+    /// The game time, after the live steps too.
     pub fn time(&self) -> GameTime {
-        self.state.time()
+        self.live.time(self.state.time())
     }
 
+    /// The player, where the live steps have brought them.
     pub fn player(&self) -> &Player {
-        self.state.player()
+        &self.live.player
     }
 
-    /// The fact log, in order. A command can change the moves and waits at its end: with
-    /// no other fact in between, they are at most a wait, a move and a wait.
+    /// The fact log, in order, without the live steps since the last command. A command can
+    /// change the moves and waits at its end: with no other fact in between, they are at most a
+    /// wait, a move and a wait.
     pub fn facts(&self) -> &[Fact] {
         self.state.facts()
     }
 
-    /// The hash of all state that is stored but the fact log, which is how that state
-    /// came about. It compares two games of one setting.
+    /// The hash of all state that a save now would store but the fact log, which is how that
+    /// state came about. It compares two games of one setting.
     pub fn state_hash(&self) -> String {
-        let hash = self.state.hash();
+        let hash = self.live.committed(&self.state, State::hash);
         hash.expect("a position is checked before it is stored")
     }
 
@@ -348,10 +401,12 @@ impl Core {
         found
     }
 
-    /// The save of this game (`docs/adr/0006-save-format.md`). The caller decides where the
-    /// bytes live.
+    /// The save of this game (`docs/adr/0006-save-format.md`), with the live steps in its fact
+    /// log, though not in that of the game. How fast the player falls is not in it. The caller
+    /// decides where the bytes live.
     pub fn save(&self) -> Result<Vec<u8>, SaveError> {
-        save::write(&self.setting, &self.generators, &self.state)
+        let write = |state: &State| save::write(&self.setting, &self.generators, state);
+        self.live.committed(&self.state, write)
     }
 
     /// The game of a save, which can be any bytes. A save of another setting, or one whose
@@ -362,6 +417,7 @@ impl Core {
         let core = Self {
             setting,
             generators,
+            live: Live::new(state.player()),
             state,
         };
         Ok((core, LoadReport {}))
@@ -382,4 +438,43 @@ pub(crate) fn check_place(world: &World, place: &Position) -> Result<(), Command
         .region(place)
         .map(|_| ())
         .ok_or(CommandError::NoSuchPlace)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    /// D13 of issue 29. The test puts the clock there itself: #32 will refuse so long a wait.
+    #[test]
+    fn a_step_past_the_end_of_time_changes_nothing() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let setting = Setting::load(&root.join("settings/demo/setting.toml"));
+        let setting = setting.unwrap_or_else(|e| panic!("{e}"));
+        let mut core = Core::new_game(setting, 7).unwrap();
+        let waited = |units| PlayerFact::Waited {
+            duration: GameTime(units),
+        };
+        core.state.act(waited(u64::MAX - 47), None).unwrap();
+        core.set_move_input([0.0, 1.0], 0.0);
+        assert_eq!(core.step(), Ok(vec![]));
+        let read = |core: &Core| {
+            let place = core.player().position.clone();
+            (core.facts().to_vec(), core.time(), place, core.state_hash())
+        };
+        let before = read(&core);
+        assert_eq!(before.1, GameTime(u64::MAX - 23));
+        assert_eq!(core.step(), Err(CommandError::EndOfTime));
+        assert_eq!(read(&core), before);
+
+        // The steps that were taken can still be logged.
+        let duration = GameTime(23);
+        core.command(Command::Wait { duration }).unwrap();
+        assert_eq!(core.time(), GameTime(u64::MAX));
+        assert_eq!(
+            core.facts()[0].kind(),
+            &FactKind::Player(waited(u64::MAX - 23))
+        );
+        assert_eq!(core.facts().len(), 3);
+    }
 }

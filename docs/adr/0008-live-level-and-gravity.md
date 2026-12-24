@@ -1,0 +1,136 @@
+# The live level: steps, walking, and the gravity of each body
+
+`VISION.md` wants a player who walks on a planet, a gravity for each body that changes
+walking, jumping and falling (A8), and a sky that a human can watch move (A15). So the core
+moves the player in steps of a fixed length, which the client asks for on every physics
+frame. No step is stored: before a command, and for a save, the steps so far become two facts.
+
+The research team made decisions D1 to D7 on 2026-12-22 under AGENTS.md rule 12 (#29), D8 to
+D13 on 2026-12-23 and D14 on 2026-12-24, in comments there. The points marked "implementer"
+were left open there and settled while building it. "Run" and "read" mean what they mean in
+[ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
+
+The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The code is in
+`crates/core/src/live.rs`.
+
+## Decisions
+
+- **D1. `Core::step()` runs one live step:** 1/60 s of motion, in which the game clock moves
+  24 time units. So game time runs 24 times as fast as the player's motion: a game hour passes
+  in 150 s of play, and a standard day in one hour. At 1:1 a day would take 24 hours, and a
+  human has to be able to watch the sky move (A15). A fall is measured in live seconds, which
+  is steps / 60. The length of a step is a constant, and nothing measures how long a frame
+  took.
+- **D2. Input is transient.** `Core::set_move_input(direction, heading)` and `Core::jump()` set
+  what the next steps do, and are no facts. Implementer:
+  - `direction` is `[right, forward]`, as seen from the heading. A length of 1 is walking
+    speed, a shorter one is slower, and a longer one is no faster, so nobody is faster along a
+    diagonal. It stays until the next call.
+  - `heading` is an angle in radians from north to east, along the axes of the middle of the
+    player's region. The sky query has the same axes, and the client draws along them
+    ([ADR 0007](0007-frames-and-celestial-motion.md), D4 and Consequences). Those of the
+    player's own place turn round quickly near a pole and have no north on it.
+  - The way is then along the player's own horizon, at the full speed, also far from the
+    middle of a large region.
+  - If one of the three numbers is not finite, the player stands still. The input can come
+    from a device, and a position that is no number could not be saved.
+  - A jump counts for the next step only. In the air it does nothing, and is not kept for the
+    landing.
+- **D3. Gravity** is `gm / radius^2` of the body that the player is on, from its record, and
+  points at the centre of the body. It is the same at every height. A step is semi-implicit
+  Euler: the speed changes first, and the new speed moves the player. In the game of seed 7 a
+  fall from 10 m took 106 steps on the demo's planet and 220 on its moon, where
+  `sqrt(2 h / g)` is 106.3 and 220.0 steps (run).
+- **D4. The ground** is the radius of the body plus the height of the `terrain` generator under
+  the player. Nothing else is solid in milestone 1, so a player walks through buildings.
+  Implementer:
+  - A player who walks follows the ground up and down, however steep it is, and does not fall
+    off a slope. The speed is that over the ground as seen from above.
+  - A player without a vertical speed who is at most 1 mm above the ground is on it, and a fall
+    ends when it comes that near. Without such a margin, rounding decides whether a player who
+    stands is falling. A player on the ground without input stays at the same coordinates, to
+    the last bit.
+  - **A step puts a player who is below the ground on it,** straight above. That is no landing
+    and gives no event. A teleport can put a player there. A game does not start there (ADR
+    0005, D6).
+  - The input moves the player in the air as on the ground. The live state has no speed but the
+    vertical one (D8), so without that a jump could only go straight up. Whoever meets a
+    rising ground in the air has landed there.
+- **D5. First values:** walking 4 m/s, and 3 m/s upwards at the start of a jump. A jump goes
+  0.68 m high on the demo's planet and 3.0 m on its moon (run).
+- **D6. Events.** `step` gives what happened in it. So far that is `Event::Landed`: the player
+  was in the air and is on the ground. `nearby` and the other queries of the game follow the
+  player and the clock (D12). Nothing is kept for them.
+- **D7. Severity** medium, for the reasons in #29.
+- **D8. The time of live steps is live state until the commit.** A step does not move the
+  stored clock. The steps since the last commit are counted beside the live position and the
+  vertical speed, outside the state, and no save has the count. So the fields of the state
+  still change only in `State::act` ([ADR 0005](0005-core-api-facts-and-state.md), D5).
+- **D9. The commit is two facts of the player,** in this order, if there was a step since the
+  last commit, and else none:
+  1. `Waited`, for 24 units for each step, at the stored time, which is when the steps began;
+  2. `Moved`, to the live position, at the new time.
+
+  A `Moved` says where the player is since its time (ADR 0005, D13), which is true only at the
+  end of the steps. Both are written also when the player ends where they began. That costs one
+  fact and makes D11 hold.
+- **D10. When.** Before a command does anything, and for a save. `Core::facts` shows the log as
+  the last commit left it. A command that fails leaves the commit before it in the log.
+  - `Core::save` reads the game and does not change it. The bytes are those of the game as a
+    commit at that moment would store it, and the log of the running game stays as it was.
+    Implementer: for that, and for the state hash, the core makes a second state from the facts
+    of the first, as a load does, and commits into that one. It takes time in proportion to the
+    log, and only if there was a step since the last commit.
+- **D11. The log does not depend on where the commits fell.** The rule for moves and waits
+  (ADR 0005, D13) joins the `Waited` of two commits, and the second `Moved` takes the first one
+  out. So a player who walks for hours and touches nothing leaves two facts. A commit changes
+  nothing in the motion: a fall goes on after it (run, in a test, with a wait in the middle).
+- **D12. Queries read the live game.** `Core::time` has the steps in it, `Core::player` is where
+  the steps brought the player, and `Core::state_hash` is that of the state as a commit now
+  would store it. So a commit changes the answer of no query but `Core::facts`.
+- **D13. A step past the largest `u64` is refused** with `EndOfTime`, and changes nothing. So a
+  commit cannot fail. Implementer: a step answers as a command does, with events or a
+  `CommandError`.
+- **D14. A step on a body without `gm` is refused** and changes nothing. `gm` is optional in a
+  record. Implementer: the error is `CommandError::Lacks`, and its text names the body and the
+  field, as that of the sky query does.
+- **Implementer: a step to no place is refused** with `NoSuchPlace`, and changes nothing. A
+  teleport takes any finite coordinates, and a pack nearly any radius, `gm` and ground, so a step
+  can lead to a number that is not finite, or to the centre of the body. For example it is
+  refused for a player whose distance from the centre is more than the largest `f64`.
+- **Implementer: a teleport ends a fall.** The player is at the new place at rest, and falls from
+  there if it is in the air. The input stays. No other command touches the motion: while a wait
+  passes, a player in the air stays where they are, and falls on with the next step.
+
+## Considered options
+
+- **One fact for each step (rejected).** The save would grow with every frame.
+- **A new kind of fact for live time (rejected).** `Waited` already says that the player let a
+  time pass. A second kind would be a second way to move the clock, outside ADR 0005, D13.
+- **The time inside the `Moved`, or no fact for it (rejected).** The clock would move without a
+  `Waited`, against rule 8, and a replay would not reach the same time.
+- **No gravity where `gm` is missing (rejected).** A missing number is not 0, and the author of
+  the pack would see a player who floats, and no reason.
+- **A loader that asks for `gm` on every body with regions (rejected).** The files of the sample
+  save may not change ([ADR 0006](0006-save-format.md), D15), and their bodies have none.
+- **A physics engine (rejected).** #29 rules it out, and one point over a height needs none.
+
+## Consequences
+
+- A save in the middle of a fall does not have the speed. After a load the player falls again
+  from rest. What is wanted there is a question about what a save holds.
+- **Another time scale** is one constant, and no other save format.
+- The macro tick (#32) will run where the clock crosses a whole game hour in a step. The commit
+  then comes first, so that the log is in the order in which things happened.
+- Each step makes the terrain of the body again. A walking step took 1.6 to 1.7 microseconds
+  in a release build on the development host, and 51 in a debug build (run, 100,000 steps on
+  the demo's planet and on its moon).
+- The margin of 1 mm is for bodies up to the size of a planet or a star. At 1e12 m from a
+  centre, neighbouring numbers are already 0.12 mm apart (worked out).
+
+## Not verified
+
+- Steps on x86_64. They use only what ADR 0002, D6, allows (the gate checks the bans), but the
+  tests that step run on aarch64 only.
+- How the speeds, the time scale and the jump feel to a player (A15).
+- How long a save takes after a step in a game with a very long log.

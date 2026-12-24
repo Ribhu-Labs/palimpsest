@@ -53,11 +53,8 @@ impl Frame {
 
     /// The position in the parent of a position in this frame.
     pub fn to_parent(self, position: [f64; 3]) -> [f64; 3] {
-        let [a, b, c] = self.axes;
-        [0, 1, 2].map(|k| {
-            let turned = position[0] * a[k] + position[1] * b[k] + position[2] * c[k];
-            self.origin[k] + turned
-        })
+        let turned = self.out_of_axes(position);
+        [0, 1, 2].map(|k| self.origin[k] + turned[k])
     }
 
     /// The position in this frame of a position in the parent.
@@ -70,6 +67,12 @@ impl Frame {
     pub(crate) fn along_axes(self, [x, y, z]: [f64; 3]) -> [f64; 3] {
         self.axes
             .map(|axis| x * axis[0] + y * axis[1] + z * axis[2])
+    }
+
+    /// The other way round: the way in the parent that `way` is along the axes of this frame.
+    pub(crate) fn out_of_axes(self, way: [f64; 3]) -> [f64; 3] {
+        let [a, b, c] = self.axes;
+        [0, 1, 2].map(|k| way[0] * a[k] + way[1] * b[k] + way[2] * c[k])
     }
 }
 
