@@ -467,7 +467,10 @@ fn a_place_that_is_none_has_no_sky() {
             "{coordinates:?}"
         );
     }
-    assert!(!SkyError::NoSuchPlace.to_string().is_empty());
+    assert_eq!(
+        SkyError::NoSuchPlace.to_string(),
+        "a position has three coordinates from -1e18 to 1e18 that are not all zero"
+    );
 }
 
 #[test]
