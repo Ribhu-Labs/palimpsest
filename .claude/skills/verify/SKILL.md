@@ -44,3 +44,7 @@ On 2026-12-23, on an aarch64 host, with no GPU in the container (Mesa's llvmpipe
 
 What failed: `godot --headless --write-movie` crashed with signal 11 and wrote no PNG file,
 with the main scene and with the session.
+
+On 2026-12-24 the block was also run with `res://tests/session_world.gd` in both places that
+name `session_smoke.gd`, and `/frames/world.png`; it wrote 29 frames. With a session that quits
+with a non-zero code, the block stopped at its first command and wrote no frames.

@@ -334,13 +334,15 @@ reach the log that the runner judges. Why it is so is in
 
 A script calls the binding as ADR 0015, D8, says. `godot/project.godot` sets four of
 GDScript's warnings to error, so Godot does not load a script that has one of these: a call
-through a `Variant`; an argument with no static type, or of type `Variant`; a `float` for an
-`int`; a variable, a parameter or a function with no static type. A red session in
-`godot/tests/judge/` holds each setting. Left to review, as far as is known:
+of a method that the static type does not have, such as one through a `Variant`; an argument
+with no static type, or of type `Variant`; a `float` for an `int`; a variable, a parameter or
+a function with no static type. A red session in `godot/tests/judge/` holds each of the four.
+Left to review, as far as is known:
 
-- an `Array` literal or an `Array[float]` variable for a `PackedFloat64Array`, and a
-  `StringName` variable for a `String`;
-- a call by name (`core.call("wait", 1)`) or through a `Callable`;
+- an argument of another static type that Godot converts without a warning: an `Array`
+  literal, or a variable of type `Array`, `Array[float]`, `StringName`, `NodePath`, `bool` or
+  an enum, for a `PackedFloat64Array`, a `String` or an `int`;
+- a call by name (`core.call("wait", 1)`), through a `Callable` or through an `Expression`;
 - the result of `Core.new_game` that is not asked `is Core`, and an answer that is not
   compared with `"ok"`;
 - a script that no session and not the main scene loads;
@@ -401,6 +403,9 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
   nodes), 4 and 8 (what their rows [above](#keep-the-checks-honest) leave to
   review), 9 (a narrator call on the frame path or during load) and 13
   (original work).
+- Read every script under `godot/` that a PR adds or changes for what ADR 0015, D8, leaves to
+  review: the list above that starts "A script calls the binding". No check finds these
+  forms.
 - When you find a bug, name its class and search for its siblings; report
   them together.
 

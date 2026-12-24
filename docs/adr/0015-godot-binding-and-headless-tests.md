@@ -6,14 +6,15 @@ gate runs scripted sessions of the project in the pinned headless Godot. Godot's
 does not show every failure, so a session passes only if its log holds no error and has once
 the line that the session prints when all its checks held.
 
-The research team made decisions D1 to D9 on 2026-12-22 and 2026-12-23 under AGENTS.md
-rule 12 (#39 and its comments, and #120). The points marked "implementer" were settled while
-building it. The numbers D1 to D9 are this ADR's own, not those of #39. "Run" means run by
-the research team on 2026-12-22, in a scratch project with the pinned Godot and gdext 0.5.6,
-before this code was there, and not run again. "Read" means read, not run. "Seen" means run
-by the implementer on the branch of #39. In what #120 added to D5 and D8, "run" means run by
-the implementer of #120 on 2026-12-23, with panics put into the binding and not committed.
-In what #134 added, it means run by the implementer of #134.
+The research team made decisions D1 to D9 on 2026-12-22 and 2026-12-23 under AGENTS.md rule
+12 (#39 and its comments, and #120), and ruled what #134 added to D5 and D8 on 2026-12-24
+(#134 and its comments). The points marked "implementer" were settled while building it.
+The numbers D1 to D9 are this ADR's own, not those of #39. "Run" means run by the research
+team on 2026-12-22, in a scratch project with the pinned Godot and gdext 0.5.6, before this
+code was there, and not run again. "Read" means read, not run. "Seen" means run by the
+implementer on the branch of #39. In what #120 added to D5 and D8, "run" means run by the
+implementer of #120 on 2026-12-23, with panics put into the binding and not committed. In
+what #134 added, it means run by the implementer of #134.
 
 ## Decisions
 
@@ -146,9 +147,9 @@ In what #134 added, it means run by the implementer of #134.
   calls the core's public API and converts values. It keeps no other state, and GDScript
   keeps none that a save needs (AGENTS.md, rule 2). How a script tells that a call worked,
   and how it holds the game, are decisions of the research team (#120), made before an
-  acceptance test rests on them. The rest is by the implementer, as first choices: only
-  scripts under `godot/` call the binding, so a later client Issue can change one together
-  with its callers.
+  acceptance test rests on them, and so are the four warnings set to error and what they leave
+  to review (#134). The rest is by the implementer, as first choices: only scripts under
+  `godot/` call the binding, so a later client Issue can change one together with its callers.
   - There is no `Core` without a game: `Core.new_game` gives a game, or the reason why
     none starts as a `String`. It worked only if the result `is Core`. A script never tests
     that it is not a `String`: after a panic it is `null` (D5). The same will hold for
@@ -165,21 +166,31 @@ In what #134 added, it means run by the implementer of #134.
     Its panic shows in the `ERROR:` line of the log. We accept that: the binding has no
     `last_error()` and keeps no state for errors.
   - The pattern is in two scripts that the gate loads. `godot/main.gd`, the script of the
-    main scene, takes the game; `godot/tests/session_smoke.gd` checks the text that the
-    scene shows:
+    main scene, takes the game; `godot/tests/session_world.gd` checks what the scene shows with
+    a game and without one:
 
     ```gdscript
     func _ready() -> void:
-    	var game: Variant = Core.new_game(ProjectSettings.globalize_path(SETTING), SEED)
+    	start(Core.new_game(ProjectSettings.globalize_path(setting), SEED))
+
+
+    ## Takes what `Core.new_game` gave: a game, or the reason why there is none.
+    func start(game: Variant) -> void:
     	if game is not Core:
-    		text = str(game)
+    		var why := "The core gave no reason. Godot's log may have one."
+    		if game is String:
+    			why = game
+    		overlay.show_readout("No game", why)
+    		sky.show_bodies([])
+    		set_process(false)
     		return
-    	var core: Core = game
+    	core = game
+    	_process(0)
     ```
 
-    `SETTING` is a `String` constant and `SEED` an `int` constant. A command is called on
-    `core` in the same way and its answer compared with `"ok"`, as
-    `godot/tests/session_smoke.gd` does, which plays the player:
+    `setting` is a `String` variable, `SEED` an `int` constant and `core` a member of
+    static type `Core`. A command is called on `core` in the same way and its answer
+    compared with `"ok"`, as `godot/tests/session_smoke.gd` does, which plays the player:
 
     ```gdscript
     	_expect("the answer to a wait", core.wait(HOUR), "ok")
@@ -198,7 +209,11 @@ In what #134 added, it means run by the implementer of #134.
     the setting's path and for a path ID, a `PackedFloat64Array` for the coordinates. A
     variable of static type `float`, `StringName` or `Array[float]`, or an `Array` literal,
     is not that type, though the call still reaches the method.
-  - After a panic in a call of that form the script went on: a command's answer was empty
+  - The runs of this point were made before `godot/project.godot` had the four warnings as
+    errors (below). With them Godot does not load a script that calls through a `Variant`,
+    gives an argument of no static type, or gives a `float` for an `int`, the literal
+    `13.0` included; the other forms still load, and do after a panic what is said here.
+    After a panic in a call of that form the script went on: a command's answer was empty
     and `player_position` gave an empty array (D5 says what `time` leaves). A call through
     a `Variant`, or with an argument of no static type or of another type, aborted the
     function that made it, and a session can then take 120 s to show red (D5). One form
@@ -227,26 +242,40 @@ In what #134 added, it means run by the implementer of #134.
     `godot/project.godot` sets four of GDScript's warnings to error, and Godot does not load
     a script that raises one:
     - `unsafe_method_access`: a call through a `Variant`, also after an `is Core` check,
-      chained on `Core.new_game`, and chained on a function with no return type;
+      chained on `Core.new_game`, and chained on a function with no return type. It holds for
+      every static type that does not have the method, also in a script that never calls the
+      binding: after `if node is Label`, `set_text` on a variable of type `Node` is refused, and
+      the script assigns to a variable of type `Label` first (a reviewer of PR #151);
     - `unsafe_call_argument`: an argument with no static type (`var units = 13`, or an
       element of an `Array`), or a variable of type `Variant`;
     - `narrowing_conversion`: a `float` for an `int`, as a variable and as the literal
       `13.0`;
-    - `untyped_declaration`: a variable, a parameter or a function with no static type. It
-      holds for every script, also for one that never calls the binding, because a variable
-      with no static type that takes the game from a function with the return type `Core` is
-      refused by none of the other three, and a panic in a call on it aborts (D5). No script
-      had to change for it.
+    - `untyped_declaration`: a variable, a parameter, the variable of a `for` or a function
+      with no static type. It holds for every script, also for one that never calls the
+      binding, because a variable with no static type that takes the game from a function
+      with the return type `Core` is refused by none of the other three, and a panic in a
+      call on it aborts (D5). No script had to change for it.
 
-    Each has a red session in `godot/tests/judge/`, which passes when its setting is gone. A
-    session that Godot does not load ends by itself: Godot exits with 1. If the script of the
-    main scene is refused, the import logs the error, and so every session fails.
-  - Godot does not refuse the rest, and it is left to review. A session passed under the four
-    settings with each of these (run). `docs/verification.md` has the same list, and neither
-    is shown to be whole:
-    - an `Array` literal or an `Array[float]` variable for the coordinates, and a
-      `StringName` variable for the path ID;
-    - a call by name (`core.call("wait", 1)`) or through a `Callable` (`core.wait.call(1)`);
+    Each has a red session in `godot/tests/judge/`, which passes when its warning is no error
+    any more. `scripts/test-godot-session.sh` holds each session to the text of Godot's one
+    `Parse Error` line, so that a session that is refused for another reason does not pass for
+    it. The four texts are Godot's: look at them again when its version changes. A session that
+    Godot does not load ends by itself: Godot exits with 1. If the script of the main scene is
+    refused, the import logs the error, and so every session fails. Rejected: a gate check that
+    refuses `@warning_ignore` of one of the four, because a diff shows such a line and #134 was
+    to add no checker program; and leaving `unsafe_method_access` off to spare
+    `godot/tests/judge/late_error.gd`, because a call through a `Variant` would then load.
+  - Godot does not refuse the rest, and it is left to review. A session passed with the four
+    warnings as errors with each of these (run). `docs/verification.md` has the same list, and
+    neither is shown to be whole:
+    - an argument of another static type that Godot converts without a warning: an `Array`
+      literal, or a variable of type `Array`, `Array[float]`, `StringName`, `NodePath`, `bool` or
+      an enum. After a panic the literal and variables of type `Array[float]`, `StringName`,
+      `NodePath` and `bool` aborted the calling function, and an enum variable went on (D5; the
+      last three by reviewers of PR #151 in a scratch clone). A variable of plain type `Array`
+      was not run with a panic;
+    - a call by name (`core.call("wait", 1)`), through a `Callable` (`core.wait.call(1)`) or
+      through an `Expression`;
     - the result of `Core.new_game` put into a variable of static type `Core` with no
       `is Core` check, and an answer that is not compared with `"ok"`;
     - a script that nothing loads: the runner loads the session and the main scene, and no
