@@ -36,8 +36,8 @@ D10 say where the ranges of a radius, a period and a `gm` begin. On 2026-12-24 #
     middle region of the faces 4 and 5 of a grid with an odd number of regions along a side.
   - A frame can only be made from finite values, a period and a radius that are normal numbers
     above 0, and a region that the grid has. Else there is none (`None`).
-- **D2. The fields of a `body`** are optional, and in metres, seconds and radians. The names
-  are in [ADR 0004](0004-content-pack-format.md) and the ranges under D10.
+- **D2. The fields of the motion of a `body`** are optional, and in metres, seconds and
+  radians. The names are in [ADR 0004](0004-content-pack-format.md) and the ranges under D10.
   - `gm`: the gravitational parameter, in m^3/s^2.
   - `rotation_period`: the time of one turn against the stars. `axial_tilt`: see D1.
   - `orbit.semi_major_axis` and `orbit.eccentricity`: the size and the shape of the ellipse.
@@ -144,7 +144,7 @@ D10 say where the ranges of a radius, a period and a `gm` begin. On 2026-12-24 #
     `gm` and the `footprint` of a building then have one range and one wording of it. A smaller
     `radius` is refused by the frames (D1) and by the terrain.
   - Within the outer bounds no game time makes a number that is not finite (run: a property
-    test over these ranges, with any time; a `radius` below 1e4 m is not tested).
+    test over these ranges, with any time, which takes no `radius` below 1e4 m).
   - The fields of `orbit` come together, with a `parent` that has a `gm`. The two fields of the
     rotation come together. Each one that lacks is a problem on that field, after the merge. A
     body with none of them loads.
