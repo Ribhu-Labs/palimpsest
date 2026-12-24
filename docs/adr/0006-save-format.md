@@ -217,8 +217,9 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   `Entity::parent` and `Core::contents` give the nearest step of that parent's ID that the world
   has. Implementer:
   - A step counts if the world has something with the same ID, layer included: an authored site
-    at the path of a generated one is another site. A step that is an item now does not count.
-    A region counts if the body's grid has its slot.
+    at the path of a generated one is another site. A step that is an item or a resident now
+    does not count ([ADR 0009](0009-lazy-resident-schedules.md), S6). A region counts if the
+    body's grid has its slot.
   - With no such step it is the body, as long as a pack has it, with or without regions. If no
     pack has the body, no query gives the item. It stays in the save, and the report has it
     with no place here.

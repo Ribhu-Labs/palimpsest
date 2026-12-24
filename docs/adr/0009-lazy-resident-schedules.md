@@ -68,10 +68,14 @@ is in `crates/core/src/schedule.rs`, and in `World::with_residents` in `lookup.r
 - **D5. No command targets a resident** in milestone 1. S9: a take of one gives `NoSuchItem`, as
   that of a building does.
 - **Implementer: a query evaluates only the schedules that can matter.** `entity` evaluates that
-  of the resident with the ID, `contents` of a building those of who lives or works there, and
-  `nearby` those of all residents of each settlement that it reads.
+  of the resident with the ID, `contents` of a building those of who lives or works there,
+  `contents` of a site those of all its residents, and `nearby` those of all residents of each
+  settlement that it reads.
 - **Implementer: a resident whose home or work building is not in the site is left out.** The
-  standard generator gives no such resident, but another generator could.
+  standard generator gives no such resident, but another generator could. No query gives an error
+  for that: what has no parent in the world is not in the world
+  ([ADR 0005](0005-core-api-facts-and-state.md), D12), and an error would refuse every `nearby`
+  around the settlement.
 
 ## Considered options
 

@@ -233,7 +233,8 @@ entity there on 2026-12-24.
 - **An index of what is where (not now).** #26 asks to measure first. In a release build on
   the development host, `nearby` on the demo planet took about 0.1 ms or less for 50 m, 0.6 ms
   for 3 km and 47 ms for 40 km, which gave about 20,000 entities, and `entity` took less than
-  0.03 ms (run, two seeds, two places).
+  0.03 ms (run, two seeds, two places, before residents;
+  [ADR 0009](0009-lazy-resident-schedules.md) has the times with them).
 - **Entities at the reference radius (rejected).** That needs no terrain, but the player
   walks on the ground (#29), up to kilometres above or below them.
 - **A player who starts exactly where the record says (rejected).** With almost every seed
