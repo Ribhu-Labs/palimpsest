@@ -14,7 +14,7 @@ consequences about the bans. It also recorded here what #48 (D4) and #49 (D9)
 decided. #73 added D12 on 2026-12-23. #94 added D13 and changed D7 on
 2026-12-23. #110 changed D9 and D13 the same day, and added the point on building
 the docs under "Considered options". #119 added D14 on 2026-12-23. #139 added the
-last sentence of D11 on 2026-12-24.
+last sentence of D11 on 2026-12-23.
 
 ## Decisions
 

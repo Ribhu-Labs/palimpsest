@@ -11,7 +11,7 @@ is R8 of its comment), and D13 on the same day (#84). The points marked "impleme
 left open there and settled while building it. "Run" and "read" mean what they mean in
 [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md). #130 changed D5 on
 2026-12-23: it named what the types do not stop, and its implementer ran what that list
-marks "run". #142 changed the list on 2026-12-24.
+marks "run". #142 changed the list on 2026-12-23.
 
 ## Decisions
 
