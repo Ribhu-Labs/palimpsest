@@ -200,9 +200,10 @@ impl State {
     /// Makes the change of a fact of the player, at the time it is now, and puts the fact
     /// in the log, or does nothing if the fact cannot follow those before it.
     ///
-    /// The first take of an item promotes it. For that, `item_kind` is what the layers
-    /// below say that the item is. Its place, the rest of its state, is what the take
-    /// changes.
+    /// The first take of an item promotes it. For that, `item_kind` is what the item is: for
+    /// a command what the layers below say, and in a load what the entity line of the item
+    /// says, which is taken on trust (`docs/adr/0006-save-format.md`, D13). Its place, the
+    /// rest of its state, is what the take changes.
     ///
     /// Moves and waits touch nothing. Those at the end of the log become at most a wait, a
     /// move and a wait, so that a player who only looks around does not make it grow.
