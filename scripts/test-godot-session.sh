@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Self-test for scripts/godot-session.sh, run by the gate with the pinned Godot: each case
-# but the last differs in one thing from a session that passes, and must fail with its own
-# reason and no other. The last must pass. The sessions are in godot/tests/judge/.
+# of `expect` differs in one thing from a session that passes, and must fail with its own
+# reason and no other. Those of `passes` must pass, and those of `stops` must end before
+# the runner does anything. The sessions are in godot/tests/judge/.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -55,13 +56,37 @@ expect "the session logged an error" "a script error in a frame, and then the li
 expect "the session logged an error" "an error that is not of a script, and then the line" res://tests/judge/plain_error.gd
 expect "the session exited with 3" "a session with the line that exits with 3" res://tests/judge/bad_exit.gd
 
-name="a run holds the lock and has a home of its own"
-if out="$(scripts/godot-session.sh res://tests/judge/own_run.gd 2>&1)"; then
-    echo "ok: $name"
-else
-    echo "$out" >&2
-    echo "FAIL: $name" >&2
-    failed=1
-fi
+# <case> <session>
+passes() {
+    if out="$(scripts/godot-session.sh "$2" 2>&1)"; then
+        echo "ok: $1"
+    else
+        echo "$out" >&2
+        echo "FAIL: $1" >&2
+        failed=1
+    fi
+}
+passes "a run holds the lock and has a home of its own" res://tests/judge/own_run.gd
+PALIMPSEST_CANARY=x passes "a variable that is not on the list does not reach Godot" res://tests/judge/clean_env.gd
+
+# <case> <command...>: a runner given no path. It must end with 2, and not get as far as to
+# ask for one.
+stops() {
+    local name="$1" rc=0
+    shift
+    out="$("$@" 2>&1)" || rc=$?
+    if [ "$rc" -eq 2 ] && [[ $out != *godot-session:* ]]; then
+        echo "ok: $name"
+    else
+        echo "$out" >&2
+        echo "FAIL: $name (exit code $rc, expected 2)" >&2
+        failed=1
+    fi
+}
+# bash cannot unset SHELLOPTS.
+stops "a runner that cannot unset a variable" env SHELLOPTS=braceexpand scripts/godot-session.sh
+mkdir "$tmp/scripts"
+cp scripts/godot-session.sh "$tmp/scripts/"
+stops "a runner without scripts/clean-env.sh" "$tmp/scripts/godot-session.sh"
 
 exit "$failed"

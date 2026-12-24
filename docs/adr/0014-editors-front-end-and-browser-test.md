@@ -47,9 +47,12 @@ mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-install
     the headers the server throws away up to 64 MiB, so that the client gets its answer, and
     then cuts the connection. A client that went on sending was cut off after 67 MiB, with
     what the sockets held (seen).
-  - It waits at most 10 s for a client, for each read and each write, and then ends the
-    connection. Implementer: a client that stalls before the end of its headers gets no
-    answer, because it has not asked for anything yet.
+  - It waits at most 10 s for a client, for each read and each write. Implementer: a client
+    that stalls before the end of its headers gets no answer, because it has not asked for
+    anything yet, and the connection ends. One that stalls in the body of a post to `/edit`
+    gets a 400. After an answer the server waits for the client to close, up to another 10 s
+    if nothing more comes, and then ends the connection. For such a post the answer came
+    after 10 s and the end after 20 s (seen by the implementer of #123).
   - A connection that cannot be accepted, or a thread that cannot be started, does not end
     the program. Implementer: in both cases the server waits 50 ms and goes on. A
     connection that was not accepted keeps its place and is accepted later. One that got
@@ -68,7 +71,7 @@ mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-install
   - Implementer: each page is made from the setting's files as they are at that moment.
     An author who corrects a file loads the page again.
 - **D3. Safety.** Any web page can make the user's browser send requests to this server,
-  and the editors will write files. So:
+  and the editors write files. So:
   - a request must have exactly one `Host` header, with the host and port that the server
     printed, or it gets 403. `localhost` is refused too. Implementer: on port 80 the
     printed address has no port, because a browser leaves out the default port in `Host`
@@ -161,6 +164,8 @@ The research team made D1 to D6, R6 and R7 of #37 on 2026-12-22 and 2026-12-23 u
 AGENTS.md rule 12, in that Issue and its comments. The D-numbers in this section are those
 of #37, unless it says otherwise. The team accepted the choices marked "implementer",
 some of them as D7, D8, D10 and D11. D2 and D3 of this ADR were corrected with this section.
+"Save" in this section means to write a pack's file, and not a save as
+[CONTEXT.md](../../CONTEXT.md) defines it.
 
 - **D1. Writing uses `toml_edit`,** in the editors only. It keeps comments and the way a
   number is written, which `toml` does not (run).
@@ -193,14 +198,18 @@ some of them as D7, D8, D10 and D11. D2 and D3 of this ADR were corrected with t
   answer is the form with what was typed, below the core's report. The editors judge no
   value. Implementer: what is typed must be one TOML value, or `toml_edit` cannot put it in,
   and then its message is shown in place of the report. So a value cannot bring a second
-  field or record with it, and not a comment after it either.
+  field or record with it, and not a comment after it either. The core is asked only once
+  every value is TOML. So a 422 has a reason for each value that is not TOML, or else the
+  core's report. A value that is TOML and that the core refuses is named only after those
+  that are not TOML are put right (seen by the implementer of #123).
 - **D3. Where a write may go.** A request names a pack by its `id` and a record by its type
   and `id`. These are only compared with what the loader found, and anything else is 404.
   The path is the core's: the pack's directory and the record's file in it. Its parent is
   canonicalized and must be in the canonicalized directory of the pack.
 - **D4. One form for each record in each pack that has it:**
   `/edit?pack=<pack>&type=<type>&id=<id>`, with a link from the record's page. It has every
-  field of the type, with the value as the author wrote it. A field that is left empty is
+  field of the type but the `id`, or for a `generator_params` record the parameters of its
+  generator (read), with the value as the author wrote it. A field that is left empty is
   taken out of the pack. No record and no pack is made here.
   - Implementer: after a save the answer is 303 to the merged record, so loading that page
     again saves nothing twice.
@@ -210,7 +219,8 @@ some of them as D7, D8, D10 and D11. D2 and D3 of this ADR were corrected with t
   only names that end in `.toml`, so one that a crash leaves behind harms no load. It is
   always a new file. If something has that name, also a link, the save gets 409 with the
   name, and that thing is neither written nor removed. A save that fails after it made the
-  file removes it. The editors do not look for leftovers.
+  file then removes it (read). A unit test in `edit.rs` shows that only for a record file
+  that has changed. The editors do not look for leftovers.
   - Implementer: with the file made, the save reads the record file once more, and gets 409
     if it is no longer the text that the change was made in. Without this, a save that began
     before another one ended could undo it. Of 20 saves, four at a time, each was either
@@ -220,8 +230,12 @@ some of them as D7, D8, D10 and D11. D2 and D3 of this ADR were corrected with t
     wrote. And the core checks the setting before the `.tmp` is made, so two saves of two
     different files at the same time can each pass and together leave a setting that does
     not load: nothing is lost, and the next page shows the loader's report.
-  - Implementer: the new file gets the permissions of the old one, and is on disk before it
-    takes its place. A file that is read-only is replaced too (seen).
+  - Implementer: the `.tmp` file is made with a mode no wider than 0600 (0600 less the umask),
+    so that only its owner can open it. It gets the permissions of the old file, which can be
+    wider, before the text is written, and is on disk before it takes its place (read). A
+    file that is read-only is replaced too (seen).
+  - Making a file with a mode uses `std::os::unix`: the editors of milestone 1 are built for
+    Linux (#122).
 - **R6. Reading a body.** Only a post to `/edit` has its body read, and only after the
   checks of D3 of this ADR. The body is what `Content-Length` says, whatever follows it.
 - **R7. No frames.** Every answer has `Content-Security-Policy: frame-ancestors 'none'`. The
@@ -229,11 +243,14 @@ some of them as D7, D8, D10 and D11. D2 and D3 of this ADR were corrected with t
   saw that page outside a frame of another site. The pinned Chrome left such a frame empty,
   and showed the page in it without the header (seen).
 
-What a post to `/edit` can get. `tests/http.rs` tries each row, but for a file that has
-changed since it was read: a unit test in `edit.rs` tries that one.
+What a request to `/edit` that is not a GET can get. `tests/http.rs` tries each row, but for
+a file that has changed since it was read: a unit test in `edit.rs` tries that one. It tries
+the first two rows with a GET, which the server reads in the same way (read).
 
-| Post | Status |
+| Request | Status |
 | :--- | :--- |
+| More than 64 KiB of request line and headers (D2 of this ADR) | 431 |
+| Not a request that the server can read (D2 of this ADR) | 400 |
 | Refused by the checks of D3 of this ADR | 400, 403 or 413 |
 | Another method than GET and POST, with the right `Origin` | 405 |
 | No `Content-Length` | 411 |
@@ -246,11 +263,20 @@ changed since it was read: a unit test in `edit.rs` tries that one.
 | A file system that refuses the write | 500 |
 | A valid change | 303 |
 
+**The property test** of D1, `a_save_changes_only_the_field_or_nothing` in `tests/http.rs`,
+does not use `proptest`. That is an exception to item 2 of "Which test proves what" in
+[docs/verification.md](../verification.md) and to ADR 0002, D11. #37 allowed no new crate but
+`toml_edit`, so the test makes its files with a small generator of its own. It draws 1,000
+cases from the seed 37, and passes over those that have nothing to change. What it lacks
+(read): it does not shrink a case that fails, it saves no regression file, and the gate's
+`PROPTEST_CASES` and `PROPTEST_RNG_SEED` do not reach it. The research team kept it so (#123,
+D2), because `proptest` would mean writing about 230 lines again.
+
 **Limits on a hostile post.** A body has at most 1 MiB, and memory for it is taken as it
 arrives. There is no other limit of our own:
 
-- A form has at most the fields of its record, five today, because every other name and
-  every repeated one is refused.
+- A form has at most the fields of its record, because every other name and every repeated
+  one is refused.
 - A value has no limit but that of the body, and the core's of 1 MiB for the text of a pack.
 - `toml_edit` refuses values nested more than 80 deep, and keys of more than 80 parts. The
   two together still allow thousands of tables in each other, and with the 2 MiB of a normal
@@ -306,3 +332,6 @@ and saved after another save, sets the old value of every field that it has agai
 - That the limit on a write ends a wait after 10 s. It is set together with the one on a
   read. A refused form can be a page of 12.6 MB, for a post of 1 MiB. Of one of 10 MB, a
   client that read nothing for 45 s got only the first 4.2 MB (seen). No test covers it.
+- The form of `/edit`, and the header of R7, in real Firefox.
+- A crash or a power cut while a pack's file is written.
+- That the `.tmp` file is removed when writing it fails, for example on a full disk.

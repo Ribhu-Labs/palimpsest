@@ -9,6 +9,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | --- | --- |
 | core | The Rust library that holds all game truth and runs every simulation. Has no game engine in it. |
 | client | The Godot front end. Shows the core's world and sends player commands to it. Holds no game truth. |
+| binding | The crate `crates/godot`, which gives the core to Godot as one class, `Core`, which is one game. Calls the core, converts values, and keeps no other state ([ADR 0015](docs/adr/0015-godot-binding-and-headless-tests.md), D8). |
 | narrator | A language model reached through one interface in the core. Proposes; never decides. The game works without it. |
 | provider | One implementation of the narrator interface: an HTTP endpoint, or the recorded fake used in tests. |
 | editors | The local web app for GMs and modders: pack editor, generator preview, universe inspector, graph views. Built on the core. |
@@ -49,6 +50,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | layer | One of three sources of an entity's state, each overriding the one before: generated, authored, saved. |
 | entity | Anything in the world with an identity: body, region, building, NPC, item, ship, quest, faction, market. |
 | path ID | An entity's ID, made from where it sits in the hierarchy, for example `gen:/prime/sol-7/planet-3/region-12/site-3/tavern/table-2`. |
+| parent | Three things. In a path ID: the step above, which never changes. Of a site, building, container or item: what it is directly in now (`Entity::parent`, `Core::contents`), a region, site, building or container, or the player for an item that they carry. The fact of a drop has the one that the item was dropped in (`Dropped::parent`). The ID of an item does not follow it when it is moved, so this can differ from the step above. In the record of a body: the body that it goes round, if there is one; the step above in its ID is the system. The parent of a frame is none of these, but the frame that it is nested in ([ADR 0007](docs/adr/0007-frames-and-celestial-motion.md), D1). |
 | position | A point on a body: the body's path ID, and three coordinates in metres from its centre, along axes that turn with it. Of a body itself: where its centre is in the frame of its system, or from the body that it goes round. That is computed, never stored. |
 | slot | The named place a generator gives an entity within its parent. Part of a generated path ID; never a spawn order number. |
 | decision | A choice made by the player, an NPC, the narrator or a simulation rule. |
@@ -95,4 +97,5 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | gate | `scripts/gate.sh`: the checks every PR passes before merge. A PR must also pass the base gate. |
 | base gate | `scripts/base-gate.sh`: main's check of every PR, run by CI after the PR's own gate. Compares the PR with main, and runs main's gate against the PR if `scripts/` or a `tests/acceptance/` directory differs from main's. |
 | acceptance test | A test in `tests/acceptance/` that proves one acceptance criterion of a milestone by driving a public surface the way a player or a modder would. Once on main, it changes only by the owner's decision. |
+| client session | A run of the Godot project by a script, without a person. The script plays, checks what it gets, and quits. It prints the line `SESSION-OK` when all its checks held. The gate's step `client sessions` runs every `godot/tests/session_*.gd` ([ADR 0015](docs/adr/0015-godot-binding-and-headless-tests.md), D4 to D6). Elsewhere the word "session" alone can mean something else, such as that of a browser. |
 | golden data | Data recorded earlier that tests compare with, in files under `golden/`: generator hashes, and the sample saves of each save format ([ADR 0006](docs/adr/0006-save-format.md), D7, says when a format gets another one). Append-only by line. |
