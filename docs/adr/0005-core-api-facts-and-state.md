@@ -71,15 +71,19 @@ marks "run". #142 changed the list on 2026-12-24.
       entity for a `MacroFact` (run: both compile).
   - Not a case of rule 8: the setting and the generator set of a game. They are fields of
     `Core`, not of the state, and a method of `Core` that gives a game another setting
-    compiles (the implementer of #142 ran one: `nearby` gave other entities, and the state
-    hash and the log stayed as they were). No stored state changes then, only what is
-    computed from it, which rule 8 leaves out. The setting and the generators are what a
-    game is made with: `VISION.md` lets them differ between a save and a load with no fact
-    (A4, A5). A game gets them when it is made (`Core::new_game`, `Core::replay`,
-    `Core::load`) and keeps them, because packs are read-only at play time (`VISION.md`,
-    State model). Code that changes them in a running game is a finding against that, not
-    against rule 8. What a load does when they differ from those of the save is in [ADR
-    0006](0006-save-format.md).
+    compiles. The implementer of #142 ran one. The state did not change: the state hash, the
+    log and every line of a save after its header stayed as they were. Two things changed.
+    What a query gives is computed and never stored, which rule 8 leaves out: `nearby` gave
+    other entities. And the header of a later save named the other setting and its packs.
+    The header says which setting, packs and generators a game was made with, so that a load
+    can compare them ([ADR 0006](0006-save-format.md), D5 and D8); that is no state that a
+    fact could change. Such a save loaded with neither setting. The setting and the
+    generators are what a game is made with: `VISION.md` lets them differ between a save and
+    a load with no fact (A4, A5). A game gets them when it is made (`Core::new_game`,
+    `Core::replay`, `Core::load`) and keeps them, because packs are read-only at play time
+    (`VISION.md`, State model). Code that changes them in a running game is a finding
+    against that, not against rule 8. What a load does when they differ from those of the
+    save is in ADR 0006, D8.
 - **D6. The player** is an entity that a pack makes: a `player` record with a `body` and a
   `position` ([ADR 0004](0004-content-pack-format.md)). A position is the path ID of a body
   and three coordinates in metres from its centre, which turn with it. The region comes from
