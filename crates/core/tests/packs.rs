@@ -587,7 +587,15 @@ fn every_field_takes_its_values_and_refuses_others() {
                 (
                     "radius",
                     &["2.2250738585072014e-308", "1.7976931348623157e308"],
-                    &["0.0", "2.0e-308", "-1.0", "1", "inf", "nan"],
+                    &[
+                        "0.0",
+                        "2.0e-308",
+                        "2.225073858507201e-308",
+                        "-1.0",
+                        "1",
+                        "inf",
+                        "nan",
+                    ],
                     "must be a finite float above 0 and not below 2.2250738585072014e-308",
                 ),
                 (
@@ -599,7 +607,15 @@ fn every_field_takes_its_values_and_refuses_others() {
                 (
                     "gm",
                     &["2.2250738585072014e-308", "1.7976931348623157e308"],
-                    &["0.0", "2.0e-308", "-1.0", "1", "inf", "nan"],
+                    &[
+                        "0.0",
+                        "2.0e-308",
+                        "2.225073858507201e-308",
+                        "-1.0",
+                        "1",
+                        "inf",
+                        "nan",
+                    ],
                     "must be a finite float above 0 and not below 2.2250738585072014e-308",
                 ),
                 (
@@ -685,7 +701,13 @@ fn every_field_takes_its_values_and_refuses_others() {
                 (
                     "footprint",
                     &["[0.5, 12.0]"],
-                    &["[0.0, 1.0]", "[1.0, -1.0]", "[1.0]", "[1.0, 1.0, 1.0]"],
+                    &[
+                        "[0.0, 1.0]",
+                        "[2.225073858507201e-308, 1.0]",
+                        "[1.0, -1.0]",
+                        "[1.0]",
+                        "[1.0, 1.0, 1.0]",
+                    ],
                     "must be two of these in brackets: a finite float above 0 and not below 2.2250738585072014e-308",
                 ),
             ],
