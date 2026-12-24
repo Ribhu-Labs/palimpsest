@@ -61,7 +61,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | command | What a caller asks the core to do for the player, such as a teleport, a wait, a take or a drop. The only way to change what is stored of a game. It works, and the fact log then holds what it did, or it fails and adds nothing of its own. Either way the commit of the live steps before it comes first. A wait right after a wait adds to the fact of that wait instead of making a new one, and a teleport can take an earlier teleport out of the log ([ADR 0005](docs/adr/0005-core-api-facts-and-state.md), D13). |
 | event | What the core says that a command or a live step made happen. Not stored. |
 | replay | Applying a fact log to a new game with the same setting and seed, which gives the same state again. |
-| state hash | A hash of all that a save of the game would store now, but the fact log: the stored state, with the live steps since the last commit. Tests and tools compare two games of one setting by it. |
+| state hash | A hash of what a save of the game would store now, but for the fact log and what the header says of the format, the setting and the generators: the seed, the time and the stored state, with the live steps since the last commit. Tests and tools compare two games of one setting by it. |
 | save | What is stored of one game, as lines of JSON: a header, the state of the player and of each promoted entity, and the fact log. Loading it gives the same game ([ADR 0006](docs/adr/0006-save-format.md)). |
 | carried | With the player, and not in a place of its own. An item is so from when the player takes it until they drop it. |
 | touch | A player fact that changes an individual entity's state. Looking is not a touch. Only the player touches. |
