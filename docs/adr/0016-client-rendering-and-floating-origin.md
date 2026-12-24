@@ -58,11 +58,11 @@ reads the game. What the player does (#159), and saving and loading (#40), are n
 
     So an item, which is 0.4 m high, can be half buried when the player is far from the origin.
     The origin itself is on the grid.
-  - One patch took about 260 ms in the debug build, which is the one that the client opens with today,
-    and 9.5 ms in a release build, with 3.3 ms and 3.1 ms more for the mesh (run, one patch
-    each). So a move of the origin stops the debug client for a quarter of a second. Nearly all
-    of it is one call of `Core::ground` for each place, and each makes the terrain of the body
-    again. A query of the core for many places would save that; it is not made here.
+  - One patch took about 260 ms in the debug build, which is the one that the client opens with
+    today, and 9.5 ms in a release build, with 3.3 ms and 3.1 ms more for the mesh (run, one
+    patch each). So a move of the origin stops the debug client for a quarter of a second.
+    Nearly all of it is one call of `Core::ground` for each place, and each makes the terrain of
+    the body again. A query of the core for many places would save that; it is not made here.
   - Where one place of the grid has no ground that a number of Godot reaches, there is no patch.
 - **D5. The sky,** on every frame, from `Core.sky`.
   - A `DirectionalLight3D` shines along the way from the star. Implementer: it fades out while
