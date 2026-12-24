@@ -35,8 +35,9 @@ is in `crates/core/src/schedule.rs`, and in `World::with_residents` in `lookup.r
     (worked out).
   - **Where there is no such hour,** the hour is that of the standard day from the start of the
     game, the same on the whole body, and lasts 3,600 s. That is so for a body without a
-    rotation, in a system with two bodies without a parent, and for the body that is itself the
-    origin. A pack can leave the optional fields out and still have residents.
+    rotation, in a system with more than one body without a parent, for a body that has a parent
+    and no orbit, or that goes round such a body, and for the body that is itself the origin.
+    A pack can leave the optional fields out and still have residents.
 - **D2. The schedule gives a place for every time:** at home, at work, or on the straight line
   between the two. Nothing about a resident is stored, and no fact is made (AGENTS.md, rule 8:
   computed state).
