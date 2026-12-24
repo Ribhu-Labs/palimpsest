@@ -498,6 +498,23 @@ fn what_no_region_or_generator_can_use_is_reported() {
     );
 }
 
+#[test]
+fn a_chance_that_no_pack_sets_counts_in_the_sum_with_its_default() {
+    let dir = scratch("chances");
+    let load = |more: &str| {
+        let records = "[[generator_params]]\nid = 'region'\nparams.settlement = 0.6\n";
+        load_records(&dir, &format!("{records}{more}"))
+    };
+    // 0.6 + 0.15 + 0.15 + 0.2 = 1.1.
+    let (place, message) = only_problem(load(""));
+    let record = r#"generator_params "region""#;
+    assert_eq!(place, ["pack", "records/a.toml", record, "params"]);
+    let expected = "the chances of all site kinds add up to more than 1: [0.6, 0.15, 0.15, 0.2]";
+    assert_eq!(message, expected);
+    // With another chance lowered they add up to 1.
+    load("params.wild = 0.1").unwrap_or_else(|e| panic!("{e}"));
+}
+
 /// Reads one record of a pack, with the line `field` in it.
 fn parse_field(record_type: &str, id: &str, field: &str) -> Result<Pack, Problems> {
     let record = format!("[[{record_type}]]\nid = '{id}'\n{field}");
