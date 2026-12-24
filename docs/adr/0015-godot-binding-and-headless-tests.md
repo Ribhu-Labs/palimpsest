@@ -78,13 +78,27 @@ by the implementer on the branch of #39.
     (D8). The implementer of #120 tried it with panics put into the binding, not committed,
     and saw:
     - After a panic in `wait`, a variable that held `ok` from the wait before was empty. So
-      it was with the game in a local variable and in a member of the script, which extends
-      `SceneTree`; a member of a node was not tried. An answer that was compared with `"ok"`
-      and never stored was not equal to it.
+      it was with the game in a local variable, in a member of the script, which extends
+      `SceneTree`, and in a member of a node that was not in the scene tree. An answer that
+      was compared with `"ok"` and never stored was not equal to it.
     - After a panic in `new_game`, a `Variant` that held a game was `null`.
     - After a panic in `time`, a variable that held 776 from the call before still held 776.
-    - With an argument that has no static type (`var units = 13`), a panic in `wait` aborted
-      the function that made the call, as through a `Variant`.
+    - A call chained on a function with the return type `Core`, and one on a cast
+      `as Core`, went on: `wait` gave an empty answer and `player_position` an empty array.
+      Chained on a function with no return type, it aborted the function that made the
+      call.
+    - With an argument of no static type (`var units = 13`, or an element of an `Array`), or
+      of another type than the method declares (a `float` variable for the units; an `Array`
+      literal or an `Array[float]` variable for the coordinates; a `StringName` variable for
+      the path ID), a panic aborted the function that made the call, as through a
+      `Variant`. So it did through a `Variant` after an `is Core` check. A literal `13.0`
+      for the units went on. So did a `const` of type `int` for the units, and the result of
+      a method (`place.slice(1)`) for the coordinates.
+    - The reason why there is no game, assigned to a variable of static type `Core`, aborted
+      the function with a `SCRIPT ERROR:`. Returned from a function with the return type
+      `Core`, it logged a `SCRIPT ERROR:` too, and the caller went on with `null`. A `null`
+      after a panic went into such a variable without an error, and the next call on it
+      aborted the function with a `SCRIPT ERROR:`.
 
     No session panics on purpose, so all of this is tried again when the pin of gdext
     changes.
@@ -123,13 +137,44 @@ by the implementer on the branch of #39.
   - A query (`time`, `player_body`, `player_position`) promises no value that means failed.
     Its panic shows in the `ERROR:` line of the log. We accept that: the binding has no
     `last_error()` and keeps no state for errors.
-  - A script holds the game in a variable of static type `Core`, and every argument of a
-    call to it has a static type too. A panic in any other call aborts the function that
-    made it, and a session can then take 120 s to show red (D5). Read, not run, in Godot's
-    `gdscript_compiler.cpp` at tag `4.8-stable`: a call goes on with a default value only if
-    the game and every argument have exactly the type that the method declares, and the
-    abort is under `DEBUG_ENABLED`, so a release export goes on instead. `godot/main.gd`
-    does not keep to this rule or to `is Core` yet; #40 replaces that scene.
+  - A script calls a game through an expression of static type `Core`: a variable of that
+    type, or a function with the return type `Core`. `Core.new_game` is no such function:
+    it is declared to give a `Variant`, a game or the reason, so a call chained on it is a
+    call through a `Variant`. In every call the script gives each argument as the type that
+    the method declares: an `int` for the units of a wait and for the seed, a `String` for
+    the setting's path and for a path ID, a `PackedFloat64Array` for the coordinates. A
+    variable of static type `float`, `StringName` or `Array[float]`, or an `Array` literal,
+    is not that type, though the call still reaches the method.
+  - After a panic in a call of that form the script went on: a command's answer was empty
+    and `player_position` gave an empty array (D5 says what `time` leaves). A call through
+    a `Variant`, or with an argument of no static type or of another type, aborted the
+    function that made it, and a session can then take 120 s to show red (D5). One form
+    went on against this, a literal `13.0` for the units; a script does not rest on it,
+    because an `Array` literal for the coordinates aborted. All of these were run (D5).
+    Read, not run, in Godot's source at tag `4.8-stable`: `gdscript_compiler.cpp`
+    (`_can_use_validate_call`, `_is_exact_type`) takes the call that cannot report an error
+    only if the game has a static type and each argument has exactly the type that the
+    method declares; `gdscript_analyzer.cpp` (`validate_call_arg`) first converts a constant
+    argument to that type, which by reading is why the literal `13.0` went on; the abort is
+    in `gdscript_vm.cpp` (`OPCODE_CALL`, `OPCODE_CALL_METHOD_BIND`), under `DEBUG_ENABLED`,
+    so a build without it goes on instead, and a release export is taken to be such a
+    build (not read). For `Core.new_game` with an argument of another type the break in
+    `gdscript_vm.cpp` (`OPCODE_CALL_NATIVE_STATIC`) is outside `DEBUG_ENABLED`; no form ran
+    that.
+  - So a script takes the result of `new_game` as a `Variant`, asks whether it `is Core`,
+    and only then assigns it to a variable of static type `Core`. The check alone is not
+    enough: a call through the `Variant` after it still aborts. Nor is the variable alone:
+    the reason why there is no game does not fit in it and aborts the function, and a
+    `null` goes in without an error (D5).
+  - At #120 two scripts call the binding, by a search of every tracked file for
+    `Core.new_game`; `godot/main.tscn` holds no script of its own. `godot/main.gd` keeps to
+    neither rule; #40 replaces that scene. `godot/tests/session_smoke.gd` keeps to the
+    first, by reading it against the forms that were run; a negative literal
+    (`core.wait(-1)`, `_new_game(-1)`) is its one form of argument that was in no call that
+    panicked. Its `_new_game` does not ask `is Core`. A session, whose log the runner
+    judges, can leave that out: a result that is no game has logged an error by then, the
+    `SCRIPT ERROR:` of a reason returned as a `Core` or the `ERROR:` line of the panic (D5),
+    and that fails the session. The client cannot leave it out: nothing judges its log.
   - Rejected for the answer of a command: a `bool` or `int` with a `last_error()`, which is
     state in the binding, has a stale reason after a panic, and leaves the old value in the
     variable (D5 for an `int`; read in Godot's `variant_internal.h` for both); a
