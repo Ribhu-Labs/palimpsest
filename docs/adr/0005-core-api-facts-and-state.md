@@ -220,9 +220,9 @@ queries `Core::setting`, `Core::ground` and `Core::gravity` to
 - **`Core::gravity` gives the gravity under the player** in m/s^2 (#152). It is the number that
   a live step uses, from the same function ([ADR 0008](0008-live-level-and-gravity.md), D3).
   Where a step is refused for want of it, the query gives the same error: `NoSuchBody` or
-  `Lacks`. A pack can give a `gm` and a `radius` with which the number is infinite or 0, since
-  the loader takes each that is finite and above 0. A step takes it as it is, so the query
-  refuses none (read).
+  `Lacks`. A pack can give a `gm` and a `radius` with which the number is infinite or 0 (run),
+  since the loader takes each from the smallest normal `f64`, about 2.2e-308, to the largest.
+  A step takes it as it is, so the query refuses none (read).
 
 ## Considered options
 
