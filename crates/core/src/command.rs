@@ -8,7 +8,7 @@ use crate::{
     clock::GameTime,
     fact::{Fact, FactKind, Place, Player, PlayerFact, Position, State, StoredItem},
     generators::{GenerateError, GeneratorSet},
-    live::Live,
+    live::{self, Live},
     lookup::{Entity, EntityKind, LookupError, World, distance},
     path_id::PathId,
     save::{self, LoadError, LoadReport, SaveError},
@@ -63,7 +63,7 @@ pub enum Event {
     Landed,
 }
 
-/// Why a command or a live step did nothing.
+/// Why a command or a live step did nothing, or why [`Core::gravity`] has no answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CommandError {
@@ -84,7 +84,8 @@ pub enum CommandError {
     /// What the item of a take is, what is at the place of a drop, or the ground under a live
     /// step, cannot be told.
     Lookup(LookupError),
-    /// A live step needs this field of the body that the player is on, and no pack gives it.
+    /// A live step and [`Core::gravity`] need this field of the body that the player is on, and
+    /// no pack gives it.
     Lacks { body: PathId, field: &'static str },
 }
 
@@ -182,7 +183,6 @@ impl Core {
             seed,
         };
         let position = world.on_ground(&start)?;
-        let position = position.filter(|position| world.region(position).is_some());
         let position = position.ok_or(NewGameError::NoGround)?;
         let state = State::new(seed, id, position);
         Ok(Self {
@@ -307,6 +307,12 @@ impl Core {
         }
     }
 
+    /// The setting that the game was made with or loaded into. With it a caller asks the other
+    /// functions of the core, such as [`sky`](crate::sky::sky), about this game.
+    pub fn setting(&self) -> &Setting {
+        &self.setting
+    }
+
     /// The game time, after the live steps too.
     pub fn time(&self) -> GameTime {
         self.live.time(self.state.time())
@@ -332,10 +338,25 @@ impl Core {
     }
 
     /// The ID of the region that a position is in, above or below its ground. `None` if
-    /// it is the centre of its body, or if the setting has no such body with regions.
+    /// it is the centre of its body or not finite, or if the setting has no such body with
+    /// regions.
     pub fn region(&self, position: &Position) -> Option<PathId> {
         let region = self.world().region(position)?;
         position.body.child(&region.slot()).ok()
+    }
+
+    /// The place on the ground straight above or below a position. `None` where
+    /// [`Core::region`] gives `None`, and where the ground is too far from the centre of the
+    /// body for a number.
+    pub fn ground(&self, position: &Position) -> Result<Option<Position>, LookupError> {
+        Ok(self.world().on_ground(position)?)
+    }
+
+    /// The gravity under the player, in metres per second squared, as the next live step uses
+    /// it. It points at the centre of the body and is the same at every height. Where a step
+    /// is refused for want of it, this gives the same error.
+    pub fn gravity(&self) -> Result<f64, CommandError> {
+        live::gravity(&self.setting, &self.player().position.body)
     }
 
     /// The site, building, container or item with this ID, if it is in the world.

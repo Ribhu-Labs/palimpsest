@@ -7,7 +7,9 @@ use crate::{
     fact::{Player, PlayerFact, State},
     frame::Frame,
     lookup::{LookupError, World, dot, unit},
+    path_id::PathId,
     record::RecordType,
+    setting::Setting,
 };
 
 /// The motion of one live step, in seconds.
@@ -23,6 +25,20 @@ const JUMP_SPEED: f64 = 3.0;
 /// A player at rest is on the ground up to this height above it, and a fall ends there. In
 /// metres.
 const ON_GROUND: f64 = 1.0e-3;
+
+/// The gravity of a body, in metres per second squared.
+pub(crate) fn gravity(setting: &Setting, body: &PathId) -> Result<f64, CommandError> {
+    let shape = setting.body(body.as_str());
+    let shape = shape.ok_or_else(|| CommandError::NoSuchBody(body.clone()))?;
+    let record = setting.record(RecordType::Body, body.as_str());
+    let gm = record.and_then(|record| record.float("gm"));
+    let gm = gm.ok_or_else(|| CommandError::Lacks {
+        body: body.clone(),
+        field: "gm",
+    })?;
+    // Not by the square of the radius, which can be no number.
+    Ok(gm / shape.radius / shape.radius)
+}
 
 /// What the steps since the last commit made, and what the next one does. None of it is stored
 /// before [`Live::commit`] makes facts of it.
@@ -118,14 +134,7 @@ impl Live {
         let body = &position.body;
         let ground = world.ground(body).map_err(LookupError::from)?;
         let ground = ground.ok_or_else(|| CommandError::NoSuchBody(body.clone()))?;
-        let record = world.setting.record(RecordType::Body, body.as_str());
-        let gm = record.and_then(|record| record.float("gm"));
-        let gm = gm.ok_or_else(|| CommandError::Lacks {
-            body: body.clone(),
-            field: "gm",
-        })?;
-        // Not by the square of the radius, which can be no number.
-        let gravity = gm / ground.radius / ground.radius;
+        let gravity = gravity(world.setting, body)?;
 
         let mut up = unit(position.coordinates);
         let height = dot(position.coordinates, up);

@@ -176,10 +176,15 @@ impl World<'_> {
         }))
     }
 
-    /// The ground above or below a position.
+    /// The ground above or below a position. `None` if there is no such place, or if the
+    /// ground is too far from the centre of the body for a number.
     pub fn on_ground(&self, position: &Position) -> Result<Option<Position>, GenerateError> {
+        if self.region(position).is_none() {
+            return Ok(None);
+        }
         let ground = self.ground(&position.body)?;
-        Ok(ground.map(|ground| ground.at(unit(position.coordinates))))
+        let place = ground.map(|ground| ground.at(unit(position.coordinates)));
+        Ok(place.filter(|place| self.region(place).is_some()))
     }
 
     /// The region that a position is in. `None` if there is no such place.

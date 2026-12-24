@@ -19,10 +19,13 @@ use palimpsest_core::{
     },
     lookup::{Entity, EntityKind, LookupError},
     path_id::{Layer, PathId},
+    record::RecordType,
     region::Region,
     setting::Setting,
+    sky::sky,
 };
 use proptest::{collection::vec, prelude::*};
+use toml::Value;
 
 const PLANET: &str = "auth:/corrowan/dassery/tannerow";
 /// The site that the demo pack has in place of a generated one.
@@ -1158,6 +1161,97 @@ fn refused() -> Command {
 }
 
 #[test]
+fn the_ground_is_where_a_step_puts_a_player_below_it() {
+    let grounds = [(7, PLANET), (8, PLANET), (7, OTHER)].map(|(seed, body)| {
+        let surface = ground(seed, body, [1.0, 2.0, 3.0]);
+        let mut core = new_game(&DEMO, seed);
+        let [high, low] = [1.0e5, -5.0e3].map(|by| above(&surface, by));
+        let [from_high, from_low] =
+            [&high, &low].map(|position| core.ground(position).unwrap().unwrap());
+        for found in [&from_high, &from_low] {
+            assert_eq!(found.body, surface.body);
+            let off = distance(found.coordinates, surface.coordinates);
+            assert!(off < 1e-6, "{seed} {body}: {off}");
+        }
+        teleport(&mut core, &low);
+        quiet_steps(&mut core, 1);
+        assert_eq!(core.player().position, from_low, "{seed} {body}");
+        from_low
+    });
+    // Another seed has another ground.
+    assert!(distance(grounds[0].coordinates, grounds[1].coordinates) > 1.0);
+}
+
+#[test]
+fn no_ground_is_above_or_below_what_is_no_place() {
+    let core = new_game(&DEMO, 7);
+    for nowhere in [
+        at(PLANET, [0.0; 3]),
+        at(PLANET, [1.0, f64::NAN, 1.0]),
+        at(PLANET, [1.0, 1.0, f64::INFINITY]),
+        at("auth:/corrowan/dassery/dassery-prime", [1.0; 3]),
+        at("auth:/corrowan/dassery/gone", [1.0; 3]),
+    ] {
+        assert_eq!(core.region(&nowhere), None, "{nowhere:?}");
+        assert_eq!(core.ground(&nowhere), Ok(None), "{nowhere:?}");
+    }
+}
+
+#[test]
+fn ground_that_no_number_reaches_is_no_place() {
+    let huge = SMALL
+        .replace("radius = 1_500.0", "radius = 1.7e308")
+        .replace("amplitude = 200.0", "amplitude = 1.7e308")
+        .replace("wavelength = 2_000.0", "wavelength = 1.0e308");
+    let setting = setting_of("huge-ground", &huge);
+    let core = (0..100).find_map(|seed| Core::new_game(setting.clone(), seed).ok());
+    let core = core.unwrap();
+    let mut nowhere = 0;
+    for x in 0..100 {
+        let from = at("auth:/rim/lode/pebble", [f64::from(x) - 50.0, 30.0, 10.0]);
+        match core.ground(&from).unwrap() {
+            Some(found) => assert!(found.coordinates.iter().all(|x| x.is_finite())),
+            None => nowhere += 1,
+        }
+    }
+    assert!((1..100).contains(&nowhere), "{nowhere}");
+}
+
+#[test]
+fn the_gravity_is_that_of_the_body_that_the_player_is_on() {
+    for body in [PLANET, OTHER] {
+        let record = DEMO.record(RecordType::Body, body).unwrap();
+        let float = |field| record.get(field).and_then(Value::as_float).unwrap();
+        let expected = float("gm") / (float("radius") * float("radius"));
+        for by in [-5.0e3, 0.0, 1.0e6] {
+            let core = game_at(&above(&ground(7, body, [1.0, 2.0, 3.0]), by));
+            let gravity = core.gravity().unwrap();
+            let off = (gravity / expected - 1.0).abs();
+            assert!(off < 1e-12, "{body} {by}: {gravity} and not {expected}");
+        }
+    }
+}
+
+/// The time and the place of the sky are those of the live game (D12).
+#[test]
+fn the_setting_of_a_game_gives_its_sky() {
+    let seen = |core: &Core| sky(core.setting(), &core.player().position, core.time()).unwrap();
+    let mut core = new_game(&DEMO, 7);
+    let start = seen(&core);
+    core.set_move_input([0.0, 1.0], 0.0);
+    quiet_steps(&mut core, 60);
+    let after = seen(&core);
+    assert_ne!(after, start);
+
+    assert_eq!(core.facts(), []);
+    wait(&mut core, 0);
+    assert_ne!(core.facts(), []);
+    assert_eq!(seen(&core), after);
+    let (loaded, _) = Core::load(DEMO.clone(), &core.save().unwrap()).unwrap();
+    assert_eq!(seen(&loaded), after);
+}
+
+#[test]
 fn a_heading_goes_from_north_to_east_and_the_direction_is_seen_from_it() {
     const EAST: f64 = std::f64::consts::FRAC_PI_2;
     let body = DEMO.body(PLANET).unwrap();
@@ -1498,6 +1592,7 @@ fn a_step_on_a_body_without_a_gm_is_refused() {
         field: "gm",
     };
     assert_eq!(error.to_string(), "auth:/rim/lode/pebble has no gm");
+    assert_eq!(core.gravity(), Err(error.clone()));
     assert_eq!(core.step(), Err(error));
     assert_eq!(state(&core), before);
     // No step was counted, so there is nothing to log.

@@ -38,10 +38,10 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   - A jump counts for the next step that is not refused, and for no other. In the air it does
     nothing, and is not kept for the landing.
 - **D3. Gravity** is `gm / radius^2` of the body that the player is on, from its record, and
-  points at the centre of the body. It is the same at every height. A step is semi-implicit
-  Euler: the speed changes first, and the new speed moves the player. In the game of seed 7 a
-  fall from 10 m took 106 steps on the demo's planet and 220 on its moon, where
-  `sqrt(2 h / g)` is 106.3 and 220.0 steps (run).
+  points at the centre of the body. It is the same at every height, and `Core::gravity` gives
+  it. A step is semi-implicit Euler: the speed changes first, and the new speed moves the
+  player. In the game of seed 7 a fall from 10 m took 106 steps on the demo's planet and 220 on
+  its moon, where `sqrt(2 h / g)` is 106.3 and 220.0 steps (run).
 - **D4. The ground** is the radius of the body plus the height of the `terrain` generator under
   the player. Nothing else is solid in milestone 1, so a player walks through buildings.
   Implementer:
