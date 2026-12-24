@@ -246,6 +246,9 @@ func _move_the_origin() -> void:
 	await _go_to_a_site(PLANET, _moved(start, Vector3(120_000, 0, 30_000)))
 	_expect("it is 100 km away", _length(_place, start) > 100_000, true)
 	_look("100 km away")
+	var near: Array[Dictionary] = _core.nearby(200.0, _scene.origin)
+	var is_container := func(entity: Dictionary) -> bool: return entity["kind"] == "container"
+	_expect("a container is near", near.any(is_container), true)
 
 
 func _go_to_the_moon() -> void:
