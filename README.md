@@ -29,7 +29,7 @@ a foundation on which other people build their own settings and mods. See
 - [crates/godot/](crates/godot/): the binding, which gives the core to Godot as one class.
 - [godot/](godot/): the client, a Godot project. It starts a game in the demo setting and
   shows the world around the player, who can walk, jump, look around, take and drop items,
-  and wait. It does not save yet.
+  wait, save and load.
 - [ADR 0004](docs/adr/0004-content-pack-format.md): the reference for the format of
   packs and settings.
 
@@ -101,7 +101,8 @@ the class `Core` yet. After it, this opens the client, on a machine with a displ
 ~/.cache/palimpsest/godot/godot --path godot
 ```
 
-W, A, S and D walk, the arrow keys look around, Space jumps, E takes the nearest item in
-reach, Q drops one, and T waits one game hour.
+The keys go by their place on a QWERTY keyboard. W, A, S and D walk, the arrow keys look around,
+Space jumps, E takes the nearest item in reach, Q drops one, and T waits one game hour. F5 saves,
+in place of the last save, and F9 loads that save. Neither asks first.
 
 Copyright (c) 2026 Ashish Kansara

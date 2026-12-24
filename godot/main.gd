@@ -1,7 +1,7 @@
 ## Plays a game: it gives the core the player's input and one live step on every physics frame, and
-## shows the world around the player. It gives a command only for a key. On every frame it asks the
-## core again, and what it keeps between frames is no state that a save needs: the origin and the
-## nodes can be made again at any time, and the view is the client's own
+## shows the world around the player. It gives a command, saves and loads only for a key. On every
+## frame it asks the core again, and what it keeps between frames is no state that a save needs: the
+## origin and the nodes can be made again at any time, and the view is the client's own
 ## (docs/adr/0016-client-rendering-and-floating-origin.md).
 extends Node3D
 
@@ -23,6 +23,8 @@ const TURNING := PI / 2
 const HOUR := 3600 * Core.SECOND
 
 var setting := "res://../settings/demo/setting.toml"
+## The one save of that setting. Another setting needs another file.
+var save_file := "user://saves/demo.jsonl"
 
 var core: Core
 ## The render origin, a place on the player's body.
@@ -45,15 +47,21 @@ func _ready() -> void:
 	start(Core.new_game(ProjectSettings.globalize_path(setting), SEED))
 
 
-## Takes what `Core.new_game` gave: a game, or the reason why there is none.
+## Takes what `Core.new_game` or `Core.load` gave: a game, or the reason why there is none. A game
+## goes in place of the one before, and the scene is made anew for it.
 func start(game: Variant) -> void:
 	if game is not Core:
-		var why := "The core gave no reason. Godot's log may have one."
-		if game is String:
-			why = game
-		_stop(why)
+		_stop(_why_none(game))
 		return
 	core = game
+	for id: String in nodes:
+		nodes[id].free()
+	nodes.clear()
+	origin_body = ""
+	origin = PackedFloat64Array()
+	heading = 0.0
+	pitch = 0.0
+	overlay.show_readout("Refused", "")
 	_process(0)
 
 
@@ -72,6 +80,18 @@ func _physics_process(delta: float) -> void:
 	_move_origin()
 	heading += Input.get_axis("look_left", "look_right") * TURNING * delta
 	pitch = clampf(pitch + Input.get_axis("look_down", "look_up") * TURNING * delta, -PI / 2, PI / 2)
+	if Input.is_action_just_pressed("load"):
+		var game: Variant = Core.load(ProjectSettings.globalize_path(setting), ProjectSettings.globalize_path(save_file))
+		if game is Core:
+			start(game)
+			return
+		overlay.show_readout("Refused", _why_none(game))
+	if Input.is_action_just_pressed("save"):
+		var answer := core.save(ProjectSettings.globalize_path(save_file))
+		if not check_answer("Refused", answer):
+			return
+		if answer == "ok":
+			overlay.show_readout("Saved", _clock(core.time()))
 	if Input.is_action_just_pressed("take"):
 		var item := _first_id(_nearest_in_reach())
 		if item != "" and not check_answer("Refused", core.take(item)):
@@ -90,8 +110,9 @@ func _physics_process(delta: float) -> void:
 
 func _process(_delta: float) -> void:
 	_move_origin()
-	var here: Vector3 = core.player_place(origin)
-	camera.position = here + EYES
+	var here: Variant = core.player_place(origin)
+	if here is Vector3:
+		camera.position = here + EYES
 	camera.rotation = Vector3(pitch, -heading, 0)
 	sky.position = camera.position
 	_hydrate()
@@ -104,6 +125,11 @@ func _process(_delta: float) -> void:
 	_show_readouts()
 
 
+## Why `Core.new_game` or `Core.load` gave no game.
+func _why_none(given: Variant) -> String:
+	return given if given is String else "The core gave no reason. Godot's log may have one."
+
+
 func _stop(why: String) -> void:
 	overlay.show_readout("No game", why)
 	sky.show_bodies([])
@@ -113,15 +139,18 @@ func _stop(why: String) -> void:
 
 ## The origin moves to the player when they are far from it or in another region. That is also
 ## when they are on another body, because the path in the ID of a region, after its layer, starts
-## with that of its body. The view goes straight on: the heading turns with the north of the
-## origin's region.
+## with that of its body. A load can give a player who has no place from any origin: then it moves on
+## every frame, and the ground says why. The view goes straight on: the heading turns with the north
+## of the origin's region.
 func _move_origin() -> void:
 	var body := core.player_body()
 	var here := core.player_position()
 	if core.region(body, here) == core.region(origin_body, origin):
-		var way: Vector3 = core.player_place(origin)
-		if way.length() <= FARTHEST:
-			return
+		var place: Variant = core.player_place(origin)
+		if place is Vector3:
+			var way: Vector3 = place
+			if way.length() <= FARTHEST:
+				return
 	if origin_body == body:
 		var turn: Variant = core.turn(origin, here)
 		if turn is float:
@@ -204,11 +233,7 @@ func _kinds(items: Variant) -> String:
 
 
 func _show_readouts() -> void:
-	@warning_ignore("integer_division")
-	var seconds := core.time() / Core.SECOND
-	@warning_ignore("integer_division")
-	var time := [seconds / 86400, seconds / 3600 % 24, seconds / 60 % 60, seconds % 60]
-	overlay.show_readout("Time", "%d d %02d:%02d:%02d" % time)
+	overlay.show_readout("Time", _clock(core.time()))
 	overlay.show_readout("Body", core.player_body())
 	var gravity: Variant = core.gravity()
 	overlay.show_readout("Gravity", "%.2f m/s²" % gravity if gravity is float else str(gravity))
@@ -216,6 +241,13 @@ func _show_readouts() -> void:
 	overlay.show_readout("Position", "%.1f  %.1f  %.1f m" % [here[0], here[1], here[2]])
 	overlay.show_readout("Carried", _kinds(core.carried()))
 	overlay.show_readout("In reach", _kinds(_nearest_in_reach()))
+
+
+func _clock(units: int) -> String:
+	@warning_ignore("integer_division")
+	var seconds := units / Core.SECOND
+	@warning_ignore("integer_division")
+	return "%d d %02d:%02d:%02d" % [seconds / 86400, seconds / 3600 % 24, seconds / 60 % 60, seconds % 60]
 
 
 ## Shows the reason that a query gave in place of an answer, if it gave one.

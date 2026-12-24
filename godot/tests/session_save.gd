@@ -1,0 +1,331 @@
+## Saves and loads with the keys of the main scene, and checks the file, what the core then says and
+## what the scene shows. Some saves are of games that this session makes itself, to give the scene
+## a player that no key leads to.
+extends SceneTree
+
+const Main := preload("res://main.gd")
+
+const DEMO := "res://../settings/demo/setting.toml"
+const PLANET := "auth:/corrowan/dassery/tannerow"
+## A setting that this session writes. Its one body gets another name between a save and a load.
+const STILL := "user://still/setting.toml"
+const STILL_WORLD := """
+realm = [{ id = "auth:/still", name = "Still" }]
+system = [{ id = "auth:/still/air", name = "Air" }]
+body = [{ id = "auth:/still/air/%s", name = "Body", kind = "moon", radius = 9_000.0, region_grid = 32 }]
+player = [{ id = "auth:/still/player", body = "auth:/still/air/%s", position = [0.0, 0.0, 1.0] }]
+"""
+const KEYS: Dictionary[String, Key] = {
+	"move_forward": KEY_W, "wait": KEY_T, "save": KEY_F5, "load": KEY_F9,
+}
+## The time units of a live step, and of a game hour.
+const STEP := 24
+const HOUR := 3600 * 60
+
+var _failed := false
+var _scene: Main
+## Where the scene has its save, as a path of the operating system.
+var _file := ""
+
+
+func _initialize() -> void:
+	await _start()
+	await _load_nothing()
+	await _save_and_load()
+	await _refuse_a_save()
+	await _refuse_a_cut_save()
+	await _load_another_world()
+	await _load_a_player_too_far_away()
+	await _load_a_player_in_no_region()
+	await _stop()
+	if _failed:
+		quit(1)
+		return
+	print("SESSION-OK")
+	quit(0)
+
+
+func _start() -> void:
+	var path: String = ProjectSettings.get_setting("application/run/main_scene")
+	var main_scene: PackedScene = load(path)
+	_scene = main_scene.instantiate()
+	root.add_child(_scene)
+	# From here on the session is always where a physics frame begins, before the scene's part.
+	await physics_frame
+	_expect("the file of the save", _scene.save_file, "user://saves/demo.jsonl")
+	_file = ProjectSettings.globalize_path(_scene.save_file)
+
+
+func _load_nothing() -> void:
+	var core := _scene.core
+	await _hold("load", 10)
+	_expect("the reason of a load with no save", _readout("Refused").begins_with("the save was not read: "), true)
+	_expect("the game after a load with no save", _scene.core, core)
+	var no_setting: Variant = Core.load("no-such/setting.toml", _file)
+	_expect("no load without a setting", no_setting is String and str(no_setting).contains("no-such/setting.toml"), true)
+
+
+func _save_and_load() -> void:
+	_expect("there is no directory of saves before the first", DirAccess.dir_exists_absolute(_file.get_base_dir()), false)
+	_expect("no line of a save before the first", _readout("Saved"), "")
+	_press("move_forward")
+	await _steps(30)
+	_press("save")
+	await _steps(1)
+	# The press counts in the frame that begins here, and before its step.
+	var time := _scene.core.time()
+	var place := _scene.core.player_position()
+	await _steps(59)
+	_press("save", false)
+	_press("move_forward", false)
+	_expect("the reason goes with a save that is done", _readout("Refused"), "")
+	_expect("the walk went on", _scene.core.player_position() != place, true)
+	await _hold("wait", 10, HOUR)
+	_scene._process(0)
+	_expect("the line of the save", _readout("Saved"), _clock(time))
+	_expect("the line of the time beside it", _readout("Time"), _clock(_scene.core.time()))
+
+	_scene.heading = 1.0
+	_scene.pitch = 0.5
+	_scene.check_answer("Refused", "a reason")
+	await _load_the_save("a save", time, place)
+	_expect("the reason goes with a load that is done", _readout("Refused"), "")
+	_expect("the heading and the pitch", [_scene.heading, _scene.pitch], [0.0, 0.0])
+	_expect("the camera after a load", _scene.camera.rotation, Vector3.ZERO)
+	_expect("the line of the save after a load", _readout("Saved"), _clock(time))
+	_look("after a load")
+	# The key stays down.
+	await _steps(28)
+	_expect("a press loads once", _scene.core.time(), time + 28 * STEP)
+	_press("load", false)
+
+
+func _refuse_a_save() -> void:
+	var bytes := FileAccess.get_file_as_bytes(_file)
+	var saved := _readout("Saved")
+	_expect("a directory where the new file goes", DirAccess.make_dir_absolute(_file + ".new"), OK)
+	await _hold("save", 10)
+	_expect("the reason of a save that is not written", _readout("Refused").begins_with("the save was not written: "), true)
+	_expect("the old save stays", bytes.size() > 0 and FileAccess.get_file_as_bytes(_file) == bytes, true)
+	_expect("the line of the old save stays", _readout("Saved"), saved)
+	_look("after a save that is not written")
+	_expect("the directory goes", DirAccess.remove_absolute(_file + ".new"), OK)
+	await _hold("save", 10)
+	_expect("the next save is written", FileAccess.get_file_as_bytes(_file) != bytes, true)
+	_expect("the line of the next save", _readout("Saved") != saved, true)
+	_expect("the file on the way is gone", FileAccess.file_exists(_file + ".new"), false)
+
+
+func _refuse_a_cut_save() -> void:
+	var bytes := FileAccess.get_file_as_bytes(_file)
+	_write(_file, bytes.slice(0, -1))
+	var core := _scene.core
+	await _hold("load", 10)
+	_expect("the reason of a cut save", _readout("Refused"), "the save does not end with the end of a line")
+	_expect("the game after a cut save", _scene.core, core)
+	_write(_file, bytes)
+
+
+## Of another seed, with the player near the old origin.
+func _load_another_world() -> void:
+	_scene._process(0)
+	var made: Dictionary[int, String] = {}
+	for id: String in _scene.nodes:
+		made[_scene.nodes[id].get_instance_id()] = id
+	var origin := _scene.origin
+	var ground := _vertices()
+	var game := _new_game(DEMO, 2)
+	var place := game.player_position()
+	_expect("the region of the other start", game.region(PLANET, place), _scene.core.region(PLANET, origin))
+	_expect("the other game is saved", game.save(_file), "ok")
+
+	await _load_the_save("another world", 0, place)
+	_expect("the origin is at the player", _scene.origin, place)
+	var both := 0
+	for id: String in _scene.nodes:
+		both += int(made.values().has(id))
+		_expect("a new node for " + id, made.has(_scene.nodes[id].get_instance_id()), false)
+	_expect("something is in both worlds", both > 0, true)
+	_expect("no old node is left", _scene.get_node("Entities").get_child_count(), _scene.nodes.size())
+	_expect("the ground is another one", _vertices() != ground, true)
+	_expect("it is that of the new game", _vertices() == _scene.core.ground(_scene.origin, _scene.terrain.offsets), true)
+	_look("in another world")
+	_press("load", false)
+
+
+func _load_a_player_too_far_away() -> void:
+	var game := _new_game(DEMO, 1)
+	var start := game.player_position()
+	var far := PackedFloat64Array([1.7e308, 1.7e308, 1.7e308])
+	_expect("a teleport too far away for a number", game.teleport(PLANET, far), "ok")
+	_expect("a region is there", game.region(PLANET, far) != "", true)
+	var why := "the origin is too far away for a number"
+	_expect("the place of the player there", game.player_place(far), why)
+	_expect("what is near there", game.nearby(200.0, far), why)
+	_expect("what is in reach there", game.in_reach(far), why)
+	_expect("the ground there", game.ground(far, PackedFloat64Array([0.0])), why)
+	_expect("a turn from there", game.turn(far, start), why)
+	_expect("a turn to there", game.turn(start, far), why)
+	_expect("the game there is saved", game.save(_file), "ok")
+
+	await _load_the_save("a player too far away", 0, far)
+	_press("load", false)
+	await _expect_no_world("too far away", why)
+
+
+## The report of this load has a line for the pack and one for the body (ADR 0006, W3 and W6).
+func _load_a_player_in_no_region() -> void:
+	DirAccess.make_dir_recursive_absolute("user://still/pack/records")
+	_write(STILL, 'id = "still"\npacks = ["pack"]'.to_utf8_buffer())
+	_write("user://still/pack/pack.toml", 'id = "still"\nversion = "0.1.0"'.to_utf8_buffer())
+	_write_still_world("stone")
+	var game := _new_game(STILL, 1)
+	var place := game.player_position()
+	_expect("the game on the body is saved", game.save(_file), "ok")
+	_write_still_world("rock")
+	_scene.setting = STILL
+
+	await _load_the_save("a player in no region", 0, place)
+	_press("load", false)
+	_expect("the body is that of the save", _scene.core.player_body(), "auth:/still/air/stone")
+	_expect("the player is in no region", _scene.core.region("auth:/still/air/stone", place), "")
+	await _expect_no_world("in no region", "the origin is in no region of the player's body")
+
+
+## After what only a panic in the binding gives (ADR 0015, D8).
+func _stop() -> void:
+	_scene.setting = DEMO
+	var game := _new_game(DEMO, 1)
+	_expect("a last game is saved", game.save(_file), "ok")
+	await _load_the_save("the last game", 0, game.player_position())
+	_press("load", false)
+	await _steps(10)
+	var bytes := FileAccess.get_file_as_bytes(_file)
+	var core := _scene.core
+	var time := core.time()
+	_scene.check_answer("Step", "")
+	for action: String in ["save", "load"]:
+		_press(action)
+		for i: int in 5:
+			await physics_frame
+		_press(action, false)
+		_expect("the file after a stop and " + action, FileAccess.get_file_as_bytes(_file) == bytes, true)
+		_expect("the game after a stop and " + action, _scene.core, core)
+		_expect("the time after a stop and " + action, core.time(), time)
+
+
+## Presses the key and looks at the game right after the frame that loads it. The key stays down.
+func _load_the_save(what: String, time: int, place: PackedFloat64Array) -> void:
+	var core := _scene.core
+	_press("load")
+	await physics_frame
+	await physics_frame
+	_expect(what + ": the game is a new one", _scene.core != core, true)
+	_expect(what + ": the time right after the load", _scene.core.time(), time)
+	_expect(what + ": the place right after the load", _scene.core.player_position(), place)
+
+
+## The scene has a player and no place to show: it says why, and the player can still wait, save
+## and load.
+func _expect_no_world(when: String, why: String) -> void:
+	var core := _scene.core
+	for i: int in 2:
+		await physics_frame
+		await process_frame
+	for caption: String in ["Ground", "Near", "In reach"]:
+		_expect(when + ": the line " + caption, _readout(caption), why)
+	_expect(when + ": the reason why there is no step", _readout("Step") != "", true)
+	_expect(when + ": no node", [_scene.nodes.size(), _scene.get_node("Entities").get_child_count()], [0, 0])
+	_expect(when + ": no patch", _scene.terrain.mesh == null, true)
+	await physics_frame
+	var time := core.time()
+	var bytes := FileAccess.get_file_as_bytes(_file)
+	_press("wait")
+	await physics_frame
+	await physics_frame
+	_press("wait", false)
+	_expect(when + ": a wait works", core.time(), time + HOUR)
+	_press("save")
+	await physics_frame
+	await physics_frame
+	_press("save", false)
+	_expect(when + ": a save works", FileAccess.get_file_as_bytes(_file) != bytes, true)
+	_expect(when + ": the line of the save", _readout("Saved"), _clock(time + HOUR))
+	await _load_the_save(when + ", from its own save", time + HOUR, core.player_position())
+	_press("load", false)
+
+
+## Lets the scene take so many steps, one on each physics frame. `waited` is the time that passes
+## besides.
+func _steps(count: int, waited: int = 0) -> void:
+	var before := _scene.core.time()
+	for i: int in count:
+		await physics_frame
+	_expect("the units that pass in %d steps" % count, _scene.core.time() - before, count * STEP + waited)
+
+
+## Holds the key of an action down for so many steps. What a press does once, it does in the second
+## of them, because the session presses where a physics frame has begun.
+func _hold(action: String, count: int, waited: int = 0) -> void:
+	_press(action)
+	await _steps(count, waited)
+	_press(action, false)
+
+
+func _press(action: String, pressed: bool = true) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = KEYS[action]
+	event.pressed = pressed
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+## The scene shows the player's place, and all of its lines fit in.
+func _look(when: String) -> void:
+	_scene._process(0)
+	var place: Vector3 = _scene.core.player_place(_scene.origin)
+	_expect(when + ": the camera is at the eyes of the player", _scene.camera.global_position.distance_to(place + Vector3(0, 1.7, 0)) < 0.01, true)
+	# The window of a headless Godot is 64 by 64, so this takes the one that the player gets.
+	var width: int = ProjectSettings.get_setting("display/window/size/viewport_width")
+	var height: int = ProjectSettings.get_setting("display/window/size/viewport_height")
+	_expect(when + ": the overlay is in the window", Rect2(0, 0, width, height).encloses(_scene.overlay.get_global_rect()), true)
+
+
+## The text of a line without its caption, or none if the line is not there.
+func _readout(caption: String) -> String:
+	var line: Label = _scene.overlay.readouts.get(caption)
+	return line.text.substr(10) if line != null and line.is_visible_in_tree() else ""
+
+
+## A time as the overlay shows it. This session stays within the first day.
+func _clock(units: int) -> String:
+	var time := Time.get_time_string_from_unix_time(floori(units / float(Core.SECOND)))
+	return "0 d " + time
+
+
+## Where the vertices of the ground are.
+func _vertices() -> PackedVector3Array:
+	var mesh: ArrayMesh = _scene.terrain.mesh
+	if mesh == null:
+		return PackedVector3Array()
+	return mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+
+
+func _write_still_world(body: String) -> void:
+	_write("user://still/pack/records/world.toml", (STILL_WORLD % [body, body]).to_utf8_buffer())
+
+
+func _write(path: String, bytes: PackedByteArray) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_buffer(bytes)
+	file.close()
+
+
+func _new_game(setting: String, world_seed: int) -> Core:
+	return Core.new_game(ProjectSettings.globalize_path(setting), world_seed)
+
+
+func _expect(what: String, got: Variant, want: Variant) -> void:
+	if typeof(got) != typeof(want) or got != want:
+		print("%s: got %s, not %s" % [what, got, want])
+		_failed = true

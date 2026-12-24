@@ -1,9 +1,14 @@
 //! The core in Godot: a class `Core`, which is one game. Every method calls the core and
 //! converts values, and no game state is kept outside the core (AGENTS.md, rule 2;
-//! `docs/adr/0015-godot-binding-and-headless-tests.md`). It is tested in Godot only:
-//! `godot/tests/`.
+//! `docs/adr/0015-godot-binding-and-headless-tests.md`). `save` and `load` also write and read
+//! the file of a save. It is tested in Godot only: `godot/tests/`.
 
-use std::{path::Path, str::FromStr};
+use std::{
+    fs::{self, File},
+    io::{self, Read, Write},
+    path::Path,
+    str::FromStr,
+};
 
 use godot::prelude::*;
 use palimpsest_core::{
@@ -15,6 +20,7 @@ use palimpsest_core::{
     path_id::PathId,
     record::RecordType,
     region::Region,
+    save::MOST_BYTES,
     setting::Setting,
     sky,
 };
@@ -58,6 +64,34 @@ impl Core {
                     .map_err(|error| error.to_string())
             });
         answer(game.map(|game| Gd::from_object(Self { game })))
+    }
+
+    /// The game of a save, or, if it does not load, a `String` that says why. It worked only if
+    /// the result `is Core`: after a panic that gdext caught it is `null` (ADR 0015, D8).
+    /// `setting` and `path` are paths of the operating system. What the core reports of a
+    /// changed world is dropped (ADR 0016, D9).
+    #[func]
+    fn load(setting: GString, path: GString) -> Variant {
+        let game = Setting::load(Path::new(&setting.to_string()))
+            .map_err(|problems| problems.to_string())
+            .and_then(|setting| {
+                let bytes = read(&path.to_string())
+                    .map_err(|error| format!("the save was not read: {error}"))?;
+                command::Core::load(setting, &bytes).map_err(|error| error.to_string())
+            });
+        answer(game.map(|(game, _)| Gd::from_object(Self { game })))
+    }
+
+    /// Writes a save of this game to a file, in place of what is there, and makes its directory if
+    /// it is missing. It answers as a command does, but it is none and logs no fact. If it does not
+    /// work, an older save there is as it was. `path` is a path of the operating system.
+    #[func]
+    fn save(&self, path: GString) -> GString {
+        let bytes = self.game.save().map_err(|error| error.to_string());
+        said(bytes.and_then(|bytes| {
+            write(&path.to_string(), &bytes)
+                .map_err(|error| format!("the save was not written: {error}"))
+        }))
     }
 
     /// The game time in time units, or the largest `int` if it is past that.
@@ -202,7 +236,7 @@ impl Core {
         self.game.set_move_input(direction, heading);
     }
 
-    /// In the next step the player jumps, if they are on the ground then.
+    /// In the next step that is not refused the player jumps, if they are on the ground then.
     #[func]
     fn jump(&mut self) {
         self.game.jump();
@@ -283,9 +317,13 @@ impl Core {
             Frame::surface(Region::at(origin.coordinates, shape.region_grid), shape)
         });
         let frame = frame.ok_or("the origin is in no region of the player's body")?;
+        let start = frame.to_child(origin.coordinates);
+        if !start.iter().all(|part| part.is_finite()) {
+            return Err("the origin is too far away for a number".to_owned());
+        }
         Ok(View {
             frame,
-            start: frame.to_child(origin.coordinates),
+            start,
             body: origin.body,
         })
     }
@@ -319,6 +357,26 @@ impl View {
 
 fn to_godot([east, north, up]: [f64; 3]) -> Vector3 {
     Vector3::new(east as f32, up as f32, -north as f32)
+}
+
+/// Writes a file beside it first, so that `path` has the old bytes or all of the new ones.
+fn write(path: &str, bytes: &[u8]) -> io::Result<()> {
+    if let Some(directory) = Path::new(path).parent() {
+        fs::create_dir_all(directory)?;
+    }
+    let new = format!("{path}.new");
+    let mut file = File::create(&new)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    fs::rename(new, path)
+}
+
+/// No more than the core needs to see that it is too long: anyone can have written the file.
+fn read(path: &str) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let most = MOST_BYTES as u64 + 1;
+    File::open(path)?.take(most).read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 /// `ok`, or why it was not done. The events do not reach Godot (ADR 0015, D8).

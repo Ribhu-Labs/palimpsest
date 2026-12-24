@@ -46,6 +46,7 @@ What failed: `godot --headless --write-movie` crashed with signal 11 and wrote n
 with the main scene and with the session.
 
 On 2026-12-24 the block was also run with `res://tests/session_world.gd` in both places that
-name `session_smoke.gd`, and `/frames/world.png`; it wrote 36 frames. With
-`res://tests/session_play.gd` and `/frames/play.png` it wrote 653 on the same day. With a session
-that quits with a non-zero code, the block stopped at its first command and wrote no frames.
+name `session_smoke.gd`, and `/frames/world.png`, with `res://tests/session_play.gd` and
+`/frames/play.png`, and with `res://tests/session_save.gd` and `/frames/save.png`. It wrote the
+frames of each. With a session that quits with a non-zero code, the block stopped at its first
+command and wrote no frames.

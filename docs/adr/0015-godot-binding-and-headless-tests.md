@@ -152,16 +152,21 @@ what #134 added, it means run by the implementer of #134.
   `godot/` call the binding, so a later client Issue can change one together with its callers.
   - There is no `Core` without a game: `Core.new_game` gives a game, or the reason why
     none starts as a `String`. It worked only if the result `is Core`. A script never tests
-    that it is not a `String`: after a panic it is `null` (D5). The same will hold for
-    `load`, which #40 adds.
+    that it is not a `String`: after a panic it is `null` (D5). The same holds for
+    `Core.load`, which takes the path of the setting and that of the save. GDScript has a
+    function `load` of its own, and takes `Core.load` as the static method (run for #40).
+  - `save` and `load` also write and read the file of a save
+    ([ADR 0016](0016-client-rendering-and-floating-origin.md), D9). Every other method only calls
+    the core and converts values.
   - A command answers `"ok"` if it was done, and else the reason, and then it changed
     nothing. An empty answer means that the call failed inside the binding, by a panic that
     gdext caught, and does not say whether anything changed. A script tests `== "ok"` and
     treats everything else as not done. A command does not log an error, because a refused
     one is no fault of the program.
-  - After an empty answer, or a `null` from `new_game` or `load`, a script does not play on
-    with that game and does not save it: the state may hold a change without its fact, and
-    a save of it may not load (read, not run).
+  - After an empty answer a script does not play on with that game and does not save it: the
+    state may hold a change without its fact, and a save of it may not load (read, not run).
+    After a `null` from `new_game` there is no game. A `null` from `load` leaves the running
+    game alone, because `load` is static, and that game goes on.
   - A query (`time`, `player_body`, `player_position`) promises no value that means failed.
     Its panic shows in the `ERROR:` line of the log. We accept that: the binding has no
     `last_error()` and keeps no state for errors. The queries that show the world can also
@@ -176,15 +181,14 @@ what #134 added, it means run by the implementer of #134.
     	start(Core.new_game(ProjectSettings.globalize_path(setting), SEED))
 
 
-    ## Takes what `Core.new_game` gave: a game, or the reason why there is none.
+    ## Takes what `Core.new_game` or `Core.load` gave: a game, or the reason why there is none. A game
+    ## goes in place of the one before, and the scene is made anew for it.
     func start(game: Variant) -> void:
     	if game is not Core:
-    		var why := "The core gave no reason. Godot's log may have one."
-    		if game is String:
-    			why = game
-    		_stop(why)
+    		_stop(_why_none(game))
     		return
     	core = game
+    	# ...
     	_process(0)
 
 
@@ -202,10 +206,16 @@ what #134 added, it means run by the implementer of #134.
     	# ...
     	if Input.is_action_just_pressed("wait") and not check_answer("Refused", core.wait(HOUR)):
     		return
+    	# ...
+
+
+    ## Why `Core.new_game` or `Core.load` gave no game.
+    func _why_none(given: Variant) -> String:
+    	return given if given is String else "The core gave no reason. Godot's log may have one."
     ```
 
     `setting` is a `String` variable, `SEED` and `HOUR` are `int` constants, and `core` is a
-    member of static type `Core`. `# ...` stands for what else a physics frame does. `_stop`
+    member of static type `Core`. `# ...` stands for what else the script does there. `_stop`
     shows the text and stops the frames of the scene, so that no call of the game follows.
     The client gives a command only for the player's input: one that the player did not give
     logs a fact that names the player as its cause, though the player decided nothing
@@ -217,11 +227,11 @@ what #134 added, it means run by the implementer of #134.
     it is declared to give a `Variant`, a game or the reason, so a call chained on it is a
     call through a `Variant`. In every call the script gives each argument as the type that
     the method declares: an `int` for the units of a wait and for the seed, a `String` for
-    the setting's path and for a path ID, a `PackedFloat64Array` for the coordinates, a `float`
-    for the radius of `nearby` and for a heading. For an `int`, a `String` or a
-    `PackedFloat64Array`, a variable of static type `float`, `StringName` or `Array[float]`, or
-    an `Array` literal, is not that type, and for a `float` an `int` variable is not, though the
-    call still reaches the method.
+    the path of a setting or a save and for a path ID, a `PackedFloat64Array` for the
+    coordinates, a `float` for the radius of `nearby` and for a heading. For an `int`, a
+    `String` or a `PackedFloat64Array`, a variable of static type `float`, `StringName` or
+    `Array[float]`, or an `Array` literal, is not that type, and for a `float` an `int`
+    variable is not, though the call still reaches the method.
   - The runs of this point were made before `godot/project.godot` had the four warnings as
     errors (below). With them Godot does not load a script that calls through a `Variant`,
     gives an argument of no static type, or gives a `float` for an `int`, the literal
@@ -242,7 +252,7 @@ what #134 added, it means run by the implementer of #134.
     build (not read). For `Core.new_game` with an argument of another type the break in
     `gdscript_vm.cpp` (`OPCODE_CALL_NATIVE_STATIC`) is outside `DEBUG_ENABLED`; no form ran
     that.
-  - So a script takes the result of `new_game` as a `Variant`, asks whether it `is Core`,
+  - So a script takes the result of `new_game` or `load` as a `Variant`, asks whether it `is Core`,
     and only then assigns it to a variable of static type `Core`. The check alone is not
     enough: a call through the `Variant` after it still aborts. Nor is the variable alone:
     the reason why there is no game does not fit in it and aborts the function, and a
@@ -291,8 +301,8 @@ what #134 added, it means run by the implementer of #134.
       PR #165; not with a panic);
     - a call by name (`core.call("wait", 1)`), through a `Callable` (`core.wait.call(1)`) or
       through an `Expression`;
-    - the result of `Core.new_game` put into a variable of static type `Core` with no
-      `is Core` check, and an answer that is not compared with `"ok"`;
+    - the result of `Core.new_game` or `Core.load` put into a variable of static type `Core`
+      with no `is Core` check, and an answer that is not compared with `"ok"`;
     - a script that nothing loads: the runner loads the session and the main scene, and no
       other script or scene of the project by itself (run: the smoke session passed with
       scripts in the project that Godot refuses when it loads them);
