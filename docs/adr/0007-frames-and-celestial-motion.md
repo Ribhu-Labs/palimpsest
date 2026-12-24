@@ -138,12 +138,13 @@ D10 say where the ranges of a radius, a period and a `gm` begin. On 2026-12-24 #
 
   - The terrain asks for more of the `radius` of a body with a `region_grid`
     ([ADR 0003](0003-path-ids-generators-and-world-scale.md), Ranges of the terrain parameters).
-  - Where the range of `gm` begins is a choice (#156): nothing in the core fails on a smaller one.
-    But no body that anyone would make has one, the property test of the next point takes `gm`
-    from there up, and `radius`, `gm` and the `footprint` of a building then have one range and
-    one message. A smaller `radius` is refused by the frames (D1) and by the terrain.
+  - Where the range of `gm` begins is a choice (#156): only the loader asks for a normal `gm`,
+    and D15 says what a very small one does to an orbit. No body that anyone would make has a
+    smaller one, the property test of the next point takes `gm` from there up, and `radius`,
+    `gm` and the `footprint` of a building then have one range and one wording of it. A smaller
+    `radius` is refused by the frames (D1) and by the terrain.
   - Within the outer bounds no game time makes a number that is not finite (run: a property
-    test over these ranges, with any time).
+    test over these ranges, with any time; a `radius` below 1e4 m is not tested).
   - The fields of `orbit` come together, with a `parent` that has a `gm`. The two fields of the
     rotation come together. Each one that lacks is a problem on that field, after the merge. A
     body with none of them loads.
