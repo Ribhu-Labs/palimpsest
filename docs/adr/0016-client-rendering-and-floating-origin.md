@@ -231,6 +231,10 @@ only a frame shows is written with `.claude/skills/verify/SKILL.md`.
   state only by commands, so what goes back into the core is nothing new.
 - A pack cannot replace a piece yet: the kit is in the client's code.
 - The camera moves 60 times a second, also on a display that draws more often.
+- A piece stands along the axes of the origin's region, because the core reports no direction for
+  it. So when the origin goes to another region each piece turns on its place by the angle that
+  the heading turns by (K1): 26 degrees at one edge next to a pole of the demo's planet (seen),
+  and at most 4.5e-5 radians at the edges of the region of the start (worked out).
 
 ## Not verified
 
