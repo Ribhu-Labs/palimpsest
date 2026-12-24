@@ -241,16 +241,17 @@ In what #134 added, it means run by the implementer of #134.
     Each has a red session in `godot/tests/judge/`, which passes when its setting is gone. A
     session that Godot does not load ends by itself: Godot exits with 1. If the script of the
     main scene is refused, the import logs the error, and so every session fails.
-  - Godot does not refuse the rest, and it is left to review. Each of these loaded and passed
-    under the four settings (run). `docs/verification.md` has the same list, and neither is
-    shown to be whole:
+  - Godot does not refuse the rest, and it is left to review. A session passed under the four
+    settings with each of these (run). `docs/verification.md` has the same list, and neither
+    is shown to be whole:
     - an `Array` literal or an `Array[float]` variable for the coordinates, and a
       `StringName` variable for the path ID;
     - a call by name (`core.call("wait", 1)`) or through a `Callable` (`core.wait.call(1)`);
     - the result of `Core.new_game` put into a variable of static type `Core` with no
       `is Core` check, and an answer that is not compared with `"ok"`;
     - a script that nothing loads: the runner loads the session and the main scene, and no
-      other script or scene of the project by itself;
+      other script or scene of the project by itself (run: the smoke session passed with
+      scripts in the project that Godot refuses when it loads them);
     - a script that turns one of the four warnings off with `@warning_ignore` or
       `@warning_ignore_start`, and one in a directory that is left out: `godot/addons/`,
       which Godot leaves out by default, or one that `gdscript/warnings/directory_rules` in
