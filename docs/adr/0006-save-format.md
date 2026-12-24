@@ -82,7 +82,7 @@ are now four. Its D9 still says that nothing generated is stored, but a promoted
   and never adds a line to `v1.jsonl` (R15).
 - **D8. `Core::save()` gives bytes,** and `Core::load(setting, bytes)` gives the game and a load
   report. The caller decides where the bytes live. Neither calls the narrator. Implementer:
-  - The report says what differs between the world that the save was made in and this one
+  - The report says what differs between the save and the world that it is loaded into
     ([A save in a changed world](#a-save-in-a-changed-world)). A save of another setting does
     not load, and the error has both IDs.
   - `load` applies the facts again, with the code that applied them in the game
@@ -230,8 +230,8 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   - 20,000 items that lie in one building, in a save of 15.5 MB: 72 ms for the load, and 4 ms for
     a `nearby` that gives them all. If each was dropped in a building of its own that is gone,
     0.8 s for each of the two, about 40 µs for each building. A `nearby` far from them takes 1 ms
-    in both cases (run, in a release build on the development host). For a save as long as one
-    can be, full of such items, the load would take about 14 s (computed).
+    in both cases (run, in a release build on the development host). The worst case known is in
+    "Limits".
 - **W8. A save of another setting stays an error.** A setting has its own saves.
 
 Implementer:
@@ -239,6 +239,12 @@ Implementer:
 - **The list has a fixed order:** the generators by name; for each pack of the save, in its
   order, what became of it; the added packs in this world's order; the order of the packs; the
   player; the player's body; and the items by ID.
+- **Some lines come back.** Those of the generators and the packs compare the header, and the
+  next save has the header of this world, so they are gone when it is loaded here. Those of
+  the player, the player's body and the items compare what the game holds, which a load does
+  not change (W7). They come back at every load here until the setting has that player again,
+  the player is on a body with regions, or the item is taken (run). So a report that is not
+  empty does not always say that the world has changed since the save.
 - **The report has no text of its own.** Nothing in milestone 1 shows it. Its names of packs and
   generators can be any text of the save, whole, so whoever shows them has to cut and escape
   them, as "Limits" says of an error.
@@ -258,6 +264,12 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
   A save of 243 MB with 1.2 million carried items under the shortest IDs that tell them apart
   took 1.1 GB beside its own bytes, and 2.2 seconds, in a release build on the development host
   (run).
+- **Time** has no limit of its own. A load works out what an item is in once for each pair of
+  parent and body, and makes the whole site again for each. The worst save known is just under
+  256 MiB, with 531,555 items that each name another missing thing in one site: 26.8 s, and
+  1.6 s if they share one parent (run by a reviewer of PR #163, in a release build). For an
+  authored site it reads every building and item that the packs have, each time, so a large
+  pack makes it longer (read, not measured).
 - **Nesting.** No type of a line holds itself, and what a first pass over a line skips, it skips
   without recursion. A line with 131,072 open brackets is an error and not a stack overflow
   (run, in a test).
@@ -311,3 +323,9 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
 - The first ID counts between a generated and an authored place (D1): no test. With
   `.next()` in place of `.min()` for sites in `World::building_or_site`, every test of
   `saves` stayed green (a reviewer of PR #144, in a scratch clone).
+- Loads into a changed world ran on aarch64 only.
+- The memory of a load into a changed world was measured once, by a reviewer of PR #163: at
+  most 1.03 GB at the greatest size, with the 264 MB held before the load.
+- A saved player under another `terrain` generator: no test. The load leaves their place as it
+  was, and the first live step is the one of any player off the ground
+  ([ADR 0008](0008-live-level-and-gravity.md); read).

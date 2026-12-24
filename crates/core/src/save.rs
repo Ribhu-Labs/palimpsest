@@ -61,7 +61,7 @@ pub enum LoadError {
     Cut,
     /// It has this format, which this version does not read.
     Format(u32),
-    /// Its setting is not that of the game that loads it.
+    /// Its setting is not that of the game that loads it. `what` is always `setting`.
     Differs {
         what: &'static str,
         saved: String,
@@ -107,14 +107,21 @@ impl std::error::Error for LoadError {}
 #[non_exhaustive]
 pub struct LoadReport {
     /// In the order of the variants of [`Difference`], but for the packs of the save: of
-    /// these it says one after the other what became of each. Empty if the world is the same
-    /// and a game wrote the save.
+    /// these it says one after the other what became of each. An empty list says that this
+    /// world has the generators and packs of the save, its player, regions on the body of the
+    /// player, and what each item was dropped in. One that is not empty does not always say
+    /// that the world has changed since the save: see [`Difference`].
     pub differences: Vec<Difference>,
 }
 
-/// One difference between the world that a save was made in, `saved`, and the one that it is
-/// loaded into, `here`. The names of generators and packs are as the save or the setting has
-/// them, whole and with any character in them.
+/// One thing that a save has, `saved`, and that is not the same in the world that it is loaded
+/// into, `here`. The lines of generators and packs compare the header of the save, so they are
+/// gone when the next save is loaded here. The others compare what the game holds, and a load
+/// changes none of that. So they come back at every load here, also of a save that was made
+/// here: that of the player as long as the setting has another one, that of their body until
+/// they are on another one, and that of an item until the player takes it. The names of
+/// generators and packs are as the save or the setting has them, whole and with any character
+/// in them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Difference {
@@ -126,6 +133,7 @@ pub enum Difference {
     },
     /// The save has this pack, and the setting does not.
     PackMissing { id: String, version: Version },
+    /// The pack has another version. Whether its files differ is not said.
     PackVersion {
         id: String,
         saved: Version,
