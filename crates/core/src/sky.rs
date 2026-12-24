@@ -61,7 +61,7 @@ impl fmt::Display for SkyError {
             }
             Self::NoSuchPlace => write!(
                 f,
-                "a place is three numbers from -{FARTHEST:e} to {FARTHEST:e} that are not all zero"
+                "a position has three coordinates from -{FARTHEST:e} to {FARTHEST:e} that are not all zero"
             ),
         }
     }

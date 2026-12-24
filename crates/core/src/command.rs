@@ -99,7 +99,7 @@ impl fmt::Display for CommandError {
         match self {
             Self::NoSuchBody(id) => write!(f, "no body with regions has the ID {id}"),
             Self::NoSuchPlace => {
-                f.write_str("a place is three finite numbers that are not all zero")
+                f.write_str("a position has three finite coordinates that are not all zero")
             }
             Self::EndOfTime => f.write_str("the clock cannot count so far"),
             Self::NoSuchItem(id) => write!(f, "no item has the ID {id}"),

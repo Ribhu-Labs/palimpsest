@@ -1145,7 +1145,7 @@ fn a_drop_where_the_player_is_not_is_named() {
 fn a_move_to_the_centre_of_a_body_or_a_drop_there_is_named() {
     let centre = place_at(MOON, 0.0);
     let away = moved_to(&place_at(MOON, 1_000.0));
-    let not_a_place = "three finite numbers that are not all zero";
+    let not_a_place = "three finite coordinates that are not all zero";
     let moved = [moved_to(&centre), took(1), away];
     assert_wrong(sample_with_log(&moved), 5, not_a_place);
     let dropped = [took(1), dropped_at(1, &centre)];
