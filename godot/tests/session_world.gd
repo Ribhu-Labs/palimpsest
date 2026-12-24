@@ -180,6 +180,8 @@ func _look_at_the_ground(when: String) -> void:
 	if _vertices().is_empty():
 		return
 	_expect(when + ": the camera draws the ground", _is_drawn(_scene.terrain), true)
+	var material: StandardMaterial3D = _scene.terrain.material_override
+	_expect(when + ": the colour of the ground", material.albedo_color, Palette.BARE_METAL)
 	_expect(when + ": the surfaces of the patch", _scene.terrain.mesh.get_surface_count(), 1)
 	var mesh := _scene.terrain.mesh.surface_get_arrays(0)
 	var places := _vertices()
@@ -246,6 +248,9 @@ func _look_at_the_sky(when: String) -> void:
 		var ball: SphereMesh = disc.mesh
 		var material: StandardMaterial3D = ball.material
 		_expect(when + ": the disc needs no light: " + id, material.shading_mode, BaseMaterial3D.SHADING_MODE_UNSHADED)
+		_expect(when + ": the disc casts no shadow: " + id, disc.cast_shadow, GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+		var colour := Palette.WARM_WHITE if body["kind"] == "star" else Palette.LIGHT_GREY
+		_expect(when + ": the colour of the disc of " + id, material.albedo_color, colour)
 		var scale := disc.global_basis.get_scale()
 		var round_scale := Vector3(1, 2 * ball.radius / ball.height, 1) * scale.x
 		_expect(when + ": the disc is round: " + id, scale.is_equal_approx(round_scale), true)
@@ -484,6 +489,8 @@ func _check_binding() -> void:
 		_expect("a place from no origin", core.player_place(bad) is String, true)
 		_expect("what is near no origin", core.nearby(200.0, bad) is String, true)
 		_expect("the ground round no origin", core.ground(bad, line) is String, true)
+	var why := "the origin is in no region of the player's body"
+	_expect("the reason why no origin has a place", core.player_place(PackedFloat64Array([0.0, 0.0, 0.0])), why)
 	_expect("what is near, too far", core.nearby(1e6, start) is String, true)
 	_expect("a grid with a place that is none", core.ground(start, PackedFloat64Array([0.0, INF])), PackedVector3Array())
 
