@@ -223,7 +223,7 @@ type Floats = (&'static str, RangeInclusive<f64>);
 
 const FINITE: Floats = ("a finite float, such as 1.0", f64::MIN..=f64::MAX);
 const POSITIVE: Floats = (
-    "a finite float above 0, such as 1.0",
+    "a finite float above 0 and not below 2.2250738585072014e-308, such as 1.0",
     f64::MIN_POSITIVE..=f64::MAX,
 );
 /// Inside a region, far enough from its edge that no rounding puts the place in the

@@ -226,13 +226,13 @@ fn each_mistake_in_a_pack_is_reported_with_its_place() {
             "infinite.toml",
             r#"body "auth:/rim/lode/infinite""#,
             "radius",
-            "must be a finite float above 0, such as 1.0, not inf",
+            "must be a finite float above 0 and not below 2.2250738585072014e-308, such as 1.0, not inf",
         ],
         [
             "integer-for-float.toml",
             r#"body "auth:/rim/lode/integer""#,
             "radius",
-            "must be a finite float above 0, such as 1.0, not 3000000",
+            "must be a finite float above 0 and not below 2.2250738585072014e-308, such as 1.0, not 3000000",
         ],
         [
             "nan-in-array.toml",
@@ -587,8 +587,8 @@ fn every_field_takes_its_values_and_refuses_others() {
                 (
                     "radius",
                     &["2.2250738585072014e-308", "1.7976931348623157e308"],
-                    &["0.0", "-1.0", "1", "inf", "nan"],
-                    "must be a finite float above 0",
+                    &["0.0", "2.0e-308", "-1.0", "1", "inf", "nan"],
+                    "must be a finite float above 0 and not below 2.2250738585072014e-308",
                 ),
                 (
                     "region_grid",
@@ -599,8 +599,8 @@ fn every_field_takes_its_values_and_refuses_others() {
                 (
                     "gm",
                     &["2.2250738585072014e-308", "1.7976931348623157e308"],
-                    &["0.0", "-1.0", "1", "inf", "nan"],
-                    "must be a finite float above 0",
+                    &["0.0", "2.0e-308", "-1.0", "1", "inf", "nan"],
+                    "must be a finite float above 0 and not below 2.2250738585072014e-308",
                 ),
                 (
                     "rotation_period",
@@ -686,7 +686,7 @@ fn every_field_takes_its_values_and_refuses_others() {
                     "footprint",
                     &["[0.5, 12.0]"],
                     &["[0.0, 1.0]", "[1.0, -1.0]", "[1.0]", "[1.0, 1.0, 1.0]"],
-                    "must be two of these in brackets: a finite float above 0",
+                    "must be two of these in brackets: a finite float above 0 and not below 2.2250738585072014e-308",
                 ),
             ],
         ),
@@ -1977,7 +1977,7 @@ fn a_text_that_is_not_in_its_file_yet_gives_what_the_loader_gives() {
         (
             ADDON.replace("4_000_000.0", "4_000_000"),
             ["addon", FILE, &body, "radius"],
-            "must be a finite float above 0, such as 1.0, not 4000000",
+            "must be a finite float above 0 and not below 2.2250738585072014e-308, such as 1.0, not 4000000",
         ),
         (
             ADDON.replace("name = 'Rope'\n", ""),
