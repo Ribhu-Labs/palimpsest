@@ -3,8 +3,9 @@
 //! The entry point for a game is [`command::Core`]: load a setting with
 //! [`Setting::load`](setting::Setting::load), start the game with
 //! [`Core::new_game`](command::Core::new_game) and drive it with
-//! [`Core::command`](command::Core::command). [`Core::save`](command::Core::save) gives its
-//! save, and [`Core::load`](command::Core::load) the game of a save.
+//! [`Core::command`](command::Core::command) and [`Core::step`](command::Core::step).
+//! [`Core::save`](command::Core::save) gives its save, and
+//! [`Core::load`](command::Core::load) the game of a save.
 
 pub mod celestial;
 pub mod clock;
@@ -13,6 +14,7 @@ pub mod determinism;
 pub mod fact;
 pub mod frame;
 pub mod generators;
+mod live;
 pub mod lookup;
 mod noise;
 pub mod pack;

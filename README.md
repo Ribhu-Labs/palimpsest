@@ -11,8 +11,9 @@ a foundation on which other people build their own settings and mods. See
 - [docs/adr/](docs/adr/): the decisions made so far, and why.
 - [crates/core/](crates/core/): the core, a Rust library with no game engine in it.
 - [crates/core/src/command.rs](crates/core/src/command.rs): `Core`, which is one game.
-  `Core::new_game` starts it and `Core::command` drives it.
-  [ADR 0005](docs/adr/0005-core-api-facts-and-state.md) has the rules and the reasons.
+  `Core::new_game` starts it, and `Core::command` and `Core::step` drive it.
+  [ADR 0005](docs/adr/0005-core-api-facts-and-state.md) has the rules and the reasons, and
+  [ADR 0008](docs/adr/0008-live-level-and-gravity.md) those of the live steps.
 - [crates/core/src/save.rs](crates/core/src/save.rs): the save of a game. `Core::save` gives
   it as bytes, and `Core::load` makes the same game from them and the setting.
   [ADR 0006](docs/adr/0006-save-format.md) has the format.
