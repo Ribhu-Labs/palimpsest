@@ -20,6 +20,8 @@ func _break() -> void:
 	nothing.call_what_is_not_there()
 
 
+## Gives `nothing` a static type, so that Godot loads this script (ADR 0015, D8). The call
+## fails because `nothing` is null.
 class Callee:
 	func call_what_is_not_there() -> void:
 		pass
