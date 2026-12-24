@@ -8,6 +8,8 @@ header, the promoted entities, and the fact log.
 The research team made decisions D1 to D10 on 2026-12-22 under AGENTS.md rule 12 (#27), and D11
 to D15 on 2026-12-23 (R8 to R12 in its comments, where R14 and R15 changed D9 and D7). A later
 comment there, for the rework of PR #112, rewrote D8 and D13 (what it adds to R10, and R16).
+W1 to W8 are D1 to D8 of #30, with its rulings of 2026-12-23 and 2026-12-24, which also changed
+D8, D13 and D15 here.
 The points marked "implementer" were left open there and settled while building it. "Run" and
 "read" mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
@@ -80,16 +82,17 @@ are now four. Its D9 still says that nothing generated is stored, but a promoted
   and never adds a line to `v1.jsonl` (R15).
 - **D8. `Core::save()` gives bytes,** and `Core::load(setting, bytes)` gives the game and a load
   report. The caller decides where the bytes live. Neither calls the narrator. Implementer:
-  - The report is empty for now. A save whose setting, generators or packs are not the same
-    here does not load, and the error has both. #30 decides what becomes of that.
+  - The report says what differs between the save and the world that it is loaded into
+    ([A save in a changed world](#a-save-in-a-changed-world)). A save of another setting does
+    not load, and the error has both IDs.
   - `load` applies the facts again, with the code that applied them in the game
     (`State::act`). It compares each fact, its `seq` and its time with what that code makes, and
     where a fact says that things are with where the lines before it put them (D13). At the end
     it compares the time, the place of the player and the items with the header and the entity
     lines.
   - A save that loads need not replay. `Core::replay` plays a log in the world as it is, and a
-    load does not ask the world (D13). A replay to the same state is promised only for the log
-    of a game from `Core::new_game`, with the same setting, seed and generators.
+    load checks no fact against the world (D13). A replay to the same state is promised only for
+    the log of a game from `Core::new_game`, with the same setting, seed and generators.
   - Since #29 a game can have live steps that are no facts yet. `Core::save` writes them as
     the two facts of a commit, so its fact lines can differ from `Core::facts` of the running
     game, and a load starts with the player at rest
@@ -119,8 +122,17 @@ are now four. Its D9 still says that nothing generated is stored, but a promoted
     one the error names the place of the player and no line;
   - a move to the centre of a body, or a drop there;
   - a take of an item that an earlier drop put more than 3 m away or on another body;
-  - a take of an item that has no entity line, because the line has its kind.
-- **What a load does not check,** and takes as the save has it. #30 decides what becomes of each:
+  - a take of an item that has no entity line, because the line has its kind;
+  - a player's line with an ID that no player can have: anything but an ID in the `auth` layer
+    with two segments, which is what "directly under a realm" comes to in every world. Else a
+    save could give the player the ID of an item of the world, and after a take of that item
+    the save had two lines with one ID and did not load again (run, #30);
+  - a second line of a player, whatever its ID: a game has one, and the load would drop the other.
+    Two lines with one ID are refused by their order (D5);
+  - a header that names one pack twice.
+- **What a load does not check,** and takes as the save has it.
+  Of these the load report has only what this world does not have: the parent of a drop (W7),
+  the body of the player (W6), and a generator or a pack (W1, W3):
   - the parent of a drop, or whether it exists, not even against other drops at the same place.
     So a log with two parents for one place loads, although no new game writes it: a game that
     goes on from a save with a wrong parent writes the right one at its next drop there;
@@ -129,10 +141,16 @@ are now four. Its D9 still says that nothing generated is stored, but a promoted
   - the reach of a take of an item that was not dropped before;
   - the place where the game started. The log says it only with a drop before the first move,
     and with no move it is the place in the player's line;
-  - the kind of an item, which is in its entity line.
-- **Of the world a load checks the header** (D8) **and the player's line,** because every query
-  starts at the player. The ID has to be that of the setting's player, and the place has to be
-  on a body of the setting that has regions, and not its centre.
+  - the kind of an item, which is in its entity line;
+  - whether any world could have the body of the player's place, or a generator or a pack that
+    the header names;
+  - a generator that the header names twice: the last version counts (run).
+- **Of the world, only another setting's ID refuses a save** (D8), and a generator that gives
+  an error (below W8). What the header says of the generators and the packs, the ID in the
+  player's line, the body of the player's place and what the promoted items are in are
+  compared with the world, and a difference is a line of the load report (W1, W3, W6 and W7).
+  Of what the player's line shows to be wrong in every world, a load refuses an ID that no
+  player can have, a second player, and the centre of a body (D13).
 - **D14. The content hash of a pack is over the bytes of its files** (R11): `pack.toml` and the
   record files, each with its name, in the order of the names, through the hasher of ADR 0002,
   D5. So a change in a comment is a change. The loader takes it when it reads the files, and the
@@ -145,9 +163,93 @@ are now four. Its D9 still says that nothing generated is stored, but a promoted
   `crates/core/tests/fixtures/saves/v1/`, because the packs of the demo change with the game and
   the hash of a changed pack no longer fits the save. Once on `main`, the files there do not
   change. The content hash (D14) guards `pack/pack.toml` and `pack/records/world.toml`: with one
-  changed byte in either, the sample does not load, and tests fail, among them
-  `the_sample_save_loads_and_holds_the_session`. `setting.toml` is in no hash: with a changed
+  changed byte in either, the sample still loads since #30, but its load report has a line for
+  the pack, and `the_sample_save_loads_and_holds_the_session` asserts that the report is empty.
+  The comment at the top of `world.toml` still says that the save no longer loads then; the file
+  does not change, so the comment stays. `setting.toml` is in no hash: with a changed
   comment there, the sample loads and every test of the core passes.
+
+## A save in a changed world
+
+`VISION.md` wants an older save to load after a generator (A4) or a pack (A5) has changed, with
+all that the player touched as they left it. `Core::load` takes the standard generators, and
+`Core::load_with` the ones that it is given. Each gives a `LoadReport`, whose `differences` are
+a typed list. "Saved" is what the save has, and "here" what the world has that it is loaded into.
+
+- **W1. Another version of a generator is a line of the report and no error:** its name and both
+  versions. A generator that only one side has is such a line too, with no version on the other
+  side. What was promoted comes from the save, and all else from the generators that are here.
+- **W2. A promoted item stays where it is.** If what it was dropped in is gone, it is at the same
+  place in the nearest thing around it that is left, and the report says so (W7).
+- **W3. The packs are compared by ID, version and content hash** (D14). The report names a pack
+  that is missing, added, at another version, or at the same version with other content, and
+  the packs that both sides have, if they are in another order than in the save. The order
+  decides which pack sets a field. So an edit that forgot the version is seen, and so is one that
+  changes only a comment.
+- **W4. A load keeps every fact and every promoted entity,** whatever became of the packs. A fact
+  can name a thing that no pack has now.
+- **W5. Severity** medium, for the reasons in #30.
+- **W6. A missing or changed pack never refuses a load.** So the setting can have another player
+  than the save, or none: the game keeps the one of the save. And the player can be on a body
+  that no pack has, or that has no regions now: they stay there. Both are lines of the report.
+  A drop on such a body is refused with `NoSuchBody`, as a step is, and changes nothing (run).
+  What each call does there (run: `crates/core/tests/saves.rs` has a test for each):
+
+  | Call | There |
+  | :--- | :--- |
+  | `Teleport` | checks only the place it goes to; works to a body that exists |
+  | `Wait` | works |
+  | `Take` | asks reach only: `NoSuchItem` for an item whose body no pack has, else as anywhere |
+  | `Drop` | `NoSuchBody` |
+  | `set_move_input`, `jump` | set the input, ask nothing |
+  | `step` | `NoSuchBody`, changes nothing, keeps the jump |
+  | `region` | `None` |
+  | `ground` | `Ok(None)` |
+  | `gravity` | `Err(NoSuchBody)` |
+  | `nearby` | empty from the world, and the promoted items there that W7 gives |
+  | `entity`, `contents` | do not ask the player's place, but for what they carry |
+  | `sky::sky` with `Core::setting` | its own error |
+  | `time`, `player`, `facts`, `state_hash`, `setting`, `save` | ask no world |
+
+- **W7. What an item is in now is computed, never stored.** A load changes no state and writes no
+  fact, so a save right after it has the lines of the old one after the header (run). The item's
+  line and the last `dropped` of the log still name the parent that it was dropped in.
+  `Entity::parent` and `Core::contents` give the nearest step of that parent's ID that the world
+  has. Implementer:
+  - A step counts if the world has something with the same ID, layer included: an authored site
+    at the path of a generated one is another site. A step that is an item now does not count.
+    A region counts if the body's grid has its slot.
+  - With no such step it is the body, as long as a pack has it, with or without regions. If no
+    pack has the body, no query gives the item. It stays in the save, and the report has it
+    with no place here.
+  - A query works out a parent only for the promoted items that pass every test that needs no
+    parent (carried, body, distance; for `contents`, whether the ID asked for is a step of the
+    saved parent, or the body). So `contents` of a site also works out that of an item in a
+    building there, and then leaves it out. A query and a load do it once for each pair of
+    saved parent and body. Nothing is kept between two queries.
+  - 20,000 items that lie in one building, in a save of 15.5 MB: 72 ms for the load, and 4 ms for
+    a `nearby` that gives them all. If each was dropped in a building of its own that is gone,
+    0.8 s for each of the two, about 40 µs for each building. A `nearby` far from them takes 1 ms
+    in both cases (run, in a release build on the development host). The worst case known is in
+    "Limits".
+- **W8. A save of another setting stays an error.** A setting has its own saves.
+
+Implementer:
+
+- **The list has a fixed order:** the generators by name; for each pack of the save, in its
+  order, what became of it; the added packs in this world's order; the order of the packs; the
+  player; the player's body; and the items by ID.
+- **Some lines come back.** Those of the generators and the packs compare the header, and the
+  next save has the header of this world, so they are gone when it is loaded here. Those of
+  the player, the player's body and the items compare what the game holds, which a load does
+  not change (W7). They come back at every load here until the setting has that player again,
+  the player is on a body with regions, or the item is taken (run). So a report that is not
+  empty does not always say that the world has changed since the save.
+- **The report has no text of its own.** Nothing in milestone 1 shows it. Its names of packs and
+  generators can be any text of the save, whole, so whoever shows them has to cut and escape
+  them, as "Limits" says of an error.
+- **A generator can give an error** while a load looks for what an item is in. Then the save does
+  not load (`LoadError::Generate`). The standard ones give none for a setting that loaded (read).
 
 ## Limits
 
@@ -162,6 +264,12 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
   A save of 243 MB with 1.2 million carried items under the shortest IDs that tell them apart
   took 1.1 GB beside its own bytes, and 2.2 seconds, in a release build on the development host
   (run).
+- **Time** has no limit of its own. A load works out what an item is in once for each pair of
+  parent and body, and makes the whole site again for each. The worst save known is just under
+  256 MiB, with 531,555 items that each name another missing thing in one site: 26.8 s, and
+  1.6 s if they share one parent (run by a reviewer of PR #163, in a release build). For an
+  authored site it reads every building and item that the packs have, each time, so a large
+  pack makes it longer (read, not measured).
 - **Nesting.** No type of a line holds itself, and what a first pass over a line skips, it skips
   without recursion. A line with 131,072 open brackets is an error and not a stack overflow
   (run, in a test).
@@ -205,10 +313,19 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
 - A new field of `State` goes into the save, the load, and `State::hash`.
 - `nearby` and `contents` look at every promoted item. With hundreds of thousands of them that
   needs an index.
-- Until #30, a new version of a generator makes every older save an error, the sample save
-  included.
+- Since #30 a new version of a generator makes no older save an error: the load report names the
+  generator and both versions, and what was not promoted is generated again.
 
 ## Not verified
 
 - That a save loads on x86_64 is checked for the sample save only, in the test target
   `determinism`. Writing one is checked on aarch64 only.
+- The first ID counts between a generated and an authored place (D1): no test. With
+  `.next()` in place of `.min()` for sites in `World::building_or_site`, every test of
+  `saves` stayed green (a reviewer of PR #144, in a scratch clone).
+- Loads into a changed world ran on aarch64 only.
+- The memory of a load into a changed world was measured once, by a reviewer of PR #163: at
+  most 1.03 GB at the greatest size, with the 264 MB held before the load.
+- A saved player under another `terrain` generator: no test. The load leaves their place as it
+  was, and the first live step is the one of any player off the ground
+  ([ADR 0008](0008-live-level-and-gravity.md); read).
