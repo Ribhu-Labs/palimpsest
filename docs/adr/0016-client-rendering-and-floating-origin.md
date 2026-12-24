@@ -51,10 +51,10 @@ D8 came with #159, for which "run", "seen" and "read" are its implementer's. Sav
   - An origin is no state that a save needs: any place near the player will do.
 - **D3. Hydrate and dehydrate.** The client makes a node for each entity that
   `Core.nearby(200.0, origin)` gives, and frees a node whose entity is not in
-  `Core.nearby(250.0, origin)`: it is farther away, or no longer in the world. The two distances
-  keep a player who walks at the edge from making and freeing nodes. A node has the visuals, and
-  its key in `nodes` is the path ID. So freeing it writes nothing back: the core has all of it
-  already.
+  `Core.nearby(250.0, origin)`: it is farther away, carried by the player, or no longer in the
+  world. The two distances keep a player who walks at the edge from making and freeing nodes. A
+  node has the visuals, and its key in `nodes` is the path ID. So freeing it writes nothing back:
+  the core has all of it already.
   - If only the wider query has no answer, because it would read more than 1,000 regions, the
     narrower one stands for both, and the overlay has the reason.
   - Every entity gets a node, also one of a kind that the client does not know. `EntityKind` can
@@ -117,8 +117,9 @@ D8 came with #159, for which "run", "seen" and "read" are its implementer's. Sav
 - **D8. The overlay** (`godot/overlay.gd`) has a line for each readout, with a thin rule under it:
   the time, the body, the gravity and the position, as the core gives them. A line that has
   nothing to say is not there. The reasons why a query has no answer are such lines: `Sky`,
-  `Near` and `Ground`; that of the gravity stands in its own line. The time is in standard days.
-  The face is the operating system's monospaced one (`SystemFont`), because agents add no font.
+  `Near` and `Ground`; those of `Gravity`, `Carried` and `In reach` stand in these lines
+  themselves. The time is in standard days. The face is the operating system's monospaced one
+  (`SystemFont`), because agents add no font.
   - The keys are actions in `godot/project.godot`, by physical key: W, A, S and D walk, the
     arrow keys look, Space jumps, E takes, Q drops, and T waits one game hour. There is no
     mouse look, and no key for a teleport, a save or a load.
