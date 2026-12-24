@@ -135,8 +135,9 @@ targets, and:
 - fails the PR if a file under any `golden/` directory was deleted, or lost
   or changed a line: golden data is append-only by line, and lines can be
   added anywhere;
-- fails the PR if it commits a file named `.env`, in any directory: it can hold
-  credentials. Another name, such as `.env.local`, is left to review;
+- fails the PR if it commits a file named `.env`, in any directory, or if one is at
+  the root of the tree when the base gate runs: it can hold credentials. Another
+  name, such as `.env.local`, is left to review: a list of such names has no end;
 - fails the PR if it commits a symlink anywhere: a symlink can make the base
   gate compare main with itself;
 - fails the PR if the crate or project that holds acceptance tests on main is
@@ -342,7 +343,8 @@ Left to review, as far as is known:
 
 - an argument of another static type that Godot converts without a warning: an `Array`
   literal, or a variable of type `Array`, `Array[float]`, `StringName`, `NodePath`, `bool` or
-  an enum, for a `PackedFloat64Array`, a `String` or an `int`;
+  an enum, for a `PackedFloat64Array`, a `String` or an `int`; or an `int` variable for a
+  `float`;
 - a call by name (`core.call("wait", 1)`), through a `Callable` or through an `Expression`;
 - the result of `Core.new_game` that is not asked `is Core`, and an answer that is not
   compared with `"ok"`;
