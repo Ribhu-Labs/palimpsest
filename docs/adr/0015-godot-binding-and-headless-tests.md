@@ -7,11 +7,13 @@ does not show every failure, so a session passes only if its log holds no error 
 the line that the session prints when all its checks held.
 
 The research team made decisions D1 to D9 on 2026-12-22 and 2026-12-23 under AGENTS.md
-rule 12 (#39 and its comments). The points marked "implementer" were settled while building
-it. The numbers D1 to D9 are this ADR's own, not those of #39. "Run" means run by the
-research team on 2026-12-22, in a scratch project with the pinned Godot and gdext 0.5.6,
+rule 12 (#39 and its comments, and #120). The points marked "implementer" were settled while
+building it. The numbers D1 to D9 are this ADR's own, not those of #39. "Run" means run by
+the research team on 2026-12-22, in a scratch project with the pinned Godot and gdext 0.5.6,
 before this code was there, and not run again. "Read" means read, not run. "Seen" means run
-by the implementer on the branch of #39.
+by the implementer on the branch of #39. In what #120 added to D5 and D8, "run" means run by
+the implementer of #120 on 2026-12-23, with panics put into the binding and not committed.
+In what #134 added, it means run by the implementer of #134.
 
 ## Decisions
 
@@ -47,12 +49,13 @@ by the implementer on the branch of #39.
   - It imports the project and then runs the session with `--fixed-fps 60`, each for at
     most 120 s, and judges both. Without `--fixed-fps` the length of a frame varied from
     run to run (run). A case pins the option: `frame_rate.gd` exits with 60 if both of its
-    frames are exactly 1/60 s long, and else with 1. The implementer of #124 saw 6 frames of
-    exactly `1.0 / 60` with the option, and without it, in three runs, a first frame of
-    0.00833 s and then frames of 0.000005 to 0.0044 s. With the option Godot sets the step to
-    `1.0 / fixed_fps` and does not use the clock for it (read: `main_timer_sync.cpp` at tag
-    `4.8-stable`, for the project's 60 physics ticks a second and a time scale of 1). If
-    either of the two changes, look at the case again.
+    frames are exactly 1/60 s long, and else with 1. It does not pass, so that the judge
+    sessions stay red but for the two that `docs/verification.md` names. The implementer of
+    #124 saw 6 frames of exactly `1.0 / 60` with the option, and without it, in three runs, a
+    first frame of 0.00833 s and then frames of 0.000005 to 0.0044 s. With the option Godot
+    sets the step to `1.0 / fixed_fps` and does not use the clock for it (read:
+    `main_timer_sync.cpp` at tag `4.8-stable`, for the project's 60 physics ticks a second
+    and a time scale of 1). If either of the two changes, look at the case again.
   - Godot runs with a home directory of its own, which the runner removes. Every worktree
     would share the user's.
   - It takes a lock before it builds and holds it to the end, because all runs in a
@@ -106,6 +109,13 @@ by the implementer on the branch of #39.
       after a panic went into such a variable without an error, and the next call on it
       aborted the function with a `SCRIPT ERROR:`.
 
+    The implementer of #134 ran more forms, with a panic in `wait`:
+    - A negative literal (`core.wait(-1)`) went on, with an empty answer.
+    - These aborted the function that made the call: a call on a variable with no static
+      type, which had taken the game from a function with the return type `Core`; one on a
+      parameter with no static type; a call by name (`core.call("wait", 1)`); and one through
+      a `Callable` (`core.wait.call(1)`).
+
     No session panics on purpose, so all of this is tried again when the pin of gdext
     changes.
 
@@ -154,6 +164,25 @@ by the implementer on the branch of #39.
   - A query (`time`, `player_body`, `player_position`) promises no value that means failed.
     Its panic shows in the `ERROR:` line of the log. We accept that: the binding has no
     `last_error()` and keeps no state for errors.
+  - The whole pattern is the start of `_ready` in `godot/main.gd`, the script of the main
+    scene. Each run of the runner loads it, and `godot/tests/session_smoke.gd` checks the
+    text that it shows:
+
+    ```gdscript
+    func _ready() -> void:
+    	var game: Variant = Core.new_game(ProjectSettings.globalize_path(SETTING), SEED)
+    	if game is not Core:
+    		text = str(game)
+    		return
+    	var core: Core = game
+    	# No time passes: it is here to show how a script calls a command (ADR 0015, D8).
+    	var answer := core.wait(0)
+    	if answer != "ok":
+    		text = "The wait was not done: %s" % answer
+    		return
+    ```
+
+    `SETTING` is a `String` constant and `SEED` an `int` constant. The next points say why.
   - A script calls a game through an expression of static type `Core`: a variable of that
     type, or a function with the return type `Core`. `Core.new_game` is no such function:
     it is declared to give a `Variant`, a game or the reason, so a call chained on it is a
@@ -183,15 +212,45 @@ by the implementer on the branch of #39.
     enough: a call through the `Variant` after it still aborts. Nor is the variable alone:
     the reason why there is no game does not fit in it and aborts the function, and a
     `null` goes in without an error (D5).
-  - At #120 two scripts call the binding, by a search of every tracked file for
-    `Core.new_game`; `godot/main.tscn` holds no script of its own. `godot/main.gd` keeps to
-    neither rule; #40 replaces that scene. `godot/tests/session_smoke.gd` keeps to the
-    first, by reading it against the forms that were run; a negative literal
-    (`core.wait(-1)`, `_new_game(-1)`) is its one form of argument that was in no call that
-    panicked. Its `_new_game` does not ask `is Core`. A session, whose log the runner
-    judges, can leave that out: a result that is no game has logged an error by then, the
-    `SCRIPT ERROR:` of a reason returned as a `Core` or the `ERROR:` line of the panic (D5),
-    and that fails the session. The client cannot leave it out: nothing judges its log.
+  - A session, whose log the runner judges, may leave out the `is Core` check: a result that
+    is no game has logged an error by then, the `SCRIPT ERROR:` of a reason returned as a
+    `Core` or the `ERROR:` line of the panic (D5), and that fails the session. The client may
+    not: nothing judges its log.
+  - Godot refuses a part of what breaks this rule (#134, all of it run).
+    `godot/project.godot` sets four of GDScript's warnings to error, and Godot does not load
+    a script that raises one:
+    - `unsafe_method_access`: a call through a `Variant`, also after an `is Core` check,
+      chained on `Core.new_game`, and chained on a function with no return type;
+    - `unsafe_call_argument`: an argument with no static type (`var units = 13`, or an
+      element of an `Array`), or a variable of type `Variant`;
+    - `narrowing_conversion`: a `float` for an `int`, as a variable and as the literal
+      `13.0`;
+    - `untyped_declaration`: a variable, a parameter or a function with no static type. It
+      holds for every script, also for one that never calls the binding, because a variable
+      with no static type that takes the game from a function with the return type `Core` is
+      refused by none of the other three, and a panic in a call on it aborts (D5). No script
+      had to change for it.
+
+    Each has a red session in `godot/tests/judge/`, which passes when its setting is gone. A
+    session that Godot does not load ends by itself: Godot exits with 1. If the script of the
+    main scene is refused, the import logs the error, and so every session fails.
+  - Godot does not refuse the rest, and it is left to review. Each of these loaded and passed
+    under the four settings (run). `docs/verification.md` has the same list, and neither is
+    shown to be whole:
+    - an `Array` literal or an `Array[float]` variable for the coordinates, and a
+      `StringName` variable for the path ID;
+    - a call by name (`core.call("wait", 1)`) or through a `Callable` (`core.wait.call(1)`);
+    - the result of `Core.new_game` put into a variable of static type `Core` with no
+      `is Core` check, and an answer that is not compared with `"ok"`;
+    - a script that nothing loads: the runner loads the session and the main scene, and no
+      other script or scene of the project by itself;
+    - a script that turns a warning off with `@warning_ignore` or `@warning_ignore_start`,
+      and one in a directory that is left out: `godot/addons/`, which Godot leaves out by
+      default, or one that `gdscript/warnings/directory_rules` in `godot/project.godot`
+      names.
+
+    A negative literal (`core.wait(-1)`) is not refused either, and breaks no rule: it is an
+    `int`, and the script went on after a panic (D5).
   - Rejected for the answer of a command: a `bool` or `int` with a `last_error()`, which is
     state in the binding, has a stale reason after a panic, and leaves the old value in the
     variable (D5 for an `int`; read in Godot's `variant_internal.h` for both); a
@@ -228,6 +287,9 @@ the source of those crates. This is the research team's reading, not legal advic
   - the texts `Error loading extension` and `leaked at exit` (D5);
   - that the line `SESSION-OK` has no other text on it;
   - that the argument starts with `res://`;
+  - that the argument is checked before Godot's version (D4). Three reviewers of PR #145
+    put the two checks in the other order, each in a scratch clone, and every case stayed
+    green;
   - that a Godot 4.8 which is not the official stable build is refused. The case has a 4.7;
   - where in a run the lock is taken. A case shows only that it is held while the session
     runs;

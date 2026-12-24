@@ -16,5 +16,10 @@ func _process(_delta: float) -> bool:
 
 
 func _break() -> void:
-	var nothing: Variant = null
+	var nothing: Callee = null
 	nothing.call_what_is_not_there()
+
+
+class Callee:
+	func call_what_is_not_there() -> void:
+		pass
