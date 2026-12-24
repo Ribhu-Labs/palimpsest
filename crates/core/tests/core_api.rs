@@ -2,10 +2,12 @@
 //! queries and replay. The rules are in `docs/adr/0005-core-api-facts-and-state.md`.
 
 use std::{
+    cell::Cell,
     collections::{BTreeMap, BTreeSet},
     fs,
     path::Path,
     process,
+    rc::Rc,
     sync::LazyLock,
 };
 
@@ -15,14 +17,16 @@ use palimpsest_core::{
     fact::{Cause, Fact, FactKind, PlayerFact, Position},
     frame::Frame,
     generators::{
-        Building, BuildingKind, Content, GeneratorSet, Item, Params, Site, SiteKind, Terrain,
+        Building, BuildingKind, Content, GenerateError, Generator, GeneratorSet, Item, Params,
+        Resident, Site, SiteKind, Terrain,
     },
     lookup::{Entity, EntityKind, LookupError},
     path_id::{Layer, PathId},
     record::RecordType,
     region::Region,
+    save::Difference,
     setting::Setting,
-    sky::sky,
+    sky::{self, sky},
 };
 use proptest::{collection::vec, prelude::*};
 use toml::Value;
@@ -252,6 +256,100 @@ fn contents(buildings: &[Building]) -> Vec<(PathId, EntityKind, [f64; 2])> {
         found.extend(building.items.iter().chain(inside).map(item));
     }
     found
+}
+
+/// The residents of a settlement with these buildings, as the `resident` generator gives them.
+fn generated_residents(
+    setting: &Setting,
+    seed: u64,
+    site: &PathId,
+    buildings: &[Building],
+) -> Vec<Resident> {
+    let params = Params::Resident {
+        buildings: buildings.iter().map(|b| (b.id.clone(), b.kind)).collect(),
+        params: setting.generator_params().resident.clone(),
+    };
+    match GeneratorSet::standard().generate(seed, site, &params) {
+        Ok(Content::Resident(residents)) => residents,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The local hour in the direction `up` of a body, and how many game seconds an hour lasts
+/// (`docs/adr/0009-lazy-resident-schedules.md`, S1).
+fn local_hour(setting: &Setting, body: &PathId, up: [f64; 3], time: GameTime) -> (f64, f64) {
+    let axes = sky::orientation(setting, body, time);
+    let from_star = sky::position(setting, body, time).map(|at| at.position);
+    match (axes, from_star) {
+        (Ok(axes), Ok(from_star)) if from_star != [0.0; 3] => {
+            let star = axes.map(|axis| -(0..3).map(|k| axis[k] * from_star[k]).sum::<f64>());
+            let longitude = |way: [f64; 3]| way[1].atan2(way[0]).to_degrees();
+            let hour = 12.0 + (longitude(up) - longitude(star)) / 15.0;
+            let record = setting.record(RecordType::Body, body.as_str()).unwrap();
+            let period = record.get("rotation_period").and_then(Value::as_float);
+            (hour.rem_euclid(24.0), period.unwrap() / 24.0)
+        }
+        _ => ((time.0 as f64 / 216_000.0).rem_euclid(24.0), 3_600.0),
+    }
+}
+
+/// What a resident is directly in at a local hour, and their place in the site: S2 and S3 of
+/// the same document.
+fn scheduled(
+    site: &PathId,
+    buildings: &[Building],
+    resident: &Resident,
+    (hour, seconds): (f64, f64),
+) -> (PathId, [f64; 2]) {
+    let (home, work) = home_and_work(buildings, resident);
+    let start = f64::from(resident.shift_start);
+    let end = start + f64::from(resident.shift_length);
+    let away = (hour - start).min(end - hour) * seconds;
+    let part = away * 4.0 / 24.0 / way(home, work);
+    if part <= 0.0 {
+        (resident.home.clone(), home)
+    } else if part >= 1.0 {
+        (resident.work.clone(), work)
+    } else {
+        (site.clone(), between(home, work, part))
+    }
+}
+
+/// Where in the site the two buildings of a resident are.
+fn home_and_work(buildings: &[Building], resident: &Resident) -> ([f64; 2], [f64; 2]) {
+    let place = |id: &PathId| buildings.iter().find(|b| b.id == *id).unwrap().position;
+    (place(&resident.home), place(&resident.work))
+}
+
+/// How many metres are between two places in a site.
+fn way(home: [f64; 2], work: [f64; 2]) -> f64 {
+    (work[0] - home[0]).hypot(work[1] - home[1])
+}
+
+/// The place this part of the way from the first to the second.
+fn between(home: [f64; 2], work: [f64; 2], part: f64) -> [f64; 2] {
+    [0, 1].map(|k| home[k] + (work[k] - home[k]) * part)
+}
+
+/// The residents of a site at a game time, with their places in it.
+fn residents_at(
+    setting: &Setting,
+    seed: u64,
+    body: &PathId,
+    site: &Site,
+    buildings: &[Building],
+    time: GameTime,
+) -> Vec<(PathId, EntityKind, [f64; 2])> {
+    if site.kind != SiteKind::Settlement {
+        return Vec::new();
+    }
+    let hour = local_hour(setting, body, site.direction, time);
+    let residents = generated_residents(setting, seed, &site.id, buildings);
+    let found = residents.into_iter().map(|resident| {
+        let (_, place) = scheduled(&site.id, buildings, &resident, hour);
+        (resident.id, EntityKind::Resident, place)
+    });
+    found.collect()
 }
 
 /// Where a place in a site is: on the plane that touches the reference sphere at the
@@ -748,6 +846,8 @@ fn a_generated_region_has_what_the_generators_put_there() {
     let mut kinds = BTreeSet::new();
     for seed in 0..12 {
         let mut core = new_game(&DEMO, seed);
+        // Another time of the day for each, because the residents move.
+        wait(&mut core, seed * 10_000 * GameTime::SECOND.0);
         let terrain = terrain(&DEMO, seed, &planet);
         for site in generated_sites(&DEMO, seed, &planet, FAR) {
             let kind = EntityKind::Site(site.kind);
@@ -758,7 +858,8 @@ fn a_generated_region_has_what_the_generators_put_there() {
 
             let mut expected = vec![(site.id.clone(), kind, here)];
             let buildings = generated_buildings(&DEMO, seed, &site.id, site.kind);
-            for (id, kind, place) in contents(&buildings) {
+            let residents = residents_at(&DEMO, seed, &planet, &site, &buildings, core.time());
+            for (id, kind, place) in contents(&buildings).into_iter().chain(residents) {
                 kinds.insert(format!("{kind:?}"));
                 let position = placed(&DEMO, &terrain, &planet, &site, place);
                 expected.push((id, kind, position));
@@ -773,8 +874,8 @@ fn a_generated_region_has_what_the_generators_put_there() {
             }
         }
     }
-    // Five kinds of building, a container, and six kinds of item.
-    assert_eq!(kinds.len(), 5 + 1 + 6, "{kinds:?}");
+    // Five kinds of building, a container, six kinds of item, and the residents.
+    assert_eq!(kinds.len(), 5 + 1 + 6 + 1, "{kinds:?}");
 }
 
 #[test]
@@ -842,7 +943,7 @@ fn a_query_changes_nothing() {
 
 type Entities = BTreeMap<PathId, (EntityKind, Position)>;
 
-/// Every entity of the small moon, worked out from all of its regions.
+/// Every entity of the small moon at the start of the game, worked out from all of its regions.
 fn whole_moon(setting: &Setting, seed: u64) -> Entities {
     let moon = id("auth:/rim/lode/pebble");
     let (set, terrain) = (GeneratorSet::standard(), terrain(setting, seed, &moon));
@@ -852,7 +953,10 @@ fn whole_moon(setting: &Setting, seed: u64) -> Entities {
         let region = Region { face, i, j };
         for site in setting.sites(&set, seed, &moon, region).unwrap().unwrap() {
             let inside = if site.id.layer() == Layer::Gen {
-                contents(&generated_buildings(setting, seed, &site.id, site.kind))
+                let buildings = generated_buildings(setting, seed, &site.id, site.kind);
+                let start = GameTime(0);
+                let residents = residents_at(setting, seed, &moon, &site, &buildings, start);
+                contents(&buildings).into_iter().chain(residents).collect()
             } else {
                 let under = |slot: &str| id(&format!("{}/{slot}", site.id));
                 vec![
@@ -1878,5 +1982,681 @@ proptest! {
             let again = again.unwrap_or_else(|error| panic!("{error}"));
             prop_assert_eq!(state(&again), state(&core));
         }
+    }
+}
+
+// -- residents (docs/adr/0009-lazy-resident-schedules.md) --------------------------------
+
+const PEBBLE: &str = "auth:/rim/lode/pebble";
+/// It has no rotation in any setting here.
+const PEBBLE_2: &str = "auth:/rim/lode/pebble-2";
+const HOUR: u64 = 3_600 * GameTime::SECOND.0;
+
+/// A generated settlement of a body, and who lives there.
+struct Settlement {
+    body: PathId,
+    site: Site,
+    buildings: Vec<Building>,
+    residents: Vec<Resident>,
+}
+
+/// The generated settlements of a region.
+fn settlements_of(setting: &Setting, seed: u64, body: &PathId, region: Region) -> Vec<Settlement> {
+    let set = GeneratorSet::standard();
+    let sites = setting.sites(&set, seed, body, region).unwrap().unwrap();
+    let generated = |s: &Site| s.id.layer() == Layer::Gen && s.kind == SiteKind::Settlement;
+    let settle = |site: Site| {
+        let buildings = generated_buildings(setting, seed, &site.id, site.kind);
+        let residents = generated_residents(setting, seed, &site.id, &buildings);
+        assert_eq!(residents.len(), 12);
+        Settlement {
+            body: body.clone(),
+            site,
+            buildings,
+            residents,
+        }
+    };
+    sites.into_iter().filter(generated).map(settle).collect()
+}
+
+/// The generated settlements of a body, in the order of the regions.
+fn settlements(setting: &Setting, seed: u64, body: &str) -> impl Iterator<Item = Settlement> {
+    let body = id(body);
+    let grid = setting.body(body.as_str()).unwrap().region_grid.get();
+    let regions = (0..6).flat_map(move |face| {
+        let row = move |i| (0..grid).map(move |j| Region { face, i, j });
+        (0..grid).flat_map(row)
+    });
+    regions.flat_map(move |region| settlements_of(setting, seed, &body, region))
+}
+
+fn settlement(setting: &Setting, seed: u64, body: &str) -> Settlement {
+    settlements(setting, seed, body).next().unwrap()
+}
+
+/// A new game of seed 7 at a game time.
+fn game_from(setting: &Setting, time: u64) -> Core {
+    let mut core = new_game(setting, 7);
+    wait(&mut core, time);
+    core
+}
+
+fn resident_kind(entity: &Entity) -> bool {
+    entity.kind == EntityKind::Resident
+}
+
+/// The records of the small moon, with more fields for the first body and for the second.
+fn small_with(first: &str, second: &str) -> String {
+    const GRID: &str = "region_grid = 5\n";
+    let parts: Vec<_> = SMALL.split(GRID).collect();
+    let [start, middle, end] = parts[..] else {
+        panic!("two bodies");
+    };
+    format!("{start}{GRID}{first}\n{middle}{GRID}{second}\n{end}")
+}
+
+const ROTATION: &str = "rotation_period = 50_000.0\naxial_tilt = 0.4";
+
+/// The way round a body, in about as many seconds as the demo's planet takes.
+fn orbit(parent: &str) -> String {
+    format!(
+        "parent = '{parent}'
+        orbit.semi_major_axis = 9.4e10
+        orbit.eccentricity = 0.04
+        orbit.inclination = 0.03
+        orbit.ascending_node = 1.9
+        orbit.argument_of_periapsis = 0.7
+        orbit.mean_anomaly_at_epoch = 2.6"
+    )
+}
+
+/// The two small moons go round a star, and the first one turns once in `period` seconds. The
+/// ground is flat, and there is nothing in the buildings.
+fn round_a_star(period: f64) -> String {
+    let orbit = orbit("auth:/rim/lode/star");
+    let first = format!("{orbit}\nrotation_period = {period:e}\naxial_tilt = 0.4");
+    let more = "
+[[body]]
+id = 'auth:/rim/lode/star'
+name = 'Star'
+kind = 'star'
+radius = 1.0e8
+gm = 9.1e19
+[[generator_params]]
+id = 'site'
+params.container_chance = 0.0
+params.item_chance = 0.0
+";
+    small_with(&first, &orbit).replace("amplitude = 200.0", "amplitude = 0.0") + more
+}
+
+/// S2, S3 and S4 of #31, with the hours of the standard day.
+#[test]
+fn a_resident_is_at_home_at_work_or_on_the_straight_way() {
+    let setting = &MOON.0;
+    let Settlement {
+        body,
+        site,
+        buildings,
+        residents,
+    } = settlement(setting, 7, PEBBLE);
+    let terrain = terrain(setting, 7, &body);
+    for resident in &residents {
+        let (home, work) = home_and_work(&buildings, resident);
+        // They walk 4 m in 24 game seconds.
+        let way = way(home, work);
+        let second = GameTime::SECOND.0;
+        let walk = (way * 6.0) as u64 * second;
+        let start = u64::from(resident.shift_start) * HOUR;
+        let end = start + u64::from(resident.shift_length) * HOUR;
+        let part = |metres: f64| Some(metres / way);
+        // The time, what they are in, and how far on the way they are if they are on it.
+        for (time, parent, on_way) in [
+            (0, &resident.home, None),
+            (start, &resident.home, None),
+            (start + 60 * second, &site.id, part(10.0)),
+            (start + walk - 6 * second, &site.id, None),
+            (start + walk + second, &resident.work, None),
+            (end - walk - second, &resident.work, None),
+            (end - 60 * second, &site.id, part(10.0)),
+            (end, &resident.home, None),
+            (24 * HOUR - 1, &resident.home, None),
+            (24 * HOUR + start + 30 * second, &site.id, part(5.0)),
+        ] {
+            let core = game_from(setting, time);
+            let found = entity(&core, &resident.id).unwrap();
+            assert_eq!(
+                (&found.kind, &found.parent),
+                (&EntityKind::Resident, parent),
+                "{} at {time}",
+                resident.id
+            );
+            if *parent != site.id {
+                let building = entity(&core, parent).unwrap();
+                assert_eq!(found.position, building.position);
+            }
+            if let Some(part) = on_way {
+                let place = between(home, work, part);
+                let position = placed(setting, &terrain, &body, &site, place);
+                assert_entity(&found, &resident.id, &EntityKind::Resident, &position);
+            }
+            // The one that they are in has them, and no other.
+            for id in [&site.id, &resident.home, &resident.work] {
+                let inside = core.contents(id).unwrap();
+                assert_eq!(inside.contains(&found), id == parent, "{id} at {time}");
+            }
+        }
+    }
+}
+
+/// S1 of #31: how high the star is at a place, worked out without a longitude.
+fn height_of_the_star(setting: &Setting, body: &PathId, up: [f64; 3], seconds: f64) -> f64 {
+    let time = GameTime((seconds * 60.0) as u64);
+    let axes = sky::orientation(setting, body, time).unwrap();
+    let from_star = sky::position(setting, body, time).unwrap().position;
+    let up = [0, 1, 2].map(|k| (0..3).map(|axis| up[axis] * axes[axis][k]).sum::<f64>());
+    -(0..3).map(|k| up[k] * unit(from_star)[k]).sum::<f64>()
+}
+
+/// The first time after `from` at which the star is highest, both in seconds.
+fn next_noon(setting: &Setting, body: &PathId, up: [f64; 3], from: f64, period: f64) -> f64 {
+    let height = |seconds| height_of_the_star(setting, body, up, seconds);
+    let step = period / 100.0;
+    let mut middle = from + step;
+    while !(height(middle) > height(middle - step) && height(middle) >= height(middle + step)) {
+        middle += step;
+    }
+    let (mut low, mut high) = (middle - step, middle + step);
+    while high - low > 1.0 {
+        let third = (high - low) / 3.0;
+        if height(low + third) < height(high - third) {
+            low += third;
+        } else {
+            high -= third;
+        }
+    }
+    (low + high) / 2.0
+}
+
+/// S1 of #31: also after half a year and a whole one, when the same place looks away from the
+/// star and to it again at the same angle to the stars.
+#[test]
+fn a_shift_is_at_the_same_height_of_the_star_all_year() {
+    // How far off a shift can be, in seconds: the days of one year are not all as long.
+    for (body, period, off) in [(PLANET, 97_000.0, 120.0), (OTHER, 610_000.0, 900.0)] {
+        let Settlement {
+            body,
+            site,
+            residents,
+            ..
+        } = settlement(&DEMO, 7, body);
+        let year = 1.9e7;
+        for from in [0.0, 0.25 * year, 0.5 * year, year] {
+            let noon = |from| next_noon(&DEMO, &body, site.direction, from, period);
+            let before = noon(from + period);
+            let noon = noon(before + period / 2.0);
+            let hour = (noon - before) / 24.0;
+            for resident in &residents {
+                let start = noon + (f64::from(resident.shift_start) - 12.0) * hour;
+                let end = start + f64::from(resident.shift_length) * hour;
+                for (time, at_home) in [
+                    (start - off, true),
+                    (start + off, false),
+                    (end - off, false),
+                    (end + off, true),
+                ] {
+                    let core = game_from(&DEMO, (time * 60.0) as u64);
+                    let parent = entity(&core, &resident.id).unwrap().parent;
+                    let id = &resident.id;
+                    assert_eq!(parent == resident.home, at_home, "{id} {from} {time}");
+                }
+            }
+        }
+    }
+}
+
+/// S1 of #31: where the star gives no hour, the day is the standard one on the whole body.
+#[test]
+fn without_a_day_of_its_own_a_body_has_the_standard_day() {
+    let round_first = format!("{}\n", orbit(PEBBLE));
+    for (name, records, body) in [
+        // No rotation.
+        ("no-turn", round_a_star(50_000.0), PEBBLE_2),
+        // Two bodies without a parent.
+        ("no-origin", small_with(ROTATION, ""), PEBBLE),
+        // The body that the other one goes round.
+        (
+            "origin",
+            small_with(&format!("{ROTATION}\ngm = 9.1e19"), &round_first),
+            PEBBLE,
+        ),
+    ] {
+        let setting = setting_of(name, &records);
+        let all: Vec<_> = settlements(&setting, 7, body).collect();
+        assert!(all.len() > 50);
+        for hour in [0, 6, 9, 12, 15, 18, 21] {
+            let mut core = game_from(&setting, (3 * 24 + hour) * HOUR);
+            teleport(&mut core, &at(body, [0.0, 0.0, 1_500.0]));
+            let near = core.nearby(10_000.0).unwrap();
+            let near = near.into_iter().filter(resident_kind);
+            let near: BTreeMap<_, _> = near.map(|found| (found.id, found.parent)).collect();
+            assert_eq!(near.len(), all.len() * 12);
+            for resident in all.iter().flat_map(|settlement| &settlement.residents) {
+                let start = u64::from(resident.shift_start);
+                let end = start + u64::from(resident.shift_length);
+                let works = start < hour && hour < end;
+                let parent = if works {
+                    &resident.work
+                } else {
+                    &resident.home
+                };
+                assert_eq!(&near[&resident.id], parent, "{name}: {hour}");
+            }
+        }
+    }
+}
+
+/// S2 of #31: a day that is too short for the way needs no case of its own.
+#[test]
+fn a_resident_whose_day_is_too_short_for_the_way_turns_back_halfway() {
+    // An hour of 40 seconds, so a shift of 400 at most.
+    let setting = setting_of("short-day", &round_a_star(960.0));
+    let Settlement {
+        body,
+        site,
+        buildings,
+        residents,
+    } = settlement(&setting, 7, PEBBLE);
+    let terrain = terrain(&setting, 7, &body);
+    let half = |resident: &&Resident| {
+        let (home, work) = home_and_work(&buildings, resident);
+        way(home, work) > f64::from(resident.shift_length) * 40.0 / 2.0 / 6.0
+    };
+    let short: Vec<_> = residents.iter().filter(half).collect();
+    assert!(!short.is_empty());
+    let mut core = new_game(&setting, 7);
+    let (mut out, mut at_home) = (0, 0);
+    for _ in 0..200 {
+        wait(&mut core, 10 * GameTime::SECOND.0);
+        let hour = local_hour(&setting, &body, site.direction, core.time());
+        for resident in &short {
+            let found = entity(&core, &resident.id).unwrap();
+            let (parent, place) = scheduled(&site.id, &buildings, resident, hour);
+            assert_eq!(found.parent, parent);
+            assert_ne!(found.parent, resident.work);
+            let position = placed(&setting, &terrain, &body, &site, place);
+            assert_entity(&found, &resident.id, &EntityKind::Resident, &position);
+            if parent == site.id {
+                out += 1;
+            } else {
+                at_home += 1;
+            }
+        }
+    }
+    assert!(out > 50 && at_home > 50, "{out} {at_home}");
+}
+
+/// S3 and S4 of #31: the time is that of the live game, and a resident is as fast as the
+/// player.
+#[test]
+fn a_resident_walks_beside_the_player_in_live_steps() {
+    let flat = small_with("gm = 1.0e6", "").replace("amplitude = 200.0", "amplitude = 0.0");
+    let setting = setting_of("beside", &flat);
+    let Settlement { residents, .. } = settlement(&setting, 7, PEBBLE);
+    let resident = &residents[0];
+    let mut core = game_from(&setting, u64::from(resident.shift_start) * HOUR);
+    let start = entity(&core, &resident.id).unwrap();
+    teleport(&mut core, &start.position);
+    let facts = core.facts().to_vec();
+    core.set_move_input([0.0, 1.0], 0.0);
+    for steps in [50, 100] {
+        quiet_steps(&mut core, steps);
+        let walked = distance(
+            core.player().position.coordinates,
+            start.position.coordinates,
+        );
+        let found = entity(&core, &resident.id).unwrap();
+        let by_id = distance(found.position.coordinates, start.position.coordinates);
+        assert!(walked > 3.0 && (by_id - walked).abs() < 0.01, "{by_id}");
+        assert!(core.nearby(20.0).unwrap().contains(&found));
+        assert!(core.contents(&found.parent).unwrap().contains(&found));
+    }
+    assert_eq!(core.facts(), facts);
+}
+
+type Keeps = fn(&Building) -> bool;
+
+/// The `site` generator, which counts its runs and leaves out some buildings.
+struct Sites {
+    runs: Rc<Cell<usize>>,
+    keeps: Keeps,
+}
+
+impl Generator for Sites {
+    fn name(&self) -> &'static str {
+        "site"
+    }
+
+    fn version(&self) -> u32 {
+        1
+    }
+
+    fn generate(
+        &self,
+        world_seed: u64,
+        parent: &PathId,
+        params: &Params,
+    ) -> Result<Content, GenerateError> {
+        self.runs.set(self.runs.get() + 1);
+        let made = GeneratorSet::standard().generate(world_seed, parent, params)?;
+        let Content::Site(mut buildings) = made else {
+            panic!("{made:?}");
+        };
+        buildings.retain(self.keeps);
+        Ok(Content::Site(buildings))
+    }
+}
+
+/// The game with this in place of its `site` generator, and how often that has run.
+fn with_sites(core: &Core, keeps: Keeps) -> (Core, Rc<Cell<usize>>) {
+    let runs = Rc::new(Cell::new(0));
+    let mut set = GeneratorSet::standard();
+    set.insert(Box::new(Sites {
+        runs: Rc::clone(&runs),
+        keeps,
+    }));
+    let loaded = Core::load_with(core.setting().clone(), set, &core.save().unwrap());
+    (loaded.unwrap_or_else(|e| panic!("{e}")).0, runs)
+}
+
+/// S5 of #31.
+#[test]
+fn only_a_generated_settlement_with_homes_and_work_has_residents() {
+    let live_in = |core: &Core, site: &PathId| {
+        let one = entity(core, &id(&format!("gen:/{}/resident-1", site.path())));
+        let inside = core.contents(site).unwrap();
+        let near = core.nearby(100.0).unwrap();
+        let some = one.into_iter().chain(inside).chain(near);
+        some.filter(resident_kind).count() > 0
+    };
+    // The authored site has a house, a workshop and a store.
+    for hour in [0, 6, 12, 18] {
+        assert!(!live_in(&game_from(&DEMO, hour * HOUR), &id(AUTHORED)));
+    }
+    let Settlement { site, .. } = settlement(&DEMO, 7, PLANET);
+    let mut core = new_game(&DEMO, 7);
+    let there = entity(&core, &site.id).unwrap().position;
+    teleport(&mut core, &there);
+    let house = |b: &Building| b.kind == BuildingKind::House;
+    let keeps: [(Keeps, _); 3] = [
+        (|_| true, true),
+        (house, false),
+        (|b| b.kind != BuildingKind::House, false),
+    ];
+    for (keeps, lives) in keeps {
+        let (core, _) = with_sites(&core, keeps);
+        assert_eq!(live_in(&core, &site.id), lives);
+    }
+}
+
+/// S7 of #31.
+#[test]
+fn a_query_makes_the_buildings_of_a_site_once() {
+    let setting = &MOON.0;
+    let (core, runs) = with_sites(&new_game(setting, 7), |_| true);
+    let Settlement {
+        site, residents, ..
+    } = settlement(setting, 7, PEBBLE);
+    let count = |ask: &dyn Fn()| {
+        let before = runs.get();
+        ask();
+        runs.get() - before
+    };
+    let resident = &residents[0];
+    for id in [&site.id, &resident.id, &resident.home, &resident.work] {
+        assert_eq!(count(&|| _ = core.entity(id).unwrap()), 1, "{id}");
+        assert_eq!(count(&|| _ = core.contents(id).unwrap()), 1, "{id}");
+    }
+    let near = core.nearby(10_000.0).unwrap();
+    let generated =
+        |e: &&Entity| matches!(e.kind, EntityKind::Site(_)) && e.id.layer() == Layer::Gen;
+    let sites = near.iter().filter(generated).count();
+    assert!(sites > 400 && near.iter().any(resident_kind));
+    assert_eq!(count(&|| _ = core.nearby(10_000.0).unwrap()), sites);
+}
+
+/// S6 of #31. The save is one that no game writes.
+#[test]
+fn nothing_is_dropped_in_a_resident() {
+    let setting = &MOON.0;
+    let Settlement {
+        site,
+        buildings,
+        residents,
+        ..
+    } = settlement(setting, 7, PEBBLE);
+    let resident = &residents[0];
+    let mut core = game_from(setting, u64::from(resident.shift_start) * HOUR);
+    let item = buildings.iter().find_map(|b| b.items.first()).unwrap();
+    let there = entity(&core, &item.id).unwrap().position;
+    teleport(&mut core, &there);
+    let item = item.id.clone();
+    core.command(Command::Take { item: item.clone() }).unwrap();
+
+    // At home, and on the way.
+    let mut parents = Vec::new();
+    for _ in 0..2 {
+        let there = entity(&core, &resident.id).unwrap().position;
+        teleport(&mut core, &there);
+        core.command(Command::Drop { item: item.clone() }).unwrap();
+        parents.push(entity(&core, &item).unwrap().parent);
+        core.command(Command::Take { item: item.clone() }).unwrap();
+        wait(&mut core, 60 * GameTime::SECOND.0);
+    }
+    assert_eq!(parents[0], resident.home);
+    let in_site = |id: &PathId| *id == site.id || buildings.iter().any(|b| b.id == *id);
+    assert!(in_site(&parents[1]), "{}", parents[1]);
+
+    core.command(Command::Drop { item: item.clone() }).unwrap();
+    let parent = entity(&core, &item).unwrap().parent;
+    let [old, new] = [&parent, &resident.id].map(|id| format!(r#""parent":"{id}""#));
+    let save = String::from_utf8(core.save().unwrap()).unwrap();
+    let loaded = Core::load(setting.clone(), save.replace(&old, &new).as_bytes());
+    let (loaded, report) = loaded.unwrap_or_else(|e| panic!("{e}"));
+    let difference = Difference::ItemParent {
+        item: item.clone(),
+        saved: resident.id.clone(),
+        here: Some(site.id.clone()),
+    };
+    assert_eq!(report.differences, [difference]);
+    let found = entity(&loaded, &item).unwrap();
+    assert_eq!(found.parent, site.id);
+    assert!(loaded.contents(&site.id).unwrap().contains(&found));
+    assert_eq!(loaded.contents(&resident.id).unwrap(), []);
+}
+
+/// S9 of #31.
+#[test]
+fn a_resident_is_no_item() {
+    let Settlement { residents, .. } = settlement(&DEMO, 7, PLANET);
+    let mut core = new_game(&DEMO, 7);
+    for resident in residents {
+        let (id, home) = (resident.id, resident.home);
+        let there = entity(&core, &id).unwrap().position;
+        teleport(&mut core, &there);
+        let before = state(&core);
+        for item in [id, home] {
+            let take = core.command(Command::Take { item: item.clone() });
+            assert_eq!(take, Err(CommandError::NoSuchItem(item.clone())));
+            let drop = core.command(Command::Drop { item: item.clone() });
+            assert_eq!(drop, Err(CommandError::NotCarried(item)));
+        }
+        assert_eq!(state(&core), before);
+    }
+}
+
+/// S8 of #31: what is counted, and that the count is of one game and is not stored.
+#[test]
+fn a_game_counts_the_schedules_that_it_evaluates() {
+    let planet = id(PLANET);
+    let of = |seed| settlements_of(&DEMO, seed, &planet, FAR);
+    // Its region has no other settlement, whose residents would be counted too.
+    let seed = seed_with(|seed| of(seed).len() == 1);
+    let Settlement {
+        site, residents, ..
+    } = of(seed).pop().unwrap();
+    let mut core = new_game(&DEMO, seed);
+    assert_eq!(core.schedule_evaluations(), 0);
+    let first = &residents[0];
+    let there = entity(&core, &first.id).unwrap().position;
+    assert_eq!(core.schedule_evaluations(), 1);
+
+    // Nothing but a query evaluates one.
+    teleport(&mut core, &there);
+    wait(&mut core, 1_000 * GameTime::DAY.0);
+    quiet_steps(&mut core, 100);
+    core.save().unwrap();
+    core.state_hash();
+    assert_eq!(core.schedule_evaluations(), 1);
+
+    let mut expected = 1;
+    core.nearby(100.0).unwrap();
+    expected += 12;
+    assert_eq!(core.schedule_evaluations(), expected);
+    let lives_or_works = |id: &PathId| {
+        let here = |r: &&Resident| [&r.home, &r.work].contains(&id);
+        residents.iter().filter(here).count() as u64
+    };
+    for (id, evaluated) in [
+        (&site.id, 12),
+        (&first.home, lives_or_works(&first.home)),
+        (&first.work, lives_or_works(&first.work)),
+        (&first.id, 0),
+    ] {
+        core.contents(id).unwrap();
+        expected += evaluated;
+        assert_eq!(core.schedule_evaluations(), expected, "{id}");
+    }
+    entity(&core, &first.home);
+    assert_eq!(core.schedule_evaluations(), expected);
+
+    let (loaded, _) = Core::load(DEMO.clone(), &core.save().unwrap()).unwrap();
+    assert_eq!(loaded.schedule_evaluations(), 0);
+}
+
+/// A3 of issue 31.
+#[test]
+fn asking_for_residents_leaves_nothing_in_a_save() {
+    let Settlement { residents, .. } = settlement(&DEMO, 7, PLANET);
+    let mut core = new_game(&DEMO, 7);
+    let mut seen = BTreeSet::new();
+    for _ in 0..10 {
+        let there = entity(&core, &residents[0].home).unwrap().position;
+        teleport(&mut core, &there);
+        wait(&mut core, 7 * HOUR);
+        quiet_steps(&mut core, 1);
+        let read = |core: &Core| (core.save().unwrap(), state(core));
+        let before = read(&core);
+        for found in core
+            .nearby(200.0)
+            .unwrap()
+            .iter()
+            .filter(|e| resident_kind(e))
+        {
+            assert_eq!(entity(&core, &found.id).as_ref(), Some(found));
+            assert!(core.contents(&found.parent).unwrap().contains(found));
+            seen.insert((found.id.clone(), found.parent.clone()));
+        }
+        assert_eq!(read(&core), before);
+        let save = String::from_utf8(before.0).unwrap();
+        assert!(!save.contains("/resident-"), "{save}");
+    }
+    // Each was asked for in two places at least, at home and at work.
+    assert!(seen.len() >= 24, "{}", seen.len());
+}
+
+/// A resident of the reference, who walks step by step.
+#[derive(Clone, Copy, Default)]
+struct Walker {
+    /// In metres.
+    from_home: f64,
+    /// They have turned back in this shift.
+    back: bool,
+    /// A game can start in the middle of a shift, where the reference is at home. So they are
+    /// compared from the first time on that they are at home and not in a shift.
+    counts: bool,
+}
+
+proptest! {
+    /// "Lazy equals stepped" of `docs/verification.md`: against residents who walk minute by
+    /// minute from the start of the game, for a standard day. The body turns, or it does not.
+    #[test]
+    fn a_resident_is_where_walking_step_by_step_brings_them(
+        seed: u64,
+        turns: bool,
+        period in 30_000.0..60_000.0,
+        one in 0..12usize,
+    ) {
+        /// In game seconds, and the metres that a resident walks in it.
+        const STEP: f64 = 60.0;
+        const FAR: f64 = STEP * 4.0 / 24.0;
+        // Few sites, because a query makes all those of a region.
+        let mut records = round_a_star(period);
+        for (chance, few) in [
+            ("settlement = 0.2", "settlement = 0.04"),
+            ("ruin = 0.4", "ruin = 0.0"),
+            ("cave = 0.3", "cave = 0.0"),
+            ("wild = 0.1", "wild = 0.0"),
+        ] {
+            records = records.replace(chance, few);
+        }
+        let setting = setting_of("stepped", &records);
+        let there = settlement(&setting, seed, if turns { PEBBLE } else { PEBBLE_2 });
+        let Settlement { body, site, buildings, residents } = &there;
+        let terrain = terrain(&setting, seed, body);
+        let mut core = new_game(&setting, seed);
+        teleport(&mut core, &placed(&setting, &terrain, body, site, [0.0; 2]));
+
+        let mut walkers = [Walker::default(); 12];
+        let mut compared = [0; 3];
+        for step in 0..1_440 {
+            let (hour, seconds) = local_hour(&setting, body, site.direction, core.time());
+            wait(&mut core, STEP as u64 * GameTime::SECOND.0);
+            let mut places = Vec::new();
+            for (resident, walker) in residents.iter().zip(&mut walkers) {
+                let (home, work) = home_and_work(buildings, resident);
+                let way = way(home, work);
+                let start = f64::from(resident.shift_start);
+                let left = (start + f64::from(resident.shift_length) - hour) * seconds;
+                let shift = hour >= start && left > 0.0;
+                // To work, as long as the time left is more than the way back takes.
+                walker.back = shift && (walker.back || left <= walker.from_home / FAR * STEP);
+                walker.from_home = if shift && !walker.back {
+                    way.min(walker.from_home + FAR)
+                } else {
+                    (walker.from_home - FAR).max(0.0)
+                };
+                walker.counts |= !shift && walker.from_home == 0.0;
+                places.push((walker.from_home / way, between(home, work, walker.from_home / way)));
+            }
+            // At every step of the way of one resident, and else every two hours.
+            let walks = walkers[one].counts && 0.0 < places[one].0 && places[one].0 < 1.0;
+            if !walks && step % 120 > 0 {
+                continue;
+            }
+            let near = core.nearby(100.0).unwrap();
+            let near: BTreeMap<_, _> = near.iter().map(|found| (&found.id, found)).collect();
+            for (k, resident) in residents.iter().enumerate().filter(|(k, _)| walkers[*k].counts) {
+                let expected = placed(&setting, &terrain, body, site, places[k].1);
+                let found = near[&resident.id];
+                let off = distance(found.position.coordinates, expected.coordinates);
+                prop_assert!(off <= FAR, "{} at {hour}: {off} m", resident.id);
+                let parents = [&resident.home, &resident.work, &site.id];
+                let parent = parents.iter().position(|id| **id == found.parent);
+                compared[parent.unwrap()] += 1;
+            }
+        }
+        // At home, at work and on the way.
+        prop_assert!(compared.iter().all(|n| *n > 0), "{compared:?}");
     }
 }

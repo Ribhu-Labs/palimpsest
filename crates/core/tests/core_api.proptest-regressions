@@ -6,3 +6,4 @@
 # everyone who runs the test benefits from these saved cases.
 cc b912b536ca9ce2fe338ef098b615c2977e67b94a14b91647cb081dcd91840253 # shrinks to on_moon = false, direction = [0.0, 0.0, 0.24531796533343894], heading = 0.0, steps = 1
 cc 5d76c231ab9114fb600ae43c01cc67c2f801e32ead5db4c49d1c46e94997e3f0 # shrinks to radius = 0.0, gm = 0.0, rough = 0.0, direction = [0.6017664400222126, -0.9315309329038258, 0.0], far = 308.22037853384984, steps = 1
+cc 5e4d2fcf743a1f9171ec7c64a4bbbd0243fb29edac0753be9ad94a99fec98ce1 # shrinks to direction = [0.3713742202840944, 0.26374002098965027, 0.0], up = 1526.5091825275904, radius = 159.46460990828527

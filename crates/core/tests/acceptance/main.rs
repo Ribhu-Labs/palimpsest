@@ -5,5 +5,6 @@ mod a2_persistence;
 mod a3_bounded_saves;
 mod a4_generator_drift;
 mod a5_content_packs;
+mod a6_lazy_schedules;
 mod a7_celestial_bodies;
 mod a8_gravity;

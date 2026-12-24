@@ -50,7 +50,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | layer | One of three sources of an entity's state, each overriding the one before: generated, authored, saved. |
 | entity | Anything in the world with an identity: body, region, building, NPC, item, ship, quest, faction, market. |
 | path ID | An entity's ID, made from where it sits in the hierarchy, for example `gen:/prime/sol-7/planet-3/region-12/site-3/tavern/table-2`. |
-| parent | Three things. In a path ID: the step above, which never changes. Of a site, building, container or item: what it is directly in now (`Entity::parent`, `Core::contents`), a region, site, building or container, the player for an item that they carry, or the body for a promoted item whose region the world no longer has. The fact of a drop has the one that the item was dropped in (`Dropped::parent`). The ID of an item does not follow it when it is moved, so this can differ from the step above. In the record of a body: the body that it goes round, if there is one; the step above in its ID is the system. The parent of a frame is none of these, but the frame that it is nested in ([ADR 0007](docs/adr/0007-frames-and-celestial-motion.md), D1). |
+| parent | Three things. In a path ID: the step above, which never changes. Of a site, building, container, item or resident: what it is directly in now (`Entity::parent`, `Core::contents`), a region, site, building or container, the player for an item that they carry, or the body for a promoted item whose region the world no longer has, and the site for a resident on the way between home and work. The fact of a drop has the one that the item was dropped in (`Dropped::parent`). The ID of an item does not follow it when it is moved, so this can differ from the step above. In the record of a body: the body that it goes round, if there is one; the step above in its ID is the system. The parent of a frame is none of these, but the frame that it is nested in ([ADR 0007](docs/adr/0007-frames-and-celestial-motion.md), D1). |
 | position | A point on a body: the body's path ID, and three coordinates in metres from its centre, along axes that turn with it. Of a body itself: where its centre is in the frame of its system, or from the body that it goes round. That is computed, never stored. |
 | slot | The named place a generator gives an entity within its parent. Part of a generated path ID; never a spawn order number. |
 | decision | A choice made by the player, an NPC, the narrator or a simulation rule. |
@@ -83,9 +83,10 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | macro tick | One step of the macro level: notable NPCs, traders, markets, factions, settlements and the transport network, at a fixed game-time interval across the realm. |
 | lazy | The simulation level of everything else: computed directly from stored state, facts and elapsed game time. |
 | notable | An NPC that acts on its goals at each macro tick. |
-| resident | An NPC that follows a schedule and is computed lazily. |
+| resident | An NPC that follows a schedule and is computed lazily. An entity of a generated settlement, never stored ([ADR 0009](docs/adr/0009-lazy-resident-schedules.md)). |
 | population | A count of people or animals in a place, not individuals. |
 | schedule | A notable's or resident's daily plan: where it is at each game time. |
+| local hour | The hour of the day at a site, from 0 to 24. It is 12 when the star is highest there. Where a body has no day of its own, it is that of the standard day ([ADR 0009](docs/adr/0009-lazy-resident-schedules.md)). |
 | proposal | A structured action the narrator suggests; becomes a fact only if the core accepts it. |
 | life | An NPC's home, household and family, job, education, time off, relationships and life events. Macro state. |
 | life event | A change in an NPC's life: birth, growing up, graduating, hiring, losing a job, moving, marriage, children, retirement, death. |
@@ -97,6 +98,8 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | fallback | The rule- or template-based behavior used when the narrator is unavailable, late or rejected. |
 | hydrate | Make engine objects in the client from the core's state. |
 | dehydrate | Remove a client object that is no longer near the player. The core already has all of its state, so nothing is written back. |
+| piece | What the client shows for an entity: a list of boxes made in code. Its ID is the kind of entity that it is for, such as `building/house`, or the part before the slash, for every kind with that part. A kind without one is shown as a plain box ([ADR 0016](docs/adr/0016-client-rendering-and-floating-origin.md), D6). |
+| kit | All the pieces of the client, in `godot/kit.gd`. A pack cannot replace one yet. |
 | gate | `scripts/gate.sh`: the checks every PR passes before merge. A PR must also pass the base gate. |
 | base gate | `scripts/base-gate.sh`: main's check of every PR, run by CI after the PR's own gate. Compares the PR with main, and runs main's gate against the PR if `scripts/` or a `tests/acceptance/` directory differs from main's. |
 | acceptance test | A test in `tests/acceptance/` that proves one acceptance criterion of a milestone by driving a public surface the way a player or a modder would. Once on main, it changes only by the owner's decision. |

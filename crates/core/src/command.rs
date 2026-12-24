@@ -2,16 +2,17 @@
 //! (`docs/adr/0005-core-api-facts-and-state.md`; taking, dropping and saves:
 //! `docs/adr/0006-save-format.md`; live steps: `docs/adr/0008-live-level-and-gravity.md`).
 
-use std::fmt;
+use std::{cell::Cell, fmt};
 
 use crate::{
     clock::GameTime,
     fact::{Fact, FactKind, Place, Player, PlayerFact, Position, State, StoredItem},
     generators::{GenerateError, GeneratorSet},
     live::{self, Live},
-    lookup::{Entity, EntityKind, LookupError, Parents, World, distance, is_step},
+    lookup::{Entity, EntityKind, LookupError, Parents, World, is_step, within},
     path_id::PathId,
     save::{self, LoadError, LoadReport, SaveError},
+    schedule::Now,
     setting::Setting,
 };
 
@@ -25,6 +26,8 @@ pub struct Core {
     /// As the last commit left it.
     state: State,
     live: Live,
+    /// How many schedules were evaluated. In no save.
+    evaluations: Cell<u64>,
 }
 
 /// What the player does.
@@ -191,6 +194,7 @@ impl Core {
             state,
             setting,
             generators,
+            evaluations: Cell::new(0),
         })
     }
 
@@ -368,34 +372,47 @@ impl Core {
         live::gravity(&self.setting, &self.player().position.body)
     }
 
-    /// The site, building, container or item with this ID, if it is in the world.
+    /// How often the game has worked out where a resident is, since it was made or loaded. Only
+    /// [`Core::entity`], [`Core::nearby`] and [`Core::contents`] do that, and a take, which looks
+    /// its item up. A wait does not, however long it is.
+    pub fn schedule_evaluations(&self) -> u64 {
+        self.evaluations.get()
+    }
+
+    fn now(&self) -> Now<'_> {
+        Now {
+            time: self.time(),
+            evaluations: &self.evaluations,
+        }
+    }
+
+    /// The site, building, container, item or resident with this ID, if it is in the world. A
+    /// promoted item is given as long as a pack has its body.
     pub fn entity(&self, id: &PathId) -> Result<Option<Entity>, LookupError> {
         if let Some((id, item)) = self.state.items().get_key_value(id) {
             return self.stored(id, item, &mut Parents::new(self.world()));
         }
-        Ok(self.world().entity(id)?)
+        Ok(self.world().entity(id, self.now())?)
     }
 
-    /// The sites, buildings, containers and items within `radius` metres of the player,
-    /// in a straight line, in the order of their IDs. What the player carries is not among
-    /// them: [`Player::carried`] has it.
+    /// The sites, buildings, containers, items and residents within `radius` metres of the
+    /// player, in a straight line, in the order of their IDs. The residents are where they are
+    /// at [`Core::time`]. What the player carries is not among them: [`Player::carried`] has it.
     pub fn nearby(&self, radius: f64) -> Result<Vec<Entity>, LookupError> {
         let here = &self.player().position;
-        let below = self.world().nearby(here, radius)?;
+        let below = self.world().nearby(here, radius, self.now())?;
         self.with_stored(below, |place| match place {
             Place::Carried => false,
-            Place::In { position, .. } => {
-                position.body == here.body
-                    && distance(position.coordinates, here.coordinates) <= radius
-            }
+            Place::In { position, .. } => within(position, here, radius),
         })
     }
 
     /// What is directly in the region, site, building or container with this ID, in the
-    /// order of the IDs. For the ID of the player, what they carry. For the ID of a body, the
-    /// promoted items whose region the world no longer has.
+    /// order of the IDs. A resident is in the building where they are at [`Core::time`], or in
+    /// the site when they are on the way between two. For the ID of the player, what they carry.
+    /// For the ID of a body, the promoted items whose region the world no longer has.
     pub fn contents(&self, id: &PathId) -> Result<Vec<Entity>, LookupError> {
-        let below = self.world().contents(id)?;
+        let below = self.world().contents(id, self.now())?;
         // What an item is in now is a step of what it was dropped in, or its body.
         let mut found = self.with_stored(below, |place| match place {
             Place::Carried => *id == self.player().id,
@@ -478,6 +495,7 @@ impl Core {
             generators,
             live: Live::new(state.player()),
             state,
+            evaluations: Cell::new(0),
         };
         Ok((core, report))
     }
@@ -485,7 +503,7 @@ impl Core {
 
 /// Whether a player who is `here` can take what lies at `position`.
 pub(crate) fn in_reach(position: &Position, here: &Position) -> bool {
-    position.body == here.body && distance(position.coordinates, here.coordinates) <= REACH
+    within(position, here, REACH)
 }
 
 /// Refuses a place that the player cannot be at.

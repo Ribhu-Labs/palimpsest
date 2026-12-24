@@ -22,5 +22,6 @@ pub mod path_id;
 pub mod record;
 pub mod region;
 pub mod save;
+mod schedule;
 pub mod setting;
 pub mod sky;
