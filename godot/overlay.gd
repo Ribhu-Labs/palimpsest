@@ -3,6 +3,11 @@ extends PanelContainer
 
 const Palette := preload("res://palette.gd")
 
+const CAPTIONS: Array[String] = [
+	"No game", "Time", "Body", "Gravity", "Position", "Carried", "In reach", "Step", "Refused",
+	"Near", "Ground", "Sky",
+]
+
 var readouts: Dictionary[String, Label] = {}
 
 var _lines := VBoxContainer.new()
@@ -19,6 +24,9 @@ func _ready() -> void:
 	back.set_content_margin_all(12)
 	add_theme_stylebox_override("panel", back)
 	add_child(_lines)
+	# So that the order of the lines does not depend on which of them has a text first.
+	for caption: String in CAPTIONS:
+		show_readout(caption, "")
 
 
 ## An empty text takes the line away.

@@ -1,6 +1,7 @@
 ## Looks at the world that the main scene shows, and compares it with what the binding says and
 ## with places that this script works out itself. It plays the player with the binding's own
-## `wait` and `teleport`: the scene gives no command.
+## `wait` and `teleport`. It stops the scene's live steps, so that only its own commands change the
+## game. What the scene does with them is in `session_play.gd`.
 extends SceneTree
 
 const Kit := preload("res://kit.gd")
@@ -31,6 +32,8 @@ var _core: Core
 var _time := 0
 var _body := PLANET
 var _place: PackedFloat64Array
+## The angle of the view from north to east, which turns only with the origin's region.
+var _heading := 0.0
 ## The entities that had a node when the scene was last looked at.
 var _hydrated: Array[String] = []
 ## And which node it was.
@@ -83,6 +86,11 @@ func _show(setting: String) -> void:
 	_scene = main_scene.instantiate()
 	_scene.setting = setting
 	root.add_child(_scene)
+	if not _scene.is_node_ready():
+		await _scene.ready
+	# Without a game the scene has to stop its steps itself.
+	if _scene.core != null:
+		_scene.set_physics_process(false)
 	await process_frame
 
 
@@ -95,7 +103,7 @@ func _look(when: String) -> void:
 	_look_at_the_entities(when)
 	_look_at_the_ground(when)
 	_look_at_the_sky(when)
-	_expect(when + ": no line for a reason", _readout("Sky") + _readout("Near") + _readout("Ground"), "")
+	_expect(when + ": no line for a reason", _readout("Sky") + _readout("Near") + _readout("Ground") + _readout("Step") + _readout("Refused"), "")
 	var labels := _scene.overlay.find_children("*", "Label", true, false)
 	_expect(when + ": the lines in the overlay", labels.size(), _scene.overlay.readouts.size())
 	for label: Label in labels:
@@ -132,7 +140,8 @@ func _look_at_the_origin(when: String) -> void:
 	_expect(when + ": the origin is at most 1,024 m away", from_origin.length() < 1024.1, true)
 	var camera := _scene.camera
 	_expect(when + ": the camera is at the eyes of the player", (camera.global_position - from_origin).distance_to(Vector3(0, 1.7, 0)) < 0.01, true)
-	_expect(when + ": the camera looks north", -camera.global_basis.z, Vector3.FORWARD)
+	var view := Vector3(sin(_heading), 0, -cos(_heading))
+	_expect(when + ": the camera looks along the heading", view.distance_to(-camera.global_basis.z) < 1e-5, true)
 	_expect(when + ": the camera is upright", camera.global_basis.y, Vector3.UP)
 	_expect(when + ": the view is that of the camera", root.get_camera_3d(), camera)
 
@@ -343,6 +352,10 @@ func _go_to_the_moon() -> void:
 	_look("the moon")
 	_expect("the gravity readout of the moon", _readout("Gravity").contains("1.49 m/s²"), true)
 
+	# From other numbers, so that a turn of the heading would show here.
+	await _teleport(PLANET, _new_game().player_position())
+	_look_at_the_origin("back on the planet")
+
 
 ## No sky is there (ADR 0007, D4). That is a state to show, and no fault.
 func _go_too_far_for_a_sky() -> void:
@@ -391,6 +404,7 @@ func _show_without_a_game() -> void:
 	_expect("no light without a game", _scene.sky.light.visible, false)
 	_expect("the sky without a game", _background(), Palette.SPACE_BLACK)
 	_expect("no frame without a game", _scene.is_processing(), false)
+	_expect("no step without a game", _scene.is_physics_processing(), false)
 	# What a panic in the binding leaves (ADR 0015, D8).
 	_scene.start(null)
 	var words := _readout("No game")
@@ -404,6 +418,17 @@ func _show_a_still_body() -> void:
 	_expect("the reason why nothing is near", _readout("Near").contains("regions"), true)
 	_expect("nothing has a node without an answer", _scene.nodes.size(), 0)
 	_expect_no_sky("a body that does not turn")
+
+	_scene.set_physics_process(true)
+	await process_frame
+	_expect("the reason why there is no step", _readout("Step").contains("has no gm"), true)
+	_expect("a step that is refused takes no time", _scene.core.time(), 0)
+	_expect("the game goes on after it", _scene.is_physics_processing(), true)
+	_scene.start(_new_game())
+	await process_frame
+	_expect("a step in another game", _scene.core.time() > 0, true)
+	_expect("the reason goes with the next step", _readout("Step"), "")
+	_scene.set_physics_process(false)
 
 
 ## Here only the query for 250 m would read too many regions.
@@ -421,6 +446,10 @@ func _show_small_regions() -> void:
 		_expect("a node for each entity within 200 m", _scene.nodes.keys() == ids, true)
 		_expect("the nodes in the scene there", _scene.get_node("Entities").get_child_count(), ids.size())
 	_expect("the reason why 250 m has none", _readout("Near").contains(str(why)), true)
+
+	# And here also the one for what the player can reach.
+	await _show_a_body(100_000)
+	_expect("the reason why nothing is in reach", _readout("In reach").contains("regions"), true)
 
 
 func _show_a_body(region_grid: int) -> void:
@@ -512,6 +541,9 @@ func _check_binding() -> void:
 		_expect("a place from no origin", core.player_place(bad) is String, true)
 		_expect("what is near no origin", core.nearby(200.0, bad) is String, true)
 		_expect("the ground round no origin", core.ground(bad, line) is String, true)
+		_expect("what is in reach from no origin", core.in_reach(bad) is String, true)
+		_expect("a turn from no origin", core.turn(bad, start) is String, true)
+		_expect("a turn to no origin", core.turn(start, bad) is String, true)
 	var why := "the origin is in no region of the player's body"
 	_expect("the reason why no origin has a place", core.player_place(PackedFloat64Array([0.0, 0.0, 0.0])), why)
 	_expect("what is near, too far", core.nearby(1e6, start) is String, true)
@@ -541,10 +573,15 @@ func _go_to_a_site(body: String, from: PackedFloat64Array) -> void:
 
 
 func _teleport(body: String, place: PackedFloat64Array) -> void:
+	var old_body := _scene.origin_body
+	var old := _scene.origin
 	_expect("the answer to a teleport", _core.teleport(body, place), "ok")
 	_body = body
 	_place = place
 	await process_frame
+	if _scene.origin_body == old_body:
+		var north := _axes(_scene.origin) * (_axes(old).transposed() * Vector3.FORWARD)
+		_heading += atan2(north.x, -north.z)
 
 
 func _wait(units: int) -> void:

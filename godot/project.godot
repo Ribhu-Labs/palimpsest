@@ -12,3 +12,18 @@ gdscript/warnings/untyped_declaration=2
 gdscript/warnings/unsafe_method_access=2
 gdscript/warnings/unsafe_call_argument=2
 gdscript/warnings/narrowing_conversion=2
+
+[input]
+
+move_forward={ "deadzone": 0.2, "events": [Object(InputEventKey,"device":-1,"physical_keycode":87)] }
+move_left={ "deadzone": 0.2, "events": [Object(InputEventKey,"device":-1,"physical_keycode":65)] }
+move_back={ "deadzone": 0.2, "events": [Object(InputEventKey,"device":-1,"physical_keycode":83)] }
+move_right={ "deadzone": 0.2, "events": [Object(InputEventKey,"device":-1,"physical_keycode":68)] }
+look_left={ "deadzone": 0.2, "events": [Object(InputEventKey,"device":-1,"physical_keycode":4194319)] }
+look_right={ "deadzone": 0.2, "events": [Object(InputEventKey,"device":-1,"physical_keycode":4194321)] }
+look_up={ "deadzone": 0.2, "events": [Object(InputEventKey,"device":-1,"physical_keycode":4194320)] }
+look_down={ "deadzone": 0.2, "events": [Object(InputEventKey,"device":-1,"physical_keycode":4194322)] }
+jump={ "deadzone": 0.2, "events": [Object(InputEventKey,"device":-1,"physical_keycode":32)] }
+take={ "deadzone": 0.2, "events": [Object(InputEventKey,"device":-1,"physical_keycode":69)] }
+drop={ "deadzone": 0.2, "events": [Object(InputEventKey,"device":-1,"physical_keycode":81)] }
+wait={ "deadzone": 0.2, "events": [Object(InputEventKey,"device":-1,"physical_keycode":84)] }
