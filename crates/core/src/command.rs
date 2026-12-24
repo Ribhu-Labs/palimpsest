@@ -8,7 +8,7 @@ use crate::{
     clock::GameTime,
     fact::{Fact, FactKind, Place, Player, PlayerFact, Position, State, StoredItem},
     generators::{GenerateError, GeneratorSet},
-    live::Live,
+    live::{self, Live},
     lookup::{Entity, EntityKind, LookupError, World, distance},
     path_id::PathId,
     save::{self, LoadError, LoadReport, SaveError},
@@ -63,7 +63,7 @@ pub enum Event {
     Landed,
 }
 
-/// Why a command or a live step did nothing.
+/// Why a command or a live step did nothing, or why [`Core::gravity`] has no answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CommandError {
@@ -84,7 +84,8 @@ pub enum CommandError {
     /// What the item of a take is, what is at the place of a drop, or the ground under a live
     /// step, cannot be told.
     Lookup(LookupError),
-    /// A live step needs this field of the body that the player is on, and no pack gives it.
+    /// A live step and [`Core::gravity`] need this field of the body that the player is on, and
+    /// no pack gives it.
     Lacks { body: PathId, field: &'static str },
 }
 
@@ -182,7 +183,6 @@ impl Core {
             seed,
         };
         let position = world.on_ground(&start)?;
-        let position = position.filter(|position| world.region(position).is_some());
         let position = position.ok_or(NewGameError::NoGround)?;
         let state = State::new(seed, id, position);
         Ok(Self {
@@ -273,21 +273,27 @@ impl Core {
 
     /// What the next steps do: the player walks in `direction`, which has a part to the right
     /// and a part forward, as seen from `heading`. That is an angle in radians from north to
-    /// east, along the axes of the player's region. A `direction` of length 1 is as fast as
-    /// the player walks, a shorter one is slower, and a longer one is no faster. If one of the
-    /// three numbers is not finite, the player stands still.
+    /// east, along the axes of the region that the player is in when a step is taken: after a
+    /// step into another region it is measured along that one's. A `direction` of length 1 is as
+    /// fast as the player walks, a shorter one is slower, and a longer one is no faster. If one
+    /// of the three numbers is not finite, the player stands still. The input stays until the
+    /// next call, also after a teleport.
     pub fn set_move_input(&mut self, direction: [f64; 2], heading: f64) {
         self.live.set_move_input(direction, heading);
     }
 
-    /// In the next step the player jumps, if they are on the ground.
+    /// In the next step that is not refused the player jumps, if they are on the ground then.
+    /// In the air it does nothing, and it is not kept for the landing.
     pub fn jump(&mut self) {
         self.live.jump();
     }
 
-    /// Takes one live step, a sixtieth of a second of the player's motion, and says what
-    /// happened in it, or changes nothing. It makes no fact: the next command does that, and
-    /// a save, for all the steps before it.
+    /// Takes one live step, a sixtieth of a second of the player's motion, in which the game
+    /// clock moves 24 time units, and says what happened in it, or changes nothing. It is
+    /// refused with `EndOfTime` at the end of time, with `Lacks` on a body without `gm`, with
+    /// `NoSuchBody` or `Lookup` where the ground cannot be told, and with `NoSuchPlace` where
+    /// it leads to no place. It makes no fact: the next command does that, and a save, for all
+    /// the steps before it.
     pub fn step(&mut self) -> Result<Vec<Event>, CommandError> {
         let now = self.time();
         let world = World {
@@ -305,6 +311,12 @@ impl Core {
             generators: &self.generators,
             seed: self.state.seed(),
         }
+    }
+
+    /// The setting that the game was made with or loaded into. With it a caller asks the other
+    /// functions of the core, such as [`sky`](crate::sky::sky), about this game.
+    pub fn setting(&self) -> &Setting {
+        &self.setting
     }
 
     /// The game time, after the live steps too.
@@ -332,10 +344,26 @@ impl Core {
     }
 
     /// The ID of the region that a position is in, above or below its ground. `None` if
-    /// it is the centre of its body, or if the setting has no such body with regions.
+    /// it is the centre of its body or not finite, or if the setting has no such body with
+    /// regions.
     pub fn region(&self, position: &Position) -> Option<PathId> {
         let region = self.world().region(position)?;
         position.body.child(&region.slot()).ok()
+    }
+
+    /// The place on the ground straight above or below a position. `None` where
+    /// [`Core::region`] gives `None`, and where the ground is too far from the centre of the
+    /// body for a number.
+    pub fn ground(&self, position: &Position) -> Result<Option<Position>, LookupError> {
+        Ok(self.world().on_ground(position)?)
+    }
+
+    /// The gravity under the player, in metres per second squared, as the next live step uses
+    /// it. It points at the centre of the body and is the same at every height. Where a step
+    /// is refused for want of it, this gives the same error. A pack can give a `gm` and a radius
+    /// with which it is infinite or 0.
+    pub fn gravity(&self) -> Result<f64, CommandError> {
+        live::gravity(&self.setting, &self.player().position.body)
     }
 
     /// The site, building, container or item with this ID, if it is in the world.

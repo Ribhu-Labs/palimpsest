@@ -6,16 +6,17 @@ will hold what this surface stores. So we put a game behind one type, change wha
 of it only by commands, make every such change a fact with a cause, and compute what is
 generated each time it is asked for.
 
-The research team made decisions D1 to D12 on 2026-12-22 under AGENTS.md rule 12 (#26; D12
-is R8 of its comment), and D13 on the same day (#84). The points marked "implementer" were
-left open there and settled while building it. "Run" and "read" mean what they mean in
+The research team made decisions D1 to D12 on 2026-12-22 under AGENTS.md rule 12 (#26; D12 is
+R8 of its comment), and D13 on the same day (#84). The points marked "implementer" were left
+open there and settled while building it. "Run" and "read" mean what they mean in
 [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md). #130 changed D5 on
-2026-12-23: it named what the types do not stop, and its implementer ran what that list
-marks "run". #142 changed the list on 2026-12-23, and added the point after it on the setting
-and the generator set, which the research team decided. #29 brought the
-opening, D1, D3, D5, D7, D10, D13 and one of the considered options in line with the live
-steps and their commit on 2026-12-24; [ADR 0008](0008-live-level-and-gravity.md) says what
-they are.
+2026-12-23: it named what the types do not stop, and its implementer ran what that list marks
+"run". #142 changed the list on 2026-12-23, and added the point after it on the setting and
+the generator set, which the research team decided. #29 brought the opening, D1, D3, D5, D7,
+D10, D13 and one of the considered options in line with the live steps and their commit on
+2026-12-24; [ADR 0008](0008-live-level-and-gravity.md) says what they are. #152 added the
+queries `Core::setting`, `Core::ground` and `Core::gravity` to
+[What a query gives](#what-a-query-gives) on 2026-12-24.
 
 ## Decisions
 
@@ -204,6 +205,24 @@ they are.
   that leaves things out looks like a right one. On the demo planet that allowed a radius
   between 26 and 46 km at the 62 places tried (run). A pack chooses the size of a region, and
   the time a query takes grows with their number.
+- **`Core::setting` gives the setting** that the game was made with or loaded into, as a
+  reference that cannot be written through (#152). With it a caller asks the core's own
+  functions about this game: `sky::sky`, with the player's position and `Core::time`, and
+  `Frame::surface`, through `Setting::body` and `Region::at`. So there is one accessor, and no
+  wrapper for each function.
+- **`Core::ground` gives the place on the ground** straight above or below a position, with the
+  terrain of this game's seed and generators (#152). A live step puts a player who is below the
+  ground, and neither walks nor jumps, at the same place
+  ([ADR 0008](0008-live-level-and-gravity.md), D4). It is `None` where `Core::region` gives
+  `None`: at the centre of the body, for coordinates that are not finite, and for a body that
+  the setting does not have or that has no regions. Implementer: also where the ground is so
+  far from the centre that `f64` has no number for it (D6).
+- **`Core::gravity` gives the gravity under the player** in m/s^2 (#152). It is the number that
+  a live step uses, from the same function ([ADR 0008](0008-live-level-and-gravity.md), D3).
+  Where a step is refused for want of it, the query gives the same error: `NoSuchBody` or
+  `Lacks`. A pack can give a `gm` and a `radius` with which the number is infinite or 0 (run),
+  since the loader takes each from the smallest normal `f64`, about 2.2e-308, to the largest.
+  A step takes it as it is, so the query refuses none (read).
 
 ## Considered options
 

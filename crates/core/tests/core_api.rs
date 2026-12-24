@@ -19,10 +19,13 @@ use palimpsest_core::{
     },
     lookup::{Entity, EntityKind, LookupError},
     path_id::{Layer, PathId},
+    record::RecordType,
     region::Region,
     setting::Setting,
+    sky::sky,
 };
 use proptest::{collection::vec, prelude::*};
+use toml::Value;
 
 const PLANET: &str = "auth:/corrowan/dassery/tannerow";
 /// The site that the demo pack has in place of a generated one.
@@ -625,6 +628,34 @@ fn any_command() -> impl Strategy<Value = Command> {
     prop_oneof![teleport, wait]
 }
 
+/// ADR 0005, D13, for a player who touched nothing: the log is at most a wait, a move and a
+/// wait, and what they say is so. The move is `last_move`, the last one that there was.
+fn tail_rule(core: &Core, last_move: &Option<(GameTime, Position)>) -> Result<(), TestCaseError> {
+    prop_assert!(core.facts().len() <= 3, "{:?}", core.facts());
+    let (mut now, mut moves, mut after_wait) = (0, Vec::new(), false);
+    for (seq, fact) in (0..).zip(core.facts()) {
+        prop_assert_eq!((fact.seq(), fact.time()), (seq, GameTime(now)));
+        match fact.kind() {
+            FactKind::Player(PlayerFact::Waited { duration }) => {
+                prop_assert!(!after_wait, "{:?}", core.facts());
+                after_wait = true;
+                now += duration.0;
+            }
+            FactKind::Player(PlayerFact::Moved { to }) => {
+                after_wait = false;
+                moves.push((fact.time(), to.clone()));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    prop_assert_eq!(GameTime(now), core.time());
+    prop_assert_eq!(&moves, &Vec::from_iter(last_move.clone()));
+    if let Some((_, to)) = last_move {
+        prop_assert_eq!(to, &core.player().position);
+    }
+    Ok(())
+}
+
 proptest! {
     /// "Replay" of `docs/verification.md`.
     #[test]
@@ -660,28 +691,7 @@ proptest! {
                 last_move = Some((core.time(), to));
             }
 
-            prop_assert!(core.facts().len() <= 3, "{:?}", core.facts());
-            let (mut now, mut moves, mut after_wait) = (0, Vec::new(), false);
-            for (seq, fact) in (0..).zip(core.facts()) {
-                prop_assert_eq!((fact.seq(), fact.time()), (seq, GameTime(now)));
-                match fact.kind() {
-                    FactKind::Player(PlayerFact::Waited { duration }) => {
-                        prop_assert!(!after_wait, "{:?}", core.facts());
-                        after_wait = true;
-                        now += duration.0;
-                    }
-                    FactKind::Player(PlayerFact::Moved { to }) => {
-                        after_wait = false;
-                        moves.push((fact.time(), to.clone()));
-                    }
-                    other => panic!("{other:?}"),
-                }
-            }
-            prop_assert_eq!(GameTime(now), core.time());
-            prop_assert_eq!(&moves, &Vec::from_iter(last_move.clone()));
-            if let Some((_, to)) = &last_move {
-                prop_assert_eq!(to, &core.player().position);
-            }
+            tail_rule(&core, &last_move)?;
         }
     }
 
@@ -1158,6 +1168,97 @@ fn refused() -> Command {
 }
 
 #[test]
+fn the_ground_is_where_a_step_puts_a_player_below_it() {
+    let grounds = [(7, PLANET), (8, PLANET), (7, OTHER)].map(|(seed, body)| {
+        let surface = ground(seed, body, [1.0, 2.0, 3.0]);
+        let mut core = new_game(&DEMO, seed);
+        let [high, low] = [1.0e5, -5.0e3].map(|by| above(&surface, by));
+        let [from_high, from_low] =
+            [&high, &low].map(|position| core.ground(position).unwrap().unwrap());
+        for found in [&from_high, &from_low] {
+            assert_eq!(found.body, surface.body);
+            let off = distance(found.coordinates, surface.coordinates);
+            assert!(off < 1e-6, "{seed} {body}: {off}");
+        }
+        teleport(&mut core, &low);
+        quiet_steps(&mut core, 1);
+        assert_eq!(core.player().position, from_low, "{seed} {body}");
+        from_low
+    });
+    // Another seed has another ground.
+    assert!(distance(grounds[0].coordinates, grounds[1].coordinates) > 1.0);
+}
+
+#[test]
+fn no_ground_is_above_or_below_what_is_no_place() {
+    let core = new_game(&DEMO, 7);
+    for nowhere in [
+        at(PLANET, [0.0; 3]),
+        at(PLANET, [1.0, f64::NAN, 1.0]),
+        at(PLANET, [1.0, 1.0, f64::INFINITY]),
+        at("auth:/corrowan/dassery/dassery-prime", [1.0; 3]),
+        at("auth:/corrowan/dassery/gone", [1.0; 3]),
+    ] {
+        assert_eq!(core.region(&nowhere), None, "{nowhere:?}");
+        assert_eq!(core.ground(&nowhere), Ok(None), "{nowhere:?}");
+    }
+}
+
+#[test]
+fn ground_that_no_number_reaches_is_no_place() {
+    let huge = SMALL
+        .replace("radius = 1_500.0", "radius = 1.7e308")
+        .replace("amplitude = 200.0", "amplitude = 1.7e308")
+        .replace("wavelength = 2_000.0", "wavelength = 1.0e308");
+    let setting = setting_of("huge-ground", &huge);
+    let core = (0..100).find_map(|seed| Core::new_game(setting.clone(), seed).ok());
+    let core = core.unwrap();
+    let mut nowhere = 0;
+    for x in 0..100 {
+        let from = at("auth:/rim/lode/pebble", [f64::from(x) - 50.0, 30.0, 10.0]);
+        match core.ground(&from).unwrap() {
+            Some(found) => assert!(found.coordinates.iter().all(|x| x.is_finite())),
+            None => nowhere += 1,
+        }
+    }
+    assert!((1..100).contains(&nowhere), "{nowhere}");
+}
+
+#[test]
+fn the_gravity_is_that_of_the_body_that_the_player_is_on() {
+    for body in [PLANET, OTHER] {
+        let record = DEMO.record(RecordType::Body, body).unwrap();
+        let float = |field| record.get(field).and_then(Value::as_float).unwrap();
+        let expected = float("gm") / (float("radius") * float("radius"));
+        for by in [-5.0e3, 0.0, 1.0e6] {
+            let core = game_at(&above(&ground(7, body, [1.0, 2.0, 3.0]), by));
+            let gravity = core.gravity().unwrap();
+            let off = (gravity / expected - 1.0).abs();
+            assert!(off < 1e-12, "{body} {by}: {gravity} and not {expected}");
+        }
+    }
+}
+
+/// The time and the place of the sky are those of the live game (D12).
+#[test]
+fn the_setting_of_a_game_gives_its_sky() {
+    let seen = |core: &Core| sky(core.setting(), &core.player().position, core.time()).unwrap();
+    let mut core = new_game(&DEMO, 7);
+    let start = seen(&core);
+    core.set_move_input([0.0, 1.0], 0.0);
+    quiet_steps(&mut core, 60);
+    let after = seen(&core);
+    assert_ne!(after, start);
+
+    assert_eq!(core.facts(), []);
+    wait(&mut core, 0);
+    assert_ne!(core.facts(), []);
+    assert_eq!(seen(&core), after);
+    let (loaded, _) = Core::load(DEMO.clone(), &core.save().unwrap()).unwrap();
+    assert_eq!(seen(&loaded), after);
+}
+
+#[test]
 fn a_heading_goes_from_north_to_east_and_the_direction_is_seen_from_it() {
     const EAST: f64 = std::f64::consts::FRAC_PI_2;
     let body = DEMO.body(PLANET).unwrap();
@@ -1183,6 +1284,8 @@ fn a_heading_goes_from_north_to_east_and_the_direction_is_seen_from_it() {
             // Less than all the way is slower, and more is no faster.
             ([0.0, 0.5], 0.0, [0.0, 2.0]),
             ([3.0, 4.0], 0.0, [2.4, 3.2]),
+            // Its length is no number, and neither is one of its parts seen from the heading.
+            ([f64::MAX, f64::MAX], EAST / 2.0, [4.0, 0.0]),
         ] {
             let mut core = game_at(&start);
             core.set_move_input(direction, heading);
@@ -1196,6 +1299,41 @@ fn a_heading_goes_from_north_to_east_and_the_direction_is_seen_from_it() {
             );
         }
     }
+}
+
+#[test]
+fn a_heading_is_along_the_region_that_the_step_starts_in() {
+    // One region on each face, so the axes of two neighbours are far apart.
+    let flat = SMALL
+        .replace("region_grid = 5", "region_grid = 1\ngm = 1.0e6")
+        .replace("amplitude = 200.0", "amplitude = 0.0")
+        .replace("r0-3-3", "r0-0-0");
+    let setting = setting_of("next-region", &flat);
+    let moon = "auth:/rim/lode/pebble";
+    let mut core = new_game(&setting, 7);
+    let start = unit([0.6, 0.5, 0.599]).map(|x| x * 1_500.0);
+    teleport(&mut core, &at(moon, start));
+    core.set_move_input([0.0, 1.0], 0.7);
+    let mut faces = BTreeMap::new();
+    for _ in 0..60 {
+        let from = core.player().position.coordinates;
+        quiet_steps(&mut core, 1);
+        let to = core.player().position.coordinates;
+
+        let body = setting.body(moon).unwrap();
+        let region = Region::at(from, body.region_grid);
+        *faces.entry(region.face).or_insert(0) += 1;
+        let frame = Frame::surface(region, body).unwrap();
+        let [middle, ahead] = [[0.0; 3], [0.7f64.sin(), 0.7f64.cos(), 0.0]];
+        let [middle, ahead] = [middle, ahead].map(|place| frame.to_parent(place));
+        // Along the horizon of the player.
+        let (up, way) = (unit(from), [0, 1, 2].map(|k| ahead[k] - middle[k]));
+        let along = up[0] * way[0] + up[1] * way[1] + up[2] * way[2];
+        let expected = unit([0, 1, 2].map(|k| way[k] - along * up[k]));
+        let off = distance(unit([0, 1, 2].map(|k| to[k] - from[k])), expected);
+        assert!(off < 1e-3, "{faces:?}: {off}");
+    }
+    assert!(faces[&0] > 10 && faces[&4] > 10, "{faces:?}");
 }
 
 #[test]
@@ -1306,6 +1444,29 @@ fn walking_is_as_fast_far_from_the_middle_of_a_region() {
     }
 }
 
+/// With a gravity by the square of the distance from the centre it takes more steps.
+#[test]
+fn gravity_is_the_same_far_above_the_ground() {
+    let high = above(&ground(7, PLANET, [1.0, 2.0, 3.0]), 50_000.0);
+    let steps = fall(&mut game_at(&high)) as f64;
+    let expected = (2.0 * 50_000.0 / 6.3774f64).sqrt() * 60.0;
+    let off = (steps - expected).abs();
+    assert!(off <= 2.0, "{steps} steps and not {expected}");
+}
+
+#[test]
+fn a_fall_ends_within_a_millimetre_of_the_ground() {
+    let surface = ground(7, PLANET, [1.0, 2.0, 3.0]);
+    // The first step of a fall goes 1.77 mm down.
+    let mut core = game_at(&above(&surface, 0.0026));
+    assert_eq!(core.step(), Ok(vec![Event::Landed]));
+    let off = distance(core.player().position.coordinates, surface.coordinates);
+    assert!(off < 1e-6, "{off}");
+
+    let mut core = game_at(&above(&surface, 0.0029));
+    quiet_steps(&mut core, 1);
+}
+
 #[test]
 fn a_step_puts_a_player_below_the_ground_on_it() {
     let surface = ground(7, PLANET, [1.0, 2.0, 3.0]);
@@ -1358,6 +1519,12 @@ fn the_input_stays_after_a_teleport() {
     quiet_steps(&mut core, 60);
     let walked = distance(core.player().position.coordinates, start.coordinates);
     assert!((walked - 4.0).abs() < 0.04, "{walked}");
+
+    // A jump that waits, too.
+    core.jump();
+    teleport(&mut core, &start);
+    quiet_steps(&mut core, 1);
+    assert!(from_centre(&core.player().position) - from_centre(&start) > 0.03);
 }
 
 /// How the facts look that A5 of issue 29 asks for, and what a replay of them gives.
@@ -1498,6 +1665,7 @@ fn a_step_on_a_body_without_a_gm_is_refused() {
         field: "gm",
     };
     assert_eq!(error.to_string(), "auth:/rim/lode/pebble has no gm");
+    assert_eq!(core.gravity(), Err(error.clone()));
     assert_eq!(core.step(), Err(error));
     assert_eq!(state(&core), before);
     // No step was counted, so there is nothing to log.
@@ -1521,6 +1689,17 @@ fn a_step_far_from_a_body_has_a_place_or_is_refused() {
     let before = state(&core);
     assert_eq!(core.step(), Err(CommandError::NoSuchPlace));
     assert_eq!(state(&core), before);
+}
+
+#[test]
+fn a_refused_step_keeps_the_jump() {
+    let mut core = game_at(&at(PLANET, [f64::MAX; 3]));
+    core.jump();
+    assert_eq!(core.step(), Err(CommandError::NoSuchPlace));
+    let start = ground(7, PLANET, [1.0, 2.0, 3.0]);
+    teleport(&mut core, &start);
+    quiet_steps(&mut core, 1);
+    assert!(from_centre(&core.player().position) - from_centre(&start) > 0.03);
 }
 
 proptest! {
@@ -1588,8 +1767,9 @@ fn any_act() -> impl Strategy<Value = Act> {
     ]
 }
 
-/// Does an act that is no save. `false` if it is a command that the game refuses. Where the
-/// clock ends, the steps do too.
+/// Does an act that is no save. `false` if it is a command that the game refuses. No step is
+/// refused but where the clock ends: every place that a command of [`any_command`] leads to
+/// has a ground.
 fn act(core: &mut Core, act: Act) -> bool {
     match act {
         Act::Command(command) => return core.command(command).is_ok(),
@@ -1597,9 +1777,13 @@ fn act(core: &mut Core, act: Act) -> bool {
         Act::Jump => core.jump(),
         Act::Steps(steps) => {
             for _ in 0..steps {
-                let end = core.time().0.checked_add(STEP).is_none();
-                let refused = core.step() == Err(CommandError::EndOfTime);
-                assert_eq!(refused, end);
+                match core.time().0.checked_add(STEP) {
+                    Some(after) => {
+                        core.step().unwrap();
+                        assert_eq!(core.time(), GameTime(after));
+                    }
+                    None => assert_eq!(core.step(), Err(CommandError::EndOfTime)),
+                }
             }
         }
         Act::Save => {}
@@ -1689,28 +1873,7 @@ proptest! {
                 _ => {}
             }
 
-            prop_assert!(core.facts().len() <= 3, "{:?}", core.facts());
-            let (mut now, mut moves, mut after_wait) = (0, Vec::new(), false);
-            for (seq, fact) in (0..).zip(core.facts()) {
-                prop_assert_eq!((fact.seq(), fact.time()), (seq, GameTime(now)));
-                match fact.kind() {
-                    FactKind::Player(PlayerFact::Waited { duration }) => {
-                        prop_assert!(!after_wait, "{:?}", core.facts());
-                        after_wait = true;
-                        now += duration.0;
-                    }
-                    FactKind::Player(PlayerFact::Moved { to }) => {
-                        after_wait = false;
-                        moves.push((fact.time(), to.clone()));
-                    }
-                    other => panic!("{other:?}"),
-                }
-            }
-            prop_assert_eq!(GameTime(now), core.time());
-            prop_assert_eq!(&moves, &Vec::from_iter(last_move.clone()));
-            if let Some((_, to)) = &last_move {
-                prop_assert_eq!(to, &core.player().position);
-            }
+            tail_rule(&core, &last_move)?;
             let again = replay(seed, core.facts());
             let again = again.unwrap_or_else(|error| panic!("{error}"));
             prop_assert_eq!(state(&again), state(&core));

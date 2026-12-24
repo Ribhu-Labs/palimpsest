@@ -1,14 +1,18 @@
 # The live level: steps, walking, and the gravity of each body
 
 `VISION.md` wants a player who walks on a planet, a gravity for each body that changes
-walking, jumping and falling (A8), and a sky that a human can watch move (A15). So the core
-moves the player in steps of a fixed length, which the client asks for on every physics
-frame. No step is stored: before a command, and for a save, the steps so far become two facts.
+walking, jumping and falling, of which A8 asks for the fall, and a sky that a human can watch
+move (A15). So the core moves the player in steps of a fixed length, which the client asks for
+on every physics frame. No step is stored: before a command, and for a save, the steps so far
+become two facts.
 
 The research team made decisions D1 to D7 on 2026-12-22 under AGENTS.md rule 12 (#29), D8 to
 D13 on 2026-12-23 and D14 on 2026-12-24, in comments there. The points marked "implementer"
-were left open there and settled while building it. The research team read those points before
-the PR and let them stand (#29, comment of 2026-12-24). "Run" and "read" mean what they mean in
+were left open there and settled while building it. The research team read those points
+before the PR and let them stand (#29, comment of 2026-12-24). #152 changed on 2026-12-24
+what the opening says of A8, and added `Core::gravity` to D3, the axes of the region of the
+step to D2, the jump that waits to the point on a teleport, and the point on the test of A8
+to Consequences. "Run" and "read" mean what they mean in
 [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
 The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The code is in
@@ -28,7 +32,9 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
     speed, a shorter one is slower, and a longer one is no faster, so nobody is faster along a
     diagonal. It stays until the next call.
   - `heading` is an angle in radians from north to east, along the axes of the middle of the
-    player's region. The sky query has the same axes, and the client draws along them
+    player's region. They are the axes of the region that the player is in when the step is
+    taken, so a player who walks into another region walks along that one's from then on (run,
+    in a test). The sky query has the same axes, and the client draws along them
     ([ADR 0007](0007-frames-and-celestial-motion.md), D4 and Consequences). Those of the
     player's own place turn round quickly near a pole and have no north on it.
   - The way is then along the player's own horizon, at the full speed, also far from the
@@ -38,10 +44,10 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   - A jump counts for the next step that is not refused, and for no other. In the air it does
     nothing, and is not kept for the landing.
 - **D3. Gravity** is `gm / radius^2` of the body that the player is on, from its record, and
-  points at the centre of the body. It is the same at every height. A step is semi-implicit
-  Euler: the speed changes first, and the new speed moves the player. In the game of seed 7 a
-  fall from 10 m took 106 steps on the demo's planet and 220 on its moon, where
-  `sqrt(2 h / g)` is 106.3 and 220.0 steps (run).
+  points at the centre of the body. It is the same at every height, and `Core::gravity` gives
+  it. A step is semi-implicit Euler: the speed changes first, and the new speed moves the
+  player. In the game of seed 7 a fall from 10 m took 106 steps on the demo's planet and 220 on
+  its moon, where `sqrt(2 h / g)` is 106.3 and 220.0 steps (run).
 - **D4. The ground** is the radius of the body plus the height of the `terrain` generator under
   the player. Nothing else is solid in milestone 1, so a player walks through buildings.
   Implementer:
@@ -101,8 +107,9 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   can lead to a number that is not finite, or to the centre of the body. For example it is
   refused for a player whose distance from the centre is more than the largest `f64`.
 - **Implementer: a teleport ends a fall.** The player is at the new place at rest, and falls from
-  there if it is in the air. The input stays. No other command touches the motion: while a wait
-  passes, a player in the air stays where they are, and falls on with the next step.
+  there if it is in the air. The input stays, a jump that waits included. No other command
+  touches the motion: while a wait passes, a player in the air stays where they are, and falls
+  on with the next step.
 
 ## Considered options
 
@@ -132,6 +139,14 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
 - Each step makes the terrain of the body again. A walking step took 1.6 to 1.7 microseconds
   in a release build on the development host, and 51 in a debug build (run, 100,000 steps on
   the demo's planet and on its moon).
+- The test of A8 asserts before every step of a fall that the player is more than 10 mm up,
+  and a fall ends only within 1 mm. Today the last step before the landing ends 142 mm up on
+  the demo's planet and 45 mm on its moon (worked out from `gm`, `radius` and the 10 m of
+  the test). With another `gm` or `radius` for one of the two bodies that step can end
+  between 1 and 10 mm up, and then A8 is red with correct gravity: near today's values the
+  chance is about 1 in 20 for the planet and 1 in 10 for the moon. Whoever changes those
+  numbers runs A8 and takes other ones if it is red. The test itself changes only by the
+  owner's decision (AGENTS.md, rule 10).
 - The margin of 1 mm is for bodies up to the size of a planet or a star. At 1e12 m from a
   centre, neighbouring numbers are already 0.12 mm apart (worked out).
 

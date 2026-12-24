@@ -4,17 +4,19 @@
 use crate::{
     clock::GameTime,
     command::CommandError,
-    fact::{Player, PlayerFact, State},
+    fact::{Player, PlayerFact, Position, State},
     frame::Frame,
     lookup::{LookupError, World, dot, unit},
+    path_id::PathId,
     record::RecordType,
+    setting::Setting,
 };
 
 /// The motion of one live step, in seconds.
 const SECONDS: f64 = 1.0 / 60.0;
 
-/// The game time of one live step: 24 times as long as its motion.
-const STEP: GameTime = GameTime(24);
+/// The time units of one live step: 24 times as long as its motion.
+const STEP: u64 = 24;
 
 /// In metres per second.
 const WALK_SPEED: f64 = 4.0;
@@ -23,6 +25,20 @@ const JUMP_SPEED: f64 = 3.0;
 /// A player at rest is on the ground up to this height above it, and a fall ends there. In
 /// metres.
 const ON_GROUND: f64 = 1.0e-3;
+
+/// The gravity of a body, in metres per second squared.
+pub(crate) fn gravity(setting: &Setting, body: &PathId) -> Result<f64, CommandError> {
+    let shape = setting.body(body.as_str());
+    let shape = shape.ok_or_else(|| CommandError::NoSuchBody(body.clone()))?;
+    let record = setting.record(RecordType::Body, body.as_str());
+    let gm = record.and_then(|record| record.float("gm"));
+    let gm = gm.ok_or_else(|| CommandError::Lacks {
+        body: body.clone(),
+        field: "gm",
+    })?;
+    // Not by the square of the radius, which can be no number.
+    Ok(gm / shape.radius / shape.radius)
+}
 
 /// What the steps since the last commit made, and what the next one does. None of it is stored
 /// before [`Live::commit`] makes facts of it.
@@ -51,10 +67,12 @@ impl Live {
 
     pub fn set_move_input(&mut self, [right, forward]: [f64; 2], heading: f64) {
         let (sin, cos) = libm::sincos(heading);
-        let length = libm::hypot(right, forward);
-        let part = if length > 1.0 { 1.0 / length } else { 1.0 };
+        // Half the length, and both parts scaled before they are added: with two very large
+        // parts the whole length and the sums would be infinite.
+        let half = libm::hypot(right / 2.0, forward / 2.0);
+        let part = if half > 0.5 { 0.5 / half } else { 1.0 };
+        let [right, forward] = [right * part, forward * part];
         let walk = [forward * sin + right * cos, forward * cos - right * sin];
-        let walk = walk.map(|x| x * part);
         self.walk = if walk.iter().all(|x| x.is_finite()) {
             walk
         } else {
@@ -73,7 +91,7 @@ impl Live {
 
     /// The time after the steps since the last commit, which was at `stored`.
     pub fn time(&self, stored: GameTime) -> GameTime {
-        GameTime(stored.0 + self.steps * STEP.0)
+        GameTime(stored.0 + self.steps * STEP)
     }
 
     /// Makes facts of the steps since the last commit, if there are any: the time that they
@@ -111,21 +129,14 @@ impl Live {
     /// Takes one step at the time `now`, or changes nothing. By semi-implicit Euler: the
     /// speed changes first, and the new speed moves the player. Says whether they landed.
     pub fn step(&mut self, world: &World, now: GameTime) -> Result<bool, CommandError> {
-        if now.0.checked_add(STEP.0).is_none() {
+        if now.0.checked_add(STEP).is_none() {
             return Err(CommandError::EndOfTime);
         }
         let position = &self.player.position;
         let body = &position.body;
         let ground = world.ground(body).map_err(LookupError::from)?;
         let ground = ground.ok_or_else(|| CommandError::NoSuchBody(body.clone()))?;
-        let record = world.setting.record(RecordType::Body, body.as_str());
-        let gm = record.and_then(|record| record.float("gm"));
-        let gm = gm.ok_or_else(|| CommandError::Lacks {
-            body: body.clone(),
-            field: "gm",
-        })?;
-        // Not by the square of the radius, which can be no number.
-        let gravity = gm / ground.radius / ground.radius;
+        let gravity = gravity(world.setting, body)?;
 
         let mut up = unit(position.coordinates);
         let height = dot(position.coordinates, up);
@@ -169,13 +180,16 @@ impl Live {
         if lands || !flies {
             (height, speed) = (floor, 0.0);
         }
-        let coordinates = up.map(|x| x * height);
+        let to = Position {
+            body: body.clone(),
+            coordinates: up.map(|x| x * height),
+        };
         // A teleport takes any finite place, and a pack nearly any radius and `gm`.
-        if !coordinates.iter().all(|x| x.is_finite()) || coordinates == [0.0; 3] {
+        if world.region(&to).is_none() {
             return Err(CommandError::NoSuchPlace);
         }
         self.steps += 1;
-        self.player.position.coordinates = coordinates;
+        self.player.position = to;
         self.speed = speed;
         self.jump = false;
         Ok(lands)
