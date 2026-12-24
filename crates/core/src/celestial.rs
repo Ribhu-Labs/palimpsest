@@ -33,8 +33,8 @@ pub struct OnOrbit {
 impl Orbit {
     /// The time of one revolution in seconds, by Kepler's third law. `gm` is the
     /// gravitational parameter of the parent, in m^3/s^2. `None` if the axis or `gm` is not
-    /// a finite number above 0, or if the axis divided by `gm`, or the period, is too large or
-    /// too small for one.
+    /// a finite number above 0, if the axis divided by `gm` is too large or too small for
+    /// one, or if the period is not a normal number above 0.
     pub fn period(&self, gm: f64) -> Option<f64> {
         // In this order, because the cube of a large axis, or a turn times it, can be too
         // large for a number when the period is not.
