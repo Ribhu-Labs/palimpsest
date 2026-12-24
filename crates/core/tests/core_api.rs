@@ -1302,6 +1302,41 @@ fn a_heading_goes_from_north_to_east_and_the_direction_is_seen_from_it() {
 }
 
 #[test]
+fn a_heading_is_along_the_region_that_the_step_starts_in() {
+    // One region on each face, so the axes of two neighbours are far apart.
+    let flat = SMALL
+        .replace("region_grid = 5", "region_grid = 1\ngm = 1.0e6")
+        .replace("amplitude = 200.0", "amplitude = 0.0")
+        .replace("r0-3-3", "r0-0-0");
+    let setting = setting_of("next-region", &flat);
+    let moon = "auth:/rim/lode/pebble";
+    let mut core = new_game(&setting, 7);
+    let start = unit([0.6, 0.5, 0.599]).map(|x| x * 1_500.0);
+    teleport(&mut core, &at(moon, start));
+    core.set_move_input([0.0, 1.0], 0.7);
+    let mut faces = BTreeMap::new();
+    for _ in 0..60 {
+        let from = core.player().position.coordinates;
+        quiet_steps(&mut core, 1);
+        let to = core.player().position.coordinates;
+
+        let body = setting.body(moon).unwrap();
+        let region = Region::at(from, body.region_grid);
+        *faces.entry(region.face).or_insert(0) += 1;
+        let frame = Frame::surface(region, body).unwrap();
+        let [middle, ahead] = [[0.0; 3], [0.7f64.sin(), 0.7f64.cos(), 0.0]];
+        let [middle, ahead] = [middle, ahead].map(|place| frame.to_parent(place));
+        // Along the horizon of the player.
+        let (up, way) = (unit(from), [0, 1, 2].map(|k| ahead[k] - middle[k]));
+        let along = up[0] * way[0] + up[1] * way[1] + up[2] * way[2];
+        let expected = unit([0, 1, 2].map(|k| way[k] - along * up[k]));
+        let off = distance(unit([0, 1, 2].map(|k| to[k] - from[k])), expected);
+        assert!(off < 1e-3, "{faces:?}: {off}");
+    }
+    assert!(faces[&0] > 10 && faces[&4] > 10, "{faces:?}");
+}
+
+#[test]
 fn a_player_without_a_finite_input_stands_still() {
     let start = ground(7, PLANET, [1.0, 2.0, 3.0]);
     for (direction, heading) in [

@@ -30,8 +30,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
     diagonal. It stays until the next call.
   - `heading` is an angle in radians from north to east, along the axes of the middle of the
     player's region. They are the axes of the region that the player is in when the step is
-    taken, so a player who walks into another region walks along that one's from then on (read,
-    not run). The sky query has the same axes, and the client draws along them
+    taken, so a player who walks into another region walks along that one's from then on (run,
+    in a test). The sky query has the same axes, and the client draws along them
     ([ADR 0007](0007-frames-and-celestial-motion.md), D4 and Consequences). Those of the
     player's own place turn round quickly near a pole and have no north on it.
   - The way is then along the player's own horizon, at the full speed, also far from the
