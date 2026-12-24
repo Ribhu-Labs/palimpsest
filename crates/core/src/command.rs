@@ -456,16 +456,17 @@ impl Core {
     }
 
     /// The game of a save, which can be any bytes, in this setting. A save of another setting is
-    /// an error, and so is one that no game writes (`docs/adr/0006-save-format.md`, D13). If the
-    /// generators, the packs or what they made are not as they were, the game loads with all
-    /// that the save has, and the report says what differs.
+    /// an error, and so is one whose lines show that no game wrote it
+    /// (`docs/adr/0006-save-format.md`, D13). If the generators, the packs or what they made are
+    /// not as they were, the game loads with all that the save has, and the report says what
+    /// differs.
     pub fn load(setting: Setting, bytes: &[u8]) -> Result<(Self, LoadReport), LoadError> {
         Self::load_with(setting, GeneratorSet::standard(), bytes)
     }
 
     /// As [`Core::load`], with these generators in place of the standard ones. A generator that
-    /// gives another kind of content than its name stands for is a fault of the caller, and a
-    /// query that meets it panics.
+    /// gives another kind of content than its name stands for is a fault of the caller: this
+    /// call, or a later one that meets it, panics.
     pub fn load_with(
         setting: Setting,
         generators: GeneratorSet,

@@ -107,13 +107,14 @@ impl std::error::Error for LoadError {}
 #[non_exhaustive]
 pub struct LoadReport {
     /// In the order of the variants of [`Difference`], but for the packs of the save: of
-    /// these it says one after the other what became of each. Empty if the world is the same.
+    /// these it says one after the other what became of each. Empty if the world is the same
+    /// and a game wrote the save.
     pub differences: Vec<Difference>,
 }
 
 /// One difference between the world that a save was made in, `saved`, and the one that it is
-/// loaded into, `here`. The names of generators and packs are as the save has them, whole and
-/// with any character in them.
+/// loaded into, `here`. The names of generators and packs are as the save or the setting has
+/// them, whole and with any character in them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Difference {

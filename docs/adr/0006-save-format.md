@@ -91,8 +91,8 @@ are now four. Its D9 still says that nothing generated is stored, but a promoted
     it compares the time, the place of the player and the items with the header and the entity
     lines.
   - A save that loads need not replay. `Core::replay` plays a log in the world as it is, and a
-    load checks no fact against the world (D13). A replay to the same state is promised only for the log
-    of a game from `Core::new_game`, with the same setting, seed and generators.
+    load checks no fact against the world (D13). A replay to the same state is promised only for
+    the log of a game from `Core::new_game`, with the same setting, seed and generators.
   - Since #29 a game can have live steps that are no facts yet. `Core::save` writes them as
     the two facts of a commit, so its fact lines can differ from `Core::facts` of the running
     game, and a load starts with the player at rest
@@ -139,11 +139,12 @@ are now four. Its D9 still says that nothing generated is stored, but a promoted
   - the place where the game started. The log says it only with a drop before the first move,
     and with no move it is the place in the player's line;
   - the kind of an item, which is in its entity line.
-- **Of the world a load asks only the setting's ID** (D8): a save of another setting is an
-  error. What the header says of the generators and the packs, the ID in the player's line
-  and the body of the player's place are compared with the world, and a difference is a line
-  of the load report (W1, W3 and W6). What the player's line shows to be wrong in every
-  world is still refused: an ID that no player can have, and the centre of a body (D13).
+- **Of the world, only another setting's ID refuses a save** (D8), and a generator that gives
+  an error (below W8). What the header says of the generators and the packs, the ID in the
+  player's line, the body of the player's place and what the promoted items are in are
+  compared with the world, and a difference is a line of the load report (W1, W3, W6 and W7).
+  What the player's line shows to be wrong in every world is still refused: an ID that no
+  player can have, and the centre of a body (D13).
 - **D14. The content hash of a pack is over the bytes of its files** (R11): `pack.toml` and the
   record files, each with its name, in the order of the names, through the hasher of ADR 0002,
   D5. So a change in a comment is a change. The loader takes it when it reads the files, and the
@@ -186,7 +187,7 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   than the save, or none: the game keeps the one of the save. And the player can be on a body
   that no pack has, or that has no regions now: they stay there. Both are lines of the report.
   A drop on such a body is refused with `NoSuchBody`, as a step is, and changes nothing (run).
-  What each call does there (`crates/core/tests/saves.rs` has a test for each):
+  What each call does there (run: `crates/core/tests/saves.rs` has a test for each):
 
   | Call | There |
   | :--- | :--- |
@@ -215,10 +216,11 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   - With no such step it is the body, as long as a pack has it, with or without regions. If no
     pack has the body, no query gives the item. It stays in the save, and the report has it
     with no place here.
-  - A query works out a parent only for the promoted items that it gives, after every test that
-    needs no parent (carried, body, distance; for `contents`, whether the ID asked for is a step
-    of the saved parent, or the body), and once for each saved parent in one query. A load does
-    it once for each saved parent. Nothing is kept between two queries.
+  - A query works out a parent only for the promoted items that pass every test that needs no
+    parent (carried, body, distance; for `contents`, whether the ID asked for is a step of the
+    saved parent, or the body). So `contents` of a site also works out that of an item in a
+    building there, and then leaves it out. A query and a load do it once for each pair of
+    saved parent and body. Nothing is kept between two queries.
   - 20,000 items that lie in one building, in a save of 15.5 MB: 72 ms for the load, and 4 ms for
     a `nearby` that gives them all. If each was dropped in a building of its own that is gone,
     0.8 s for each of the two, about 40 µs for each building. A `nearby` far from them takes 1 ms
