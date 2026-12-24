@@ -273,21 +273,27 @@ impl Core {
 
     /// What the next steps do: the player walks in `direction`, which has a part to the right
     /// and a part forward, as seen from `heading`. That is an angle in radians from north to
-    /// east, along the axes of the player's region. A `direction` of length 1 is as fast as
-    /// the player walks, a shorter one is slower, and a longer one is no faster. If one of the
-    /// three numbers is not finite, the player stands still.
+    /// east, along the axes of the region that the player is in when a step is taken: after a
+    /// step into another region it is measured along that one's. A `direction` of length 1 is as
+    /// fast as the player walks, a shorter one is slower, and a longer one is no faster. If one
+    /// of the three numbers is not finite, the player stands still. The input stays until the
+    /// next call, also after a teleport.
     pub fn set_move_input(&mut self, direction: [f64; 2], heading: f64) {
         self.live.set_move_input(direction, heading);
     }
 
-    /// In the next step the player jumps, if they are on the ground.
+    /// In the next step that is not refused the player jumps, if they are on the ground then.
+    /// In the air it does nothing, and it is not kept for the landing.
     pub fn jump(&mut self) {
         self.live.jump();
     }
 
-    /// Takes one live step, a sixtieth of a second of the player's motion, and says what
-    /// happened in it, or changes nothing. It makes no fact: the next command does that, and
-    /// a save, for all the steps before it.
+    /// Takes one live step, a sixtieth of a second of the player's motion, in which the game
+    /// clock moves 24 time units, and says what happened in it, or changes nothing. It is
+    /// refused with `EndOfTime` at the end of time, with `Lacks` on a body without `gm`, with
+    /// `NoSuchBody` or `Lookup` where the ground cannot be told, and with `NoSuchPlace` where
+    /// it leads to no place. It makes no fact: the next command does that, and a save, for all
+    /// the steps before it.
     pub fn step(&mut self) -> Result<Vec<Event>, CommandError> {
         let now = self.time();
         let world = World {
