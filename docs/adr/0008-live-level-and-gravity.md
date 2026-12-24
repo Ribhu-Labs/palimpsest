@@ -7,7 +7,8 @@ frame. No step is stored: before a command, and for a save, the steps so far bec
 
 The research team made decisions D1 to D7 on 2026-12-22 under AGENTS.md rule 12 (#29), D8 to
 D13 on 2026-12-23 and D14 on 2026-12-24, in comments there. The points marked "implementer"
-were left open there and settled while building it. "Run" and "read" mean what they mean in
+were left open there and settled while building it. The research team read those points before
+the PR and let them stand (#29, comment of 2026-12-24). "Run" and "read" mean what they mean in
 [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
 The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The code is in
@@ -45,7 +46,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   the player. Nothing else is solid in milestone 1, so a player walks through buildings.
   Implementer:
   - A player who walks follows the ground up and down, however steep it is, and does not fall
-    off a slope. The speed is that over the ground as seen from above.
+    off a slope (no slope limit in milestone 1: the research team, open question 2 of #29). The
+    speed is that over the ground as seen from above.
   - A player without a vertical speed who is at most 1 mm above the ground is on it, and a fall
     ends when it comes that near. Without such a margin, rounding decides whether a player who
     stands is falling. A player on the ground without input stays at the same coordinates, to
@@ -78,9 +80,9 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   the last commit left it. A command that fails leaves the commit before it in the log.
   - `Core::save` reads the game and does not change it. The bytes are those of the game as a
     commit at that moment would store it, and the log of the running game stays as it was.
-    Implementer: for that, and for the state hash, the core makes a second state from the facts
-    of the first, as a load does, and commits into that one. It takes time in proportion to the
-    log, and only if there was a step since the last commit.
+    Implementer: for that, and for the state hash, the core commits into a copy of the state.
+    That takes time in proportion to the state, the log included, and only if there was a step
+    since the last commit.
 - **D11. The log does not depend on where the commits fell.** The rule for moves and waits
   (ADR 0005, D13) joins the `Waited` of two commits, and the second `Moved` takes the first one
   out. So a player who walks for hours and touches nothing leaves two facts. A commit changes
@@ -119,6 +121,9 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
 
 - A save in the middle of a fall does not have the speed. After a load the player falls again
   from rest. What is wanted there is a question about what a save holds.
+- Gravity does not change walking yet: the walking speed is the same on every body (D5), and
+  only jumping and falling differ. `VISION.md`, Celestial simulation and gravity, names walking
+  too; A8 asks for the fall.
 - **Another time scale** is one constant, and no other save format.
 - The macro tick (#32) will run where the clock crosses a whole game hour in a step. The commit
   then comes first, so that the log is in the order in which things happened.

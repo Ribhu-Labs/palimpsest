@@ -69,8 +69,10 @@ and the generator set, which the research team decided.
       that puts the state of a new game there, and so does one that puts there the state that
       `save::read` gives (the second by the implementer of #142).
     - Code in the core outside `fact.rs` can call `State::act` with a `PlayerFact` where there
-      is no command of the player and no load of a save. If a rule does that, the log names
-      the player as the cause (run, with a `Took` from a method of `Core` that is no command).
+      is no command of the player, no commit of the player's live steps
+      ([ADR 0008](0008-live-level-and-gravity.md), D9) and no load of a save. If a rule does
+      that, the log names the player as the cause (run, with a `Took` from a method of `Core`
+      that is no command).
     - Code in `fact.rs` itself can change the state without a fact, or change an individual
       entity for a `MacroFact` (run: both compile).
   - Not a case of rule 8 (the research team, #142): the setting and the generator set of a
@@ -149,8 +151,9 @@ and the generator set, which the research team decided.
     both durations. Then the new `Moved` is added. `seq` stays the place in the log (D4), so a
     `Waited` behind the `Moved` that went gets a new one. No fact before the tail changes.
   - **Every fact that stays is true.** A `Waited` says how much time the player let pass from
-    its time on, in one command or in several. A `Moved` says where the player is since its
-    time. What goes is where the player was before, while nothing else happened.
+    its time on, in waits, in live steps or in both
+    ([ADR 0008](0008-live-level-and-gravity.md), D9). A `Moved` says where the player is since
+    its time. What goes is where the player was before, while nothing else happened.
   - **A log in this form makes itself again in a replay,** fact by fact. No game has a log in
     another form, and a replay refuses one (D10). Implementer: for that, `Core::replay` also
     compares the `seq` of each fact with its place in the log that it was given. Two moves

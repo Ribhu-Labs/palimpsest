@@ -58,10 +58,10 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | fact | A stored record of a decision or its outcome, with its cause. |
 | cause | Who or what made a fact: the player, an NPC's path ID, the narrator, or a simulation rule. |
 | fact log | All facts in order: the universe's history. |
-| command | What a caller asks the core to do for the player, such as a teleport, a wait, a take or a drop. The only way to change what is stored of a game. It works, and the fact log then holds what it did, or it fails and changes nothing. In both cases the commit of the live steps comes first. A wait right after a wait adds to the fact of that wait instead of making a new one, and a teleport can take an earlier teleport out of the log ([ADR 0005](docs/adr/0005-core-api-facts-and-state.md), D13). |
+| command | What a caller asks the core to do for the player, such as a teleport, a wait, a take or a drop. The only way to change what is stored of a game. It works, and the fact log then holds what it did, or it fails and adds nothing of its own. Either way the commit of the live steps before it comes first. A wait right after a wait adds to the fact of that wait instead of making a new one, and a teleport can take an earlier teleport out of the log ([ADR 0005](docs/adr/0005-core-api-facts-and-state.md), D13). |
 | event | What the core says that a command or a live step made happen. Not stored. |
 | replay | Applying a fact log to a new game with the same setting and seed, which gives the same state again. |
-| state hash | A hash of all stored state of a game but the fact log. Tests and tools compare two games of one setting by it. |
+| state hash | A hash of all that a save of the game would store now, but the fact log: the stored state, with the live steps since the last commit. Tests and tools compare two games of one setting by it. |
 | save | What is stored of one game, as lines of JSON: a header, the state of the player and of each promoted entity, and the fact log. Loading it gives the same game ([ADR 0006](docs/adr/0006-save-format.md)). |
 | carried | With the player, and not in a place of its own. An item is so from when the player takes it until they drop it. |
 | touch | A player fact that changes an individual entity's state. Looking is not a touch. Only the player touches. |
@@ -78,7 +78,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | standard day | 86,400 game seconds, whatever the body. |
 | live | The simulation level of entities near the player: updated every frame. |
 | live step | One step of the player's motion: walking, jumping and falling for 1/60 s, in which 24 time units of game time pass. The client asks for one on every physics frame. Not stored ([ADR 0008](docs/adr/0008-live-level-and-gravity.md)). |
-| commit | Making facts of the live steps since the last commit: a wait for the time that they took, and a move to where the player is now. The core does it before a command, and for a save. Not the commit of git ([ADR 0008](docs/adr/0008-live-level-and-gravity.md), D9 to D11). |
+| commit | Making facts of the live steps since the last commit: a wait for the time that they took, and a move to where the player is now. The core does it before a command. A save has those facts too, and the running game does not change. Not the commit of git ([ADR 0008](docs/adr/0008-live-level-and-gravity.md), D9 to D11). |
 | macro tick | One step of the macro level: notable NPCs, traders, markets, factions, settlements and the transport network, at a fixed game-time interval across the realm. |
 | lazy | The simulation level of everything else: computed directly from stored state, facts and elapsed game time. |
 | notable | An NPC that acts on its goals at each macro tick. |
