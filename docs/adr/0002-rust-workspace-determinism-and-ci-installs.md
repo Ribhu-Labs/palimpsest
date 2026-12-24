@@ -214,7 +214,10 @@ the docs under "Considered options". #119 added D14 on 2026-12-23.
     is not on the list. `scripts/gate.sh` and `scripts/godot-session.sh` source it as
     their first command, so each function that it finds is the caller's. They end with exit
     code 2 if it is missing or cannot unset a name: `gate.sh` has no `set -e`, so it would
-    go on without the cut.
+    go on without the cut. After the cut the helper reads the environment as a program
+    gets it, and the scripts end with exit code 2 if a name is there that is not on the
+    list, but for `_`. It prints such names, at most 20 and 60 characters of each, and no
+    value.
   - *Why functions.* bash hands an exported function on to every child, and one named like
     a tool would run in place of the tool. They go first, by `builtin`: with a function
     named `unset`, the loop over the variables unset nothing (run).
@@ -259,26 +262,32 @@ the docs under "Considered options". #119 added D14 on 2026-12-23.
     keeps the environment of its caller. The release script of #85 sources the helper
     when it is written.
   - *What the cut is not.* It stops accidental printing, which is what happened in #118.
-    It is no defence against hostile code: code that runs as the same user can read the
-    starting environment of its ancestors under `/proc`, and `HOME` still leads to
-    credential files on disk. A command outside the two scripts, such as `cargo test`,
-    `cargo run` or a reviewer's probe in a scratch clone, keeps the caller's
-    environment. Which credentials that holds is the owner's decision (#118).
+    It is made for a caller that does not work against itself. It is no defence against
+    hostile code: code that runs as the same user can read the starting environment of its
+    ancestors under `/proc`, and `HOME` still leads to credential files on disk. A command
+    outside the two scripts, such as `cargo test`, `cargo run` or a reviewer's probe in a
+    scratch clone, keeps the caller's environment. Which credentials that holds is the
+    owner's decision (#118).
   - *Known limits.*
-    - A variable whose name bash cannot hold, such as one with a dot or a dash, stays in
-      the environment (run), and bash cannot unset it. What would end this: the script
-      starts itself again under `env -i` with the listed names, only when it finds
-      something that is not on the list. That needs no variable to mark the second start,
-      which finds nothing (reasoned). We do not do it now, because we know of no such name
-      that holds a credential on the hosts that run the gate.
-    - With a function of the caller named `builtin`, the functions stay. One named `.`
-      runs in place of the line that sources the helper, so nothing is cut (both run). One
-      named `dirname` runs before the helper too (reasoned).
-    - bash cannot unset an exported `SHELLOPTS` or `BASHOPTS`, or a function that is
-      read-only, so with any of them the scripts end with exit code 2 (run).
+    - The scripts end with exit code 2, and the caller has to start them without it, when
+      the environment holds a variable whose name bash cannot hold, such as one with a dot
+      or a dash, a function named `builtin`, an exported `SHELLOPTS` or `BASHOPTS`, or a
+      function that is read-only (run).
+    - A function of the caller named `.` runs in place of the line that sources the
+      helper, so nothing is cut and nothing says so (run). One named `exit` lets the
+      script go on when the helper is missing (run), and one named `return` lets the
+      helper go on after a function that it cannot unset; the check at the end still finds
+      that function if it is exported (run). `dirname` runs before the helper in any case.
+  - *Considered and not taken,* neither of them tried:
+    - A start in bash's privileged mode (`-p`), which imports no function from the
+      environment (read). It would hold only for a start through the script's first line, not
+      for `bash scripts/gate.sh`, and it answers a caller that works against itself.
+    - A second start under `env -i` with the listed names, when a name is found that is not
+      on the list. It would cut a name that bash cannot hold instead of stopping. It is the
+      change to make if the check ever stops the gate on a host that has to run it.
   - *Proof.* `scripts/test-gate-tests.sh` and `scripts/test-godot-session.sh` plant a
     variable, and cargo and the real Godot do not see it. The first also plants a
-    function, an `IFS` and a `.env`.
+    function, an `IFS`, a `.env` and names that the cut leaves.
 
 ## Considered options
 
