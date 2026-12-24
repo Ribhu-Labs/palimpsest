@@ -164,9 +164,10 @@ what #134 added, it means run by the implementer of #134.
       has a key event of its own. A key held for 10 physics frames counts as one press and is
       done by then, with no question to the player. A walk of 60 physics frames goes more than
       1 m, `move_back` goes back towards where `move_forward` came from, and with no key the
-      player stands. `take` takes one item, and right after a `drop` it takes that item again.
-      `drop` puts one item down within 0.5 m of the player. `wait` passes more than a minute of
-      the game, and the live steps of 10 physics frames pass less.
+      player stands. `take` takes one item, and after a `drop`, a `wait` and a `save`, with no
+      walk between them, it takes that item again. `drop` puts one item down within 0.5 m of the
+      player. `wait` passes more than a minute of the game, and the live steps of 10 physics
+      frames pass less.
     - Of `Core`: `new_game` with a path and a seed, which gives a `Core`; the constant `SECOND`,
       in the units of `time`; `time`, an `int`; `player_body`, a `String`; `player_position`, a
       `PackedFloat64Array`, which the next three take as the origin; `player_place`, a `Vector3`
@@ -207,49 +208,12 @@ what #134 added, it means run by the implementer of #134.
     for a place in no region or for arguments that are no place, and `ground` an empty array
     where there is no ground ([ADR 0016](0016-client-rendering-and-floating-origin.md), "The
     binding's read side").
-  - The pattern is in `godot/main.gd`, the script of the main scene, which the gate loads:
-
-    ```gdscript
-    func _ready() -> void:
-    	start(Core.new_game(ProjectSettings.globalize_path(setting), SEED))
-
-
-    ## Takes what `Core.new_game` or `Core.load` gave: a game, or the reason why there is none. A game
-    ## goes in place of the one before, and the scene is made anew for it.
-    func start(game: Variant) -> void:
-    	if game is not Core:
-    		_stop(_why_none(game))
-    		return
-    	core = game
-    	# ...
-    	_process(0)
-
-
-    ## Shows why the core refused a command or a step, or that it did not. An empty answer means that
-    ## the call failed: that ends the game (ADR 0015, D8). Says whether the game goes on.
-    func check_answer(caption: String, answer: String) -> bool:
-    	if answer == "":
-    		_stop("The game has stopped, because a call failed. Godot's log may have the reason.")
-    		return false
-    	overlay.show_readout(caption, "" if answer == "ok" else answer)
-    	return true
-
-
-    func _physics_process(delta: float) -> void:
-    	# ...
-    	if Input.is_action_just_pressed("wait") and not check_answer("Refused", core.wait(HOUR)):
-    		return
-    	# ...
-
-
-    ## Why `Core.new_game` or `Core.load` gave no game.
-    func _why_none(given: Variant) -> String:
-    	return given if given is String else "The core gave no reason. Godot's log may have one."
-    ```
-
-    `setting` is a `String` variable, `SEED` and `HOUR` are `int` constants, and `core` is a
-    member of static type `Core`. `# ...` stands for what else the script does there. `_stop`
-    shows the text and stops the frames of the scene, so that no call of the game follows.
+  - The pattern is in `godot/main.gd`, the script of the main scene, which the gate loads.
+    `start` takes what `Core.new_game` or `Core.load` gave. If it `is Core`, it goes into `core`,
+    a member of static type `Core`. Else `_stop` shows the reason, or the words of `_why_none` if
+    there is none. `check_answer` takes the answer of a command, a step or a save, and an empty
+    one ends the game. `_stop` shows a text and stops the frames of the scene, so that no call of
+    the game follows.
     The client gives a command only for the player's input: one that the player did not give
     logs a fact that names the player as its cause, though the player decided nothing
     (AGENTS.md rule 8; [ADR 0005](0005-core-api-facts-and-state.md), D5). A wait of 0 is no way
