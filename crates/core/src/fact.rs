@@ -1,7 +1,7 @@
 //! Facts, and the state that they make. State has private fields, and outside this module
 //! only `State::act` changes them: code there that sets one itself does not compile. What
-//! the types do not stop is listed in `docs/adr/0005-core-api-facts-and-state.md`, D5
-//! (AGENTS.md, rule 8).
+//! the types are known not to stop is listed in
+//! `docs/adr/0005-core-api-facts-and-state.md`, D5 (AGENTS.md, rule 8).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -115,8 +115,8 @@ pub enum FactKind {
 pub enum PlayerFact {
     /// The player is at `to` since the time of the fact.
     Moved { to: Position },
-    /// The player let `duration` pass, from the time of the fact on, in one command or
-    /// in several.
+    /// The player let `duration` pass, from the time of the fact on: in waits, in live steps,
+    /// or in both.
     Waited { duration: GameTime },
     /// The player carries `item` since the time of the fact.
     Took { item: PathId },
@@ -172,6 +172,7 @@ impl Fact {
 }
 
 /// Everything about a game that is stored. What follows from it is computed.
+#[derive(Clone)]
 pub(crate) struct State {
     seed: u64,
     time: GameTime,
