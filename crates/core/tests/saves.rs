@@ -190,9 +190,16 @@ fn a_dropped_item_is_where_the_player_was() {
     let mut core = new_game(7);
     let item = &full_lockers().next().unwrap().1[0].id;
     let camp = entity(&core, &id(CAMP)).position;
-    // On the ground of the hut, in the camp outside it, in the air over a region, and in
-    // that region of another moon.
+    let beside_an_item = |locker: &&Entity| {
+        let mut items = UNTOUCHED.iter().filter(|e| is_item(e));
+        locker.kind == EntityKind::Container && items.any(|item| item.parent == locker.parent)
+    };
+    let house = &UNTOUCHED.iter().find(beside_an_item).unwrap().parent;
+    // On the ground of a generated building with a container and an item of its own, on that
+    // of the hut, in the camp outside it, in the air over a region, and in that region of
+    // another moon.
     let spots = [
+        (entity(&core, house).position, house.to_string()),
         (entity(&core, &id(HUT)).position, HUT.to_owned()),
         (camp.clone(), CAMP.to_owned()),
         (
@@ -210,7 +217,6 @@ fn a_dropped_item_is_where_the_player_was() {
             format!("gen:/{}/r5-2-2", id(OTHER_MOON).path()),
         ),
     ];
-    // So that the hut's centre is not the camp's, and nothing else is at the last two.
     fetch(&mut core, item);
     for (spot, parent) in &spots {
         go(&mut core, spot);
@@ -230,7 +236,9 @@ fn a_dropped_item_is_where_the_player_was() {
         assert_eq!((&found.position, found.parent.as_str()), (spot, &**parent));
         let near = core.nearby(5.0).unwrap();
         assert_eq!(near.iter().filter(|e| e.id == *item).count(), 1);
-        assert!(core.contents(&id(parent)).unwrap().contains(&found));
+        let inside = core.contents(&id(parent)).unwrap();
+        assert!(inside.contains(&found));
+        assert!(inside.is_sorted_by_key(|e| &e.id), "{:?}", ids(&inside));
         let elsewhere = spots.iter().filter(|(_, other)| other != parent);
         for (_, other) in elsewhere {
             assert!(!ids(&core.contents(&id(other)).unwrap()).contains(&item));
@@ -273,6 +281,7 @@ fn a_take_changes_no_other_entity() {
     put(&mut core, &inside[0].id).unwrap();
     let all = core.nearby(10_000.0).unwrap();
     assert_eq!(all.len(), UNTOUCHED.len());
+    assert!(all.is_sorted_by_key(|e| &e.id));
     let changed: Vec<_> = all.iter().filter(|e| !UNTOUCHED.contains(e)).collect();
     assert_eq!(changed, [&entity(&core, &inside[0].id)]);
 }
