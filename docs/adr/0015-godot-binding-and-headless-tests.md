@@ -164,9 +164,9 @@ In what #134 added, it means run by the implementer of #134.
   - A query (`time`, `player_body`, `player_position`) promises no value that means failed.
     Its panic shows in the `ERROR:` line of the log. We accept that: the binding has no
     `last_error()` and keeps no state for errors.
-  - The whole pattern is the start of `_ready` in `godot/main.gd`, the script of the main
-    scene. Each run of the runner loads it, and `godot/tests/session_smoke.gd` checks the
-    text that it shows:
+  - The pattern is in two scripts that the gate loads. `godot/main.gd`, the script of the
+    main scene, takes the game; `godot/tests/session_smoke.gd` checks the text that the
+    scene shows:
 
     ```gdscript
     func _ready() -> void:
@@ -175,14 +175,21 @@ In what #134 added, it means run by the implementer of #134.
     		text = str(game)
     		return
     	var core: Core = game
-    	# No time passes: it is here to show how a script calls a command (ADR 0015, D8).
-    	var answer := core.wait(0)
-    	if answer != "ok":
-    		text = "The wait was not done: %s" % answer
-    		return
     ```
 
-    `SETTING` is a `String` constant and `SEED` an `int` constant. The next points say why.
+    `SETTING` is a `String` constant and `SEED` an `int` constant. A command is called on
+    `core` in the same way and its answer compared with `"ok"`, as
+    `godot/tests/session_smoke.gd` does, which plays the player:
+
+    ```gdscript
+    	_expect("the answer to a wait", core.wait(HOUR), "ok")
+    ```
+
+    `HOUR` is an `int` constant. The main scene gives no command: it takes no input, and a
+    command that the player did not give logs a fact of the player with no cause
+    (AGENTS.md rule 8). A wait of 0 is no way round that: in a new game it is a `Waited` in
+    the log ([ADR 0005](0005-core-api-facts-and-state.md), D3; read, not run). The next
+    points say why the rest is so.
   - A script calls a game through an expression of static type `Core`: a variable of that
     type, or a function with the return type `Core`. `Core.new_game` is no such function:
     it is declared to give a `Variant`, a game or the reason, so a call chained on it is a
