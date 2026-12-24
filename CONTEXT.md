@@ -98,6 +98,8 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | fallback | The rule- or template-based behavior used when the narrator is unavailable, late or rejected. |
 | hydrate | Make engine objects in the client from the core's state. |
 | dehydrate | Remove a client object that is no longer near the player. The core already has all of its state, so nothing is written back. |
+| piece | What the client shows for an entity: a list of boxes made in code. Its ID is the kind of entity that it is for, such as `building/house`, or the part before the slash, for every kind with that part. A kind without one is shown as a plain box ([ADR 0016](docs/adr/0016-client-rendering-and-floating-origin.md), D6). |
+| kit | All the pieces of the client, in `godot/kit.gd`. A pack cannot replace one yet. |
 | gate | `scripts/gate.sh`: the checks every PR passes before merge. A PR must also pass the base gate. |
 | base gate | `scripts/base-gate.sh`: main's check of every PR, run by CI after the PR's own gate. Compares the PR with main, and runs main's gate against the PR if `scripts/` or a `tests/acceptance/` directory differs from main's. |
 | acceptance test | A test in `tests/acceptance/` that proves one acceptance criterion of a milestone by driving a public surface the way a player or a modder would. Once on main, it changes only by the owner's decision. |
