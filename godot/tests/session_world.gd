@@ -8,12 +8,12 @@ const Main := preload("res://main.gd")
 const Palette := preload("res://palette.gd")
 
 const SETTING := "res://../settings/demo/setting.toml"
-## A pack that this session writes: its one body has no `gm`, does not turn, and has more regions
-## within 200 m than the core reads at once.
+## A pack that this session writes: its one body has no `gm` and does not turn. The number is how
+## many regions the body has along a side of a face.
 const STILL := """
 realm = [{ id = "auth:/still", name = "Still" }]
 system = [{ id = "auth:/still/air", name = "Air" }]
-body = [{ id = "auth:/still/air/stone", name = "Stone", kind = "moon", radius = 9_000.0, region_grid = 2_000 }]
+body = [{ id = "auth:/still/air/stone", name = "Stone", kind = "moon", radius = 9_000.0, region_grid = %d }]
 player = [{ id = "auth:/still/player", body = "auth:/still/air/stone", position = [0.0, 0.0, 1.0] }]
 """
 const PLANET := "auth:/corrowan/dassery/tannerow"
@@ -61,6 +61,7 @@ func _initialize() -> void:
 	_show_another_sky()
 	await _show_without_a_game()
 	await _show_a_still_body()
+	await _show_small_regions()
 	_expect("a kind that has no piece is a plain box", _parts("no-such-kind"), 1)
 	_expect("a house is the piece of all buildings", _parts("building/house") > 1, true)
 	var pieces := []
@@ -397,15 +398,37 @@ func _show_without_a_game() -> void:
 
 
 func _show_a_still_body() -> void:
-	DirAccess.make_dir_recursive_absolute("user://still/pack/records")
-	_write("user://still/setting.toml", 'id = "still"\npacks = ["pack"]')
-	_write("user://still/pack/pack.toml", 'id = "still"\nversion = "0.1.0"')
-	_write("user://still/pack/records/world.toml", STILL)
-	await _show("user://still/setting.toml")
+	# It has more regions within 200 m than the core reads at once.
+	await _show_a_body(2000)
 	_expect("the reason why there is no gravity", _readout("Gravity").contains("has no gm"), true)
 	_expect("the reason why nothing is near", _readout("Near").contains("regions"), true)
 	_expect("nothing has a node without an answer", _scene.nodes.size(), 0)
 	_expect_no_sky("a body that does not turn")
+
+
+## Here only the query for 250 m would read too many regions.
+func _show_small_regions() -> void:
+	await _show_a_body(700)
+	var core := _scene.core
+	var near: Variant = core.nearby(200.0, _scene.origin)
+	var why: Variant = core.nearby(250.0, _scene.origin)
+	_expect("200 m has an answer, and 250 m has none", near is Array and why is String, true)
+	if near is Array:
+		var ids: Array[String] = []
+		for entity: Dictionary in near:
+			ids.append(entity["id"])
+		_expect("something is within 200 m", ids.size() > 0, true)
+		_expect("a node for each entity within 200 m", _scene.nodes.keys() == ids, true)
+		_expect("the nodes in the scene there", _scene.get_node("Entities").get_child_count(), ids.size())
+	_expect("the reason why 250 m has none", _readout("Near").contains(str(why)), true)
+
+
+func _show_a_body(region_grid: int) -> void:
+	DirAccess.make_dir_recursive_absolute("user://still/pack/records")
+	_write("user://still/setting.toml", 'id = "still"\npacks = ["pack"]')
+	_write("user://still/pack/pack.toml", 'id = "still"\nversion = "0.1.0"')
+	_write("user://still/pack/records/world.toml", STILL % region_grid)
+	await _show("user://still/setting.toml")
 
 
 func _write(path: String, text: String) -> void:

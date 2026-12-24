@@ -44,6 +44,8 @@ reads the game. What the player does (#159), and saving and loading (#40), are n
   keep a player who walks at the edge from making and freeing nodes. A node has the visuals, and
   its key in `nodes` is the path ID. So freeing it writes nothing back: the core has all of it
   already.
+  - If only the wider query has no answer, because it would read more than 1,000 regions, the
+    narrower one stands for both, and the overlay has the reason.
   - Every entity gets a node, also one of a kind that the client does not know. `EntityKind` can
     gain kinds. The binding calls such a kind `other`, and it is shown as a plain box.
 - **D4. The terrain** is one mesh of the ground on a grid around the origin (`Core.ground`).

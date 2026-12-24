@@ -85,14 +85,19 @@ func _move_origin() -> void:
 
 
 func _hydrate() -> void:
-	for entity: Dictionary in _nearby(HYDRATE):
+	var near := _nearby(HYDRATE)
+	var around := _nearby(DEHYDRATE)
+	# The wider query can be refused alone. What it has is never less than `near`.
+	if around.is_empty():
+		around = near
+	for entity: Dictionary in near:
 		var id: String = entity["id"]
 		if not nodes.has(id):
 			var kind: String = entity["kind"]
 			nodes[id] = Kit.make(kind)
 			$Entities.add_child(nodes[id])
 	var gone := nodes.duplicate()
-	for entity: Dictionary in _nearby(DEHYDRATE):
+	for entity: Dictionary in around:
 		var id: String = entity["id"]
 		if nodes.has(id):
 			nodes[id].position = entity["place"]
