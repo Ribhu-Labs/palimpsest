@@ -12,7 +12,9 @@ left open there and settled while building it. "Run" and "read" mean what they m
 [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md). #130 changed D5 on
 2026-12-23: it named what the types do not stop, and its implementer ran what that list
 marks "run". #142 changed the list on 2026-12-23, and added the point after it on the setting
-and the generator set, which the research team decided.
+and the generator set, which the research team decided. #29 added the live steps and their
+commit to D1, D3, D5, D10 and D13 on 2026-12-24; [ADR 0008](0008-live-level-and-gravity.md)
+says what they are.
 
 ## Decisions
 
@@ -115,13 +117,17 @@ and the generator set, which the research team decided.
   [What a query gives](#what-a-query-gives).
 - **D10. Replay.** `Core::replay(setting, seed, facts)` applies a log to a new game and
   reaches the same state. `Core::state_hash()` is the content hash (ADR 0002, D5) of the
-  stored state. Implementer:
+  stored state, as a commit of the live steps now would leave it
+  ([ADR 0008](0008-live-level-and-gravity.md), D12). So after a live step and before the
+  next commit, a replay of `Core::facts()` reaches the state of the last commit, which has
+  another hash (run). Implementer:
   - The hash covers the seed, the time, the player's ID, body and coordinates, and the ID,
     item kind and place of each promoted item ([ADR 0006](0006-save-format.md)). It leaves
-    out the setting and the fact log. The log is stored too, but it says how the state came
-    about: a move and then a wait end at the same hash as the wait and then the move, and
-    their logs differ. #26 asks that two waits end at the same hash as one that is as long,
-    and since D13 their logs are the same too.
+    out the fact log, and what the header of a save says of the format, the setting and the
+    generators. The log is stored too, but it says how the state came about: a move and then
+    a wait end at the same hash as the wait and then the move, and their logs differ. #26
+    asks that two waits end at the same hash as one that is as long, and since D13 their logs
+    are the same too.
   - A replay checks each fact as a command would, and compares it with the one that it made.
     A fact that is missing, has another time or `seq`, or goes to a place that the setting
     does not have is an error with its place in the log. So is a fact that D13 would have
