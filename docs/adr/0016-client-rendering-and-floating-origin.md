@@ -155,8 +155,9 @@ D8 but for saving and loading came with #159, and D9 with #40. For each of these
     frames then. A game after a failed call is not saved: the player starts the client again and
     loads.
   - The load report is dropped in the binding, also when it has lines. The game that the core gives
-    is the right one to play, the player can do nothing about a line, and the core has no text for
-    one (ADR 0006, "A save in a changed world").
+    is the right one to play: what the player dropped stays at its place (ADR 0006, W2), and the
+    lines say it when their body is gone. `VISION.md` wants a load to report a changed pack, and the
+    core does. The overlay is to say it with #41.
   - A load can give a player in no region: the pack with their body is gone, or the body has no
     regions now (ADR 0006, W6). It can also give one too far away for a number: at 1.7e308 on each
     axis the binding refuses the origin. The client treats the two alike. `ground` and `nearby`
