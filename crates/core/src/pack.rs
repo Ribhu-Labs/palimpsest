@@ -107,7 +107,7 @@ pub struct PackRecord {
 }
 
 /// One mistake in a setting or a pack, and where it is. The fields hold text as the
-/// author wrote it; shown, its control characters are escaped.
+/// author wrote it, whole; [`fmt::Display`] escapes its control characters and bounds it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Problem {
     /// The pack's ID, or its directory if the ID could not be read.
@@ -129,28 +129,51 @@ impl fmt::Display for Problem {
             ("field", &self.field),
         ] {
             if let Some(name) = name {
-                write!(f, "{what} `{}`: ", escape(name))?;
+                write!(f, "{what} `{}`: ", shown(name))?;
             }
         }
         // `toml` shows a mistake over several lines. All but the first are indented,
         // so that no text of a pack looks like the start of another problem.
-        let lines: Vec<_> = self.message.split('\n').map(escape).collect();
-        f.write_str(&lines.join("\n    "))
+        let mut lines = self.message.split('\n').map(shown);
+        let mut first: Vec<_> = lines.by_ref().take(MOST_LINES).collect();
+        if lines.next().is_some() {
+            first.push(CUT.to_owned());
+        }
+        f.write_str(&first.join("\n    "))
     }
 }
 
-/// `text` with its control characters escaped: a pack or a save may come from anyone, and
-/// a terminal obeys them.
-pub(crate) fn escape(text: &str) -> String {
-    let mut escaped = String::new();
+/// The most bytes that an error shows of a name, or of a line of its message.
+const MOST_SHOWN: usize = 1024;
+
+/// The most lines that a problem shows of its message. `toml` needs 5 for a mistake.
+const MOST_LINES: usize = 8;
+
+/// Stands for the text that is left out.
+const CUT: &str = "... [cut]";
+
+/// What an error shows of `text`, which a pack or a save from anyone may hold: at most
+/// [`MOST_SHOWN`] bytes, and control characters escaped, because a terminal obeys them.
+pub(crate) fn shown(text: &str) -> String {
+    let mut shown = String::new();
+    // As far as there is room for the mark.
+    let mut end = 0;
     for c in text.chars() {
         if c.is_control() {
-            escaped.extend(c.escape_default());
+            shown.extend(c.escape_default());
         } else {
-            escaped.push(c);
+            shown.push(c);
+        }
+        if shown.len() > MOST_SHOWN {
+            shown.truncate(end);
+            shown.push_str(CUT);
+            break;
+        }
+        if shown.len() <= MOST_SHOWN - CUT.len() {
+            end = shown.len();
         }
     }
-    escaped
+    shown
 }
 
 impl Problem {
