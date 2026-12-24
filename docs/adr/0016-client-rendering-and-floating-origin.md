@@ -30,10 +30,11 @@ reads the game. What the player does (#159), and saving and loading (#40), are n
     are, and a camera that nobody turned looks along -Z, which is north.
   - The origin moves to the player when the player is on another body, in another region, or more
     than 1,024 m from it. Implementer: the first two are one comparison, of the path IDs that
-    `region` gives, because the ID of a region starts with that of its body. That needs a player
-    who is in a region, because `region` gives the same empty text for every place in none. Here
-    every player is in one: a game starts, and a teleport ends, only on a body with regions and
-    not at its centre. A load can give another one (#40).
+    `region` gives, because the path in the ID of a region, after its layer, starts with that of
+    its body, and every body is in the `auth` layer. That needs a player who is in a region,
+    because `region` gives the same empty text for every place in none. Here every player is in
+    one: a game starts, and a teleport ends, only on a body with regions and not at its centre. A
+    load can give another one (#40).
   - The hydrated nodes and the camera get their places on every frame, so they follow a move of
     the origin with no code for it. The terrain is built when the origin moves, and only then.
   - An origin is no state that a save needs: any place near the player will do.
@@ -63,8 +64,8 @@ reads the game. What the player does (#159), and saving and loading (#40), are n
     | 64 m | 0.70 m |
     | 128 m | 1.20 m |
 
-    So an item, which is 0.4 m high, can be half buried when the player is far from the origin.
-    The origin itself is on the grid.
+    So an item, which is 0.4 m high, can be half buried in the middle of a square, however near
+    the origin that is. The origin itself is on the grid.
   - One patch took about 260 ms in the debug build, which is the one that the client opens with
     today, and 9.5 ms in a release build, with 3.3 ms and 3.1 ms more for the mesh (run, one
     patch each). So a move of the origin stops the debug client for a quarter of a second.
@@ -77,12 +78,12 @@ reads the game. What the player does (#159), and saving and loading (#40), are n
     underside of things through the ground. The star is the first body of the kind `star`. A
     system with two has one light, until a pack needs more.
   - Each body is an unshaded ball, 20 km from the camera and as large there as its angular radius
-    makes it, which is seen as a disc. The ground is in front of it. A size below 1e-6 radians is
-    drawn as 1e-6, and one above a quarter turn as a quarter turn. From the demo's planet the star
-    and the moon are discs a few pixels wide (seen), and the outer planet, at 4e-5 to 1.1e-4
-    radians, is smaller than a pixel. The discs have no phases. The balls are all equally far
-    away, so where two discs overlap, as in an eclipse, the edge between them is not exact and
-    depends on the renderer. The light does not dim.
+    makes it, which is seen as a disc. For a player near the ground, the ground is in front of it.
+    A size below 1e-6 radians is drawn as 1e-6, and one above a quarter turn as a quarter turn.
+    From the demo's planet the star and the moon are discs a few pixels wide (seen), and the outer
+    planet, at 4e-5 to 1.1e-4 radians, is smaller than a pixel. The discs have no phases. The balls
+    are all equally far away, so where two discs overlap, as in an eclipse, the edge between them
+    is not exact and depends on the renderer. The light does not dim.
   - The background goes from space black, where the sine of the star's elevation is -0.1, to deep
     blue at 0.3. There is no lighter blue in D7. It is the same on every body, also on the demo's
     moon: no record says whether a body has air. A weak light from everywhere goes along with it,
@@ -114,7 +115,7 @@ argument is given as exactly that type.
 
 | Method | Arguments | Answer |
 | --- | --- | --- |
-| `region` | `String`, `PackedFloat64Array` | a `String`: the path ID, or empty if the place is in no region |
+| `region` | `String`, `PackedFloat64Array` | a `String`: the path ID, or empty if the place is in no region or the arguments are no place |
 | `player_place` | `PackedFloat64Array` | a `Vector3` |
 | `nearby` | `float`, `PackedFloat64Array` | an `Array[Dictionary]`: `id` (`String`), `kind` (`String`), `place` (`Vector3`) |
 | `ground` | `PackedFloat64Array`, `PackedFloat64Array` | a `PackedVector3Array`, empty if a place has no ground |
