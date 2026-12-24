@@ -341,6 +341,11 @@ const REGION: &str = "region";
 /// The rest of 1 is the chance that it is empty. The generator refuses a chance
 /// outside the range that its field names. It also refuses chances that add up to
 /// more than 1 + 1e-9: they may add up to 1, and the 1e-9 is for rounding.
+///
+/// The sum is over all four chances as a setting has them after its packs are merged,
+/// and a chance that no pack sets has its default. So a pack that raises one chance may
+/// have to lower another: a setting whose packs set only `params.settlement = 0.6` for
+/// `region` does not load, because 0.6 + 0.15 + 0.15 + 0.2 = 1.1.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RegionParams {
     /// From 0 to 1, both included.
