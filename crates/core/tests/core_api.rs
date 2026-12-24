@@ -2399,6 +2399,141 @@ fn only_a_generated_settlement_with_homes_and_work_has_residents() {
     }
 }
 
+type Makes = fn(u64, &PathId, &Params) -> Result<Content, GenerateError>;
+
+/// A generator with the name of a standard one, which makes something else.
+struct Other {
+    name: &'static str,
+    makes: Makes,
+}
+
+impl Generator for Other {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn version(&self) -> u32 {
+        1
+    }
+
+    fn generate(
+        &self,
+        world_seed: u64,
+        parent: &PathId,
+        params: &Params,
+    ) -> Result<Content, GenerateError> {
+        (self.makes)(world_seed, parent, params)
+    }
+}
+
+/// The game with this in place of its generator with this name.
+fn with_other(core: &Core, name: &'static str, makes: Makes) -> Core {
+    let mut set = GeneratorSet::standard();
+    set.insert(Box::new(Other { name, makes }));
+    let loaded = Core::load_with(core.setting().clone(), set, &core.save().unwrap());
+    loaded.unwrap_or_else(|e| panic!("{e}")).0
+}
+
+/// The residents of a site as `contents` of it and of its buildings has them, and as `nearby`
+/// has them for a player who is there. Both are in the order of the IDs.
+fn residents_of(core: &Core, site: &PathId) -> [Vec<Entity>; 2] {
+    let of_site = core.contents(site).unwrap();
+    let building = |e: &&Entity| matches!(e.kind, EntityKind::Building(_));
+    let buildings = of_site.iter().filter(building);
+    let inside = buildings.flat_map(|b| core.contents(&b.id).unwrap());
+    let mut inside: Vec<_> = inside.chain(of_site.iter().cloned()).collect();
+    inside.sort_by(|a, b| a.id.cmp(&b.id));
+    let prefix = format!("{site}/");
+    let ours = |e: &Entity| resident_kind(e) && e.id.as_str().starts_with(&prefix);
+    let near = core.nearby(200.0).unwrap();
+    [inside, near].map(|found| found.into_iter().filter(ours).collect())
+}
+
+/// `docs/adr/0009-lazy-resident-schedules.md`, Decisions, the last point.
+#[test]
+fn a_resident_whose_home_or_work_is_not_there_is_left_out() {
+    let setting = &MOON.0;
+    let Settlement {
+        site, residents, ..
+    } = settlement(setting, 7, PEBBLE);
+    // A minute after one of the other ten has left home.
+    let start = u64::from(residents[2].shift_start) * HOUR;
+    let mut core = game_from(setting, start + 60 * GameTime::SECOND.0);
+    let there = entity(&core, &site.id).unwrap().position;
+    teleport(&mut core, &there);
+    let [mut expected, near] = residents_of(&core, &site.id);
+    assert_eq!((expected.len(), &near), (12, &expected));
+    assert!(expected.iter().any(|e| e.parent == site.id));
+
+    let core = with_other(&core, "resident", |seed, site, params| {
+        let made = GeneratorSet::standard().generate(seed, site, params)?;
+        let Content::Resident(mut residents) = made else {
+            panic!("{made:?}");
+        };
+        residents[0].home = site.child("house-99")?;
+        residents[1].work = site.child("workshop-99")?;
+        Ok(Content::Resident(residents))
+    });
+    let gone = [&residents[0].id, &residents[1].id];
+    expected.retain(|e| !gone.contains(&&e.id));
+    assert_eq!(expected.len(), 10);
+    assert_eq!(residents_of(&core, &site.id), [&expected[..]; 2]);
+    for found in expected {
+        assert_eq!(core.entity(&found.id), Ok(Some(found)));
+    }
+    for id in gone {
+        assert_eq!(core.entity(id), Ok(None));
+    }
+    for slot in ["house-99", "workshop-99"] {
+        assert_eq!(core.contents(&site.id.child(slot).unwrap()), Ok(vec![]));
+    }
+}
+
+/// S5 of #31, for a site with the buildings of a settlement that is none.
+#[test]
+fn homes_and_work_alone_give_a_site_no_residents() {
+    let setting = &MOON.0;
+    let mut core = new_game(setting, 7);
+    let regions = (0..25).map(|k| Region {
+        face: 0,
+        i: k / 5,
+        j: k % 5,
+    });
+    let sites = regions.flat_map(|r| generated_sites(setting, 7, &id(PEBBLE), r));
+    let sites: Vec<_> = sites.collect();
+    for kind in [SiteKind::Ruin, SiteKind::Cave, SiteKind::Wild] {
+        let site = &sites.iter().find(|s| s.kind == kind).unwrap().id;
+        let there = entity(&core, site).unwrap().position;
+        teleport(&mut core, &there);
+        let core = with_other(&core, "site", |seed, site, params| {
+            let Params::Site { params, .. } = params else {
+                panic!("{params:?}");
+            };
+            let params = Params::Site {
+                kind: SiteKind::Settlement,
+                params: params.clone(),
+            };
+            GeneratorSet::standard().generate(seed, site, &params)
+        });
+        let found = entity(&core, site).unwrap();
+        assert_eq!(found.kind, EntityKind::Site(kind));
+        let inside = core.contents(site).unwrap();
+        for kind in [
+            BuildingKind::House,
+            BuildingKind::Workshop,
+            BuildingKind::Store,
+        ] {
+            assert!(inside.iter().any(|e| e.kind == EntityKind::Building(kind)));
+        }
+
+        for k in 1..=12 {
+            let resident = site.child(&format!("resident-{k}")).unwrap();
+            assert_eq!(entity(&core, &resident), None);
+        }
+        assert_eq!(residents_of(&core, site), [[], []], "{kind:?}");
+    }
+}
+
 /// S7 of #31.
 #[test]
 fn a_query_makes_the_buildings_of_a_site_once() {
@@ -2599,7 +2734,7 @@ proptest! {
     ) {
         /// In game seconds, and the metres that a resident walks in it.
         const STEP: f64 = 60.0;
-        const FAR: f64 = STEP * 4.0 / 24.0;
+        const STRIDE: f64 = STEP * 4.0 / 24.0;
         // Few sites, because a query makes all those of a region.
         let mut records = round_a_star(period);
         for (chance, few) in [
@@ -2630,11 +2765,11 @@ proptest! {
                 let left = (start + f64::from(resident.shift_length) - hour) * seconds;
                 let shift = hour >= start && left > 0.0;
                 // To work, as long as the time left is more than the way back takes.
-                walker.back = shift && (walker.back || left <= walker.from_home / FAR * STEP);
+                walker.back = shift && (walker.back || left <= walker.from_home / STRIDE * STEP);
                 walker.from_home = if shift && !walker.back {
-                    way.min(walker.from_home + FAR)
+                    way.min(walker.from_home + STRIDE)
                 } else {
-                    (walker.from_home - FAR).max(0.0)
+                    (walker.from_home - STRIDE).max(0.0)
                 };
                 walker.counts |= !shift && walker.from_home == 0.0;
                 places.push((walker.from_home / way, between(home, work, walker.from_home / way)));
@@ -2650,7 +2785,7 @@ proptest! {
                 let expected = placed(&setting, &terrain, body, site, places[k].1);
                 let found = near[&resident.id];
                 let off = distance(found.position.coordinates, expected.coordinates);
-                prop_assert!(off <= FAR, "{} at {hour}: {off} m", resident.id);
+                prop_assert!(off <= STRIDE, "{} at {hour}: {off} m", resident.id);
                 let parents = [&resident.home, &resident.work, &site.id];
                 let parent = parents.iter().position(|id| **id == found.parent);
                 compared[parent.unwrap()] += 1;
