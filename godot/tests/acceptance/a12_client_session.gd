@@ -21,6 +21,11 @@ var _item := ""
 
 
 func _initialize() -> void:
+	# This session writes over saves, so it does not start where somebody has some.
+	if DirAccess.dir_exists_absolute("user://saves"):
+		print("user://saves is there already. Run this session with scripts/godot-session.sh, which gives it a directory of its own.")
+		quit(1)
+		return
 	await _open_the_client()
 	var game: Variant = Core.new_game(ProjectSettings.globalize_path(DEMO), 1)
 	if _scene.get("core") is not Core or game is not Core:

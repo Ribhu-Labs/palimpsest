@@ -29,6 +29,11 @@ var _file := ""
 
 
 func _initialize() -> void:
+	# This session writes over saves, so it does not start where somebody has some.
+	if DirAccess.dir_exists_absolute("user://saves"):
+		print("user://saves is there already. Run this session with scripts/godot-session.sh, which gives it a directory of its own.")
+		quit(1)
+		return
 	await _start()
 	await _load_nothing()
 	await _save_and_load()
