@@ -19,8 +19,9 @@ use palimpsest_core::{
 
 const SEED: u64 = 7;
 
-/// 7 days and 7 hours.
-const WAIT: GameTime = GameTime(7 * GameTime::DAY.0 + 7 * 3_600 * GameTime::SECOND.0);
+/// 7 days and 3 hours. Not a time that is noon or midnight at the settlement: a star that goes
+/// the wrong way round would give the same hour there.
+const WAIT: GameTime = GameTime(7 * GameTime::DAY.0 + 3 * 3_600 * GameTime::SECOND.0);
 
 struct Settlement {
     site: Site,
@@ -28,12 +29,13 @@ struct Settlement {
     residents: Vec<Resident>,
 }
 
-/// The generated settlements of a body, in the order of the regions.
+/// The generated settlements of a body. One region of each face after the other, because those
+/// of one row can all have the same local hour.
 fn settlements(setting: &Setting, body: &PathId) -> impl Iterator<Item = Settlement> {
     let grid = setting.body(body.as_str()).unwrap().region_grid.get();
-    let regions = (0..6).flat_map(move |face| {
-        let row = move |i| (0..grid).map(move |j| Region { face, i, j });
-        (0..grid).flat_map(row)
+    let regions = (0..grid).flat_map(move |i| {
+        let of_each_face = move |j| (0..6).map(move |face| Region { face, i, j });
+        (0..grid).flat_map(of_each_face)
     });
     regions.flat_map(move |region| {
         let set = GeneratorSet::standard();
