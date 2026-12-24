@@ -91,7 +91,7 @@ are now four. Its D9 still says that nothing generated is stored, but a promoted
     it compares the time, the place of the player and the items with the header and the entity
     lines.
   - A save that loads need not replay. `Core::replay` plays a log in the world as it is, and a
-    load does not ask the world (D13). A replay to the same state is promised only for the log
+    load checks no fact against the world (D13). A replay to the same state is promised only for the log
     of a game from `Core::new_game`, with the same setting, seed and generators.
   - Since #29 a game can have live steps that are no facts yet. `Core::save` writes them as
     the two facts of a commit, so its fact lines can differ from `Core::facts` of the running
