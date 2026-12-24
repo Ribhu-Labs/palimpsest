@@ -28,8 +28,8 @@ func show_bodies(bodies: Array[Dictionary]) -> void:
 			light.visible = true
 		if not discs.has(id):
 			discs[id] = _add_disc(Palette.WARM_WHITE if body["kind"] == "star" else Palette.LIGHT_GREY)
-		# A ball of this size covers the angle. One of no size has no axes, and nobody sees half
-		# the sky covered from where a player can be.
+		# A ball of this size covers the angle. One of no size has no axes, and a player inside a
+		# body, whose angle is pi, gets half the sky.
 		var size := DISTANCE * sin(clampf(angle, 1e-6, PI / 2))
 		discs[id].transform = Transform3D(Basis.from_scale(Vector3.ONE * size), direction * DISTANCE)
 		gone.erase(id)

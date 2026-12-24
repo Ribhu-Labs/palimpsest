@@ -6,7 +6,7 @@ const Palette := preload("res://palette.gd")
 ## The boxes of each piece: a colour, a size and the place of the middle, in metres from the
 ## place of the entity on the ground.
 const PIECES: Dictionary[String, Array] = {
-	# Flat, because a game starts in the middle of a site.
+	# Flat, because the demo starts in the middle of a site.
 	"site": [
 		[Palette.GRAPHITE, Vector3(2, 0.1, 2), Vector3(0, 0, 0)],
 		[Palette.SIGNAL_YELLOW, Vector3(1, 0.14, 1), Vector3(0, 0, 0)],

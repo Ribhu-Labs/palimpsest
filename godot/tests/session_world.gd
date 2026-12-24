@@ -161,6 +161,10 @@ func _look_at_the_sky(when: String) -> void:
 		_expect(when + ": the sky by night", sky, Palette.SPACE_BLACK)
 	else:
 		_expect(when + ": the sky at dusk", sky != Palette.DEEP_BLUE and sky != Palette.SPACE_BLACK, true)
+	var camera := _scene.camera
+	var farthest := 0.0
+	for place: Vector3 in _vertices():
+		farthest = maxf(farthest, place.distance_to(camera.global_position))
 	for body: Dictionary in bodies:
 		var id: String = body["id"]
 		var disc: MeshInstance3D = _scene.sky.discs.get(id)
@@ -168,7 +172,9 @@ func _look_at_the_sky(when: String) -> void:
 			continue
 		var direction: Vector3 = body["direction"]
 		var angle: float = body["angular_radius"]
-		var way := disc.global_position - _scene.camera.global_position
+		var way := disc.global_position - camera.global_position
+		_expect(when + ": the disc is behind the ground: " + id, way.length() > farthest, true)
+		_expect(when + ": the camera sees as far as the disc: " + id, way.length() < camera.far, true)
 		_expect(when + ": the disc is in the direction of " + id, way.normalized().distance_to(direction) < 1e-4, true)
 		var ball: SphereMesh = disc.mesh
 		var sine := ball.radius * disc.global_basis.get_scale().x / way.length()

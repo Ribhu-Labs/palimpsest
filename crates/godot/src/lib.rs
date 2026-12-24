@@ -203,7 +203,7 @@ impl Core {
         let frame = shape.and_then(|shape| {
             Frame::surface(Region::at(origin.coordinates, shape.region_grid), shape)
         });
-        let frame = frame.ok_or("an origin has three finite coordinates that are not all zero")?;
+        let frame = frame.ok_or("the origin is in no region of the player's body")?;
         Ok(View {
             frame,
             start: frame.to_child(origin.coordinates),
