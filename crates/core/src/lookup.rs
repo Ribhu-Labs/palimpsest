@@ -322,8 +322,8 @@ impl World<'_> {
                 continue;
             };
             for made in self.in_site(&site)? {
-                let within = |k: usize| (here[k] - made.place[k]).abs() <= made.footprint[k] / 2.0;
-                if matches!(made.kind, EntityKind::Building(_)) && within(0) && within(1) {
+                let covers = |k: usize| (here[k] - made.place[k]).abs() <= made.footprint[k] / 2.0;
+                if matches!(made.kind, EntityKind::Building(_)) && covers(0) && covers(1) {
                     buildings.push(made.id);
                 }
             }
