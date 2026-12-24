@@ -109,9 +109,9 @@ settled while building it. "Run" and "read" mean what they mean in
 | --- | --- | --- |
 | `realm` | one segment | `name` |
 | `system` | under a realm | `name` |
-| `body` | under a system, also for a moon | `name`; `kind`: star, planet or moon; `parent`*: the body it goes round; `radius` in metres; `region_grid`*: a body without it has no regions; `gm`*; `rotation_period`* and `axial_tilt`*, together; `orbit`*: a table with `semi_major_axis`, `eccentricity`, `inclination`, `ascending_node`, `argument_of_periapsis` and `mean_anomaly_at_epoch`, together, and with a `parent` that has a `gm`. What they mean, their units and their ranges are in [ADR 0007](0007-frames-and-celestial-motion.md), D2 and D10 |
+| `body` | under a system, also for a moon | `name`; `kind`: star, planet or moon; `parent`*: the body it goes round; `radius` in metres; `region_grid`*: an integer from 1 to 4294967295; a body without it has no regions; `gm`*; `rotation_period`* and `axial_tilt`*, together; `orbit`*: a table with `semi_major_axis`, `eccentricity`, `inclination`, `ascending_node`, `argument_of_periapsis` and `mean_anomaly_at_epoch`, together, and with a `parent` that has a `gm`. What they mean, their units and their ranges are in [ADR 0007](0007-frames-and-celestial-motion.md), D2 and D10 |
 | `site` | under a region of a body | `name`; `kind`: settlement, ruin, cave or wild; `position` (D6) |
-| `building` | under a site | `kind`: house, workshop, store, ruin or shelter; `position` and `footprint` in metres, from the site's centre as in ADR 0003 |
+| `building` | under a site | `kind`: house, workshop, store, ruin or shelter; `position` in metres from the site's centre, as in ADR 0003; `footprint`: its size in metres along the same two axes, each in the range of a `radius` ([ADR 0007](0007-frames-and-celestial-motion.md), D10) |
 | `item` | under a site or a building | `kind`: an item kind; `position` as for a building |
 | `player` | under a realm | `body`: a body with a `region_grid`; `position`: three floats, in metres from the centre of the body, which turn with it. Where the player is when a game starts: [ADR 0005](0005-core-api-facts-and-state.md), D6 |
 | `item_kind` | a plain name | `name` |

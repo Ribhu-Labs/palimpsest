@@ -9,11 +9,12 @@ use crate::{
     fact::Position,
     generators::{
         Building, BuildingKind, Container, Content, GenerateError, GeneratorSet, Item, Params,
-        Site, SiteKind, Terrain,
+        Resident, Site, SiteKind, Terrain,
     },
     path_id::{Layer, PathId},
     record::{BUILDING_KINDS, RecordType},
     region::Region,
+    schedule::{LocalHour, Now},
     setting::{Record, Setting},
 };
 
@@ -25,10 +26,13 @@ pub struct Entity {
     pub kind: EntityKind,
     /// What it is directly in: a region, a site, a building or a container. That of an item
     /// that the player carries is the player, and that of a promoted item whose region the
-    /// world no longer has is the body.
+    /// world no longer has is the body. That of a resident is their home or the building they
+    /// work in, or the site when they are on the way between the two.
     pub parent: PathId,
     /// On the ground. That of a site or a building is its centre. An item that the player
-    /// dropped is where it was dropped, and one that they carry is where they are.
+    /// dropped is where it was dropped, and one that they carry is where they are. A resident
+    /// is where their schedule puts them at the time of the query: at the centre of a building,
+    /// or on the straight line between two.
     pub position: Position,
 }
 
@@ -40,6 +44,7 @@ pub enum EntityKind {
     Container,
     /// The name of its item kind.
     Item(String),
+    Resident,
 }
 
 /// Why a query has no answer.
@@ -131,7 +136,7 @@ impl Ground {
 
     /// The place on the plane of `site` that [`Ground::place`] puts on the ground in this
     /// direction, or above or below it. `None` if there is none: it is round the body.
-    fn in_site(&self, site: &Site, direction: [f64; 3]) -> Option<[f64; 2]> {
+    fn on_plane(&self, site: &Site, direction: [f64; 3]) -> Option<[f64; 2]> {
         let along = dot(direction, site.direction);
         let axes = plane(site);
         (along > 0.0).then(|| axes.map(|axis| dot(direction, axis) * self.radius / along))
@@ -195,17 +200,25 @@ impl World<'_> {
     }
 
     /// The entity with this ID. No two have the same.
-    pub fn entity(&self, id: &PathId) -> Result<Option<Entity>, GenerateError> {
-        Ok(self.at_path(id, |made| made.id == *id)?.pop())
+    pub fn entity(&self, id: &PathId, now: Now) -> Result<Option<Entity>, GenerateError> {
+        let inside = |ground: &Ground, site: &Site| {
+            self.with_residents(ground, site, now, |resident| resident.id == *id)
+        };
+        Ok(self.at_path(id, inside, |made| made.id == *id)?.pop())
     }
 
     /// Everything that is directly in the region, site, building or container with this ID.
-    pub fn contents(&self, id: &PathId) -> Result<Vec<Entity>, GenerateError> {
-        self.at_path(id, |made| made.parent == *id)
+    pub fn contents(&self, id: &PathId, now: Now) -> Result<Vec<Entity>, GenerateError> {
+        let inside = |ground: &Ground, site: &Site| {
+            let can_be = |r: &Resident| [&site.id, &r.home, &r.work].contains(&id);
+            self.with_residents(ground, site, now, can_be)
+        };
+        self.at_path(id, inside, |made| made.parent == *id)
     }
 
     /// The `wanted` ones of the sites of a region, if `id` is that of a region, or else of a
-    /// site and all that is in it, if `id` is that of the site or of something in it.
+    /// site and all that `inside` says is in it, if `id` is that of the site or of something in
+    /// it.
     ///
     /// Goes from the top down: a body that a pack has, a region of its grid, a site that is
     /// in the region, and then what is in the site. So a generator only runs for a parent
@@ -213,6 +226,7 @@ impl World<'_> {
     fn at_path(
         &self,
         id: &PathId,
+        inside: impl Fn(&Ground, &Site) -> Result<Vec<InSite>, GenerateError>,
         wanted: impl Fn(&InSite) -> bool,
     ) -> Result<Vec<Entity>, GenerateError> {
         // Realm, system, body, region, site: a body is directly under a system, and that
@@ -236,7 +250,7 @@ impl World<'_> {
         for site in self.sites(&ground, region)? {
             let made = match slot {
                 None => vec![site_itself(&site)?],
-                Some(slot) if site.id.slot() == slot => self.in_site(&site)?,
+                Some(slot) if site.id.slot() == slot => inside(&ground, &site)?,
                 Some(_) => continue,
             };
             let made = made.into_iter().filter(&wanted);
@@ -253,11 +267,12 @@ impl World<'_> {
         if has_body.is_none() {
             return Ok(None);
         }
-        // Nothing is in an item.
+        // Nothing is in an item. A resident is not looked at, so nothing is in one either.
         let holds = |made: &InSite| {
             is_step(made.id.as_str(), parent.as_str()) && !matches!(made.kind, EntityKind::Item(_))
         };
-        let steps = self.at_path(parent, holds)?.into_iter().map(|made| made.id);
+        let steps = self.at_path(parent, |_, site| self.in_site(site), holds)?;
+        let steps = steps.into_iter().map(|made| made.id);
         if let Some(nearest) = steps.max_by_key(|id| id.as_str().len()) {
             return Ok(Some(nearest));
         }
@@ -271,15 +286,22 @@ impl World<'_> {
     }
 
     /// Everything within `radius` of `from`, in the order of the IDs.
-    pub fn nearby(&self, from: &Position, radius: f64) -> Result<Vec<Entity>, LookupError> {
+    pub fn nearby(
+        &self,
+        from: &Position,
+        radius: f64,
+        now: Now,
+    ) -> Result<Vec<Entity>, LookupError> {
         let ground = self.ground(&from.body)?;
         let Some(ground) = ground.filter(|_| radius >= 0.0) else {
             return Ok(Vec::new());
         };
         let mut found = Vec::new();
-        let near = |e: &Entity| distance(e.position.coordinates, from.coordinates) <= radius;
+        let near = |e: &Entity| within(&e.position, from, radius);
         for site in self.sites_near(&ground, from.coordinates, radius)? {
-            let made = self.in_site(&site)?.into_iter();
+            let made = self
+                .with_residents(&ground, &site, now, |_| true)?
+                .into_iter();
             found.extend(made.map(|made| ground.place(&site, made)).filter(near));
         }
         found.sort_by(|a, b| a.id.cmp(&b.id));
@@ -296,7 +318,7 @@ impl World<'_> {
         let direction = unit(position.coordinates);
         let (mut buildings, mut sites) = (Vec::new(), Vec::new());
         for site in self.sites_near(&ground, direction, 0.0)? {
-            let Some(here) = ground.in_site(&site, direction) else {
+            let Some(here) = ground.on_plane(&site, direction) else {
                 continue;
             };
             for made in self.in_site(&site)? {
@@ -348,8 +370,57 @@ impl World<'_> {
         Ok(sites.unwrap_or_default())
     }
 
-    /// A site that is in the world, and everything in it: what packs put in an authored
-    /// one, and what the generator puts in a generated one.
+    /// What [`World::in_site`] gives, and of the residents of a generated settlement those
+    /// that are `wanted`, where their schedules have them.
+    fn with_residents(
+        &self,
+        ground: &Ground,
+        site: &Site,
+        now: Now,
+        wanted: impl Fn(&Resident) -> bool,
+    ) -> Result<Vec<InSite>, GenerateError> {
+        let mut found = self.in_site(site)?;
+        if site.id.layer() == Layer::Auth || site.kind != SiteKind::Settlement {
+            return Ok(found);
+        }
+        let mut places = BTreeMap::new();
+        let mut buildings = Vec::new();
+        for made in &found {
+            if let EntityKind::Building(kind) = made.kind {
+                places.insert(made.id.clone(), made.place);
+                buildings.push((made.id.clone(), kind));
+            }
+        }
+        let params = Params::Resident {
+            buildings,
+            params: self.setting.generator_params().resident.clone(),
+        };
+        let made = self.generators.generate(self.seed, &site.id, &params)?;
+        let Content::Resident(residents) = made else {
+            unreachable!("the resident generator makes residents");
+        };
+        let mut residents = residents.into_iter().filter(wanted).peekable();
+        if residents.peek().is_none() {
+            return Ok(found);
+        }
+        let hour = LocalHour::at(self.setting, &ground.body, site.direction, now);
+        found.extend(residents.filter_map(|resident| {
+            // Nobody lives or works in a building that is not there.
+            let (home, work) = (places.get(&resident.home)?, places.get(&resident.work)?);
+            let (building, place) = hour.place(&resident, *home, *work);
+            Some(InSite {
+                parent: building.unwrap_or(&site.id).clone(),
+                kind: EntityKind::Resident,
+                place,
+                footprint: [0.0; 2],
+                id: resident.id,
+            })
+        }));
+        Ok(found)
+    }
+
+    /// A site that is in the world, and everything in it but its residents: what packs put in
+    /// an authored one, and what the generator puts in a generated one.
     fn in_site(&self, site: &Site) -> Result<Vec<InSite>, GenerateError> {
         let mut found = vec![site_itself(site)?];
         if site.id.layer() == Layer::Auth {
@@ -532,8 +603,10 @@ pub(crate) fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-pub(crate) fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
-    length([0, 1, 2].map(|k| a[k] - b[k]))
+/// Whether two positions are on one body and at most `radius` metres apart, in a straight line.
+pub(crate) fn within(a: &Position, b: &Position, radius: f64) -> bool {
+    let apart = [0, 1, 2].map(|k| a.coordinates[k] - b.coordinates[k]);
+    a.body == b.body && length(apart) <= radius
 }
 
 /// The unit vector in the direction of `vector`, which is not zero.

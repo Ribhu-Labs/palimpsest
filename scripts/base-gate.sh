@@ -21,7 +21,8 @@ fi
 
 # What the change commits comes from git's index, not from the tree: the change's
 # own gate ran first, and may have removed a file or a link it had used.
-if ! index="$(git ls-files -s)"; then
+# With core.quotePath on, the text is ASCII on every host, so grep never reads a line as binary.
+if ! index="$(git -c core.quotePath=true ls-files -s)"; then
     echo "base-gate: cannot read the change's git index" >&2
     exit 2
 fi
@@ -37,8 +38,12 @@ fi
 # git writes a path in quotes when it escapes a byte of it.
 envs="$(grep -E $'(\t|/)\\.env"?$' <<<"$index")"
 if [ -f .env ] || [ -n "$envs" ]; then
-    echo "base-gate: the change has a .env, which can hold credentials and must not be committed; remove it" >&2
-    [ -z "$envs" ] || echo "$envs" >&2
+    if [ -n "$envs" ]; then
+        echo "base-gate: the change commits a .env, which can hold credentials; take it out of git with \"git rm --cached <path>\":" >&2
+        echo "$envs" >&2
+    else
+        echo "base-gate: a .env that is not committed is at the root of the tree, so a step of the change's own run made it; it can hold credentials and the change must not make one" >&2
+    fi
     fail=1
 fi
 

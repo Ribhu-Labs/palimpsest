@@ -1,0 +1,103 @@
+//! Where a resident is at a game time, worked out from what the `resident` generator gives
+//! and the time alone (`docs/adr/0009-lazy-resident-schedules.md`).
+
+use std::{cell::Cell, f64::consts::PI};
+
+use crate::{
+    clock::GameTime,
+    generators::Resident,
+    live::{STEP, WALK_SPEED},
+    lookup::dot,
+    path_id::PathId,
+    record::RecordType,
+    setting::Setting,
+    sky,
+};
+
+/// How fast a resident walks, in metres per game second. A live step has a sixtieth of a second
+/// of motion, and a time unit is a sixtieth of a game second, so the sixtieths cancel out.
+const SPEED: f64 = WALK_SPEED / STEP as f64;
+
+/// The game that asks: its time, and how many schedules it has evaluated.
+#[derive(Clone, Copy)]
+pub(crate) struct Now<'a> {
+    pub time: GameTime,
+    pub evaluations: &'a Cell<u64>,
+}
+
+/// The local hour of a site at a game time.
+pub(crate) struct LocalHour<'a> {
+    /// From 0 to 24.
+    hour: f64,
+    /// How many game seconds an hour lasts.
+    seconds: f64,
+    evaluations: &'a Cell<u64>,
+}
+
+impl<'a> LocalHour<'a> {
+    /// `site` is the direction of the site from the centre of `body`, along the axes that turn
+    /// with it.
+    pub fn at(setting: &Setting, body: &PathId, site: [f64; 3], now: Now<'a>) -> Self {
+        let (hour, seconds) = by_the_star(setting, body, site, now.time).unwrap_or_else(|| {
+            let (today, hour) = (now.time.0 % GameTime::DAY.0, GameTime::DAY.0 / 24);
+            let seconds = hour / GameTime::SECOND.0;
+            (today as f64 / hour as f64, seconds as f64)
+        });
+        Self {
+            hour,
+            seconds,
+            evaluations: now.evaluations,
+        }
+    }
+
+    /// Evaluates the schedule of a resident whose home and work are at these places in the
+    /// site. Gives the building that they are in, or `None` on the way between the two, and
+    /// their place in the site.
+    pub fn place<'r>(
+        &self,
+        resident: &'r Resident,
+        home: [f64; 2],
+        work: [f64; 2],
+    ) -> (Option<&'r PathId>, [f64; 2]) {
+        self.evaluations.set(self.evaluations.get() + 1);
+        let start = f64::from(resident.shift_start);
+        let end = start + f64::from(resident.shift_length);
+        // They are back when the shift ends.
+        let (since, left) = (self.hour - start, end - self.hour);
+        let away = if since < left { since } else { left };
+        let walked = away * self.seconds * SPEED;
+        let way = [0, 1].map(|k| work[k] - home[k]);
+        let length = libm::hypot(way[0], way[1]);
+        if away <= 0.0 {
+            (Some(&resident.home), home)
+        } else if walked >= length {
+            (Some(&resident.work), work)
+        } else {
+            let part = walked / length;
+            (None, [0, 1].map(|k| home[k] + way[k] * part))
+        }
+    }
+}
+
+/// The hour that the star gives, which is 12 when it is highest, and how many game seconds one
+/// lasts. `None` for a body without a rotation, in a system without one origin, or that is
+/// itself the origin.
+fn by_the_star(
+    setting: &Setting,
+    body: &PathId,
+    site: [f64; 3],
+    time: GameTime,
+) -> Option<(f64, f64)> {
+    let record = setting.record(RecordType::Body, body.as_str())?;
+    let rotation = setting.rotation(record)?;
+    let from_star = sky::position(setting, body, time).ok()?.position;
+    if from_star == [0.0; 3] {
+        return None;
+    }
+    let axes = sky::orientation(setting, body, time).ok()?;
+    let to_star = axes.map(|axis| -dot(from_star, axis));
+    let longitude = |way: [f64; 3]| libm::atan2(way[1], way[0]);
+    let hour = 12.0 + (longitude(site) - longitude(to_star)) * 12.0 / PI;
+    // A longitude is from -pi to pi, so this was from -12 to 36.
+    Some((libm::fmod(hour + 24.0, 24.0), rotation.period / 24.0))
+}
