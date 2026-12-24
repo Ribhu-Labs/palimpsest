@@ -154,12 +154,13 @@ touch "$r/core/.env"
 git -C "$r" add -f core/.env
 expect 1 "a committed .env in a directory fails" "core/.env"
 
-# By default git writes a path with a byte above 127 in quotes, so its line ends with .env".
+# With core.quotePath on, git writes a path with a byte above 127 in quotes, so its line ends with .env".
 setup
+git -C "$r" config core.quotePath true
 mkdir "$r/core/"$'caf\303\251'
 touch "$r/core/"$'caf\303\251/.env'
 git -C "$r" add -f core
-expect 1 "a committed .env in a directory whose name git quotes fails" ".env"
+expect 1 "a committed .env in a directory whose name git quotes fails" '/.env"'
 
 setup
 touch "$r/core/a.env" "$r/core/.env.local"

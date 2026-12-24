@@ -395,7 +395,8 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
     `godot/tests/`: they decide what the step `client sessions` runs, and the base gate
     neither compares nor restores them, but for a `tests/acceptance/` directory that
     `main` has;
-  - any `.env` or symlink, which must not be committed.
+  - any `.env`, any other file that can hold credentials, such as `.env.local` (the
+    base gate refuses only the name `.env`), and any symlink: none may be committed.
 - Read for what no check covers yet, by rule: 2 (game state held in Godot
   nodes), 4 and 8 (what their rows [above](#keep-the-checks-honest) leave to
   review), 9 (a narrator call on the frame path or during load) and 13
