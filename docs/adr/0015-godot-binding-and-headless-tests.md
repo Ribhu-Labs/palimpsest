@@ -3,8 +3,8 @@
 `VISION.md` binds the core to Godot through gdext and leaves open which version, and how
 the client is tested. We use gdext 0.5.6 at the 4.7 API level in one small crate, and the
 gate runs scripted sessions of the project in the pinned headless Godot. Godot's exit code
-does not show every failure, so a session passes only if no line of its log starts like an
-error and one is the line that the session prints when all its checks held.
+does not show every failure, so a session passes only if its log holds no error and has once
+the line that the session prints when all its checks held.
 
 The research team made decisions D1 to D9 on 2026-12-22 and 2026-12-23 under AGENTS.md
 rule 12 (#39 and its comments). The points marked "implementer" were settled while building
@@ -54,9 +54,9 @@ by the implementer on the branch of #39.
     the lock after that, until it ends (seen).
   - No option, and no variable of its own, changes what it runs or how it judges.
 - **D5. The judge.** The import and the session each pass only if Godot exits with 0 in
-  time, no line of the log starts with `ERROR:`, `SCRIPT ERROR:` or `USER ERROR:`, and none
-  has `Error loading extension` or `leaked at exit`. The log of the session must also have
-  the line `SESSION-OK` once. The exit code is not enough:
+  time and the log has none of the texts `ERROR:`, `Error loading extension` and
+  `leaked at exit`, anywhere in a line. The log of the session must also have the line
+  `SESSION-OK` once. The exit code is not enough:
   - a script error in a function that a frame calls, and then `quit(0)`, exits with 0
     (seen). An error in `_initialize` itself, before its `quit`, aborted that function, and
     the session ran into the limit of 120 s (seen);
@@ -103,8 +103,19 @@ by the implementer on the branch of #39.
     No session panics on purpose, so all of this is tried again when the pin of gdext
     changes.
 
-  `SCRIPT ERROR:` and `ERROR:` each have a red session in `godot/tests/judge/`.
-  `USER ERROR:`, `Error loading extension` and `leaked at exit` have none.
+  Until #124 the judge looked for `ERROR:`, `SCRIPT ERROR:` and `USER ERROR:` at the start
+  of a line only. But a session can leave a line unfinished. The implementer of #124 saw a
+  `push_error` after `printraw("progress ")` logged as `progress ERROR: ...`, and that
+  session passed. Now the text counts anywhere, so:
+  - `ERROR:` also finds `SCRIPT ERROR:`, `USER ERROR:` and `SHADER ERROR:`. A headless Godot
+    does log the last one: when a `ShaderMaterial` was given a shader with invalid code, it
+    logged a line `SHADER ERROR: ...` and a line `ERROR: Shader compilation failed.` (seen by
+    the implementer of #124);
+  - a session may not print one of the three texts itself, whatever it means by it.
+
+  `ERROR:` has three red sessions in `godot/tests/judge/`: at the start of a line, in
+  `SCRIPT ERROR:`, and after other text. `Error loading extension` and `leaked at exit` have
+  none.
 
   A session ends by `quit`, never by `--quit-after`, which exits with 0 whatever happened
   (run).
@@ -203,7 +214,24 @@ the source of those crates. This is the research team's reading, not legal advic
 - The x86_64 lines of `godot/palimpsest.gdextension`.
 - The client on a machine with a display: it was opened under a virtual one, with a
   software renderer.
-- No test pins the limit of 120 s or the judging of the import. They were seen in trials
-  only: sessions that never end, imports that crash, and an import with the library gone.
-- No test shows where in a run the lock is taken, only that it is held while the session
-  runs.
+- These rules of the runner have no case in `scripts/test-godot-session.sh`. The implementer
+  of #124 broke each of them in a copy, some of them together, and every case stayed green:
+  - the limit of 120 s, and the judging of the import. They were seen in trials only:
+    sessions that never end, imports that crash, and an import with the library gone;
+  - that there is an import before the session at all;
+  - the texts `Error loading extension` and `leaked at exit` (D5);
+  - that the line `SESSION-OK` has no other text on it;
+  - that the argument starts with `res://`;
+  - that a Godot 4.8 which is not the official stable build is refused. The case has a 4.7;
+  - where in a run the lock is taken. A case shows only that it is held while the session
+    runs;
+  - that the runner removes the home directory that it made;
+  - that it goes to the root of its worktree, wherever it is called from;
+  - that it looks for cargo in `$HOME/.cargo/bin` too, and keeps cargo and rustup off the
+    network. In that trial cargo was in `PATH`;
+  - that it ends when a command of its own fails (`set -euo pipefail`);
+  - that it prints the logs. The gate's function for a session, `client_session`, failed
+    without them.
+- The rule that writes the extension's path before the import (D4) is pinned only in a tree
+  that does not have that file yet, such as a fresh clone. In one that had it from an
+  earlier run, every case stayed green without the rule.
