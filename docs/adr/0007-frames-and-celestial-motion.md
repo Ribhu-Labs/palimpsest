@@ -10,7 +10,8 @@ of them that still says how the core works or how it is checked. The points mark
 "implementer" were left open there and settled while building it. D15 let those in D1 and D3
 stand, and D19 those in D4, D9 and D10. D22 is the last point of D4, and D23 amends D15. "Run"
 and "read" mean what they mean in
-[ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
+[ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md). #156 made the row for `gm` in D10
+say where the range begins, on 2026-12-24.
 
 ## Decisions
 
@@ -32,8 +33,8 @@ and "read" mean what they mean in
     whatever the tilt.
   - At a pole nothing is east. The second axis of the body stands in for it. This is the
     middle region of the faces 4 and 5 of a grid with an odd number of regions along a side.
-  - A frame can only be made from finite values, a period and a radius above 0, and a region
-    that the grid has. Else there is none (`None`).
+  - A frame can only be made from finite values, a period and a radius that are normal numbers
+    above 0, and a region that the grid has. Else there is none (`None`).
 - **D2. The fields of a `body`** are optional, and in metres, seconds and radians. The names
   are in [ADR 0004](0004-content-pack-format.md) and the ranges under D10.
   - `gm`: the gravitational parameter, in m^3/s^2.
@@ -127,7 +128,7 @@ and "read" mean what they mean in
 
   | Field | Loads |
   | --- | --- |
-  | `gm` | a finite float above 0 |
+  | `gm` | a finite float above 0 and not below the smallest normal `f64`, about 2.2e-308 |
   | `rotation_period` | from 1.0e-3 to 1.0e18 |
   | `axial_tilt`, `orbit.inclination` | from 0 to pi |
   | `orbit.semi_major_axis` | from 1.0 to 1.0e18 |
