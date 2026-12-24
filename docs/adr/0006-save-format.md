@@ -120,7 +120,7 @@ are now four. Its D9 still says that nothing generated is stored, but a promoted
   - a drop where the log does not have the player: at another place than the last move or drop
     before it, or, with no move in the log, than the place in the player's line. For this last
     one the error names the place of the player and no line;
-  - a move to the centre of a body, or a drop there;
+  - a move to the centre of a body, a drop there, or a player's line with that place;
   - a take of an item that an earlier drop put more than 3 m away or on another body;
   - a take of an item that has no entity line, because the line has its kind;
   - a player's line with an ID that no player can have: anything but an ID in the `auth` layer
@@ -242,9 +242,13 @@ Implementer:
 - **Some lines come back.** Those of the generators and the packs compare the header, and the
   next save has the header of this world, so they are gone when it is loaded here. Those of
   the player, the player's body and the items compare what the game holds, which a load does
-  not change (W7). They come back at every load here until the setting has that player again,
-  the player is on a body with regions, or the item is taken (run). So a report that is not
-  empty does not always say that the world has changed since the save.
+  not change (W7). They come back at every load here (run) until
+  - the setting has that player again. A setting with no player gives the line too;
+  - the player is on a body with regions;
+  - the player takes the item, or this world has again what it was dropped in. An item whose
+    body no pack has cannot be taken (W6), so for it only the second holds.
+
+  So a report that is not empty does not always say that the world has changed since the save.
 - **The report has no text of its own.** Nothing in milestone 1 shows it. Its names of packs and
   generators can be any text of the save, whole, so whoever shows them has to cut and escape
   them, as "Limits" says of an error.
@@ -269,7 +273,10 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
   256 MiB, with 531,555 items that each name another missing thing in one site: 26.8 s, and
   1.6 s if they share one parent (run by a reviewer of PR #163, in a release build). For an
   authored site it reads every building and item that the packs have, each time, so a large
-  pack makes it longer (read, not measured).
+  pack makes it longer (read, not measured). The same cost comes back at every query that gives
+  those items, because nothing is kept between two queries (W7): with 40,000 items that each name
+  another missing thing, a load took 1.67 s, and one `nearby` and one `contents` 1.62 s each (run
+  by a reviewer of PR #163).
 - **Nesting.** No type of a line holds itself, and what a first pass over a line skips, it skips
   without recursion. A line with 131,072 open brackets is an error and not a stack overflow
   (run, in a test).

@@ -115,13 +115,10 @@ pub struct LoadReport {
 }
 
 /// One thing that a save has, `saved`, and that is not the same in the world that it is loaded
-/// into, `here`. The lines of generators and packs compare the header of the save, so they are
-/// gone when the next save is loaded here. The others compare what the game holds, and a load
-/// changes none of that. So they come back at every load here, also of a save that was made
-/// here: that of the player as long as the setting has another one, that of their body until
-/// they are on another one, and that of an item until the player takes it. The names of
-/// generators and packs are as the save or the setting has them, whole and with any character
-/// in them.
+/// into, `here`. The lines of generators and packs are gone when the next save is loaded here.
+/// The others come back at every load until the game or this world changes; until when is in
+/// `docs/adr/0006-save-format.md`, "A save in a changed world". The names of generators and
+/// packs are as the save or the setting has them, whole and with any character in them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Difference {
@@ -139,7 +136,7 @@ pub enum Difference {
         saved: Version,
         here: Version,
     },
-    /// The pack has the same version, and other text in its files.
+    /// The pack has the same version, and its files have other text or other names.
     PackContent { id: String, version: Version },
     /// The setting has this pack, and the save does not.
     PackAdded { id: String, version: Version },

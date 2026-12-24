@@ -1512,7 +1512,7 @@ fn a_header_with_one_pack_twice_is_named() {
     }
 }
 
-/// D1 to D3 and D6 of issue 30, all at once, with real packs.
+/// W1 to W3 and W6 of ADR 0006, all at once, with real packs.
 #[test]
 fn a_report_has_each_difference_in_a_fixed_order() {
     let manifest = |id: &str, version: &str| format!("id = '{id}'\nversion = '{version}'");
@@ -1611,7 +1611,7 @@ fn a_report_has_each_difference_in_a_fixed_order() {
     assert_eq!(found, expected);
 }
 
-/// D2 and D7 of issue 30: the item stays, and the queries give the nearest step that is left.
+/// W2 and W7 of ADR 0006: the item stays, and the queries give the nearest step that is left.
 #[test]
 fn an_item_whose_building_is_gone_is_in_what_is_left_around_it() {
     let mut session = new_game(7);
@@ -1827,7 +1827,7 @@ fn worlds_without_regions(name: &str) -> [(Setting, Vec<Difference>, bool); 2] {
     })
 }
 
-/// D6 of issue 30: the game loads, and each query and command has an answer.
+/// W6 of ADR 0006: the game loads, and each query and command has an answer.
 #[test]
 fn a_player_can_be_where_the_world_has_no_regions() {
     let old = session_on_the_other_moon();
@@ -1953,7 +1953,7 @@ fn a_drop_where_the_world_has_no_regions_is_refused() {
     }
 }
 
-/// The other half of D6 of issue 30.
+/// The other half of W6 of ADR 0006.
 #[test]
 fn a_save_keeps_its_player() {
     let gone = without(PACK, &[("player", PLAYER)]);
@@ -2001,8 +2001,8 @@ fn a_player_with_the_id_of_an_item_does_not_load() {
     assert_eq!(played.err(), Some(LoadError::Line { line: 2, message }));
 }
 
-/// ADR 0006, "What a load does not check": of these the report has only the parent that is
-/// gone, which has a test above.
+/// ADR 0006, "What a load does not check": the report has only what this world does not have (a
+/// parent, the body of the player, a generator or a pack). Each of these has a test above.
 #[test]
 fn what_a_load_does_not_check_is_not_in_the_report() {
     for save in [
