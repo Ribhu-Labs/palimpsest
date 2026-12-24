@@ -37,10 +37,14 @@ On 2026-12-23, on an aarch64 host, with no GPU in the container (Mesa's llvmpipe
 
 - the session wrote `smoke00000000.png` and printed `SESSION-OK`. It quits after one frame;
 - the main scene wrote `main00000000.png` to `main00000004.png`. Each is 1152 by 648 pixels
-  and shows the game time and the body of the player as two lines of white text on grey;
+  and showed the game time and the body of the player as two lines of white text on grey;
 - each also wrote a `.wav` file;
 - no container was left, also when the copying was made to fail, when the session did not
   load, and when SIGTERM went to the whole process group while the container ran.
 
 What failed: `godot --headless --write-movie` crashed with signal 11 and wrote no PNG file,
 with the main scene and with the session.
+
+On 2026-12-24 the block was also run with `res://tests/session_world.gd` in both places that
+name `session_smoke.gd`, and `/frames/world.png`; it wrote 29 frames. With a session that quits
+with a non-zero code, the block stopped at its first command and wrote no frames.

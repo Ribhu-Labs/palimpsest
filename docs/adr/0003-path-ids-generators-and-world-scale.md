@@ -260,4 +260,5 @@ of each range are accepted:
 ## Not verified
 
 - Real x86_64 hardware: the x86_64 result comes from qemu, as in ADR 0002.
-- How the terrain looks. Nothing shows it before the client exists.
+- How the terrain looks on a machine with a graphics card: only frames of a software renderer
+  were looked at ([ADR 0016](0016-client-rendering-and-floating-origin.md)).

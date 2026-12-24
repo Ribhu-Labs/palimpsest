@@ -26,7 +26,8 @@ a foundation on which other people build their own settings and mods. See
   lists both packs.
 - [crates/godot/](crates/godot/): the binding, which gives the core to Godot as one class.
 - [godot/](godot/): the client, a Godot project. So far it starts a game in the demo
-  setting and shows the game time and the player's body as text.
+  setting and shows the world around the player: the ground, the sky, what is near, and
+  readouts of the time, the body, the gravity and the position; the player cannot act yet.
 - [ADR 0004](docs/adr/0004-content-pack-format.md): the reference for the format of
   packs and settings.
 
