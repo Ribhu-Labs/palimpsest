@@ -68,7 +68,7 @@ pub enum CommandError {
     AlreadyCarried(PathId),
     /// The player does not carry the item.
     NotCarried(PathId),
-    /// What is at the place cannot be told.
+    /// What the item of a take is, or what is at the place of a drop, cannot be told.
     Lookup(LookupError),
 }
 
@@ -230,6 +230,9 @@ impl Core {
                 Event::ItemTaken { item }
             }
             Command::Drop { item } => {
+                if !self.player().carried.contains(&item) {
+                    return Err(CommandError::NotCarried(item));
+                }
                 let position = self.player().position.clone();
                 let parent = self.world().building_or_site(&position)?;
                 let parent = parent.or_else(|| self.region(&position));

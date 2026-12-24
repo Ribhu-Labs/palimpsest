@@ -6,12 +6,14 @@ takes is copied into the saved layer, and a save is a text file of what is store
 header, the promoted entities, and the fact log.
 
 The research team made decisions D1 to D10 on 2026-12-22 under AGENTS.md rule 12 (#27), and D11
-to D15 on 2026-12-23 (R8 to R12 in its comments, where R14 and R15 changed D9 and D7). The
-points marked "implementer" were left open there and settled while building it. "Run" and
+to D15 on 2026-12-23 (R8 to R12 in its comments, where R14 and R15 changed D9 and D7). A later
+comment there, for the rework of PR #112, rewrote D8 and D13 (what it adds to R10, and R16).
+The points marked "implementer" were left open there and settled while building it. "Run" and
 "read" mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
 This adds to [ADR 0005](0005-core-api-facts-and-state.md). Its D7 has two commands, and there
-are now four. Its "An entity is on the ground" holds for every entity but a promoted item.
+are now four. Its D9 still says that nothing generated is stored, but a promoted item is. Its
+"An entity is on the ground" holds for every entity but a promoted item.
 
 ## Decisions
 
@@ -29,8 +31,12 @@ are now four. Its "An entity is on the ground" holds for every entity but a prom
   - The fact of a drop names that parent and the position. They could be worked out again from
     the place of the player, but then a new version of a generator could change what an old
     fact says.
-  - On a body with very small regions, where 60 m reach more than 1,000 of them, a drop fails
-    with the error of `nearby`, `TooWide`.
+  - The fact of a take does not name the item's kind: the first take copied it into the item's
+    line, no fact changes it, and a save with a take but no such line does not load. A drop's
+    parent has no such place, because the next take or drop overwrites it (#125, D1).
+  - On a body with very small regions, where 60 m reach more than 1,000 of them, a drop of a
+    carried item fails with the error of `nearby`, `TooWide`. Whether the item is carried is
+    checked first (#125).
 - **D2. Where an item is, is state of the item:** carried, or a parent and a position. What is
   in a container or a building follows from that: what the generator or the packs put there,
   without the items that are elsewhere now, and with those that are there now. So taking an
@@ -128,7 +134,9 @@ are now four. Its "An entity is on the ground" holds for every entity but a prom
   D5. So a change in a comment is a change. The loader takes it when it reads the files, and the
   setting keeps it (`Setting::content_hash`). A save reads no file, and names the packs as the
   game has them, whatever happened to the files since. With `Setting::load_with_text` it is the
-  hash that the file will have once that text is in it.
+  hash that the pack will have once that text is in the file. `Setting`'s equality compares the
+  hash of each pack, so two loads that differ only in a comment in a file of a pack are not
+  equal. A comment in `setting.toml` is in no hash, and makes no difference.
 - **D15. The sample save has a setting of its own** (R12), in
   `crates/core/tests/fixtures/saves/v1/`, because the packs of the demo change with the game and
   the hash of a changed pack no longer fits the save. Once on `main`, the files there do not
@@ -186,7 +194,10 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
 ## Consequences
 
 - The names of the facts and their fields in `crates/core/src/fact.rs` are the names in the
-  save. Renaming one is a new format.
+  save. Renaming one is a new format. So is renaming a field or a variant of `Position`,
+  `StoredItem` or `Place` there, or of the types of the lines in `crates/core/src/save.rs`, and
+  so is another way to write a `GameTime`, a `PathId` or a `Version`. The name of a Rust type is
+  in no line.
 - A new field of `State` goes into the save, the load, and `State::hash`.
 - `nearby` and `contents` look at every promoted item. With hundreds of thousands of them that
   needs an index.

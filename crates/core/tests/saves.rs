@@ -190,9 +190,16 @@ fn a_dropped_item_is_where_the_player_was() {
     let mut core = new_game(7);
     let item = &full_lockers().next().unwrap().1[0].id;
     let camp = entity(&core, &id(CAMP)).position;
-    // On the ground of the hut, in the camp outside it, in the air over a region, and in
-    // that region of another moon.
+    let beside_an_item = |locker: &&Entity| {
+        let mut items = UNTOUCHED.iter().filter(|e| is_item(e));
+        locker.kind == EntityKind::Container && items.any(|item| item.parent == locker.parent)
+    };
+    let house = &UNTOUCHED.iter().find(beside_an_item).unwrap().parent;
+    // On the ground of a generated building with a container and an item of its own, on that
+    // of the hut, in the camp outside it, in the air over a region, and in that region of
+    // another moon.
     let spots = [
+        (entity(&core, house).position, house.to_string()),
         (entity(&core, &id(HUT)).position, HUT.to_owned()),
         (camp.clone(), CAMP.to_owned()),
         (
@@ -210,7 +217,6 @@ fn a_dropped_item_is_where_the_player_was() {
             format!("gen:/{}/r5-2-2", id(OTHER_MOON).path()),
         ),
     ];
-    // So that the hut's centre is not the camp's, and nothing else is at the last two.
     fetch(&mut core, item);
     for (spot, parent) in &spots {
         go(&mut core, spot);
@@ -230,7 +236,9 @@ fn a_dropped_item_is_where_the_player_was() {
         assert_eq!((&found.position, found.parent.as_str()), (spot, &**parent));
         let near = core.nearby(5.0).unwrap();
         assert_eq!(near.iter().filter(|e| e.id == *item).count(), 1);
-        assert!(core.contents(&id(parent)).unwrap().contains(&found));
+        let inside = core.contents(&id(parent)).unwrap();
+        assert!(inside.contains(&found));
+        assert!(inside.is_sorted_by_key(|e| &e.id), "{:?}", ids(&inside));
         let elsewhere = spots.iter().filter(|(_, other)| other != parent);
         for (_, other) in elsewhere {
             assert!(!ids(&core.contents(&id(other)).unwrap()).contains(&item));
@@ -273,6 +281,7 @@ fn a_take_changes_no_other_entity() {
     put(&mut core, &inside[0].id).unwrap();
     let all = core.nearby(10_000.0).unwrap();
     assert_eq!(all.len(), UNTOUCHED.len());
+    assert!(all.is_sorted_by_key(|e| &e.id));
     let changed: Vec<_> = all.iter().filter(|e| !UNTOUCHED.contains(e)).collect();
     assert_eq!(changed, [&entity(&core, &inside[0].id)]);
 }
@@ -462,6 +471,54 @@ fn a_drop_measures_the_footprint_and_the_reach_of_a_site() {
     }
 }
 
+/// Two authored buildings share a strip 1 m wide. Two authored sites are about 70 m apart, so
+/// each one reaches the middle, and not the centre of the other.
+#[test]
+fn a_drop_where_buildings_or_sites_overlap_is_in_the_one_whose_id_comes_first() {
+    let camp_2 = CAMP.replace("site-1", "site-2");
+    let hut_2 = format!("{HUT}-2");
+    let more = format!(
+        "{PACK}
+[[building]]
+id = '{hut_2}'
+kind = 'ruin'
+position = [8.0, -2.0]
+footprint = [6.0, 4.0]
+
+[[site]]
+id = '{camp_2}'
+name = 'Second camp'
+kind = 'ruin'
+position = [0.65, 0.5]
+"
+    );
+    let setting = setting_of("overlap", MANIFEST, &[("world.toml", &more)]);
+    let mut core = Core::new_game(setting, 7).unwrap();
+    fetch(&mut core, &id(COIL));
+    for (first, second) in [(HUT, &*hut_2), (CAMP, &*camp_2)] {
+        let [a, b] = [first, second].map(|place| entity(&core, &id(place)).position);
+        let middle = [0, 1, 2].map(|k| (b.coordinates[k] - a.coordinates[k]) / 2.0);
+        for (spot, parent) in [(moved_by(&a, middle), first), (b, second)] {
+            go(&mut core, &spot);
+            put(&mut core, &id(COIL)).unwrap();
+            assert_eq!(entity(&core, &id(COIL)).parent.as_str(), parent);
+            take(&mut core, &id(COIL)).unwrap();
+        }
+    }
+}
+
+/// A line from there through the centre of the body meets the building.
+#[test]
+fn a_drop_opposite_a_building_is_not_in_it() {
+    let mut core = new_game(7);
+    fetch(&mut core, &id(COIL));
+    let opposite = higher(&entity(&core, &id(HUT)).position, -1.0);
+    go(&mut core, &opposite);
+    put(&mut core, &id(COIL)).unwrap();
+    let parent = entity(&core, &id(COIL)).parent;
+    assert_eq!(Some(parent), core.region(&opposite));
+}
+
 /// Where the 60 m of a site can touch more than 1,000 regions, a drop is refused.
 #[test]
 fn a_drop_where_no_place_can_be_told_is_an_error() {
@@ -475,6 +532,12 @@ fn a_drop_where_no_place_can_be_told_is_an_error() {
     let before = save(&core);
     let error = CommandError::Lookup(LookupError::TooWide);
     assert_eq!(put(&mut core, &coil), Err(error));
+    assert_eq!(save(&core), before);
+
+    // What is not carried is dropped nowhere, so the place does not matter.
+    let lamp = id(&LAMP.replace("/r0-3-3/", "/r0-60000-60000/"));
+    let error = CommandError::NotCarried(lamp.clone());
+    assert_eq!(put(&mut core, &lamp), Err(error));
     assert_eq!(save(&core), before);
 }
 
@@ -817,7 +880,7 @@ fn a_changed_file_of_a_pack_is_another_content_hash() {
     assert!(Core::load(same, GOLDEN.as_bytes()).is_ok());
 }
 
-/// An editor checks a text before it writes it, and gets the hash that the file will have.
+/// An editor checks a text before it writes it, and gets the hash that the pack will have.
 #[test]
 fn the_content_hash_of_a_text_in_place_of_a_file_is_that_of_the_text() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/saves/v1/setting.toml");
