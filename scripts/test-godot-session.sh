@@ -44,7 +44,7 @@ expect_no_run() {
 missing="Godot 4.8-stable is not installed; run scripts/ci-install.sh"
 HOME="$tmp/home" expect "$missing" "no Godot" res://tests/judge/no_sign.gd
 expect_no_run "no Godot"
-HOME="$tmp/old" PATH="$tmp/bin:$PATH" expect "$missing" "another version of Godot" res://tests/judge/no_sign.gd
+HOME="$tmp/old" expect "$missing" "another version of Godot" res://tests/judge/no_sign.gd
 expect_no_run "another version of Godot"
 expect "res://tests/session_none.gd is no file of the project" "a path that is no file" res://tests/session_none.gd
 expect_no_run "a path that is no file"
