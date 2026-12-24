@@ -270,7 +270,8 @@ only a frame shows is written with `.claude/skills/verify/SKILL.md`.
 `godot/tests/session_save.gd` saves and loads with the keys, and also gives the scene saves of
 games that it made itself: of another seed, of a player too far away, and of one in no region.
 `godot/tests/acceptance/a12_client_session.gd` is the acceptance test of A12: it plays the main
-scene from the start through a save and a load, with the keys alone.
+scene from the start with the keys alone, saves twice, loads in a scene made anew, and puts the
+first save back.
 
 ## Considered options
 

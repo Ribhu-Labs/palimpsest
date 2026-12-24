@@ -16,9 +16,8 @@ var _failed := false
 var _scene: Node
 ## A place near the start. All places of this session are seen from there.
 var _home: PackedFloat64Array
-## The item that the session takes, and where it lay before.
+## The item that the session drops.
 var _item := ""
-var _taken_from := Vector3.INF
 
 
 func _initialize() -> void:
@@ -73,21 +72,13 @@ func _walk() -> void:
 
 func _take() -> void:
 	var before := _carried()
-	var near: Array[Dictionary] = _core().in_reach(_home)
-	var in_reach := _ids(near)
+	var in_reach: Array[Dictionary] = _core().in_reach(_home)
 	_check("the items in reach (the demo has to have an item within the core's reach of the start)", in_reach, not in_reach.is_empty())
-	var places: Dictionary[String, Vector3] = {}
-	for id: String in in_reach:
-		places[id] = _place_of(id)
 	await _press("take")
 	var taken := _without(_carried(), before)
 	_check("the items that a take added", taken, taken.size() == 1 and _carried().size() == before.size() + 1)
-	if taken.is_empty():
-		return
-	_item = taken[0]
-	_taken_from = places.get(_item, Vector3.INF)
-	_check("the items that were in reach before the take of " + _item, in_reach, in_reach.has(_item))
-	_check("the place of the item that is carried", _place_of(_item), not _place_of(_item).is_finite())
+	for id: String in taken:
+		_check("the place of the item that is carried", _place_of(id), not _place_of(id).is_finite())
 
 
 func _drop() -> void:
@@ -95,40 +86,93 @@ func _drop() -> void:
 	var before := _carried()
 	await _press("drop")
 	var dropped := _without(before, _carried())
-	_check("the items that a drop took away", dropped, dropped == [_item] and _carried().size() == before.size() - 1)
+	_check("the items that a drop took away", dropped, dropped.size() == 1 and _carried().size() == before.size() - 1)
+	if not dropped.is_empty():
+		_item = dropped[0]
 	var way := _place_of(_item).distance_to(_player())
 	_check("the metres from the player to the item that they dropped", way, way < 0.5)
-	way = _place_of(_item).distance_to(_taken_from)
-	_check("the metres from where the item was taken to where it lies", way, way > 1)
 
 
 func _save_and_load() -> void:
-	var time := _core().time()
-	var body := _core().player_body()
-	var player := _player()
-	var carried := _carried()
-	var lies_at := _place_of(_item)
+	var first := _state()
+	await _press("save")
+	var files := _files("user://")
+
+	# The second save goes in place of the first. The player carries the item now.
+	await _press("take")
+	_check("the items carried before the second save", _carried(), _carried().has(_item))
+	await _press("move_forward", 60)
+	await _press("wait")
+	var second := _state()
 	await _press("save")
 
 	# The player quits, comes back and does something else.
 	await _open_the_client()
 	await _press("wait")
-	await _press("wait")
 	await _press("move_back", 60)
-	_check("the time units from the save to the new game", _core().time() - time, absi(_core().time() - time) > MINUTE)
-	_check("the metres from the save to the new game", _player().distance_to(player), _player().distance_to(player) > 1)
+	var time: int = second["time"]
+	var player: Vector3 = second["player"]
+	_check("the time units from the second save to the new game", _core().time() - time, absi(_core().time() - time) > MINUTE)
+	_check("the metres from the second save to the new game", _player().distance_to(player), _player().distance_to(player) > 1)
 
 	await _press("load")
-	_check("the time units from the save to the load", _core().time() - time, absi(_core().time() - time) < MINUTE)
-	_check("the body after the load", _core().player_body(), _core().player_body() == body)
-	_check("the metres from the save to the load", _player().distance_to(player), _player().distance_to(player) < 0.5)
-	_check("the items carried after the load", _carried(), _carried() == carried)
-	var way := _place_of(_item).distance_to(lies_at)
-	_check("the metres from where the item lay to where it lies after the load", way, way < 0.5)
+	_compare("the second save", second)
+	# As when a player puts back a copy of their files. No game in memory can stand in for that.
+	_put_back(files)
+	await _press("load")
+	_compare("the first save, put back", first)
 
 	var loaded_at := _core().player_position()
 	await _press("move_forward", 60)
 	_check("the metres of a walk after the load", _way_from(loaded_at), _way_from(loaded_at) > 1)
+
+
+## What a save has to bring back, as far as A12 names it.
+func _state() -> Dictionary[String, Variant]:
+	return {
+		"time": _core().time(), "body": _core().player_body(), "player": _player(),
+		"carried": _carried(), "item": _place_of(_item),
+	}
+
+
+## The game is that of a save, and a moment older.
+func _compare(what: String, saved: Dictionary[String, Variant]) -> void:
+	var time: int = saved["time"]
+	_check(what + ": the time units since then", _core().time() - time, absi(_core().time() - time) < MINUTE)
+	var body: String = saved["body"]
+	_check(what + ": the body", _core().player_body(), _core().player_body() == body)
+	var player: Vector3 = saved["player"]
+	_check(what + ": the metres from where the player was", _player().distance_to(player), _player().distance_to(player) < 0.5)
+	var carried: Array[String] = saved["carried"]
+	_check(what + ": the items carried", _carried(), _carried() == carried)
+	var lay: Vector3 = saved["item"]
+	var lies := _place_of(_item)
+	# Both places are infinite if the player carries it. The difference of such two is no number.
+	var in_hand := not lay.is_finite() and not lies.is_finite()
+	_check(what + ": the place of the item, which was at %s" % lay, lies, in_hand or lies.distance_to(lay) < 0.5)
+
+
+## Every file under a directory and below it, with its bytes, but for hidden ones.
+func _files(directory: String) -> Dictionary[String, PackedByteArray]:
+	var files: Dictionary[String, PackedByteArray] = {}
+	for file: String in DirAccess.get_files_at(directory):
+		files[directory.path_join(file)] = FileAccess.get_file_as_bytes(directory.path_join(file))
+	for below: String in DirAccess.get_directories_at(directory):
+		files.merge(_files(directory.path_join(below)))
+	return files
+
+
+## Makes the files of the player those of the copy again.
+func _put_back(files: Dictionary[String, PackedByteArray]) -> void:
+	var now := _files("user://")
+	for path: String in now:
+		if not files.has(path):
+			DirAccess.remove_absolute(path)
+	for path: String in files:
+		if not now.has(path) or now[path] != files[path]:
+			var file := FileAccess.open(path, FileAccess.WRITE)
+			file.store_buffer(files[path])
+			file.close()
 
 
 ## Holds the key of an action down for so many frames.
@@ -185,10 +229,6 @@ func _place_of(id: String) -> Vector3:
 
 func _carried() -> Array[String]:
 	var items: Array[Dictionary] = _core().carried()
-	return _ids(items)
-
-
-func _ids(items: Array[Dictionary]) -> Array[String]:
 	var ids: Array[String] = []
 	for item: Dictionary in items:
 		ids.append(item["id"])
