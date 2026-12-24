@@ -46,7 +46,13 @@ by the implementer on the branch of #39.
     (seen). It is an open bug of the engine, Godot issue 111645 (read).
   - It imports the project and then runs the session with `--fixed-fps 60`, each for at
     most 120 s, and judges both. Without `--fixed-fps` the length of a frame varied from
-    run to run (run).
+    run to run (run). A case pins the option: `frame_rate.gd` exits with 60 if both of its
+    frames are exactly 1/60 s long, and else with 1. The implementer of #124 saw 6 frames of
+    exactly `1.0 / 60` with the option, and without it, in three runs, a first frame of
+    0.00833 s and then frames of 0.000005 to 0.0044 s. With the option Godot sets the step to
+    `1.0 / fixed_fps` and does not use the clock for it (read: `main_timer_sync.cpp` at tag
+    `4.8-stable`, for the project's 60 physics ticks a second and a time scale of 1). If
+    either of the two changes, look at the case again.
   - Godot runs with a home directory of its own, which the runner removes. Every worktree
     would share the user's.
   - It takes a lock before it builds and holds it to the end, because all runs in a
@@ -232,6 +238,8 @@ the source of those crates. This is the research team's reading, not legal advic
   - that it ends when a command of its own fails (`set -euo pipefail`);
   - that it prints the logs. The gate's function for a session, `client_session`, failed
     without them.
+
+  D4's last rule is the absence of code, and has no break to show.
 - The rule that writes the extension's path before the import (D4) is pinned only in a tree
   that does not have that file yet, such as a fresh clone. In one that had it from an
   earlier run, every case stayed green without the rule.
