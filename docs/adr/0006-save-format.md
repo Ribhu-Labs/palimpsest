@@ -168,6 +168,9 @@ are now four. Its D9 still says that nothing generated is stored, but a promoted
   change. The content hash (D14) guards `pack/pack.toml` and `pack/records/world.toml`: with one
   changed byte in either, the sample still loads since #30, but its load report has a line for
   the pack, and `the_sample_save_loads_and_holds_the_session` asserts that the report is empty.
+  So does `the_sample_save_has_the_recorded_state_hash` in `crates/core/tests/determinism.rs`. A
+  PR that gives a generator a new version, or adds a generator, changes both expectations to the
+  lines that this gives, each with its reason in the PR, which is no weakening.
   The comment at the top of `world.toml` still says that the save no longer loads then; the file
   does not change, so the comment stays. `setting.toml` is in no hash: with a changed
   comment there, the sample loads and every test of the core passes.
@@ -200,7 +203,7 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
 
   | Call | There |
   | :--- | :--- |
-  | `Teleport` | checks only the place it goes to; works to a body that exists |
+  | `Teleport` | checks only the place it goes to; works to a body with regions, else `NoSuchBody` |
   | `Wait` | works |
   | `Take` | asks reach only: `NoSuchItem` for an item whose body no pack has, else as anywhere |
   | `Drop` | `NoSuchBody` |
@@ -246,11 +249,14 @@ Implementer:
 - **Some lines come back.** Those of the generators and the packs compare the header, and the
   next save has the header of this world, so they are gone when it is loaded here. Those of
   the player, the player's body and the items compare what the game holds, which a load does
-  not change (W7). They come back at every load here (run) until
-  - the setting has that player again. A setting with no player gives the line too;
-  - the player is on a body with regions;
-  - the player takes the item, or this world has again what it was dropped in. An item whose
-    body no pack has cannot be taken (W6), so for it only the second holds.
+  not change (W7). They come back at every load here (run):
+  - that of the player, until the setting has that player again. A setting with no player
+    gives the line too;
+  - that of their body, until the player is on a body with regions;
+  - that of an item, until the player takes it, or this world has again what it was dropped
+    in. An item whose body no pack has cannot be taken (W6), and one on a body without regions
+    only by a player who has it in reach already, because no step and no teleport leads there.
+    So for the first only the second holds, and for the other too unless it is in reach.
 
   So a report that is not empty does not always say that the world has changed since the save.
 - **The report has no text of its own.** Nothing in milestone 1 shows it. Its names of packs and
