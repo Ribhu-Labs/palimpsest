@@ -81,7 +81,8 @@ pub enum CommandError {
     AlreadyCarried(PathId),
     /// The player does not carry the item.
     NotCarried(PathId),
-    /// What the item of a take is, or what is at the place of a drop, cannot be told.
+    /// What the item of a take is, what is at the place of a drop, or the ground under a live
+    /// step, cannot be told.
     Lookup(LookupError),
     /// A live step needs this field of the body that the player is on, and no pack gives it.
     Lacks { body: PathId, field: &'static str },

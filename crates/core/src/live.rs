@@ -4,7 +4,7 @@
 use crate::{
     clock::GameTime,
     command::CommandError,
-    fact::{FactKind, Player, PlayerFact, State},
+    fact::{Player, PlayerFact, State},
     frame::Frame,
     lookup::{LookupError, World, dot, unit},
     record::RecordType,
@@ -99,28 +99,11 @@ impl Live {
     }
 
     /// What `read` says of the state as a commit now would leave `state`.
-    /// shortcut: this makes a copy of the state from its facts; let `State` be cloned when a
-    /// log is so long that this takes much of the time of a save.
     pub fn committed<T>(&self, state: &State, read: impl FnOnce(&State) -> T) -> T {
         if self.steps == 0 {
             return read(state);
         }
-        // As a load does it. With no move in the log, the player is still at the start.
-        let player = state.player();
-        let mut copy = State::new(state.seed(), player.id.clone(), player.position.clone());
-        for fact in state.facts() {
-            let kind = match fact.kind() {
-                FactKind::Player(kind) => kind,
-                FactKind::Macro(kind) => match *kind {},
-            };
-            let item_kind = match kind {
-                PlayerFact::Took { item } => state.items().get(item),
-                _ => None,
-            };
-            let item_kind = item_kind.map(|item| item.item_kind.as_str());
-            let done = copy.act(kind.clone(), item_kind);
-            done.expect("the facts made this state before");
-        }
+        let mut copy = state.clone();
         self.log(&mut copy);
         read(&copy)
     }

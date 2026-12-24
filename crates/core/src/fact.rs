@@ -115,8 +115,8 @@ pub enum FactKind {
 pub enum PlayerFact {
     /// The player is at `to` since the time of the fact.
     Moved { to: Position },
-    /// The player let `duration` pass, from the time of the fact on, in one command or
-    /// in several.
+    /// The player let `duration` pass, from the time of the fact on: in waits, in live steps,
+    /// or in both.
     Waited { duration: GameTime },
     /// The player carries `item` since the time of the fact.
     Took { item: PathId },
@@ -172,6 +172,7 @@ impl Fact {
 }
 
 /// Everything about a game that is stored. What follows from it is computed.
+#[derive(Clone)]
 pub(crate) struct State {
     seed: u64,
     time: GameTime,
