@@ -4,7 +4,7 @@
 use crate::{
     clock::GameTime,
     command::CommandError,
-    fact::{Player, PlayerFact, State},
+    fact::{Player, PlayerFact, Position, State},
     frame::Frame,
     lookup::{LookupError, World, dot, unit},
     path_id::PathId,
@@ -15,8 +15,8 @@ use crate::{
 /// The motion of one live step, in seconds.
 const SECONDS: f64 = 1.0 / 60.0;
 
-/// The game time of one live step: 24 times as long as its motion.
-const STEP: GameTime = GameTime(24);
+/// The time units of one live step: 24 times as long as its motion.
+const STEP: u64 = 24;
 
 /// In metres per second.
 const WALK_SPEED: f64 = 4.0;
@@ -94,7 +94,7 @@ impl Live {
 
     /// The time after the steps since the last commit, which was at `stored`.
     pub fn time(&self, stored: GameTime) -> GameTime {
-        GameTime(stored.0 + self.steps * STEP.0)
+        GameTime(stored.0 + self.steps * STEP)
     }
 
     /// Makes facts of the steps since the last commit, if there are any: the time that they
@@ -132,7 +132,7 @@ impl Live {
     /// Takes one step at the time `now`, or changes nothing. By semi-implicit Euler: the
     /// speed changes first, and the new speed moves the player. Says whether they landed.
     pub fn step(&mut self, world: &World, now: GameTime) -> Result<bool, CommandError> {
-        if now.0.checked_add(STEP.0).is_none() {
+        if now.0.checked_add(STEP).is_none() {
             return Err(CommandError::EndOfTime);
         }
         let position = &self.player.position;
@@ -183,13 +183,16 @@ impl Live {
         if lands || !flies {
             (height, speed) = (floor, 0.0);
         }
-        let coordinates = up.map(|x| x * height);
+        let to = Position {
+            body: body.clone(),
+            coordinates: up.map(|x| x * height),
+        };
         // A teleport takes any finite place, and a pack nearly any radius and `gm`.
-        if !coordinates.iter().all(|x| x.is_finite()) || coordinates == [0.0; 3] {
+        if world.region(&to).is_none() {
             return Err(CommandError::NoSuchPlace);
         }
         self.steps += 1;
-        self.player.position.coordinates = coordinates;
+        self.player.position = to;
         self.speed = speed;
         self.jump = false;
         Ok(lands)
