@@ -122,6 +122,9 @@ is in `crates/core/src/schedule.rs`, and in `World::with_residents` in `lookup.r
   1,000 is the most that a pack can ask for. Most of that time goes into the generator, which
   makes all residents of a site for each query. `nearby(40_000.0)` at the same places went from
   45 to 47 ms to 53 to 57 ms with 12 residents (run, 21 calls).
+- The way to the star is worked out again for each settlement that a query reads, and each time
+  the core reads every body of the setting (read). So `nearby` gets slower with the number of
+  bodies. A setting with thousands of them could need the way kept for one query.
 
 ## Not verified
 
