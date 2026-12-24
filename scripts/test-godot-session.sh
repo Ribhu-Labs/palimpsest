@@ -8,9 +8,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-mkdir "$tmp/home" "$tmp/bin"
-printf '#!/bin/sh\nexit 101\n' >"$tmp/bin/cargo"
-chmod +x "$tmp/bin/cargo"
+# Stand-ins: a cargo that writes down its arguments and fails, and a Godot of another version.
+old_godot="$tmp/old/.cache/palimpsest/godot/godot"
+mkdir -p "$tmp/home" "$tmp/bin" "${old_godot%/*}"
+printf '#!/bin/sh\necho "$*" >"%s"\nexit 101\n' "$tmp/cargo-arguments" >"$tmp/bin/cargo"
+printf '#!/bin/sh\necho 4.7.stable.official\n' >"$old_godot"
+chmod +x "$tmp/bin/cargo" "$old_godot"
 failed=0
 
 # <reason> <case> [argument of the runner...]
@@ -41,6 +44,8 @@ expect_no_run() {
 missing="Godot 4.8-stable is not installed; run scripts/ci-install.sh"
 HOME="$tmp/home" expect "$missing" "no Godot" res://tests/judge/no_sign.gd
 expect_no_run "no Godot"
+HOME="$tmp/old" expect "$missing" "another version of Godot" res://tests/judge/no_sign.gd
+expect_no_run "another version of Godot"
 expect "res://tests/session_none.gd is no file of the project" "a path that is no file" res://tests/session_none.gd
 expect_no_run "a path that is no file"
 expect "res://../scripts/gate.sh is no file of the project" "a path out of the project" res://../scripts/gate.sh
@@ -49,12 +54,21 @@ expect "give it the res:// path of one session script" "two paths" res://tests/j
 
 PATH="$tmp/bin:$PATH" expect "the library does not build" "a library that does not build" res://tests/judge/no_sign.gd
 expect_no_run "a library that does not build"
+arguments="$(<"$tmp/cargo-arguments")"
+if [ "$arguments" = "build --locked --target aarch64-unknown-linux-gnu --target-dir target -p palimpsest-godot" ]; then
+    echo "ok: the build puts the library where Godot loads it from"
+else
+    echo "FAIL: the build puts the library where Godot loads it from (cargo's arguments: $arguments)" >&2
+    failed=1
+fi
 
 expect "the session printed the line SESSION-OK 0 times, not once" "a session without the line" res://tests/judge/no_sign.gd
 expect "the session printed the line SESSION-OK 2 times, not once" "a session with the line twice" res://tests/judge/twice.gd
 expect "the session logged an error" "a script error in a frame, and then the line" res://tests/judge/late_error.gd
 expect "the session logged an error" "an error that is not of a script, and then the line" res://tests/judge/plain_error.gd
+expect "the session logged an error" "an error that does not start its line, and then the line" res://tests/judge/error_in_line.gd
 expect "the session exited with 3" "a session with the line that exits with 3" res://tests/judge/bad_exit.gd
+expect "the session exited with 60" "a session that exits with 60 because its frames are 1/60 s long" res://tests/judge/frame_rate.gd
 
 # <case> <session>
 passes() {
