@@ -17,8 +17,9 @@ D8 but for saving and loading came with #159, and D9 with #40. For each of these
 ## Decisions
 
 - **D1. The loop.** On every physics frame, 60 a second, the client moves the origin if it has
-  to, turns the view, gives the commands of the keys that were pressed, gives the core the move
-  input, and asks for one live step ([ADR 0008](0008-live-level-and-gravity.md)). Godot's
+  to, turns the view, loads or saves if one of these keys was pressed, gives the commands of the
+  other keys, gives the core the move input, and asks for one live step
+  ([ADR 0008](0008-live-level-and-gravity.md)). A load that works ends the frame (D9). Godot's
   physics moves nothing. The scene is read on every drawn frame, as before.
   - Nothing measures how long a frame took. When one is late, Godot runs at most 8 physics
     frames before the next and drops the rest (read). So the game falls behind the clock on
@@ -129,7 +130,9 @@ D8 but for saving and loading came with #159, and D9 with #40. For each of these
     step was refused, or the last command, save or load; and `Saved`, with the game time of the
     last save of this run, in the form of `Time`.
 - **D9. Saving and loading.** F5 and F9 are away from the keys of play, so that nobody loads by a
-  slip. Each press counts once, and they are read with the other commands of a physics frame.
+  slip. Each press counts once, and they are read in the physics frame, before the commands.
+  Neither is a command (`CONTEXT.md`): a save changes nothing in the game, and a load puts
+  another game in its place.
   - The file is `user://saves/demo.jsonl` (`save_file` in `godot/main.gd`). It has a directory of
     its own, because the editors are to list a directory of saves (#38). `VISION.md` gives each
     setting its own saves, and the client opens one setting. Whoever adds a choice of setting
@@ -162,9 +165,9 @@ D8 but for saving and loading came with #159, and D9 with #40. For each of these
     regions now (ADR 0006, W6). It can also give one too far away for a number: at 1.7e308 on each
     axis the binding refuses the origin. The client treats the two alike. `ground` and `nearby`
     give their reason, so there is no patch and no node, and the camera stays where it was. The
-    lines `Ground`, `Near`, `In reach` and `Step` say why, and so does `Gravity` where the body is
-    gone. The player can still wait, save and load (run, for both). At 1.7e308 the line `Position`
-    has 939 characters, and pushes `Near`, `Ground` and `Sky` out of the window (run).
+    lines `Ground`, `Near`, `In reach`, `Step` and `Sky` say why, and so does `Gravity` where the
+    body is gone. The player can still wait, save and load (run, for both). At 1.7e308 the line
+    `Position` has 939 characters, and pushes `Near`, `Ground` and `Sky` out of the window (run).
 - **P1.** The scene gives a command only for a key (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
