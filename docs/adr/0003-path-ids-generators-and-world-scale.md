@@ -211,7 +211,9 @@ of each range are accepted:
   as the setting has them after its packs are merged, and a chance that no pack sets has
   its default. So a pack that raises one chance may have to lower another: a setting
   whose one pack sets only `params.settlement = 0.6` for `region` does not load, because
-  0.6 + 0.15 + 0.15 + 0.2 = 1.1 (run: `crates/core/tests/packs.rs`).
+  0.6 + 0.15 + 0.15 + 0.2 = 1.1 (the test
+  `a_chance_that_no_pack_sets_counts_in_the_sum_with_its_default` in
+  `crates/core/tests/packs.rs`).
 
 ## Considered options
 
