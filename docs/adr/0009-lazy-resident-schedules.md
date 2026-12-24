@@ -21,6 +21,10 @@ is in `crates/core/src/schedule.rs`, and in `World::with_residents` in `lookup.r
   ([ADR 0007](0007-frames-and-celestial-motion.md), D2). A year of the demo's planet is about 196
   turns, so shifts tied to the rotation alone would be 12 hours off the daylight after half a
   year (worked out).
+  - The star is the one body of the system that has no parent, whatever its `kind`: the origin of
+    the system frame (ADR 0007, D1). The client takes its light from the first body of the kind
+    `star` ([ADR 0016](0016-client-rendering-and-floating-origin.md), D5). In a pack where those
+    are two bodies, noon and daylight can disagree.
   - The way to the star is minus `sky::position` of the body, along the axes that
     `sky::orientation` gives. The longitude of the star is the `atan2` of its second and first
     coordinate there, and that of the site the `atan2` of those of its direction.
@@ -31,8 +35,8 @@ is in `crates/core/src/schedule.rs`, and in `World::with_residents` in `lookup.r
     (worked out).
   - **Where there is no such hour,** the hour is that of the standard day from the start of the
     game, the same on the whole body, and lasts 3,600 s. That is so for a body without a
-    rotation, in a system without one origin, and for the body that is itself the origin. A pack
-    can leave the optional fields out and still have residents.
+    rotation, in a system with two bodies without a parent, and for the body that is itself the
+    origin. A pack can leave the optional fields out and still have residents.
 - **D2. The schedule gives a place for every time:** at home, at work, or on the straight line
   between the two. Nothing about a resident is stored, and no fact is made (AGENTS.md, rule 8:
   computed state).
@@ -100,6 +104,12 @@ is in `crates/core/src/schedule.rs`, and in `World::with_residents` in `lookup.r
   change for them.
 - The walk is a line between two places in the site, so it reaches no farther than `SITE_REACH`
   (read), and `nearby` misses nobody.
+- **Another `rotation_period` or orbit of the demo's planet can turn the acceptance test of A6 red
+  though the schedules are right.** The test waits 615,600 s. Near a whole number of the planet's
+  solar days everybody is where they were, and the test finds no settlement to look at. With a
+  period of 88,000 s or 102,000 s it is red, with 95,000 s and today's 97,000 s green (run by a
+  reviewer of PR #175). Whoever changes these numbers runs A6, and takes other ones if it is red.
+  The test itself changes only by the owner's decision (AGENTS.md, rule 10).
 - **Time of a query,** in a release build on the development host, with other work running on it
   (run: the median of 2,001 calls, for seeds 7 and 8, at one settlement each):
 
@@ -112,6 +122,9 @@ is in `crates/core/src/schedule.rs`, and in `World::with_residents` in `lookup.r
   1,000 is the most that a pack can ask for. Most of that time goes into the generator, which
   makes all residents of a site for each query. `nearby(40_000.0)` at the same places went from
   45 to 47 ms to 53 to 57 ms with 12 residents (run, 21 calls).
+- The way to the star is worked out again for each settlement that a query reads, and each time
+  the core reads every body of the setting (read). So `nearby` gets slower with the number of
+  bodies. A setting with thousands of them could need the way kept for one query.
 
 ## Not verified
 

@@ -85,8 +85,8 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | notable | An NPC that acts on its goals at each macro tick. |
 | resident | An NPC that follows a schedule and is computed lazily. An entity of a generated settlement, never stored ([ADR 0009](docs/adr/0009-lazy-resident-schedules.md)). |
 | population | A count of people or animals in a place, not individuals. |
-| schedule | A notable's or resident's daily plan: where it is at each game time. |
-| local hour | The hour of the day at a site, from 0 to 24. It is 12 when the star is highest there. Where a body has no day of its own, it is that of the standard day ([ADR 0009](docs/adr/0009-lazy-resident-schedules.md)). |
+| schedule | A notable's or resident's daily plan: where it is at each game time. A resident's shift has the way to work and back in it. |
+| local hour | The hour of the day at a site, from 0 to 24. It is 12 when the star, the one body of the system without a parent, is highest there. Where a body has no day of its own, it is that of the standard day ([ADR 0009](docs/adr/0009-lazy-resident-schedules.md)). |
 | proposal | A structured action the narrator suggests; becomes a fact only if the core accepts it. |
 | life | An NPC's home, household and family, job, education, time off, relationships and life events. Macro state. |
 | life event | A change in an NPC's life: birth, growing up, graduating, hiring, losing a job, moving, marriage, children, retirement, death. |
@@ -97,7 +97,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | conflict report | The loader's list of which pack set each field of each record. |
 | fallback | The rule- or template-based behavior used when the narrator is unavailable, late or rejected. |
 | hydrate | Make engine objects in the client from the core's state. |
-| dehydrate | Remove a client object that is no longer near the player. The core already has all of its state, so nothing is written back. |
+| dehydrate | Remove the client object of an entity that is no longer near the player, that the player carries, or that is no longer in the world. The core already has all of its state, so nothing is written back. |
 | piece | What the client shows for an entity: a list of boxes made in code. Its ID is the kind of entity that it is for, such as `building/house`, or the part before the slash, for every kind with that part. A kind without one is shown as a plain box ([ADR 0016](docs/adr/0016-client-rendering-and-floating-origin.md), D6). |
 | kit | All the pieces of the client, in `godot/kit.gd`. A pack cannot replace one yet. |
 | gate | `scripts/gate.sh`: the checks every PR passes before merge. A PR must also pass the base gate. |

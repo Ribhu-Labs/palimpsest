@@ -29,6 +29,8 @@ parent = "auth:/corrowan/dassery/dassery-prime"
 radius = 3_900_000.0
 region_grid = 2048
 gm = 9.7e13
+# Another rotation_period or orbit here can turn the acceptance test of A6 red though schedules
+# are right: docs/adr/0009-lazy-resident-schedules.md, Consequences. Run that test after a change.
 rotation_period = 97_000.0
 axial_tilt = 0.31
 orbit.semi_major_axis = 9.4e10
