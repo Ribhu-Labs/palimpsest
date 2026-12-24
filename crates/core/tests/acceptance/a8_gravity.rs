@@ -1,5 +1,6 @@
 //! A8: a fall takes the time that the gravity of the body gives, on two bodies with
-//! different gravity. The gravity is worked out here from the fields of the body's record.
+//! different gravity. The gravity is worked out here from the fields of the body's record. The
+//! ground is where a live step puts a player who was teleported into the body.
 
 use std::path::Path;
 
@@ -40,10 +41,11 @@ fn fall(setting: &Setting, body: &str) -> (f64, f64) {
         let to = Position { body, coordinates };
         core.command(Command::Teleport { to }).unwrap();
     };
-    // What the core has near there is on the ground.
-    teleport(&mut core, [0.6 * radius, 0.8 * radius, 0.0]);
-    let near = core.nearby(10_000.0).unwrap();
-    let ground = near.first().expect("nothing is near").position.coordinates;
+    // Half-way to the centre, which is below the ground anywhere on both bodies.
+    teleport(&mut core, [0.3 * radius, 0.4 * radius, 0.0]);
+    assert_eq!(core.step(), Ok(vec![]));
+    let ground = core.player().position.coordinates;
+    assert!(distance(ground, [0.0; 3]) > 0.9 * radius, "{body}: inside");
     let higher = 1.0 + HEIGHT / distance(ground, [0.0; 3]);
     teleport(&mut core, ground.map(|x| x * higher));
 

@@ -1348,6 +1348,18 @@ fn a_teleport_ends_a_fall_and_no_other_command_does() {
     assert_eq!(50 + fall(&mut core), alone);
 }
 
+#[test]
+fn the_input_stays_after_a_teleport() {
+    let mut core = new_game(&DEMO, 7);
+    core.set_move_input([0.0, 1.0], 1.0);
+    quiet_steps(&mut core, 1);
+    let start = ground(7, OTHER, [1.0, 2.0, 3.0]);
+    teleport(&mut core, &start);
+    quiet_steps(&mut core, 60);
+    let walked = distance(core.player().position.coordinates, start.coordinates);
+    assert!((walked - 4.0).abs() < 0.04, "{walked}");
+}
+
 /// How the facts look that A5 of issue 29 asks for, and what a replay of them gives.
 #[test]
 fn a_command_after_steps_first_logs_the_time_and_the_way() {
