@@ -166,11 +166,10 @@ what #134 added, it means run by the implementer of #134.
     Its panic shows in the `ERROR:` line of the log. We accept that: the binding has no
     `last_error()` and keeps no state for errors. The queries that show the world can also
     have no answer. They then give the reason, but for two cases: `region` gives an empty text
-    for a place in no region, and `ground` an empty array where there is no ground
-    ([ADR 0016](0016-client-rendering-and-floating-origin.md), "The binding's read side").
-  - The pattern is in two scripts that the gate loads. `godot/main.gd`, the script of the
-    main scene, takes the game; `godot/tests/session_world.gd` checks what the scene shows with
-    a game and without one:
+    for a place in no region or for arguments that are no place, and `ground` an empty array
+    where there is no ground ([ADR 0016](0016-client-rendering-and-floating-origin.md), "The
+    binding's read side").
+  - The pattern is in `godot/main.gd`, the script of the main scene, which the gate loads:
 
     ```gdscript
     func _ready() -> void:
@@ -183,35 +182,46 @@ what #134 added, it means run by the implementer of #134.
     		var why := "The core gave no reason. Godot's log may have one."
     		if game is String:
     			why = game
-    		overlay.show_readout("No game", why)
-    		sky.show_bodies([])
-    		set_process(false)
+    		_stop(why)
     		return
     	core = game
     	_process(0)
+
+
+    ## Shows why the core refused a command or a step, or that it did not. An empty answer means that
+    ## the call failed: that ends the game (ADR 0015, D8). Says whether the game goes on.
+    func check_answer(caption: String, answer: String) -> bool:
+    	if answer == "":
+    		_stop("The game has stopped, because a call failed. Godot's log may have the reason.")
+    		return false
+    	overlay.show_readout(caption, "" if answer == "ok" else answer)
+    	return true
+
+
+    func _physics_process(delta: float) -> void:
+    	# ...
+    	if Input.is_action_just_pressed("wait") and not check_answer("Refused", core.wait(HOUR)):
+    		return
     ```
 
-    `setting` is a `String` variable, `SEED` an `int` constant and `core` a member of
-    static type `Core`. A command is called on `core` in the same way and its answer
-    compared with `"ok"`, as `godot/tests/session_smoke.gd` does, which plays the player:
-
-    ```gdscript
-    	_expect("the answer to a wait", core.wait(HOUR), "ok")
-    ```
-
-    `HOUR` is an `int` constant. The main scene gives no command: it takes no input, and a
-    command that the player did not give logs a fact of the player with no cause
-    (AGENTS.md rule 8). A wait of 0 is no way round that: in a new game it is a `Waited` in
-    the log ([ADR 0005](0005-core-api-facts-and-state.md), D3; read, not run). The next
+    `setting` is a `String` variable, `SEED` and `HOUR` are `int` constants, and `core` is a
+    member of static type `Core`. `# ...` stands for what else a physics frame does. `_stop`
+    shows the text and stops the frames of the scene, so that no call of the game follows.
+    The client gives a command only for the player's input: one that the player did not give
+    logs a fact that names the player as its cause, though the player decided nothing
+    (AGENTS.md rule 8; [ADR 0005](0005-core-api-facts-and-state.md), D5). A wait of 0 is no way
+    round that: in a new game it is a `Waited` in the log (ADR 0005, D3; read, not run). The next
     points say why the rest is so.
   - A script calls a game through an expression of static type `Core`: a variable of that
     type, or a function with the return type `Core`. `Core.new_game` is no such function:
     it is declared to give a `Variant`, a game or the reason, so a call chained on it is a
     call through a `Variant`. In every call the script gives each argument as the type that
     the method declares: an `int` for the units of a wait and for the seed, a `String` for
-    the setting's path and for a path ID, a `PackedFloat64Array` for the coordinates. A
-    variable of static type `float`, `StringName` or `Array[float]`, or an `Array` literal,
-    is not that type, though the call still reaches the method.
+    the setting's path and for a path ID, a `PackedFloat64Array` for the coordinates, a `float`
+    for the radius of `nearby` and for a heading. For an `int`, a `String` or a
+    `PackedFloat64Array`, a variable of static type `float`, `StringName` or `Array[float]`, or
+    an `Array` literal, is not that type, and for a `float` an `int` variable is not, though the
+    call still reaches the method.
   - The runs of this point were made before `godot/project.godot` had the four warnings as
     errors (below). With them Godot does not load a script that calls through a `Variant`,
     gives an argument of no static type, or gives a `float` for an `int`, the literal
@@ -277,6 +287,8 @@ what #134 added, it means run by the implementer of #134.
       `NodePath` and `bool` aborted the calling function, and an enum variable went on (D5; the
       last three by reviewers of PR #151 in a scratch clone). A variable of plain type `Array`
       was not run with a panic;
+    - an `int` variable for a `float`, such as the radius of `nearby` (run by a reviewer of
+      PR #165; not with a panic);
     - a call by name (`core.call("wait", 1)`), through a `Callable` (`core.wait.call(1)`) or
       through an `Expression`;
     - the result of `Core.new_game` put into a variable of static type `Core` with no

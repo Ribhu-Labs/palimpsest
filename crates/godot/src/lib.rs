@@ -11,7 +11,7 @@ use palimpsest_core::{
     command::{self, Command},
     fact::Position,
     frame::Frame,
-    lookup::EntityKind,
+    lookup::{Entity, EntityKind},
     path_id::PathId,
     record::RecordType,
     region::Region,
@@ -29,9 +29,10 @@ unsafe impl ExtensionLibrary for Palimpsest {}
 /// caught a panic.
 ///
 /// A query that cannot always answer gives a `Variant`: its answer, or a `String` that says why
-/// there is none. A place in the world of Godot is a `Vector3` from an *origin*, which is three
-/// coordinates of a place on the player's body: +X is east, +Y is up and -Z is north, in the
-/// middle of the region that the origin is in
+/// there is none; after a panic it is `null`. An empty answer of `region` or `ground` is no
+/// fault: each says when. A place in the world of Godot is a `Vector3` from an *origin*, which
+/// is three coordinates of a place on the player's body: +X is east, +Y is up and -Z is north,
+/// in the middle of the region that the origin is in
 /// (`docs/adr/0016-client-rendering-and-floating-origin.md`, D2).
 #[derive(GodotClass)]
 #[class(no_init)]
@@ -106,26 +107,50 @@ impl Core {
     /// `item/hand-lamp`, and the `place` from the origin.
     #[func]
     fn nearby(&self, radius: f64, origin: PackedFloat64Array) -> Variant {
-        answer(self.view(&origin).and_then(|view| {
-            let near = self
-                .game
-                .nearby(radius)
-                .map_err(|error| error.to_string())?;
-            let near = near.iter().map(|entity| {
-                vdict! {
-                    "id" => entity.id.as_str(),
-                    "kind" => kind(&entity.kind).as_str(),
-                    "place" => view.place(entity.position.coordinates),
-                }
+        self.near(radius, &origin, |_| true)
+    }
+
+    /// The items that the player can reach, in the form of `nearby`.
+    #[func]
+    fn in_reach(&self, origin: PackedFloat64Array) -> Variant {
+        self.near(command::REACH, &origin, |entity| {
+            matches!(entity.kind, EntityKind::Item(_))
+        })
+    }
+
+    /// The items that the player carries, in the order of the IDs: an `Array[Dictionary]`. Each
+    /// has the path ID `id` and the `kind`.
+    #[func]
+    fn carried(&self) -> Variant {
+        let carried = self.game.contents(&self.game.player().id);
+        answer(carried.map(|items| {
+            let items = items.iter().map(|item| {
+                vdict! { "id" => item.id.as_str(), "kind" => kind(&item.kind).as_str() }
             });
-            Ok(near.collect::<Array<VarDictionary>>())
+            items.collect::<Array<VarDictionary>>()
+        }))
+    }
+
+    /// How far the north of the origin `from` is turned to the east when it is seen from the
+    /// origin `to`: a `float`, in radians. A heading along the axes of `from` and this together
+    /// are the same heading along those of `to`.
+    #[func]
+    fn turn(&self, from: PackedFloat64Array, to: PackedFloat64Array) -> Variant {
+        let views = self
+            .view(&from)
+            .and_then(|from| Ok((from, self.view(&to)?)));
+        answer(views.map(|(from, to)| {
+            let ends = [0.0, 1.0].map(|north| from.frame.to_parent([0.0, north, 0.0]));
+            let [start, end] = ends.map(|end| to.frame.to_child(end));
+            // Not that of std: the heading goes into the core (AGENTS.md rule 4).
+            libm::atan2(end[0] - start[0], end[1] - start[1])
         }))
     }
 
     /// The ground above or below a grid of places around an origin: a `PackedVector3Array` of
     /// places from the origin. The grid has a row for each of the `offsets`, which are metres to
     /// the north, and in it a place for each of them, as metres to the east. If one place has no
-    /// ground that a number reaches, there are none.
+    /// ground, or one too far for the 32 bits of a `Vector3`, the array is empty.
     #[func]
     fn ground(&self, origin: PackedFloat64Array, offsets: PackedFloat64Array) -> Variant {
         answer(self.view(&origin).and_then(|view| {
@@ -168,6 +193,27 @@ impl Core {
         }))
     }
 
+    /// Which way the player walks in the next steps, and how fast: `direction` has a part to the
+    /// right and a part forward, as seen from `heading`. That is an angle in radians from north to
+    /// east, along the axes of the region that the player is in. It stays until the next call.
+    #[func]
+    fn set_move_input(&mut self, direction: Vector2, heading: f64) {
+        let direction = [direction.x, direction.y].map(f64::from);
+        self.game.set_move_input(direction, heading);
+    }
+
+    /// In the next step the player jumps, if they are on the ground then.
+    #[func]
+    fn jump(&mut self) {
+        self.game.jump();
+    }
+
+    /// Takes one live step. It answers as a command does.
+    #[func]
+    fn step(&mut self) -> GString {
+        said(self.game.step())
+    }
+
     /// Lets a number of time units pass.
     #[func]
     fn wait(&mut self, units: i64) -> GString {
@@ -183,15 +229,47 @@ impl Core {
     fn teleport(&mut self, body: GString, position: PackedFloat64Array) -> GString {
         self.act(place(&body, &position).map(|to| Command::Teleport { to }))
     }
+
+    /// Takes the item with this path ID, if the player can reach it.
+    #[func]
+    fn take(&mut self, item: GString) -> GString {
+        self.act(path_id(&item).map(|item| Command::Take { item }))
+    }
+
+    /// Puts the item with this path ID, which the player carries, where the player is.
+    // Rust keeps the name `drop` for itself.
+    #[func(rename = drop)]
+    fn drop_item(&mut self, item: GString) -> GString {
+        self.act(path_id(&item).map(|item| Command::Drop { item }))
+    }
 }
 
 impl Core {
     fn act(&mut self, command: Result<Command, String>) -> GString {
-        let done = command.and_then(|command| {
+        said(command.and_then(|command| {
             let events = self.game.command(command);
             events.map_err(|error| error.to_string())
-        });
-        GString::from(&done.err().unwrap_or_else(|| "ok".to_owned()))
+        }))
+    }
+
+    fn near(
+        &self,
+        radius: f64,
+        origin: &PackedFloat64Array,
+        wanted: impl Fn(&Entity) -> bool,
+    ) -> Variant {
+        answer(self.view(origin).and_then(|view| {
+            let near = self.game.nearby(radius);
+            let near = near.map_err(|error| error.to_string())?;
+            let near = near.iter().filter(|entity| wanted(entity)).map(|entity| {
+                vdict! {
+                    "id" => entity.id.as_str(),
+                    "kind" => kind(&entity.kind).as_str(),
+                    "place" => view.place(entity.position.coordinates),
+                }
+            });
+            Ok(near.collect::<Array<VarDictionary>>())
+        }))
     }
 
     fn view(&self, origin: &PackedFloat64Array) -> Result<View, String> {
@@ -243,6 +321,11 @@ fn to_godot([east, north, up]: [f64; 3]) -> Vector3 {
     Vector3::new(east as f32, up as f32, -north as f32)
 }
 
+/// `ok`, or why it was not done. The events do not reach Godot (ADR 0015, D8).
+fn said<T>(done: Result<T, impl ToString>) -> GString {
+    done.map_or_else(|why| GString::from(&why.to_string()), |_| "ok".into())
+}
+
 /// What was found, or a `String` that says why it was not.
 fn answer(found: Result<impl ToGodot, impl ToString>) -> Variant {
     match found {
@@ -264,9 +347,13 @@ fn kind(kind: &EntityKind) -> String {
 
 fn place(body: &GString, position: &PackedFloat64Array) -> Result<Position, String> {
     Ok(Position {
-        body: PathId::from_str(&body.to_string()).map_err(|error| error.to_string())?,
+        body: path_id(body)?,
         coordinates: coordinates(position)?,
     })
+}
+
+fn path_id(text: &GString) -> Result<PathId, String> {
+    PathId::from_str(&text.to_string()).map_err(|error| error.to_string())
 }
 
 fn coordinates(position: &PackedFloat64Array) -> Result<[f64; 3], String> {

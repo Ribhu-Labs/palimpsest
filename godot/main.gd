@@ -1,6 +1,8 @@
-## Shows the world of a game around the player. It only reads the game: every frame it asks the
-## core again, and what it keeps between frames, the origin and the nodes, can be made again at
-## any time (docs/adr/0016-client-rendering-and-floating-origin.md).
+## Plays a game: it gives the core the player's input and one live step on every physics frame, and
+## shows the world around the player. It gives a command only for a key. On every frame it asks the
+## core again, and what it keeps between frames is no state that a save needs: the origin and the
+## nodes can be made again at any time, and the view is the client's own
+## (docs/adr/0016-client-rendering-and-floating-origin.md).
 extends Node3D
 
 const Kit := preload("res://kit.gd")
@@ -15,13 +17,21 @@ const FARTHEST := 1024.0
 const HYDRATE := 200.0
 const DEHYDRATE := 250.0
 const EYES := Vector3(0, 1.7, 0)
+## How fast the view turns, in radians per second.
+const TURNING := PI / 2
+## One game hour, in time units.
+const HOUR := 3600 * Core.SECOND
 
-@export var setting := "res://../settings/demo/setting.toml"
+var setting := "res://../settings/demo/setting.toml"
 
 var core: Core
 ## The render origin, a place on the player's body.
 var origin_body := ""
 var origin := PackedFloat64Array()
+## The angle of the view from north to east, along the axes of the origin's region, and the one
+## upwards, in radians.
+var heading := 0.0
+var pitch := 0.0
 ## The node of each hydrated entity, by its path ID.
 var nodes: Dictionary[String, Node3D] = {}
 
@@ -41,18 +51,48 @@ func start(game: Variant) -> void:
 		var why := "The core gave no reason. Godot's log may have one."
 		if game is String:
 			why = game
-		overlay.show_readout("No game", why)
-		sky.show_bodies([])
-		set_process(false)
+		_stop(why)
 		return
 	core = game
 	_process(0)
+
+
+## Shows why the core refused a command or a step, or that it did not. An empty answer means that
+## the call failed: that ends the game (ADR 0015, D8). Says whether the game goes on.
+func check_answer(caption: String, answer: String) -> bool:
+	if answer == "":
+		_stop("The game has stopped, because a call failed. Godot's log may have the reason.")
+		return false
+	overlay.show_readout(caption, "" if answer == "ok" else answer)
+	return true
+
+
+func _physics_process(delta: float) -> void:
+	# Before the step, which takes the heading along the axes of the player's region.
+	_move_origin()
+	heading += Input.get_axis("look_left", "look_right") * TURNING * delta
+	pitch = clampf(pitch + Input.get_axis("look_down", "look_up") * TURNING * delta, -PI / 2, PI / 2)
+	if Input.is_action_just_pressed("take"):
+		var item := _first_id(_nearest_in_reach())
+		if item != "" and not check_answer("Refused", core.take(item)):
+			return
+	if Input.is_action_just_pressed("drop"):
+		var item := _first_id(core.carried())
+		if item != "" and not check_answer("Refused", core.drop(item)):
+			return
+	if Input.is_action_just_pressed("wait") and not check_answer("Refused", core.wait(HOUR)):
+		return
+	if Input.is_action_just_pressed("jump"):
+		core.jump()
+	core.set_move_input(Input.get_vector("move_left", "move_right", "move_back", "move_forward"), heading)
+	check_answer("Step", core.step())
 
 
 func _process(_delta: float) -> void:
 	_move_origin()
 	var here: Vector3 = core.player_place(origin)
 	camera.position = here + EYES
+	camera.rotation = Vector3(pitch, -heading, 0)
 	sky.position = camera.position
 	_hydrate()
 	var bodies: Array[Dictionary] = []
@@ -64,9 +104,17 @@ func _process(_delta: float) -> void:
 	_show_readouts()
 
 
+func _stop(why: String) -> void:
+	overlay.show_readout("No game", why)
+	sky.show_bodies([])
+	set_process(false)
+	set_physics_process(false)
+
+
 ## The origin moves to the player when they are far from it or in another region. That is also
 ## when they are on another body, because the path in the ID of a region, after its layer, starts
-## with that of its body.
+## with that of its body. The view goes straight on: the heading turns with the north of the
+## origin's region.
 func _move_origin() -> void:
 	var body := core.player_body()
 	var here := core.player_position()
@@ -74,6 +122,10 @@ func _move_origin() -> void:
 		var way: Vector3 = core.player_place(origin)
 		if way.length() <= FARTHEST:
 			return
+	if origin_body == body:
+		var turn: Variant = core.turn(origin, here)
+		if turn is float:
+			heading += turn
 	origin_body = body
 	origin = here
 	var ground: Variant = core.ground(origin, terrain.offsets)
@@ -85,14 +137,19 @@ func _move_origin() -> void:
 
 
 func _hydrate() -> void:
-	for entity: Dictionary in _nearby(HYDRATE):
+	var near := _nearby(HYDRATE)
+	var around := _nearby(DEHYDRATE)
+	# The wider query can be refused alone. What it has is never less than `near`.
+	if around.is_empty():
+		around = near
+	for entity: Dictionary in near:
 		var id: String = entity["id"]
 		if not nodes.has(id):
 			var kind: String = entity["kind"]
 			nodes[id] = Kit.make(kind)
 			$Entities.add_child(nodes[id])
 	var gone := nodes.duplicate()
-	for entity: Dictionary in _nearby(DEHYDRATE):
+	for entity: Dictionary in around:
 		var id: String = entity["id"]
 		if nodes.has(id):
 			nodes[id].position = entity["place"]
@@ -111,6 +168,41 @@ func _nearby(radius: float) -> Array[Dictionary]:
 	return entities
 
 
+## The item within the core's reach that is nearest to the player, and of two equally near the
+## first one by ID. An array with no item or with one, or what the core gave for no answer.
+func _nearest_in_reach() -> Variant:
+	var items: Variant = core.in_reach(origin)
+	if items is not Array:
+		return items
+	var here: Vector3 = core.player_place(origin)
+	var nearest: Array[Dictionary] = []
+	var least := INF
+	for item: Dictionary in items:
+		var place: Vector3 = item["place"]
+		if place.distance_to(here) < least:
+			least = place.distance_to(here)
+			nearest = [item]
+	return nearest
+
+
+func _first_id(items: Variant) -> String:
+	if items is Array:
+		for item: Dictionary in items:
+			return item["id"]
+	return ""
+
+
+## What a query of items gave: their kinds, or the reason why it has no answer.
+func _kinds(items: Variant) -> String:
+	if items is not Array:
+		return str(items)
+	var kinds := PackedStringArray()
+	for item: Dictionary in items:
+		var kind: String = item["kind"]
+		kinds.append(kind.trim_prefix("item/"))
+	return ", ".join(kinds)
+
+
 func _show_readouts() -> void:
 	@warning_ignore("integer_division")
 	var seconds := core.time() / Core.SECOND
@@ -122,6 +214,8 @@ func _show_readouts() -> void:
 	overlay.show_readout("Gravity", "%.2f m/s²" % gravity if gravity is float else str(gravity))
 	var here := core.player_position()
 	overlay.show_readout("Position", "%.1f  %.1f  %.1f m" % [here[0], here[1], here[2]])
+	overlay.show_readout("Carried", _kinds(core.carried()))
+	overlay.show_readout("In reach", _kinds(_nearest_in_reach()))
 
 
 ## Shows the reason that a query gave in place of an answer, if it gave one.

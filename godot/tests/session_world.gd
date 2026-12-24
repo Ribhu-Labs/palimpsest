@@ -1,6 +1,7 @@
 ## Looks at the world that the main scene shows, and compares it with what the binding says and
 ## with places that this script works out itself. It plays the player with the binding's own
-## `wait` and `teleport`: the scene gives no command.
+## `wait` and `teleport`. It stops the scene's live steps, so that only its own commands change the
+## game. What the scene does with them is in `session_play.gd`.
 extends SceneTree
 
 const Kit := preload("res://kit.gd")
@@ -8,12 +9,12 @@ const Main := preload("res://main.gd")
 const Palette := preload("res://palette.gd")
 
 const SETTING := "res://../settings/demo/setting.toml"
-## A pack that this session writes: its one body has no `gm`, does not turn, and has more regions
-## within 200 m than the core reads at once.
+## A pack that this session writes: its one body has no `gm` and does not turn. The number is how
+## many regions the body has along a side of a face.
 const STILL := """
 realm = [{ id = "auth:/still", name = "Still" }]
 system = [{ id = "auth:/still/air", name = "Air" }]
-body = [{ id = "auth:/still/air/stone", name = "Stone", kind = "moon", radius = 9_000.0, region_grid = 2_000 }]
+body = [{ id = "auth:/still/air/stone", name = "Stone", kind = "moon", radius = 9_000.0, region_grid = %d }]
 player = [{ id = "auth:/still/player", body = "auth:/still/air/stone", position = [0.0, 0.0, 1.0] }]
 """
 const PLANET := "auth:/corrowan/dassery/tannerow"
@@ -31,6 +32,8 @@ var _core: Core
 var _time := 0
 var _body := PLANET
 var _place: PackedFloat64Array
+## The angle of the view from north to east, which turns only with the origin's region.
+var _heading := 0.0
 ## The entities that had a node when the scene was last looked at.
 var _hydrated: Array[String] = []
 ## And which node it was.
@@ -61,6 +64,7 @@ func _initialize() -> void:
 	_show_another_sky()
 	await _show_without_a_game()
 	await _show_a_still_body()
+	await _show_small_regions()
 	_expect("a kind that has no piece is a plain box", _parts("no-such-kind"), 1)
 	_expect("a house is the piece of all buildings", _parts("building/house") > 1, true)
 	var pieces := []
@@ -82,6 +86,11 @@ func _show(setting: String) -> void:
 	_scene = main_scene.instantiate()
 	_scene.setting = setting
 	root.add_child(_scene)
+	if not _scene.is_node_ready():
+		await _scene.ready
+	# Without a game the scene has to stop its steps itself.
+	if _scene.core != null:
+		_scene.set_physics_process(false)
 	await process_frame
 
 
@@ -94,7 +103,7 @@ func _look(when: String) -> void:
 	_look_at_the_entities(when)
 	_look_at_the_ground(when)
 	_look_at_the_sky(when)
-	_expect(when + ": no line for a reason", _readout("Sky") + _readout("Near") + _readout("Ground"), "")
+	_expect(when + ": no line for a reason", _readout("Sky") + _readout("Near") + _readout("Ground") + _readout("Step") + _readout("Refused"), "")
 	var labels := _scene.overlay.find_children("*", "Label", true, false)
 	_expect(when + ": the lines in the overlay", labels.size(), _scene.overlay.readouts.size())
 	for label: Label in labels:
@@ -131,7 +140,8 @@ func _look_at_the_origin(when: String) -> void:
 	_expect(when + ": the origin is at most 1,024 m away", from_origin.length() < 1024.1, true)
 	var camera := _scene.camera
 	_expect(when + ": the camera is at the eyes of the player", (camera.global_position - from_origin).distance_to(Vector3(0, 1.7, 0)) < 0.01, true)
-	_expect(when + ": the camera looks north", -camera.global_basis.z, Vector3.FORWARD)
+	var view := Vector3(sin(_heading), 0, -cos(_heading))
+	_expect(when + ": the camera looks along the heading", view.distance_to(-camera.global_basis.z) < 1e-5, true)
 	_expect(when + ": the camera is upright", camera.global_basis.y, Vector3.UP)
 	_expect(when + ": the view is that of the camera", root.get_camera_3d(), camera)
 
@@ -326,21 +336,32 @@ func _move_the_origin() -> void:
 	_look("over the edge of the region")
 	_expect("the origin moved with the region", _scene.origin, _place)
 
-	await _go_to_a_site(PLANET, _moved(start, Vector3(120_000, 0, 30_000)))
+	await _go_to_a_site("site/settlement", PLANET, _moved(start, Vector3(120_000, 0, 30_000)))
 	_expect("it is 100 km away", _length(_place, start) > 100_000, true)
 	_look("100 km away")
 	var near: Array[Dictionary] = _core.nearby(200.0, _scene.origin)
 	var is_container := func(entity: Dictionary) -> bool: return entity["kind"] == "container"
 	_expect("a container is near", near.any(is_container), true)
+	var is_resident := func(entity: Dictionary) -> bool: return entity["kind"] == "other"
+	_expect("a resident is near", near.any(is_resident), true)
+	# The residents walk while the origin stays.
+	var places := _near(200.0)
+	await _wait(8 * HOUR)
+	_look("100 km away, 8 hours later")
+	_expect("a resident is somewhere else", _near(200.0) == places, false)
 
 
 func _go_to_the_moon() -> void:
 	# The same three numbers, so that only the body says that the origin has to move.
 	await _teleport(MOON, _place)
 	_look_at_the_origin("the same coordinates on the moon")
-	await _go_to_a_site(MOON, PackedFloat64Array([900_000.0, 500_000.0, 400_000.0]))
+	await _go_to_a_site("site/", MOON, PackedFloat64Array([900_000.0, 500_000.0, 400_000.0]))
 	_look("the moon")
 	_expect("the gravity readout of the moon", _readout("Gravity").contains("1.49 m/s²"), true)
+
+	# From other numbers, so that a turn of the heading would show here.
+	await _teleport(PLANET, _new_game().player_position())
+	_look_at_the_origin("back on the planet")
 
 
 ## No sky is there (ADR 0007, D4). That is a state to show, and no fault.
@@ -390,6 +411,7 @@ func _show_without_a_game() -> void:
 	_expect("no light without a game", _scene.sky.light.visible, false)
 	_expect("the sky without a game", _background(), Palette.SPACE_BLACK)
 	_expect("no frame without a game", _scene.is_processing(), false)
+	_expect("no step without a game", _scene.is_physics_processing(), false)
 	# What a panic in the binding leaves (ADR 0015, D8).
 	_scene.start(null)
 	var words := _readout("No game")
@@ -397,15 +419,52 @@ func _show_without_a_game() -> void:
 
 
 func _show_a_still_body() -> void:
-	DirAccess.make_dir_recursive_absolute("user://still/pack/records")
-	_write("user://still/setting.toml", 'id = "still"\npacks = ["pack"]')
-	_write("user://still/pack/pack.toml", 'id = "still"\nversion = "0.1.0"')
-	_write("user://still/pack/records/world.toml", STILL)
-	await _show("user://still/setting.toml")
+	# It has more regions within 200 m than the core reads at once.
+	await _show_a_body(2000)
 	_expect("the reason why there is no gravity", _readout("Gravity").contains("has no gm"), true)
 	_expect("the reason why nothing is near", _readout("Near").contains("regions"), true)
 	_expect("nothing has a node without an answer", _scene.nodes.size(), 0)
 	_expect_no_sky("a body that does not turn")
+
+	_scene.set_physics_process(true)
+	await process_frame
+	_expect("the reason why there is no step", _readout("Step").contains("has no gm"), true)
+	_expect("a step that is refused takes no time", _scene.core.time(), 0)
+	_expect("the game goes on after it", _scene.is_physics_processing(), true)
+	_scene.start(_new_game())
+	await process_frame
+	_expect("a step in another game", _scene.core.time() > 0, true)
+	_expect("the reason goes with the next step", _readout("Step"), "")
+	_scene.set_physics_process(false)
+
+
+## Here only the query for 250 m would read too many regions.
+func _show_small_regions() -> void:
+	await _show_a_body(700)
+	var core := _scene.core
+	var near: Variant = core.nearby(200.0, _scene.origin)
+	var why: Variant = core.nearby(250.0, _scene.origin)
+	_expect("200 m has an answer, and 250 m has none", near is Array and why is String, true)
+	if near is Array:
+		var ids: Array[String] = []
+		for entity: Dictionary in near:
+			ids.append(entity["id"])
+		_expect("something is within 200 m", ids.size() > 0, true)
+		_expect("a node for each entity within 200 m", _scene.nodes.keys() == ids, true)
+		_expect("the nodes in the scene there", _scene.get_node("Entities").get_child_count(), ids.size())
+	_expect("the reason why 250 m has none", _readout("Near").contains(str(why)), true)
+
+	# And here also the one for what the player can reach.
+	await _show_a_body(100_000)
+	_expect("the reason why nothing is in reach", _readout("In reach").contains("regions"), true)
+
+
+func _show_a_body(region_grid: int) -> void:
+	DirAccess.make_dir_recursive_absolute("user://still/pack/records")
+	_write("user://still/setting.toml", 'id = "still"\npacks = ["pack"]')
+	_write("user://still/pack/pack.toml", 'id = "still"\nversion = "0.1.0"')
+	_write("user://still/pack/records/world.toml", STILL % region_grid)
+	await _show("user://still/setting.toml")
 
 
 func _write(path: String, text: String) -> void:
@@ -445,6 +504,8 @@ func _check_binding() -> void:
 	place = core.player_place(start)
 	_expect("the axes are those of the origin's region", place.distance_to(Vector3(0, 0, -1900)) < 0.01, true)
 	_expect("a teleport back", core.teleport(PLANET, start), "ok")
+	var turn: float = core.turn(start, _moved(start, Vector3(1900, 0, 0)))
+	_expect("the turn is worked out in 64 bits", PackedFloat32Array([turn])[0] != turn, true)
 
 	# The player starts on the ground, so from 50 m above that it is 50 m down.
 	_expect("the ground of the start", _depth(core, _above(start, 50.0)), 50.0)
@@ -489,6 +550,9 @@ func _check_binding() -> void:
 		_expect("a place from no origin", core.player_place(bad) is String, true)
 		_expect("what is near no origin", core.nearby(200.0, bad) is String, true)
 		_expect("the ground round no origin", core.ground(bad, line) is String, true)
+		_expect("what is in reach from no origin", core.in_reach(bad) is String, true)
+		_expect("a turn from no origin", core.turn(bad, start) is String, true)
+		_expect("a turn to no origin", core.turn(start, bad) is String, true)
 	var why := "the origin is in no region of the player's body"
 	_expect("the reason why no origin has a place", core.player_place(PackedFloat64Array([0.0, 0.0, 0.0])), why)
 	_expect("what is near, too far", core.nearby(1e6, start) is String, true)
@@ -502,26 +566,31 @@ func _depth(core: Core, place: PackedFloat64Array) -> float:
 
 
 ## Puts the player at the generated site that is nearest to a place, 20 m from its middle.
-func _go_to_a_site(body: String, from: PackedFloat64Array) -> void:
+func _go_to_a_site(kind: String, body: String, from: PackedFloat64Array) -> void:
 	await _teleport(body, from)
 	var near: Variant = _core.nearby(10_000.0, from)
 	var best := Vector3.INF
 	if near is Array:
 		for entity: Dictionary in near:
 			var at: Vector3 = entity["place"]
-			if str(entity["kind"]).begins_with("site/") and at.length() < best.length():
+			if str(entity["kind"]).begins_with(kind) and at.length() < best.length():
 				best = at
-	_expect("a site is near " + str(from), best.is_finite(), true)
+	_expect("%s is near " % kind + str(from), best.is_finite(), true)
 	if best.is_finite():
 		await _teleport(body, _moved(from, best + Vector3(20, 0, 0)))
 		_expect("something is near the site", _near(200.0).size() > 0, true)
 
 
 func _teleport(body: String, place: PackedFloat64Array) -> void:
+	var old_body := _scene.origin_body
+	var old := _scene.origin
 	_expect("the answer to a teleport", _core.teleport(body, place), "ok")
 	_body = body
 	_place = place
 	await process_frame
+	if _scene.origin_body == old_body:
+		var north := _axes(_scene.origin) * (_axes(old).transposed() * Vector3.FORWARD)
+		_heading += atan2(north.x, -north.z)
 
 
 func _wait(units: int) -> void:

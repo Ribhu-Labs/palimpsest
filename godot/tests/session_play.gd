@@ -1,0 +1,426 @@
+## Plays the player in the main scene with key events, and checks what the core then says and what
+## the scene shows. It counts physics frames, not pictures: there can be more than one of them
+## before a picture. The teleports and the places where it turns the view itself only bring the
+## player to where a check starts.
+extends SceneTree
+
+const Main := preload("res://main.gd")
+
+const PLANET := "auth:/corrowan/dassery/tannerow"
+## Every action of the client, with its key by where it lies on the keyboard.
+const KEYS: Dictionary[String, Key] = {
+	"move_forward": KEY_W, "move_left": KEY_A, "move_back": KEY_S, "move_right": KEY_D,
+	"look_left": KEY_LEFT, "look_right": KEY_RIGHT, "look_up": KEY_UP, "look_down": KEY_DOWN,
+	"jump": KEY_SPACE, "take": KEY_E, "drop": KEY_Q, "wait": KEY_T,
+}
+const LINES: Array[String] = [
+	"NO GAME", "TIME", "BODY", "GRAVITY", "POSITION", "CARRIED", "IN REACH", "STEP", "REFUSED", "NEAR",
+	"GROUND", "SKY",
+]
+## The time units of a live step, and of a game hour.
+const STEP := 24
+const HOUR := 3600 * 60
+## How far the player walks in a step, in metres: 4 metres a second.
+const STRIDE := 4.0 / 60
+
+var _failed := false
+var _scene: Main
+var _core: Core
+
+
+func _initialize() -> void:
+	await _start()
+	_look_at_the_keys()
+	await _stand()
+	await _walk()
+	await _turn_the_view()
+	await _jump()
+	await _take_and_drop()
+	await _refuse_and_wait()
+	await _walk_over_an_edge()
+	await _stop()
+	if _failed:
+		quit(1)
+		return
+	print("SESSION-OK")
+	quit(0)
+
+
+func _start() -> void:
+	var path: String = ProjectSettings.get_setting("application/run/main_scene")
+	var main_scene: PackedScene = load(path)
+	_scene = main_scene.instantiate()
+	root.add_child(_scene)
+	# From here on the session is always where a physics frame begins, before the scene's part.
+	await physics_frame
+	_core = _scene.core
+	_expect("the time before the first step", _core.time(), 0)
+	var lines: Array[String] = []
+	for line: Label in _scene.overlay.find_children("*", "Label", true, false):
+		lines.append(line.text.left(10).strip_edges())
+	_expect("the lines of the overlay, in their order", lines, LINES)
+
+
+func _look_at_the_keys() -> void:
+	var keys: Dictionary[String, Key] = {}
+	for action: StringName in InputMap.get_actions():
+		if not action.begins_with("ui_"):
+			var events := InputMap.action_get_events(action)
+			_expect("the events of " + action, events.size(), 1)
+			for event: InputEvent in events:
+				var key := event as InputEventKey
+				keys[str(action)] = key.physical_keycode if key != null else KEY_NONE
+	keys.sort()
+	var wanted := KEYS.duplicate()
+	wanted.sort()
+	_expect("the actions and their keys", keys, wanted)
+
+
+func _stand() -> void:
+	var start := _core.player_position()
+	await _steps(30)
+	_expect("the player who pressed no key is at the start", _core.player_position(), start)
+	_look("after standing")
+	# Only the turn of the view goes by the time that Godot gives with a frame.
+	var before := _core.time()
+	_press("look_right")
+	_scene._physics_process(1.0)
+	_press("look_right", false)
+	_expect("the units of a frame of a second", _core.time() - before, STEP)
+	_expect_view("a quarter turn in a frame of a second", Vector3(1, 0, 0))
+	_scene.heading = 0.0
+
+
+func _walk() -> void:
+	_expect_way("a walk", await _hold("move_forward", 60), Vector2(0, 4))
+	_expect("the player who walked is on the ground", absf(_height()) < 0.002, true)
+	_look("after a walk")
+	_expect_way("a walk to the right", await _hold("move_right", 15), Vector2(1, 0))
+	_expect_way("a walk to the left", await _hold("move_left", 30), Vector2(-2, 0))
+	_expect_way("a walk back", await _hold("move_back", 45), Vector2(0, -3))
+	_press("move_right")
+	_expect_way("a walk between two ways", await _hold("move_forward", 15), Vector2(1, 1).normalized())
+	_press("move_right", false)
+
+
+func _turn_the_view() -> void:
+	await _hold("look_right", 60)
+	_look("after a quarter turn to the right")
+	_expect_view("a quarter turn to the right", Vector3(1, 0, 0))
+	_expect_way("a walk after a quarter turn", await _hold("move_forward", 60), Vector2(4, 0))
+	await _hold("look_left", 90)
+	_expect_view("more than that to the left", Vector3(-1, 0, -1).normalized())
+	_expect_way("a walk to the north-west", await _hold("move_forward", 15), Vector2(-1, 1).normalized())
+	await _hold("look_right", 30)
+	_expect_view("back to the north", Vector3(0, 0, -1))
+
+	await _hold("look_up", 20)
+	_expect_view("30 degrees up", Vector3(0, 0.5, -cos(PI / 6)))
+	await _hold("look_up", 100)
+	_expect_view("straight up, and no farther", Vector3(0, 1, 0))
+	_expect_way("a walk that looks straight up", await _hold("move_forward", 15), Vector2(0, 1))
+	await _hold("look_down", 80)
+	_expect_view("30 degrees down", Vector3(0, -0.5, -cos(PI / 6)))
+	await _hold("look_down", 100)
+	_expect_view("straight down, and no farther", Vector3(0, -1, 0))
+	await _hold("look_up", 60)
+	_expect_view("straight on again", Vector3(0, 0, -1))
+
+
+## With Space held all the time, for longer than the jump takes.
+func _jump() -> void:
+	var heights: Array[float] = []
+	var before := _core.time()
+	_press("jump")
+	for i: int in 120:
+		await physics_frame
+		heights.append(_height())
+	_press("jump", false)
+	_expect("the units of the steps with the jump", _core.time() - before, 120 * STEP)
+	# The key was pressed where a physics frame had begun, so it counts from the next one on.
+	_expect("a press counts in the next step", heights[0] < 0.002 and heights[1] > 0.03, true)
+	var flying := heights.filter(func(height: float) -> bool: return height > 0.002)
+	_expect("0.94 s in the air", absi(flying.size() - 56) <= 1, true)
+	_expect("that was one jump", flying, heights.slice(1, 1 + flying.size()))
+	var highest: float = heights.max()
+	_expect("0.7 m high", absf(highest - 0.7) < 0.05, true)
+	_look("after a jump")
+
+
+func _take_and_drop() -> void:
+	_expect("a teleport to the start", _core.teleport(PLANET, _new_game().player_position()), "ok")
+	await _steps(1)
+	var kit := _find("item/patch-kit")
+	var spool := _find("item/cable-spool")
+	# So that the frames of this session show the kit.
+	_turn_to(kit)
+	await _hold("look_down", 20)
+	_look_at_the_items("before a take", [], "", "patch-kit")
+
+	_scene.check_answer("Refused", "a reason")
+	await _hold("take", 10)
+	_look_at_the_items("after a take", [kit], "patch-kit", "")
+	_expect("no node is left in the scene", _scene.get_node("Entities").get_child_count(), _scene.nodes.size())
+	await _hold("take", 2)
+	_look_at_the_items("after a take of nothing", [kit], "patch-kit", "")
+
+	await _hold("move_forward", 45)
+	_scene.check_answer("Refused", "a reason")
+	await _hold("drop", 2)
+	_look_at_the_items("after a drop", [], "", "patch-kit")
+	var here: Vector3 = _core.player_place(_scene.origin)
+	_expect("the core has it where the player stands", _place_of(kit).distance_to(here) < 0.01, true)
+	_expect("what was dropped has a node there", _scene.nodes.has(kit) and _scene.nodes[kit].global_position.distance_to(here) < 0.01, true)
+	await _hold("drop", 2)
+	_look_at_the_items("after a drop of nothing", [], "", "patch-kit")
+
+	# 2.93 m and 3.07 m away.
+	await _hold("move_back", 44)
+	_look_at_the_items("just within reach", [], "", "patch-kit")
+	await _hold("move_back", 2)
+	_look_at_the_items("just out of reach", [], "", "")
+	await _hold("take", 2)
+	_look_at_the_items("after a take from too far away", [], "", "")
+	await _hold("move_forward", 46)
+	await _hold("take", 2)
+
+	# A metre behind the spool, so that the kit lies nearer to the player than the spool, whose ID
+	# comes first and which is nearer to the origin.
+	await _hold("move_forward", roundi((_turn_to(spool) + 1) / STRIDE))
+	await _hold("drop", 2)
+	_look_at_the_items("with two in reach", [], "", "patch-kit")
+	await _hold("take", 10)
+	_look_at_the_items("after a take of the nearest", [kit], "patch-kit", "cable-spool")
+	await _hold("take", 2)
+	_look_at_the_items("with both", [spool, kit], "cable-spool, patch-kit", "")
+	await _hold("drop", 10)
+	_look_at_the_items("after a drop of the first", [kit], "patch-kit", "cable-spool")
+	await _hold("drop", 2)
+	_look_at_the_items("with both at one place", [], "", "cable-spool")
+	await _hold("take", 2)
+	_look_at_the_items("after a take of the first of them", [spool], "cable-spool", "patch-kit")
+
+
+## No key leads to a refusal here, so the session gives the scene one that the core gave.
+func _refuse_and_wait() -> void:
+	var why := _core.drop(_find("item/patch-kit"))
+	_expect("a drop of what lies there is refused", why.contains("does not carry"), true)
+	_expect("a take of what is carried is refused", _core.take(_carried()[0]).contains("already carries"), true)
+	_expect("a take of no path ID is refused", _core.take("Nothing").contains("Nothing"), true)
+	_expect("a drop of no path ID is refused", _core.drop("Nothing").contains("Nothing"), true)
+	_expect("the game goes on after a refusal", _scene.check_answer("Refused", why), true)
+	await _steps(2)
+	_look("after a refusal")
+	_expect("the reason in the overlay", _readout("Refused"), why)
+	_expect("the item in reach beside it", _readout("In reach"), "patch-kit")
+
+	var light := _scene.sky.light.global_basis.z
+	await _hold("wait", 10, HOUR)
+	_look("after a wait")
+	_expect("the light moved", light.distance_to(_scene.sky.light.global_basis.z) > 0.1, true)
+	_expect("the reason goes with a command that is done", _readout("Refused"), "")
+
+
+## Near a pole, where the north of two regions beside each other differs by about 27 degrees. The
+## steps come with no picture in between, so the scene has only them to move the origin.
+func _walk_over_an_edge() -> void:
+	# Below the ground, so that the first step puts the player on it.
+	_expect("a teleport to the pole", _core.teleport(PLANET, PackedFloat64Array([2_918.0, 1_457.0, 3_800_000.0])), "ok")
+	_scene._physics_process(1.0 / 60)
+	_expect("the player is on the ground", absf(_height()) < 0.002, true)
+	# The origin goes there first. The heading is not 0, so that the turn at the edge adds to one.
+	_scene._process(0)
+	_scene.heading = 0.1
+	_scene.pitch = 0.0
+	var start := _core.player_position()
+	var regions: Array[String] = [_core.region(PLANET, start)]
+	var edge := Vector2.ZERO
+	var elsewhere := 0
+	_press("move_forward")
+	for i: int in 150:
+		var region := _core.region(PLANET, _core.player_position())
+		if region != regions[-1]:
+			regions.append(region)
+			edge = _way(start)
+		_scene._physics_process(1.0 / 60)
+		elsewhere += int(_core.region(PLANET, _scene.origin) != region)
+	_expect("the steps with the origin in another region than the player's", elsewhere, 0)
+	_expect("the walk goes over one edge", regions.size(), 2)
+	_expect("the edge is after about 4 m", absf(edge.length() - 4) < 1, true)
+	_expect("the heading turned there", absf(_scene.heading) > 0.4, true)
+	var end := _way(start)
+	_expect("the walk over the edge is as long as its steps", absf(end.length() - 150 * STRIDE) < 0.01, true)
+	_expect("the walk over the edge is straight", absf(edge.normalized().cross(end)) < 0.01, true)
+
+	_look("over the edge")
+	var here := _core.player_position()
+	_scene._physics_process(1.0 / 60)
+	var way := _way(here).normalized()
+	_expect_view("over the edge the view goes along the walk", Vector3(way.x, 0, -way.y))
+	_press("move_forward", false)
+	await _steps(1)
+
+
+## What an empty answer does, which only a panic in the binding gives (ADR 0015, D8).
+func _stop() -> void:
+	await _hold("drop", 2)
+	_scene._process(0)
+	var nodes := _scene.nodes.keys()
+	_expect("something has a node before the stop", nodes.size() > 0, true)
+	var ground := _scene.terrain.mesh
+	var lines := _lines()
+	_expect("the game does not go on after an empty answer", _scene.check_answer("Step", ""), false)
+	_expect("the overlay says so", _readout("No game"), "The game has stopped, because a call failed. Godot's log may have the reason.")
+	_expect("no light after that", _scene.sky.light.visible, false)
+	_expect("no disc after that", _scene.sky.discs.size(), 0)
+	_expect("the pieces after that", _scene.nodes.keys() == nodes and _scene.get_node("Entities").get_child_count() == nodes.size(), true)
+	_expect("the ground after that", ground != null and _scene.terrain.mesh == ground, true)
+	_expect("the other lines after that", _lines(), lines)
+	_expect("no frame after that", _scene.is_processing() or _scene.is_physics_processing(), false)
+	var time := _core.time()
+	_press("wait")
+	for i: int in 5:
+		await physics_frame
+	_expect("the time after that", _core.time(), time)
+	_expect("the overlay is in the window after that", _window().encloses(_scene.overlay.get_global_rect()), true)
+
+
+## Lets the scene take so many steps, one on each physics frame. `waited` is the time that passes
+## besides.
+func _steps(count: int, waited: int = 0) -> void:
+	var before := _core.time()
+	for i: int in count:
+		await physics_frame
+	_expect("the units that pass in %d steps" % count, _core.time() - before, count * STEP + waited)
+
+
+## Holds the key of an action down for so many steps, and gives the way that the player went: the
+## metres to the east and to the north. What a press does once, it does in the second of them,
+## because the session presses where a physics frame has begun.
+func _hold(action: String, count: int, waited: int = 0) -> Vector2:
+	var start := _core.player_position()
+	_press(action)
+	await _steps(count, waited)
+	_press(action, false)
+	return _way(start)
+
+
+func _press(action: String, pressed: bool = true) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = KEYS[action]
+	event.pressed = pressed
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+func _way(start: PackedFloat64Array) -> Vector2:
+	var place: Vector3 = _core.player_place(start)
+	return Vector2(place.x, -place.z)
+
+
+## Turns the player to an entity, and gives how far away it is over the ground.
+func _turn_to(id: String) -> float:
+	_scene._process(0)
+	var here: Vector3 = _core.player_place(_scene.origin)
+	var way := _place_of(id) - here
+	_scene.heading = atan2(way.x, -way.z)
+	return Vector2(way.x, way.z).length()
+
+
+func _find(kind: String) -> String:
+	for entity: Dictionary in _near():
+		if entity["kind"] == kind:
+			return entity["id"]
+	_expect("near the player is " + kind, false, true)
+	return ""
+
+
+func _place_of(id: String) -> Vector3:
+	for entity: Dictionary in _near():
+		if entity["id"] == id:
+			return entity["place"]
+	return Vector3.INF
+
+
+func _near() -> Array[Dictionary]:
+	return _core.nearby(200.0, _scene.origin)
+
+
+## How far the player is above the ground.
+func _height() -> float:
+	var ground: PackedVector3Array = _core.ground(_core.player_position(), PackedFloat64Array([0.0]))
+	return -ground[0].y
+
+
+## The scene shows the player's place, and all of its lines fit in.
+func _look(when: String) -> void:
+	# What it shows is from the last picture, which can be some steps ago.
+	_scene._process(0)
+	var place: Vector3 = _core.player_place(_scene.origin)
+	var camera := _scene.camera
+	_expect(when + ": the camera is at the eyes of the player", camera.global_position.distance_to(place + Vector3(0, 1.7, 0)) < 0.01, true)
+	_expect(when + ": the overlay is in the window", _window().encloses(_scene.overlay.get_global_rect()), true)
+
+
+func _look_at_the_items(when: String, carried: Array[String], names: String, in_reach: String) -> void:
+	_look(when)
+	_expect(when + ": the player carries", _carried(), carried)
+	_expect(when + ": the line of what is carried", _readout("Carried"), names)
+	_expect(when + ": the line of what is in reach", _readout("In reach"), in_reach)
+	_expect(when + ": no line of a refusal", _readout("Refused"), "")
+	for entity: Dictionary in _near():
+		_expect(when + ": a node for what is near: " + str(entity["id"]), _scene.nodes.has(entity["id"]), true)
+	for id: String in carried:
+		_expect(when + ": no node for what is carried: " + id, _scene.nodes.has(id), false)
+
+
+func _carried() -> Array[String]:
+	var ids: Array[String] = []
+	var items: Array[Dictionary] = _core.carried()
+	for item: Dictionary in items:
+		ids.append(item["id"])
+	return ids
+
+
+func _expect_view(what: String, want: Vector3) -> void:
+	_scene._process(0)
+	var basis := _scene.camera.global_basis
+	_expect(what + ": the view", (-basis.z).distance_to(want) < 1e-3, true)
+	_expect(what + ": the view does not lean", absf(basis.x.y) < 1e-5, true)
+
+
+func _expect_way(what: String, way: Vector2, want: Vector2) -> void:
+	if way.distance_to(want) > 0.01:
+		_expect(what + ": the metres to the east and to the north", way, want)
+
+
+## The text of a line without its caption, or none if the line is not there.
+func _readout(caption: String) -> String:
+	var line: Label = _scene.overlay.readouts.get(caption)
+	return line.text.substr(10) if line != null and line.is_visible_in_tree() else ""
+
+
+## The lines that are shown but for the one that says why there is no game.
+func _lines() -> Dictionary[String, String]:
+	var lines: Dictionary[String, String] = {}
+	for caption: String in _scene.overlay.readouts:
+		if caption != "No game" and _readout(caption) != "":
+			lines[caption] = _readout(caption)
+	return lines
+
+
+## The window of a headless Godot is 64 by 64, so this is the one that the player gets.
+func _window() -> Rect2:
+	var width: int = ProjectSettings.get_setting("display/window/size/viewport_width")
+	var height: int = ProjectSettings.get_setting("display/window/size/viewport_height")
+	return Rect2(0, 0, width, height)
+
+
+func _new_game() -> Core:
+	return Core.new_game(ProjectSettings.globalize_path(_scene.setting), Main.SEED)
+
+
+func _expect(what: String, got: Variant, want: Variant) -> void:
+	if got != want:
+		print("%s: got %s, not %s" % [what, got, want])
+		_failed = true

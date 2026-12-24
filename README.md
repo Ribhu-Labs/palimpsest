@@ -16,6 +16,8 @@ a foundation on which other people build their own settings and mods. See
   [ADR 0008](docs/adr/0008-live-level-and-gravity.md) those of the live steps.
 - [crates/core/src/save.rs](crates/core/src/save.rs): the save of a game. `Core::save` gives
   it as bytes, and `Core::load` makes the same game from them and the setting.
+  If a generator or a pack has changed since, it keeps what the player touched and reports
+  what differs.
   [ADR 0006](docs/adr/0006-save-format.md) has the format.
 - [crates/editors/](crates/editors/): the editors, a local web app on the core. They
   show packs, merged records, and the mistakes in a setting that does not load, and change
@@ -25,9 +27,9 @@ a foundation on which other people build their own settings and mods. See
 - [settings/demo/setting.toml](settings/demo/setting.toml): the demo setting, which
   lists both packs.
 - [crates/godot/](crates/godot/): the binding, which gives the core to Godot as one class.
-- [godot/](godot/): the client, a Godot project. So far it starts a game in the demo
-  setting and shows the world around the player: the ground, the sky, what is near, and
-  readouts of the time, the body, the gravity and the position; the player cannot act yet.
+- [godot/](godot/): the client, a Godot project. It starts a game in the demo setting and
+  shows the world around the player, who can walk, jump, look around, take and drop items,
+  and wait. It does not save yet.
 - [ADR 0004](docs/adr/0004-content-pack-format.md): the reference for the format of
   packs and settings.
 
@@ -98,5 +100,8 @@ the class `Core` yet. After it, this opens the client, on a machine with a displ
 ```sh
 ~/.cache/palimpsest/godot/godot --path godot
 ```
+
+W, A, S and D walk, the arrow keys look around, Space jumps, E takes the nearest item in
+reach, Q drops one, and T waits one game hour.
 
 Copyright (c) 2026 Ashish Kansara

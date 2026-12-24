@@ -13,7 +13,8 @@ var discs: Dictionary[String, MeshInstance3D] = {}
 @onready var world: WorldEnvironment = $World
 
 
-## Shows what `Core.sky` gave. Without a star there is no light, and the background is black.
+## Shows what `Core.sky` gave. Without a star there is no light from one, and the background is
+## black.
 func show_bodies(bodies: Array[Dictionary]) -> void:
 	var gone := discs.duplicate()
 	var star := Vector3.DOWN
