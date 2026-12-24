@@ -1173,6 +1173,45 @@ fn a_save_that_is_too_long_or_too_deep_is_refused() {
     }
 }
 
+/// What a person reads of a load error. It has at most 1,100 bytes: 1,024 of the text of the
+/// save, and the words around that.
+fn shown_within_bound(error: &LoadError) -> String {
+    let shown = error.to_string();
+    assert!(shown.len() <= 1100, "{} bytes", shown.len());
+    shown
+}
+
+#[test]
+fn a_wrong_id_of_a_mebibyte_is_shown_up_to_a_bound() {
+    let long = "x".repeat(MOST_LINE - 1000);
+    let error = load(sample_changed(2, "auth:/rim/player", &long).as_bytes()).err();
+    let shown = shown_within_bound(&error.unwrap());
+    assert!(shown.starts_with("line 2: \"xxx"), "{shown}");
+    assert!(shown.ends_with("xxx... [cut]"), "{shown}");
+}
+
+#[test]
+fn a_header_that_differs_is_shown_up_to_a_bound() {
+    let long = format!("\"{}\"", "x".repeat(MOST_LINE - 1000));
+    let error = load(sample_changed(1, r#""sample""#, &long).as_bytes()).err();
+    let shown = shown_within_bound(&error.unwrap());
+    let end = r#"xxx... [cut], and here it is "sample""#;
+    assert!(shown.ends_with(end), "{shown}");
+}
+
+/// Why a line has a limit too: ADR 0006, Limits.
+#[test]
+fn a_message_can_have_six_times_the_bytes_of_its_line() {
+    let long = "\u{7f}".repeat(MOST_LINE - 1000);
+    let error = load(sample_changed(1, r#""7""#, &format!("\"{long}\"")).as_bytes()).err();
+    let error = error.unwrap();
+    let LoadError::Line { message, .. } = &error else {
+        panic!("another error");
+    };
+    assert!(message.len() > 6 * long.len());
+    shown_within_bound(&error);
+}
+
 #[test]
 fn a_load_or_save_error_says_what_is_wrong() {
     let differs = LoadError::Differs {

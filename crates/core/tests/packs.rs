@@ -1660,6 +1660,196 @@ fn a_pack_cannot_forge_a_line_of_the_report() {
     assert!(shown.lines().count() > 3, "{shown}");
 }
 
+const MARKER: &str = "not-for-an-error";
+
+/// What a person reads of a setting that has this text. Neither that nor a field of the
+/// problem has `MARKER`.
+fn shown_without_marker(name: &str, text: &str) -> String {
+    let dir = scratch(name);
+    fs::write(dir.join("setting.toml"), text).unwrap();
+    let problems = problems_of(&dir);
+    assert_eq!(problems.len(), 1);
+    let shown = problems[0].to_string();
+    let quoted = shown.contains(MARKER) || format!("{problems:?}").contains(MARKER);
+    assert!(!quoted, "{:.200}", shown.replace(MARKER, "<MARKER>"));
+    assert!(shown.contains("setting.toml`: "), "{shown}");
+    shown
+}
+
+/// The path is the caller's choice, so the file can be any file.
+#[test]
+fn a_setting_that_is_no_toml_is_reported_without_its_text() {
+    let line = format!("KEY=/{}", MARKER.repeat(1000));
+    let shown = shown_without_marker("no-toml", &line);
+    assert!(shown.contains("line 1, column 5"), "{shown}");
+    assert!(shown.contains("string values must be quoted"), "{shown}");
+    // A column is a character, not a byte.
+    let line = format!("# one\n'\u{e9}\u{e9}' = {MARKER}");
+    let shown = shown_without_marker("no-toml", &line);
+    assert!(shown.contains("line 2, column 8"), "{shown}");
+}
+
+#[test]
+fn a_value_of_the_wrong_type_in_a_setting_is_not_quoted() {
+    let text = format!("id = 'a'\npacks = '{MARKER}, expected {MARKER}'");
+    let shown = shown_without_marker("wrong-type", &text);
+    assert!(shown.contains("line 2, column 9"), "{shown}");
+    assert!(shown.ends_with("expected a sequence"), "{shown}");
+}
+
+#[test]
+fn an_unknown_field_of_a_setting_is_named_without_its_value() {
+    let text = format!("id = 'a'\nkey = '{MARKER}'");
+    let shown = shown_without_marker("unknown-field", &text);
+    assert!(shown.contains("line 2, column 1"), "{shown}");
+    assert!(shown.contains("unknown field `key`"), "{shown}");
+}
+
+/// All that the error of a setting with this text has: as a person reads it, and its fields.
+/// The directory of the test is left out.
+fn error_of(name: &str, text: &str) -> String {
+    let dir = scratch(name);
+    fs::write(dir.join("setting.toml"), text).unwrap();
+    let problems = Setting::load(&dir.join("setting.toml")).unwrap_err();
+    format!("{problems}{problems:?}").replace(dir.to_str().unwrap(), "")
+}
+
+/// Such as a file of credentials, whose lines can be TOML.
+#[test]
+fn a_file_of_names_and_values_gives_one_name_and_no_value() {
+    let lines = [
+        ("QUARRY_LOGIN", "\"mossy-lantern\"", "mossy-lantern"),
+        ("QUARRY_PHRASE", "'seven wet kettles'", "seven wet kettles"),
+        ("QUARRY_PORT", "918273645", "918273645"),
+        ("QUARRY_VERBOSE", "true", "true"),
+    ];
+    let text: String = lines
+        .iter()
+        .map(|(name, value, _)| format!("{name} = {value}\n"))
+        .collect();
+    let error = error_of("names-and-values", &text);
+    let has = |part: &&str| error.contains(*part);
+    let values: Vec<_> = lines.iter().map(|line| line.2).filter(has).collect();
+    let names: Vec<_> = lines.iter().map(|line| line.0).filter(has).collect();
+    assert!(values.is_empty(), "values {values:?}, names {names:?}");
+    assert_eq!(names.len(), 1, "names {names:?}");
+}
+
+#[test]
+fn no_value_of_a_wrong_type_in_a_setting_is_quoted() {
+    let quoted: Vec<_> = [
+        ("id = 918273645\npacks = []", "918273645"),
+        ("id = 6.18273\npacks = []", "6.18273"),
+        ("id = true\npacks = []", "true"),
+        ("id = { key = 'mossy' }\npacks = []", "mossy"),
+        ("id = ['mossy']\npacks = []", "mossy"),
+        ("id = 'a'\npacks = [918273645]", "918273645"),
+    ]
+    .into_iter()
+    .filter(|(text, value)| {
+        let error = error_of("wrong-types", text);
+        assert!(error.contains("expected a string"), "{error}");
+        error.contains(value)
+    })
+    .collect();
+    assert!(quoted.is_empty(), "{quoted:?}");
+}
+
+/// The end of a text that is not shown whole.
+const CUT: &str = "... [cut]";
+
+/// The most bytes that a problem shows of a line of its message.
+const MOST_SHOWN: usize = 1024;
+
+/// The one problem of a pack with this record file.
+fn problem_in(records: &str) -> Problem {
+    let manifest = "id = 'pack'\nversion = '1.0.0'".to_owned();
+    let files = BTreeMap::from([
+        ("pack.toml".to_owned(), manifest),
+        ("records/a.toml".to_owned(), records.to_owned()),
+    ]);
+    let Problems(mut problems) = Pack::parse("pack", &files).unwrap_err();
+    assert_eq!(problems.len(), 1);
+    problems.remove(0)
+}
+
+#[test]
+fn a_long_value_is_shown_up_to_the_bound() {
+    let long = "\u{e9}".repeat(5000);
+    let problem = problem_in(&format!("[[realm]]\nid = 'auth:/a'\nname = ['{long}']"));
+    let shown = problem.to_string();
+    assert!(shown.ends_with(CUT), "{} bytes", shown.len());
+    let start = shown.find("must be a string, not").unwrap();
+    let line = &shown[start..];
+    assert!(line.len() <= MOST_SHOWN, "{} bytes", line.len());
+    // A program that reads the fields has all of it.
+    assert!(problem.message.contains(&long));
+}
+
+#[test]
+fn a_long_line_that_is_no_toml_is_shown_up_to_the_bound() {
+    let long = "x".repeat(5000);
+    let shown = problem_in(&format!("[[realm]]\nid = '{long}' {long}")).to_string();
+    let lines: Vec<_> = shown.lines().map(str::trim_start).collect();
+    let longest = lines.iter().map(|line| line.len()).max();
+    assert!(longest <= Some(MOST_SHOWN), "{longest:?} bytes");
+    // The author still has where it is, the start of the line, and the reason.
+    assert!(lines[0].ends_with("line 2, column 5009"), "{shown}");
+    let source = lines[2];
+    assert!(
+        source.starts_with("2 | id = 'xxx") && source.ends_with(CUT),
+        "{shown}"
+    );
+    assert!(lines[4].starts_with("unexpected"), "{shown}");
+}
+
+#[test]
+fn a_text_is_cut_only_past_the_bound_and_between_characters() {
+    let shown = |message: String| {
+        let problem = Problem {
+            message,
+            ..Problem::default()
+        };
+        problem.to_string()
+    };
+    let most = "x".repeat(MOST_SHOWN);
+    assert_eq!(shown(most.clone()), most);
+    let cut = format!("{}{CUT}", &most[CUT.len()..]);
+    assert_eq!(shown(format!("{most}x")), cut);
+    // Of 3 bytes, and escaped of 6.
+    for (c, escaped) in [("\u{20ac}", "\u{20ac}"), ("\u{1b}", r"\u{1b}")] {
+        let whole = (MOST_SHOWN - CUT.len()) / escaped.len();
+        let expected = format!("{}{CUT}", escaped.repeat(whole));
+        assert_eq!(shown(c.repeat(MOST_SHOWN)), expected);
+    }
+}
+
+/// A pack chooses the names, the messages, and how many lines a message has.
+#[test]
+fn a_report_is_bounded_as_a_whole() {
+    let long = "\u{1}".repeat(5000);
+    let name = Some(long.clone());
+    let problem = Problem {
+        pack: name.clone(),
+        file: name.clone(),
+        record: name.clone(),
+        field: name,
+        message: [long.as_str(); 20].join("\n"),
+    };
+    let shown = Problems(vec![problem; Problems::MOST]).to_string();
+    assert!(shown.len() <= 1_240_000, "{} bytes", shown.len());
+}
+
+#[test]
+fn a_message_of_many_lines_is_shown_up_to_a_bound() {
+    let value = format!("\"{}\"", r"\n".repeat(5000));
+    let problem = problem_in(&format!("[[realm]]\nid = 'auth:/a'\nname = [{value}]"));
+    let shown = problem.to_string();
+    // Eight, and the mark.
+    assert_eq!(shown.lines().count(), 9);
+    assert!(shown.ends_with(CUT), "{shown}");
+}
+
 // -- a record file with another text -------------------------------------------
 
 const ADDON: &str = "

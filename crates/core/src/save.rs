@@ -11,7 +11,7 @@ use crate::{
     fact::{Fact, FactKind, Place, PlayerFact, Position, State, StoredItem},
     generators::GeneratorSet,
     lookup::World,
-    pack::{Version, escape},
+    pack::{Version, shown},
     path_id::{MOST_SEGMENT, PathId, is_segment},
     setting::Setting,
 };
@@ -47,8 +47,8 @@ impl fmt::Display for SaveError {
 
 impl std::error::Error for SaveError {}
 
-/// Why a save does not load. The fields can hold text of the save; shown, its control
-/// characters are escaped.
+/// Why a save does not load. The fields can hold text of the save, whole; [`fmt::Display`]
+/// escapes its control characters and bounds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LoadError {
@@ -81,10 +81,10 @@ impl fmt::Display for LoadError {
                 write!(f, "the save has format {format}, and only {FORMAT} is read")
             }
             Self::Differs { what, saved, here } => {
-                let (saved, here) = (escape(saved), escape(here));
+                let (saved, here) = (shown(saved), shown(here));
                 write!(f, "the save has the {what} {saved}, and here it is {here}")
             }
-            Self::Line { line, message } => write!(f, "line {line}: {}", escape(message)),
+            Self::Line { line, message } => write!(f, "line {line}: {}", shown(message)),
             Self::NoPlayer => f.write_str("the save has no line of the player"),
             Self::Facts { what } => {
                 write!(f, "the facts of the save do not lead to the {what} in it")

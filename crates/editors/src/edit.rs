@@ -1,9 +1,10 @@
 //! Changes a field of a record in the text of a pack's file, and writes that file.
 
 use std::{
-    fs::{self, File},
+    fs::{self, File, OpenOptions},
     io::{self, Write},
     ops::Range,
+    os::unix::fs::OpenOptionsExt,
     path::Path,
 };
 
@@ -161,6 +162,12 @@ fn end_like(old: &str, text: &mut String) {
     }
 }
 
+/// Makes the file at `path`, where nothing may be yet. Its mode is never wider than 0600.
+fn create_private(path: &Path) -> io::Result<File> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true).mode(0o600).open(path)
+}
+
 /// Writes `new` in place of `old`, the text that `file` in the directory of a pack had when
 /// it was read. The reasons are in `docs/adr/0014-editors-front-end-and-browser-test.md`,
 /// "Changing a field". An error has the status of the answer, and why.
@@ -177,7 +184,7 @@ pub fn write(directory: &Path, file: &str, old: &str, new: &str) -> Result<(), (
     temporary.push(".tmp");
 
     // Never one that is there: it can be a link that leads out of the pack.
-    let mut made = File::create_new(&temporary).map_err(|error| match error.kind() {
+    let mut made = create_private(temporary.as_ref()).map_err(|error| match error.kind() {
         io::ErrorKind::AlreadyExists => {
             let why = format!(
                 "`{file}.tmp` is in the way: a save makes a file with this name first. Another \
@@ -208,19 +215,32 @@ pub fn write(directory: &Path, file: &str, old: &str, new: &str) -> Result<(), (
 
 #[cfg(test)]
 mod tests {
-    use std::{env, os::unix::fs::symlink, process};
+    use std::{
+        os::unix::fs::{PermissionsExt, symlink},
+        path::PathBuf,
+        process::Command,
+    };
 
     use super::*;
 
-    /// A pack with one record file, in a directory of this run's own.
-    fn with_pack(test: &str, work: impl FnOnce(&Path)) {
-        let name = format!("palimpsest-editors-{test}-{}", process::id());
-        let directory = env::temp_dir().join(name);
-        _ = fs::remove_dir_all(&directory);
-        fs::create_dir_all(directory.join("pack/records")).unwrap();
-        fs::write(directory.join("pack/records/world.toml"), "old").unwrap();
-        work(&directory);
-        fs::remove_dir_all(&directory).unwrap();
+    /// Is removed when the test ends, also when it fails.
+    struct Directory(PathBuf);
+
+    impl Drop for Directory {
+        fn drop(&mut self) {
+            _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// A pack with one record file, in a new directory that only this test has.
+    fn with_pack(work: impl FnOnce(&Path)) {
+        let made = Command::new("mktemp").arg("-d").output().unwrap().stdout;
+        let made = PathBuf::from(String::from_utf8(made).unwrap().trim_end());
+        assert!(made.is_dir(), "mktemp made no directory");
+        let directory = Directory(made);
+        fs::create_dir_all(directory.0.join("pack/records")).unwrap();
+        fs::write(directory.0.join("pack/records/world.toml"), "old").unwrap();
+        work(&directory.0);
     }
 
     fn entries(directory: &Path) -> Vec<String> {
@@ -232,7 +252,7 @@ mod tests {
     /// Two saves at the same time: the second one would undo the first.
     #[test]
     fn a_file_that_has_changed_since_it_was_read_is_not_written() {
-        with_pack("changed-file", |directory| {
+        with_pack(|directory| {
             let pack = directory.join("pack");
             let file = "records/world.toml";
             let (status, why) = write(&pack, file, "older", "new").unwrap_err();
@@ -246,10 +266,20 @@ mod tests {
         });
     }
 
+    /// A umask such as 022 would leave a file that everyone can read.
+    #[test]
+    fn the_temporary_file_is_made_private() {
+        with_pack(|directory| {
+            let made = create_private(&directory.join("made")).unwrap();
+            let permissions = made.metadata().unwrap().permissions();
+            assert_eq!(format!("{:o}", permissions.mode() & 0o7777), "600");
+        });
+    }
+
     /// The loader takes no such pack, so no request comes this far.
     #[test]
     fn a_link_that_leads_out_of_the_pack_is_not_followed() {
-        with_pack("link-out", |directory| {
+        with_pack(|directory| {
             let pack = directory.join("linked");
             fs::create_dir(&pack).unwrap();
             symlink("../pack/records", pack.join("records")).unwrap();
