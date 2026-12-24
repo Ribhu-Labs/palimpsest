@@ -1,7 +1,7 @@
 //! Facts, and the state that they make. State has private fields, and outside this module
-//! only `State::act` changes them: code there that sets one itself does not compile. Code
-//! in the core that replaces the whole state by that of a new game still does (AGENTS.md,
-//! rule 8; `docs/adr/0005-core-api-facts-and-state.md`, D5).
+//! only `State::act` changes them: code there that sets one itself does not compile. What
+//! the types do not stop is listed in `docs/adr/0005-core-api-facts-and-state.md`, D5
+//! (AGENTS.md, rule 8).
 
 use std::collections::{BTreeMap, BTreeSet};
 
