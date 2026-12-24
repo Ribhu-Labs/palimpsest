@@ -1,0 +1,166 @@
+# How the client shows the world around a floating origin
+
+`VISION.md` wants a client that shows the core's world in 3D around a floating origin, with the
+standard Godot build, and that holds no game truth. The core has 64-bit coordinates from the
+centre of a body, and Godot's vectors have 32 bits. So the client keeps one place near the
+player, the origin, and asks the binding again on every frame for what is around it.
+
+The research team made decisions D2 to D8 and P1 to P2 on 2026-12-22 to 2026-12-24 under
+AGENTS.md rule 12 (#40 and #158, with their comments). They keep the numbers that they have
+there. The points marked "implementer" were left open and settled while building it. "Run" means
+run by the implementer of #158 on 2026-12-24, on the aarch64 development host, "seen" means
+looked at in a frame of such a run, and "read" means read, not run. This part of the client only
+reads the game. What the player does (#159), and saving and loading (#40), are not in it.
+
+## Decisions
+
+- **D2. The origin** is a place on the player's body: the body's path ID (`String`) and three
+  coordinates (`PackedFloat64Array`), in `godot/main.gd`. The binding keeps none (`CONTEXT.md`,
+  "binding"), so each method that gives places takes the coordinates as an argument. The body is
+  always the player's.
+  - The binding takes the difference to the origin in `f64` and only then makes the 32-bit
+    numbers. The axes are those of the surface frame of the region that the origin is in
+    (`Frame::surface`). Implementer: it brings both places into that frame, which starts at the
+    region's centre, and subtracts there. So the numbers that it subtracts are small.
+  - Implementer: +X is east, +Y is up and -Z is north. These are right-handed as Godot's axes
+    are, and a camera that nobody turned looks along -Z, which is north.
+  - The origin moves to the player when the player is on another body, in another region, or more
+    than 1,024 m from it. Implementer: the first two are one comparison, of the path IDs that
+    `region` gives, because the ID of a region starts with that of its body.
+  - The hydrated nodes and the camera get their places on every frame, so they follow a move of
+    the origin with no code for it. The terrain is built when the origin moves, and only then.
+  - An origin is no state that a save needs: any place near the player will do.
+- **D3. Hydrate and dehydrate.** The client makes a node for each entity that
+  `Core.nearby(200.0, origin)` gives, and frees a node whose entity is not in
+  `Core.nearby(250.0, origin)`: it is farther away, or no longer in the world. The two distances
+  keep a player who walks at the edge from making and freeing nodes. A node has the visuals, and
+  its key in `nodes` is the path ID. So freeing it writes nothing back: the core has all of it
+  already.
+  - Every entity gets a node, also one of a kind that the client does not know. `EntityKind` can
+    gain kinds. The binding calls such a kind `other`, and it is shown as a plain box.
+- **D4. The terrain** is one mesh of the ground on a grid around the origin (`Core.ground`).
+  Implementer:
+  - The grid has 89 lines each way, so 7,921 places. They are 32 m apart up to 1,056 m from the
+    origin, farther than the player gets from it, and then each gap is 1.5 times the one before,
+    up to 9,264 m. From eyes at 1.7 m the horizon of the demo's planet is at 3.6 km
+    (worked out, without hills).
+  - Between its lines the mesh is flat where the ground is not. The table has the largest
+    difference of height in the middle of a square, over 512 m by 512 m at the start and at one
+    place of the moon, for the seeds 1, 7 and 42 (run):
+
+    | Gap | Largest difference |
+    | --- | --- |
+    | 8 m | 0.02 m |
+    | 16 m | 0.06 m |
+    | 32 m | 0.22 m |
+    | 64 m | 0.70 m |
+    | 128 m | 1.20 m |
+
+    So an item, which is 0.4 m high, can be half buried when the player is far from the origin.
+    The origin itself is on the grid.
+  - One patch took about 260 ms in the debug build, which is the one that the client opens with today,
+    and 9.5 ms in a release build, with 3.3 ms and 3.1 ms more for the mesh (run, one patch
+    each). So a move of the origin stops the debug client for a quarter of a second. Nearly all
+    of it is one call of `Core::ground` for each place, and each makes the terrain of the body
+    again. A query of the core for many places would save that; it is not made here.
+  - Where one place of the grid has no ground that a number of Godot reaches, there is no patch.
+- **D5. The sky,** on every frame, from `Core.sky`.
+  - A `DirectionalLight3D` shines along the way from the star. Implementer: it fades out while
+    the star is less than about 6 degrees up, and is off below the horizon, or it would light the
+    underside of things through the ground. The star is the first body of the kind `star`. A
+    system with two has one light, until a pack needs more.
+  - Each body is an unshaded ball, 20 km from the camera and as large there as its angular radius
+    makes it, which is seen as a disc. The ground is in front of it. A size below 1e-6 radians is
+    drawn as 1e-6, and one above a quarter turn as a quarter turn. From the demo's planet the star
+    and the moon are discs a few pixels wide (seen), and the outer planet, at 4e-5 radians, is
+    smaller than a pixel. The discs have no phases.
+  - The background goes from space black, where the sine of the star's elevation is -0.1, to deep
+    blue at 0.3. There is no lighter blue in D7. It is the same on every body, also on the demo's
+    moon: no record says whether a body has air. A weak light from everywhere goes along with it,
+    so that a night is not wholly black.
+  - Without a sky (the error of the query, ADR 0007, Consequences) there is no light, no disc and
+    a black background, and the overlay has the reason.
+- **D6. The kit** (`godot/kit.gd`): each piece is a list of boxes, with a colour, a size and a
+  place. Its ID is the `kind` of an entity, such as `building/house`, or the part before the
+  slash, for every kind with that part. Today there are `site`, `building`, `container` and
+  `item`. So a later piece for one kind is one more entry. Implementer: a building is open at the
+  sides, because the items in it are entities of their own and would be hidden. Its size is the
+  same for every building: the core reports no footprint and no direction of a building.
+- **D7. The palette** is `godot/palette.gd`: warm white `#F2EFE6`, light grey `#C9CCCF`, graphite
+  `#2E3033`, bare metal `#8A8D91`, safety orange `#F26A1B`, signal yellow `#F5C400`, deep blue
+  `#123A6B`, space black `#050608`.
+- **D8. The overlay** (`godot/overlay.gd`) has a line for each readout, with a thin rule under it:
+  the time, the body, the gravity and the position, as the core gives them. A line that has
+  nothing to say is not there. The reasons why a query has no answer are such lines: `Sky`,
+  `Near` and `Ground`; that of the gravity stands in its own line. The time is in standard days.
+  The face is the monospaced one of the system (`SystemFont`), because agents add no font.
+- **P1.** The scene gives no command and takes no step.
+- **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
+  if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more.
+
+## The binding's read side
+
+What a script writes for each method that this part added. ADR 0015, D8, has the rule: each
+argument is given as exactly that type.
+
+| Method | Arguments | Answer |
+| --- | --- | --- |
+| `region` | `String`, `PackedFloat64Array` | a `String`: the path ID, or empty if the place is in no region |
+| `player_place` | `PackedFloat64Array` | a `Vector3` |
+| `nearby` | `float`, `PackedFloat64Array` | an `Array[Dictionary]`: `id` (`String`), `kind` (`String`), `place` (`Vector3`) |
+| `ground` | `PackedFloat64Array`, `PackedFloat64Array` | a `PackedVector3Array`, empty if a place has no ground |
+| `sky` | none | an `Array[Dictionary]`: `id` (`String`), `kind` (`String`), `direction` (`Vector3`), `angular_radius` (`float`) |
+| `gravity` | none | a `float` |
+
+- Implementer: all but `region` are declared to give a `Variant`, because they give a `String`
+  with the reason where there is no answer. That is the form of `Core.new_game`. The core says
+  why for `nearby`, `ground`, `sky` and `gravity`; the binding does for an origin that is no
+  place. A script asks for the type that it wants (`is Array`, `is float`) and shows anything
+  else as text.
+- A place that `player_place` gives may go straight into a `Vector3`, because the client's
+  origin is always a place that the core gave.
+- After a panic such a query gives `null`. That is no answer of the right type, so the client
+  goes on without one, and only the log has the panic. With a panic in `nearby`, `sky` and
+  `gravity`, not committed, the entities, the discs and the light went, and the line of the
+  gravity had `<null>` (run).
+- Implementer: the entities and the bodies are dictionaries, though ADR 0015, D8, rejected one
+  for the answer of a command. There it would have held one word. Here each has three or four
+  parts, and another Godot class for them would end "one class, `Core`" (`CONTEXT.md`).
+
+## How it is tested
+
+`godot/tests/session_world.gd` plays the player with `wait` and `teleport` on the scene's own
+game. It compares the scene with the binding, and the binding with places that the session works
+out itself in GDScript from the axes of [ADR 0007](0007-frames-and-celestial-motion.md), D1. A
+headless Godot gives back the arrays of a mesh that a script built (run), so the session compares
+the vertices themselves. What only a frame shows is written with
+`.claude/skills/verify/SKILL.md`.
+
+## Considered options
+
+- **A Godot build with 64-bit vectors (rejected).** `VISION.md` wants the standard build.
+- **The origin in the binding (rejected).** It would be a second state beside the game.
+- **Fewer calls of `nearby` and `sky` (not needed).** One frame of the scene, without the drawing,
+  took 2.1 ms in the debug build and 0.13 ms in a release build (run, the mean of 200 frames at
+  the start). Two calls of `nearby` at 1.0 ms are nearly all of the 2.1 ms. A frame at 60 a second
+  has 16.7 ms.
+- **A shader for the sky (rejected).** Balls and one colour do it, and a wrong shader fails only
+  when it is loaded.
+
+## Consequences
+
+- The camera's up is that of the middle of the region, not of the player's own place. ADR 0007,
+  D4, has how much that can be.
+- `VISION.md` says that the client dehydrates objects back into the core when they leave. Here
+  nothing is written back, because a node holds nothing that the core does not have.
+- A pack cannot replace a piece yet: the kit is in the client's code.
+
+## Not verified
+
+- The client with a graphics card, and on a machine with a display: every frame was drawn by a
+  software renderer in a container.
+- How long a frame takes with many entities near.
+- A kind that the client does not know, coming from the core: no such kind is there today. The
+  session asks the kit for one by name.
+- That the scene gives no command that changes nothing, such as a wait of 0: the binding does not
+  give the fact log, so no session sees one. The scripts have none (read).

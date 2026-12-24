@@ -1,0 +1,48 @@
+## The pieces that show the entities, made of boxes. A piece has an ID, which is a kind of
+## entity as `Core.nearby` gives it, or the part before its `/`, for all of those kinds.
+
+const Palette := preload("res://palette.gd")
+
+## The boxes of each piece: a colour, a size and the place of the middle, in metres from the
+## place of the entity on the ground.
+const PIECES: Dictionary[String, Array] = {
+	# Flat, because a game starts in the middle of a site.
+	"site": [
+		[Palette.GRAPHITE, Vector3(2, 0.1, 2), Vector3(0, 0, 0)],
+		[Palette.SIGNAL_YELLOW, Vector3(1, 0.14, 1), Vector3(0, 0, 0)],
+	],
+	# Open at the sides, because the items in a building are entities of their own.
+	"building": [
+		[Palette.GRAPHITE, Vector3(8, 0.1, 8), Vector3(0, 0, 0)],
+		[Palette.BARE_METAL, Vector3(0.3, 3, 0.3), Vector3(-3.8, 1.5, -3.8)],
+		[Palette.BARE_METAL, Vector3(0.3, 3, 0.3), Vector3(3.8, 1.5, -3.8)],
+		[Palette.BARE_METAL, Vector3(0.3, 3, 0.3), Vector3(-3.8, 1.5, 3.8)],
+		[Palette.BARE_METAL, Vector3(0.3, 3, 0.3), Vector3(3.8, 1.5, 3.8)],
+		[Palette.WARM_WHITE, Vector3(8.4, 0.4, 8.4), Vector3(0, 3.2, 0)],
+	],
+	"container": [
+		[Palette.LIGHT_GREY, Vector3(1.2, 0.9, 0.8), Vector3(0, 0.45, 0)],
+		[Palette.DEEP_BLUE, Vector3(1.22, 0.1, 0.82), Vector3(0, 0.7, 0)],
+	],
+	"item": [
+		[Palette.SAFETY_ORANGE, Vector3(0.3, 0.4, 0.3), Vector3(0, 0.2, 0)],
+	],
+}
+## For a kind that has no piece.
+const PLAIN_BOX := [[Palette.LIGHT_GREY, Vector3(1, 1, 1), Vector3(0, 0.5, 0)]]
+
+
+static func make(kind: String) -> Node3D:
+	var boxes: Array = PIECES.get(kind, PIECES.get(kind.get_slice("/", 0), PLAIN_BOX))
+	var piece := Node3D.new()
+	for box: Array in boxes:
+		var material := StandardMaterial3D.new()
+		material.albedo_color = box[0]
+		var shape := BoxMesh.new()
+		shape.size = box[1]
+		shape.material = material
+		var part := MeshInstance3D.new()
+		part.mesh = shape
+		part.position = box[2]
+		piece.add_child(part)
+	return piece

@@ -70,10 +70,14 @@ func _start() -> void:
 func _show_main_scene() -> void:
 	var path: String = ProjectSettings.get_setting("application/run/main_scene")
 	var main_scene: PackedScene = load(path)
-	var scene: Label = main_scene.instantiate()
+	var scene: Node = main_scene.instantiate()
 	root.add_child(scene)
 	await process_frame
-	_expect("the text of the main scene", scene.text, "Game time: 0 s\nBody: " + PLANET)
+	var text := ""
+	for label: Label in scene.find_children("*", "Label", true, false):
+		text += label.text + "\n"
+	_expect("the time on the main scene", text.contains("0 d 00:00:00"), true)
+	_expect("the body on the main scene", text.contains(PLANET), true)
 
 
 func _new_game(world_seed: int) -> Core:
