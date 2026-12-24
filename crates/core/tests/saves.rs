@@ -836,7 +836,6 @@ fn a_save_of_another_format_does_not_load() {
 fn a_save_of_another_setting_does_not_load() {
     let save = sample_with(r#""setting":"sample""#, r#""setting":"other""#);
     let error = LoadError::Differs {
-        what: "setting",
         saved: r#""other""#.to_owned(),
         here: r#""sample""#.to_owned(),
     };
@@ -1268,7 +1267,6 @@ fn a_message_can_have_six_times_the_bytes_of_its_line() {
 #[test]
 fn a_load_or_save_error_says_what_is_wrong() {
     let differs = LoadError::Differs {
-        what: "setting",
         saved: "a\u{1b}".into(),
         here: "b\u{7}".into(),
     };

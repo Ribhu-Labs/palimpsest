@@ -61,12 +61,8 @@ pub enum LoadError {
     Cut,
     /// It has this format, which this version does not read.
     Format(u32),
-    /// Its setting is not that of the game that loads it. `what` is always `setting`.
-    Differs {
-        what: &'static str,
-        saved: String,
-        here: String,
-    },
+    /// Its setting is not that of the game that loads it.
+    Differs { saved: String, here: String },
     /// A line, counted from 1, is no line of a save, or cannot follow those before it.
     Line { line: usize, message: String },
     /// It has no line of the player.
@@ -86,9 +82,9 @@ impl fmt::Display for LoadError {
             Self::Format(format) => {
                 write!(f, "the save has format {format}, and only {FORMAT} is read")
             }
-            Self::Differs { what, saved, here } => {
+            Self::Differs { saved, here } => {
                 let (saved, here) = (shown(saved), shown(here));
-                write!(f, "the save has the {what} {saved}, and here it is {here}")
+                write!(f, "the save has the setting {saved}, and here it is {here}")
             }
             Self::Line { line, message } => write!(f, "line {line}: {}", shown(message)),
             Self::NoPlayer => f.write_str("the save has no line of the player"),
@@ -500,7 +496,6 @@ fn read_header(
     if saved.setting != here.setting {
         let json = |text| serde_json::to_string(text).expect("a text");
         return Err(LoadError::Differs {
-            what: "setting",
             saved: json(&saved.setting),
             here: json(&here.setting),
         });

@@ -84,7 +84,10 @@ are now four. Its D9 still says that nothing generated is stored, but a promoted
   report. The caller decides where the bytes live. Neither calls the narrator. Implementer:
   - The report says what differs between the save and the world that it is loaded into
     ([A save in a changed world](#a-save-in-a-changed-world)). A save of another setting does
-    not load, and the error has both IDs.
+    not load, and the error has both IDs. It has nothing else since #173: a field that named
+    what differs could only say `setting`. That is an exception to
+    [ADR 0005](0005-core-api-facts-and-state.md), D2, made because nothing outside the core and
+    its tests named the variant.
   - `load` applies the facts again, with the code that applied them in the game
     (`State::act`). It compares each fact, its `seq` and its time with what that code makes, and
     where a fact says that things are with where the lines before it put them (D13). At the end
