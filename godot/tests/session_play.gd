@@ -150,11 +150,11 @@ func _jump() -> void:
 func _take_and_drop() -> void:
 	_expect("a teleport to the start", _core.teleport(PLANET, _new_game().player_position()), "ok")
 	await _steps(1)
-	# To the kit, so that the frames of this session show it.
-	await _hold("look_right", 38)
-	await _hold("look_down", 20)
 	var kit := _find("item/patch-kit")
 	var spool := _find("item/cable-spool")
+	# So that the frames of this session show the kit.
+	_turn_to(kit)
+	await _hold("look_down", 20)
 	_look_at_the_items("before a take", [], "", "patch-kit")
 	_expect("what lies there has a node", _scene.nodes.has(kit) and _scene.nodes.has(spool), true)
 
@@ -184,9 +184,9 @@ func _take_and_drop() -> void:
 	await _hold("move_forward", 46)
 	await _hold("take", 2)
 
-	# The kit lies nearer to the player than the spool, whose ID comes first and which is nearer
-	# to the origin.
-	await _walk_past(spool)
+	# A metre behind the spool, so that the kit lies nearer to the player than the spool, whose ID
+	# comes first and which is nearer to the origin.
+	await _hold("move_forward", roundi((_turn_to(spool) + 1) / STRIDE))
 	await _hold("drop", 2)
 	_look_at_the_items("with two in reach", [], "", "patch-kit")
 	await _hold("take", 10)
@@ -306,13 +306,13 @@ func _way(start: PackedFloat64Array) -> Vector2:
 	return Vector2(place.x, -place.z)
 
 
-## Turns the player to an entity, and walks until they are a metre behind it.
-func _walk_past(id: String) -> void:
+## Turns the player to an entity, and gives how far away it is over the ground.
+func _turn_to(id: String) -> float:
 	_scene._process(0)
 	var here: Vector3 = _core.player_place(_scene.origin)
 	var way := _place_of(id) - here
 	_scene.heading = atan2(way.x, -way.z)
-	await _hold("move_forward", roundi((Vector2(way.x, way.z).length() + 1) / STRIDE))
+	return Vector2(way.x, way.z).length()
 
 
 func _find(kind: String) -> String:
