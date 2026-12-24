@@ -58,7 +58,8 @@ D8 came with #159, for which "run", "seen" and "read" are its implementer's. Sav
   - If only the wider query has no answer, because it would read more than 1,000 regions, the
     narrower one stands for both, and the overlay has the reason.
   - Every entity gets a node, also one of a kind that the client does not know. `EntityKind` can
-    gain kinds. The binding calls such a kind `other`, and it is shown as a plain box.
+    gain kinds. The binding calls such a kind `other`, and it is shown as a plain box. Today that
+    is a resident ([ADR 0009](0009-lazy-resident-schedules.md)); a piece for them comes with #41.
 - **D4. The terrain** is one mesh of the ground on a grid around the origin (`Core.ground`).
   Implementer:
   - The grid has 89 lines each way, so 7,921 places. They are 32 m apart up to 1,056 m from the
@@ -246,8 +247,6 @@ only a frame shows is written with `.claude/skills/verify/SKILL.md`.
 - The client with a graphics card, and on a machine with a display: every frame was drawn by a
   software renderer in a container.
 - How long a frame takes with many entities near.
-- A kind that the client does not know, coming from the core: no such kind is there today. The
-  session asks the kit for one by name.
 - That the scene gives no command that changes nothing, such as a wait of 0: the binding does not
   give the fact log, so no session sees one. The scripts give a command only for a key (read).
 - How the keys, the walk and the stop at a move of the origin feel to a person (A15).

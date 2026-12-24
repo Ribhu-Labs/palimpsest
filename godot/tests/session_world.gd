@@ -336,19 +336,21 @@ func _move_the_origin() -> void:
 	_look("over the edge of the region")
 	_expect("the origin moved with the region", _scene.origin, _place)
 
-	await _go_to_a_site(PLANET, _moved(start, Vector3(120_000, 0, 30_000)))
+	await _go_to_a_site("site/settlement", PLANET, _moved(start, Vector3(120_000, 0, 30_000)))
 	_expect("it is 100 km away", _length(_place, start) > 100_000, true)
 	_look("100 km away")
 	var near: Array[Dictionary] = _core.nearby(200.0, _scene.origin)
 	var is_container := func(entity: Dictionary) -> bool: return entity["kind"] == "container"
 	_expect("a container is near", near.any(is_container), true)
+	var is_resident := func(entity: Dictionary) -> bool: return entity["kind"] == "other"
+	_expect("a resident is near", near.any(is_resident), true)
 
 
 func _go_to_the_moon() -> void:
 	# The same three numbers, so that only the body says that the origin has to move.
 	await _teleport(MOON, _place)
 	_look_at_the_origin("the same coordinates on the moon")
-	await _go_to_a_site(MOON, PackedFloat64Array([900_000.0, 500_000.0, 400_000.0]))
+	await _go_to_a_site("site/", MOON, PackedFloat64Array([900_000.0, 500_000.0, 400_000.0]))
 	_look("the moon")
 	_expect("the gravity readout of the moon", _readout("Gravity").contains("1.49 m/s²"), true)
 
@@ -497,6 +499,8 @@ func _check_binding() -> void:
 	place = core.player_place(start)
 	_expect("the axes are those of the origin's region", place.distance_to(Vector3(0, 0, -1900)) < 0.01, true)
 	_expect("a teleport back", core.teleport(PLANET, start), "ok")
+	var turn: float = core.turn(start, _moved(start, Vector3(1900, 0, 0)))
+	_expect("the turn is worked out in 64 bits", PackedFloat32Array([turn])[0] != turn, true)
 
 	# The player starts on the ground, so from 50 m above that it is 50 m down.
 	_expect("the ground of the start", _depth(core, _above(start, 50.0)), 50.0)
@@ -557,16 +561,16 @@ func _depth(core: Core, place: PackedFloat64Array) -> float:
 
 
 ## Puts the player at the generated site that is nearest to a place, 20 m from its middle.
-func _go_to_a_site(body: String, from: PackedFloat64Array) -> void:
+func _go_to_a_site(kind: String, body: String, from: PackedFloat64Array) -> void:
 	await _teleport(body, from)
 	var near: Variant = _core.nearby(10_000.0, from)
 	var best := Vector3.INF
 	if near is Array:
 		for entity: Dictionary in near:
 			var at: Vector3 = entity["place"]
-			if str(entity["kind"]).begins_with("site/") and at.length() < best.length():
+			if str(entity["kind"]).begins_with(kind) and at.length() < best.length():
 				best = at
-	_expect("a site is near " + str(from), best.is_finite(), true)
+	_expect("%s is near " % kind + str(from), best.is_finite(), true)
 	if best.is_finite():
 		await _teleport(body, _moved(from, best + Vector3(20, 0, 0)))
 		_expect("something is near the site", _near(200.0).size() > 0, true)
