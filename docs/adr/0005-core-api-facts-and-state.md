@@ -212,10 +212,11 @@ queries `Core::setting`, `Core::ground` and `Core::gravity` to
   wrapper for each function.
 - **`Core::ground` gives the place on the ground** straight above or below a position, with the
   terrain of this game's seed and generators (#152). A live step puts a player who is below the
-  ground at the same place ([ADR 0008](0008-live-level-and-gravity.md), D4). It is `None` where
-  `Core::region` gives `None`: at the centre of the body, for coordinates that are not finite,
-  and for a body that the setting does not have or that has no regions. Implementer: also where
-  the ground is so far from the centre that `f64` has no number for it (D6).
+  ground, and neither walks nor jumps, at the same place
+  ([ADR 0008](0008-live-level-and-gravity.md), D4). It is `None` where `Core::region` gives
+  `None`: at the centre of the body, for coordinates that are not finite, and for a body that
+  the setting does not have or that has no regions. Implementer: also where the ground is so
+  far from the centre that `f64` has no number for it (D6).
 - **`Core::gravity` gives the gravity under the player** in m/s^2 (#152). It is the number that
   a live step uses, from the same function ([ADR 0008](0008-live-level-and-gravity.md), D3).
   Where a step is refused for want of it, the query gives the same error: `NoSuchBody` or
