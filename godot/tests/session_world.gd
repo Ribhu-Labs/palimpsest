@@ -344,6 +344,11 @@ func _move_the_origin() -> void:
 	_expect("a container is near", near.any(is_container), true)
 	var is_resident := func(entity: Dictionary) -> bool: return entity["kind"] == "other"
 	_expect("a resident is near", near.any(is_resident), true)
+	# The residents walk while the origin stays.
+	var places := _near(200.0)
+	await _wait(8 * HOUR)
+	_look("100 km away, 8 hours later")
+	_expect("a resident is somewhere else", _near(200.0) == places, false)
 
 
 func _go_to_the_moon() -> void:

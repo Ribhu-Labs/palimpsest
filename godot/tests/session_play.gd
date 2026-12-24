@@ -156,16 +156,16 @@ func _take_and_drop() -> void:
 	_turn_to(kit)
 	await _hold("look_down", 20)
 	_look_at_the_items("before a take", [], "", "patch-kit")
-	_expect("what lies there has a node", _scene.nodes.has(kit) and _scene.nodes.has(spool), true)
 
+	_scene.check_answer("Refused", "a reason")
 	await _hold("take", 10)
 	_look_at_the_items("after a take", [kit], "patch-kit", "")
-	_expect("what is carried has no node", _scene.nodes.has(kit), false)
-	_expect("nor is one left in the scene", _scene.get_node("Entities").get_child_count(), _scene.nodes.size())
+	_expect("no node is left in the scene", _scene.get_node("Entities").get_child_count(), _scene.nodes.size())
 	await _hold("take", 2)
 	_look_at_the_items("after a take of nothing", [kit], "patch-kit", "")
 
 	await _hold("move_forward", 45)
+	_scene.check_answer("Refused", "a reason")
 	await _hold("drop", 2)
 	_look_at_the_items("after a drop", [], "", "patch-kit")
 	var here: Vector3 = _core.player_place(_scene.origin)
@@ -228,7 +228,9 @@ func _walk_over_an_edge() -> void:
 	_expect("a teleport to the pole", _core.teleport(PLANET, PackedFloat64Array([2_918.0, 1_457.0, 3_800_000.0])), "ok")
 	_scene._physics_process(1.0 / 60)
 	_expect("the player is on the ground", absf(_height()) < 0.002, true)
-	_scene.heading = 0.0
+	# The origin goes there first. The heading is not 0, so that the turn at the edge adds to one.
+	_scene._process(0)
+	_scene.heading = 0.1
 	_scene.pitch = 0.0
 	var start := _core.player_position()
 	var regions: Array[String] = [_core.region(PLANET, start)]
@@ -261,16 +263,26 @@ func _walk_over_an_edge() -> void:
 
 ## What an empty answer does, which only a panic in the binding gives (ADR 0015, D8).
 func _stop() -> void:
+	await _hold("drop", 2)
+	_scene._process(0)
+	var nodes := _scene.nodes.keys()
+	_expect("something has a node before the stop", nodes.size() > 0, true)
+	var ground := _scene.terrain.mesh
+	var lines := _lines()
 	_expect("the game does not go on after an empty answer", _scene.check_answer("Step", ""), false)
 	_expect("the overlay says so", _readout("No game"), "The game has stopped, because a call failed. Godot's log may have the reason.")
 	_expect("no light after that", _scene.sky.light.visible, false)
 	_expect("no disc after that", _scene.sky.discs.size(), 0)
+	_expect("the pieces after that", _scene.nodes.keys() == nodes and _scene.get_node("Entities").get_child_count() == nodes.size(), true)
+	_expect("the ground after that", ground != null and _scene.terrain.mesh == ground, true)
+	_expect("the other lines after that", _lines(), lines)
 	_expect("no frame after that", _scene.is_processing() or _scene.is_physics_processing(), false)
 	var time := _core.time()
 	_press("wait")
 	for i: int in 5:
 		await physics_frame
 	_expect("the time after that", _core.time(), time)
+	_expect("the overlay is in the window after that", _window().encloses(_scene.overlay.get_global_rect()), true)
 
 
 ## Lets the scene take so many steps, one on each physics frame. `waited` is the time that passes
@@ -347,10 +359,7 @@ func _look(when: String) -> void:
 	var place: Vector3 = _core.player_place(_scene.origin)
 	var camera := _scene.camera
 	_expect(when + ": the camera is at the eyes of the player", camera.global_position.distance_to(place + Vector3(0, 1.7, 0)) < 0.01, true)
-	# The window of a headless Godot is 64 by 64, so this takes the one that the player gets.
-	var width: int = ProjectSettings.get_setting("display/window/size/viewport_width")
-	var height: int = ProjectSettings.get_setting("display/window/size/viewport_height")
-	_expect(when + ": the overlay is in the window", Rect2(0, 0, width, height).encloses(_scene.overlay.get_global_rect()), true)
+	_expect(when + ": the overlay is in the window", _window().encloses(_scene.overlay.get_global_rect()), true)
 
 
 func _look_at_the_items(when: String, carried: Array[String], names: String, in_reach: String) -> void:
@@ -359,6 +368,10 @@ func _look_at_the_items(when: String, carried: Array[String], names: String, in_
 	_expect(when + ": the line of what is carried", _readout("Carried"), names)
 	_expect(when + ": the line of what is in reach", _readout("In reach"), in_reach)
 	_expect(when + ": no line of a refusal", _readout("Refused"), "")
+	for entity: Dictionary in _near():
+		_expect(when + ": a node for what is near: " + str(entity["id"]), _scene.nodes.has(entity["id"]), true)
+	for id: String in carried:
+		_expect(when + ": no node for what is carried: " + id, _scene.nodes.has(id), false)
 
 
 func _carried() -> Array[String]:
@@ -385,6 +398,22 @@ func _expect_way(what: String, way: Vector2, want: Vector2) -> void:
 func _readout(caption: String) -> String:
 	var line: Label = _scene.overlay.readouts.get(caption)
 	return line.text.substr(10) if line != null and line.is_visible_in_tree() else ""
+
+
+## The lines that are shown but for the one that says why there is no game.
+func _lines() -> Dictionary[String, String]:
+	var lines: Dictionary[String, String] = {}
+	for caption: String in _scene.overlay.readouts:
+		if caption != "No game" and _readout(caption) != "":
+			lines[caption] = _readout(caption)
+	return lines
+
+
+## The window of a headless Godot is 64 by 64, so this is the one that the player gets.
+func _window() -> Rect2:
+	var width: int = ProjectSettings.get_setting("display/window/size/viewport_width")
+	var height: int = ProjectSettings.get_setting("display/window/size/viewport_height")
+	return Rect2(0, 0, width, height)
 
 
 func _new_game() -> Core:
