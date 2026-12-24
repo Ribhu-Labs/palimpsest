@@ -162,6 +162,7 @@ client_sessions() {
 }
 step "client session runner self-test" scripts/test-godot-session.sh
 step "client sessions" client_sessions
+step "acceptance session of the client" client_session res://tests/acceptance/a12_client_session.gd
 
 # -- summary: paste this table into the PR body / review ----------------------
 

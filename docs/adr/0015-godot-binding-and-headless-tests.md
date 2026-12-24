@@ -138,8 +138,9 @@ what #134 added, it means run by the implementer of #134.
   (run).
 - **D6. The gate** runs every `godot/tests/session_*.gd` through the runner, and asks again
   for the line `SESSION-OK` once, so that an empty runner does not pass. No session at all
-  fails. A later session needs no change under `scripts/`. `docs/verification.md`,
-  "Skipped is not passed", says how this is proven and what it leaves to review.
+  fails. A later session needs no change under `scripts/`, but an acceptance session has a step
+  of its own, by name. `docs/verification.md`, "Skipped is not passed", says how this is
+  proven and what it leaves to review.
 - **D7. The binding is tested in a headless session only.** Under plain `cargo test`, a
   test that touches a Godot type panics or aborts the test binary (run). So `crates/godot`
   has no unit test.

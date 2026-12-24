@@ -324,7 +324,9 @@ program that prints a false result passes it. Both are left to review.
 The step `client sessions` runs every `godot/tests/session_*.gd` in a headless Godot, and
 fails if there is none. A session passes only if `scripts/godot-session.sh` exits with 0
 and its output has the line `SESSION-OK` once, so a runner that ran nothing fails.
-`scripts/test-gate-tests.sh` proves the step with a stand-in for the runner, and
+The step `acceptance session of the client` does the same with one session by name,
+`godot/tests/acceptance/a12_client_session.gd`. `scripts/test-gate-tests.sh` proves both
+steps with a stand-in for the runner, and
 `scripts/test-godot-session.sh` proves the runner with the sessions in
 `godot/tests/judge/`, which are red but for `own_run.gd` and `clean_env.gd`. Left to
 review: a session that prints the line and checked nothing, a session script removed
@@ -346,8 +348,8 @@ Left to review, as far as is known:
   an enum, for a `PackedFloat64Array`, a `String` or an `int`; or an `int` variable for a
   `float`;
 - a call by name (`core.call("wait", 1)`), through a `Callable` or through an `Expression`;
-- the result of `Core.new_game` that is not asked `is Core`, and an answer that is not
-  compared with `"ok"`;
+- the result of `Core.new_game` or `Core.load` that is not asked `is Core`, and an answer that
+  is not compared with `"ok"`;
 - a script that no session and not the main scene loads;
 - a script that turns one of the four off (`@warning_ignore`, `@warning_ignore_start`), is
   under `godot/addons/`, or is in a directory that `gdscript/warnings/directory_rules` in
@@ -397,9 +399,9 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
   - `build.rs`, `rust-toolchain.toml` and lint configuration;
   - test helpers and fixtures outside `tests/acceptance/`;
   - `godot/project.godot`, `godot/override.cfg`, `godot/palimpsest.gdextension` and
-    `godot/tests/`: they decide what the step `client sessions` runs, and the base gate
-    neither compares nor restores them, but for a `tests/acceptance/` directory that
-    `main` has;
+    `godot/tests/`: they decide what the steps `client sessions` and `acceptance session of the
+    client` run, and the base gate neither compares nor restores them, but for a
+    `tests/acceptance/` directory that `main` has;
   - any `.env`, any other file that can hold credentials, such as `.env.local` (the
     base gate refuses only the name `.env`), and any symlink: none may be committed.
 - Read for what no check covers yet, by rule: 2 (game state held in Godot
