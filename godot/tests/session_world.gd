@@ -33,6 +33,11 @@ var _body := PLANET
 var _place: PackedFloat64Array
 ## The entities that had a node when the scene was last looked at.
 var _hydrated: Array[String] = []
+## And which node it was.
+var _made: Dictionary[String, int] = {}
+## The patch of ground then, and the origin that it was made for.
+var _patch: Mesh
+var _patch_origin := PackedFloat64Array()
 
 
 func _initialize() -> void:
@@ -44,6 +49,8 @@ func _initialize() -> void:
 	for i: int in 33:
 		for way: int in [32 * i, -32 * i]:
 			_expect("a line of the grid %d m from the origin" % way, _scene.terrain.offsets.has(float(way)), true)
+	_expect("the lines of the grid", _scene.terrain.offsets.size(), 89)
+	_expect("how far the grid goes", roundi(_scene.terrain.offsets[-1]), 9264)
 	_expect("something is near the start", _hydrated.size() > 1, true)
 	_expect("the gravity readout of the planet", _readout("Gravity").contains("6.38 m/s²"), true)
 	await _watch_the_sky()
@@ -56,6 +63,10 @@ func _initialize() -> void:
 	await _show_a_still_body()
 	_expect("a kind that has no piece is a plain box", _parts("no-such-kind"), 1)
 	_expect("a house is the piece of all buildings", _parts("building/house") > 1, true)
+	var pieces := []
+	for kind: String in ["site/settlement", "building/house", "container", "item/hand-lamp", "no-such-kind"]:
+		_expect("the piece of %s is like none before it" % kind, pieces.has(_piece(kind)), false)
+		pieces.append(_piece(kind))
 	if _failed:
 		quit(1)
 		return
@@ -86,6 +97,16 @@ func _look(when: String) -> void:
 	_expect(when + ": no line for a reason", _readout("Sky") + _readout("Near") + _readout("Ground"), "")
 	var labels := _scene.overlay.find_children("*", "Label", true, false)
 	_expect(when + ": the lines in the overlay", labels.size(), _scene.overlay.readouts.size())
+	for label: Label in labels:
+		var face: SystemFont = label.get_theme_font("font")
+		var rule: StyleBoxFlat = label.get_theme_stylebox("normal")
+		_expect(when + ": the face of a line", face.font_names, PackedStringArray(["Monospace"]))
+		_expect(when + ": the rule under a line", rule.border_width_bottom, 1)
+	# The window of a headless Godot is 64 by 64, so this takes the one that the player gets.
+	var width: int = ProjectSettings.get_setting("display/window/size/viewport_width")
+	var height: int = ProjectSettings.get_setting("display/window/size/viewport_height")
+	_expect(when + ": the overlay is in the window", Rect2(0, 0, width, height).encloses(_scene.overlay.get_global_rect()), true)
+	_expect(when + ": the gravity readout", _readout("Gravity").contains("%.2f m/s²" % _core.gravity()), true)
 	_expect(when + ": the body readout", _readout("Body").contains(_body), true)
 	for k: int in 3:
 		var number := "%.1f" % _place[k]
@@ -111,6 +132,8 @@ func _look_at_the_origin(when: String) -> void:
 	var camera := _scene.camera
 	_expect(when + ": the camera is at the eyes of the player", (camera.global_position - from_origin).distance_to(Vector3(0, 1.7, 0)) < 0.01, true)
 	_expect(when + ": the camera looks north", -camera.global_basis.z, Vector3.FORWARD)
+	_expect(when + ": the camera is upright", camera.global_basis.y, Vector3.UP)
+	_expect(when + ": the view is that of the camera", root.get_camera_3d(), camera)
 
 
 func _look_at_the_entities(when: String) -> void:
@@ -125,11 +148,24 @@ func _look_at_the_entities(when: String) -> void:
 	_expect(when + ": the hydrated entities", _hydrated, wanted)
 	_expect(when + ": the nodes in the scene", _scene.get_node("Entities").get_child_count(), wanted.size())
 	var places := _near(250.0)
+	var made := _made
+	_made = {}
 	for id: String in _hydrated:
 		var node := _scene.nodes[id]
+		_made[id] = node.get_instance_id()
+		_expect(when + ": the node is still that of " + id, _made[id], made.get(id, _made[id]))
+		_expect(when + ": the node is upright and as large as its piece: " + id, node.global_basis, Basis.IDENTITY)
 		_expect(when + ": the node is where the core has " + id, node.global_position, places.get(id))
 		_expect(when + ": the node is within 2,048 of Godot's origin", node.global_position.length() < 2048, true)
 		_expect(when + ": something shows " + id, node.get_child_count() > 0, true)
+		for part: MeshInstance3D in node.get_children():
+			_expect(when + ": the camera draws " + id, _is_drawn(part), true)
+	var entities: Array[Dictionary] = _core.nearby(250.0, _scene.origin)
+	for entity: Dictionary in entities:
+		var id: String = entity["id"]
+		var kind: String = entity["kind"]
+		if _scene.nodes.has(id):
+			_expect(when + ": the piece of " + id, _boxes(_scene.nodes[id]), _piece(kind))
 
 
 func _look_at_the_ground(when: String) -> void:
@@ -138,11 +174,15 @@ func _look_at_the_ground(when: String) -> void:
 	_expect(when + ": the vertices of the patch are the ground", ground is PackedVector3Array and _vertices() == ground, true)
 	_expect(when + ": the patch has a vertex for each place", _vertices().size(), offsets.size() ** 2)
 	_expect(when + ": the patch goes 8 km each way", offsets[0] < -8000 and offsets[-1] > 8000, true)
+	_expect(when + ": the patch is the old one if the origin is", _scene.terrain.mesh == _patch, _scene.origin == _patch_origin)
+	_patch = _scene.terrain.mesh
+	_patch_origin = _scene.origin
 	if _vertices().is_empty():
 		return
+	_expect(when + ": the camera draws the ground", _is_drawn(_scene.terrain), true)
 	_expect(when + ": the surfaces of the patch", _scene.terrain.mesh.get_surface_count(), 1)
 	var mesh := _scene.terrain.mesh.surface_get_arrays(0)
-	var places: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
+	var places := _vertices()
 	var corners: PackedInt32Array = mesh[Mesh.ARRAY_INDEX]
 	var normals: PackedVector3Array = mesh[Mesh.ARRAY_NORMAL]
 	var side := offsets.size()
@@ -179,8 +219,8 @@ func _look_at_the_sky(when: String) -> void:
 	var star := _star()
 	var light := _scene.sky.light
 	_expect(when + ": the light points along the way from the star", light.global_basis.z.distance_to(star) < 1e-5, true)
-	_expect(when + ": the light shines if the star is up", light.visible and light.light_energy > 0, star.y > 0)
-	var sky := _scene.sky.world.environment.background_color
+	_expect(when + ": the light shines if the star is up", light.is_visible_in_tree() and light.light_energy > 0, star.y > 0)
+	var sky := _background()
 	if star.y > 0.3:
 		_expect(when + ": the sky by day", sky, Palette.DEEP_BLUE)
 	elif star.y < -0.1:
@@ -202,7 +242,13 @@ func _look_at_the_sky(when: String) -> void:
 		_expect(when + ": the disc is behind the ground: " + id, way.length() > farthest, true)
 		_expect(when + ": the camera sees as far as the disc: " + id, way.length() < camera.far, true)
 		_expect(when + ": the disc is in the direction of " + id, way.normalized().distance_to(direction) < 1e-4, true)
+		_expect(when + ": the camera draws the disc of " + id, _is_drawn(disc), true)
 		var ball: SphereMesh = disc.mesh
+		var material: StandardMaterial3D = ball.material
+		_expect(when + ": the disc needs no light: " + id, material.shading_mode, BaseMaterial3D.SHADING_MODE_UNSHADED)
+		var scale := disc.global_basis.get_scale()
+		var round_scale := Vector3(1, 2 * ball.radius / ball.height, 1) * scale.x
+		_expect(when + ": the disc is round: " + id, scale.is_equal_approx(round_scale), true)
 		var sine := ball.radius * disc.global_basis.get_scale().x / way.length()
 		_expect(when + ": the disc has the angular radius of " + id, absf(asin(sine) / angle - 1) < 1e-3, true)
 
@@ -284,6 +330,9 @@ func _move_the_origin() -> void:
 
 
 func _go_to_the_moon() -> void:
+	# The same three numbers, so that only the body says that the origin has to move.
+	await _teleport(MOON, _place)
+	_look_at_the_origin("the same coordinates on the moon")
 	await _go_to_a_site(MOON, PackedFloat64Array([900_000.0, 500_000.0, 400_000.0]))
 	_look("the moon")
 	_expect("the gravity readout of the moon", _readout("Gravity").contains("1.49 m/s²"), true)
@@ -298,23 +347,43 @@ func _go_too_far_for_a_sky() -> void:
 	_expect("no patch where Godot has no number for it", _scene.terrain.mesh, null)
 
 
-## What the demo has not: a star straight up, a second star, and a body too small for a number.
+## What the demo has not: a star straight up, a second star, a body too small for a number, and
+## one with the player in it.
 func _show_another_sky() -> void:
 	var bodies: Array[Dictionary] = [
 		{"id": "a", "kind": "star", "direction": Vector3.UP, "angular_radius": 0.01},
 		{"id": "b", "kind": "star", "direction": Vector3.RIGHT, "angular_radius": 0.01},
 		{"id": "c", "kind": "moon", "direction": Vector3.LEFT, "angular_radius": 0.0},
+		{"id": "d", "kind": "moon", "direction": Vector3.BACK, "angular_radius": PI},
 	]
 	_scene.sky.show_bodies(bodies)
 	_expect("the light of a star straight up", _scene.sky.light.global_basis.z.distance_to(Vector3.UP) < 1e-5, true)
 	_expect("a disc of no size has axes", _scene.sky.discs["c"].basis.determinant() > 0, true)
+	_expect("a disc all round covers half the sky", snappedf(_scene.sky.discs["d"].basis.get_scale().x, 1), _scene.sky.DISTANCE)
+
+	# The light and the background, by the sine of the star's elevation.
+	var skies: Array[Color] = []
+	var energies: Array[float] = []
+	var weak: Array[float] = []
+	for sine: float in [-0.11, -0.09, 0.05, 0.11, 0.29, 0.31]:
+		bodies[0]["direction"] = Vector3(sqrt(1 - sine * sine), sine, 0)
+		_scene.sky.show_bodies(bodies)
+		skies.append(_background())
+		energies.append(_scene.sky.light.light_energy)
+		weak.append(_weak_light())
+	_expect("no light from under the horizon", energies[0] + energies[1], 0.0)
+	_expect("less light from near the horizon", energies[2] > 0 and energies[2] < 1, true)
+	_expect("all the light from 6 degrees up", energies[3], 1.0)
+	_expect("where the night ends", skies[0] == Palette.SPACE_BLACK and skies[1] != Palette.SPACE_BLACK, true)
+	_expect("where the day starts", skies[4] != Palette.DEEP_BLUE and skies[5] == Palette.DEEP_BLUE, true)
+	_expect("a weak light at night, and more by day", weak[0] > 0 and weak[5] > weak[0] and weak[5] < 1, true)
 
 
 func _show_without_a_game() -> void:
 	await _show("res://no-such/setting.toml")
 	_expect("the reason why there is no game", _readout("No game").contains("no-such/setting.toml"), true)
 	_expect("no light without a game", _scene.sky.light.visible, false)
-	_expect("the sky without a game", _scene.sky.world.environment.background_color, Palette.SPACE_BLACK)
+	_expect("the sky without a game", _background(), Palette.SPACE_BLACK)
 	_expect("no frame without a game", _scene.is_processing(), false)
 	# What a panic in the binding leaves (ADR 0015, D8).
 	_scene.start(null)
@@ -346,7 +415,8 @@ func _expect_no_sky(when: String) -> void:
 	_expect(when + ": no light", _scene.sky.light.visible, false)
 	_expect(when + ": no discs", _scene.sky.discs.size(), 0)
 	_expect(when + ": no discs in the scene", _discs_in_the_scene(), 0)
-	_expect(when + ": a black sky", _scene.sky.world.environment.background_color, Palette.SPACE_BLACK)
+	_expect(when + ": a black sky", _background(), Palette.SPACE_BLACK)
+	_expect(when + ": the weak light stays", _weak_light() > 0, true)
 
 
 ## What the binding says of places, against places worked out here from the axes of ADR 0007, D1.
@@ -357,11 +427,18 @@ func _check_binding() -> void:
 	_expect("the region of the start", core.region(PLANET, start), "gen:/corrowan/dassery/tannerow/r2-1100-960")
 	_expect("the region of a centre", core.region(PLANET, PackedFloat64Array([0.0, 0.0, 0.0])), "")
 	_expect("the region of a place on no body", core.region(STAR, start), "")
+	_expect("the region of no origin", core.region("", PackedFloat64Array()), "")
+	_expect("the region of two coordinates", core.region(PLANET, start.slice(1)), "")
+	_expect("the region on what is no path ID", core.region("no path", start), "")
 
 	var way := Vector3(300, 40, -500)
 	_expect("a teleport", core.teleport(PLANET, _moved(start, way)), "ok")
 	var place: Vector3 = core.player_place(start)
 	_expect("a place is seen where it is", way.distance_to(place) < 0.001, true)
+	_expect("a teleport over the edge", core.teleport(PLANET, _moved(start, Vector3(0, 0, -1900))), "ok")
+	_expect("it is in another region", core.region(PLANET, core.player_position()) != core.region(PLANET, start), true)
+	place = core.player_place(start)
+	_expect("the axes are those of the origin's region", place.distance_to(Vector3(0, 0, -1900)) < 0.01, true)
 	_expect("a teleport back", core.teleport(PLANET, start), "ok")
 
 	# The player starts on the ground, so from 50 m above that it is 50 m down.
@@ -391,11 +468,15 @@ func _check_binding() -> void:
 	var seen: Dictionary[String, String] = {}
 	for body: Dictionary in sky:
 		seen[body["id"]] = body["kind"]
-	var star: Dictionary = sky.filter(func(body: Dictionary) -> bool: return body["id"] == STAR)[0]
-	var angle: float = star["angular_radius"]
-	# From its radius and how far the planet is from it, give or take the shape of the orbit.
-	_expect("the angular radius of the star", absf(sin(angle) * 9.4e10 / 5.9e8 - 1) < 0.05, true)
 	var outer := "auth:/corrowan/dassery/outer-planet"
+	# From the radius and how far the body is, give or take the shapes of the orbits.
+	var about: Dictionary[String, Vector2] = {
+		STAR: Vector2(5.9e8 / 9.4e10, 0.05), MOON: Vector2(1.1e6 / 1.2e8, 0.12), outer: Vector2(2.1e7 / 3.7e11, 1)
+	}
+	for body: Dictionary in sky:
+		var id: String = body["id"]
+		var angle: float = body["angular_radius"]
+		_expect("the angular radius of " + id, absf(sin(angle) / about[id].x - 1) < about[id].y, true)
 	_expect("the bodies in the sky", seen, {STAR: "star", MOON: "moon", outer: "planet"} as Dictionary[String, String])
 
 	# An origin that is no place is an answer too.
@@ -465,11 +546,32 @@ func _discs_in_the_scene() -> int:
 	return _scene.sky.find_children("*", "MeshInstance3D", true, false).size()
 
 
+func _is_drawn(node: VisualInstance3D) -> bool:
+	return node.is_visible_in_tree() and node.layers & _scene.camera.cull_mask != 0
+
+
+## The colour that Godot draws where nothing else is, or none if it draws no colour there.
+func _background() -> Color:
+	var environment := _scene.get_world_3d().environment
+	if environment == null or environment.background_mode != Environment.BG_COLOR:
+		return Color.TRANSPARENT
+	return environment.background_color
+
+
+func _weak_light() -> float:
+	var environment := _scene.get_world_3d().environment
+	if environment == null or environment.ambient_light_source != Environment.AMBIENT_SOURCE_COLOR:
+		return 0
+	return environment.ambient_light_energy
+
+
+## Where the vertices of the ground are in the scene.
 func _vertices() -> PackedVector3Array:
 	var mesh: ArrayMesh = _scene.terrain.mesh
 	if mesh == null:
 		return PackedVector3Array()
-	return mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var places: PackedVector3Array = mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	return _scene.terrain.global_transform * places
 
 
 func _readout(caption: String) -> String:
@@ -482,6 +584,23 @@ func _parts(kind: String) -> int:
 	var parts := piece.get_child_count()
 	piece.free()
 	return parts
+
+
+## The place, the size and the colour of each box of a piece.
+func _boxes(piece: Node3D) -> Array:
+	var boxes := []
+	for part: MeshInstance3D in piece.get_children():
+		var box: BoxMesh = part.mesh
+		var material: StandardMaterial3D = box.material
+		boxes.append([part.transform, box.size, material.albedo_color])
+	return boxes
+
+
+func _piece(kind: String) -> Array:
+	var piece := Kit.make(kind)
+	var boxes := _boxes(piece)
+	piece.free()
+	return boxes
 
 
 ## The place of the core that is `way` from `origin` along Godot's axes.

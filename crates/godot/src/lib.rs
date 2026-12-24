@@ -79,7 +79,8 @@ impl Core {
     }
 
     /// The path ID of the region that a position on a body is in, or an empty text if it is in
-    /// none.
+    /// none. The text is empty too if `body` is no path ID or `position` has not three
+    /// coordinates. The client's first frame relies on that: it has no origin yet.
     #[func]
     fn region(&self, body: GString, position: PackedFloat64Array) -> GString {
         let region = place(&body, &position).map(|place| self.game.region(&place));

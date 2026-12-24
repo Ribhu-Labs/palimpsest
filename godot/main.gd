@@ -64,8 +64,9 @@ func _process(_delta: float) -> void:
 	_show_readouts()
 
 
-## The origin moves to the player when they are far from it or in another region. The ID of a
-## region starts with that of its body, so that is also when they are on another body.
+## The origin moves to the player when they are far from it or in another region. That is also
+## when they are on another body, because the path in the ID of a region, after its layer, starts
+## with that of its body.
 func _move_origin() -> void:
 	var body := core.player_body()
 	var here := core.player_position()
