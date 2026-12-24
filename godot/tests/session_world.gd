@@ -42,7 +42,8 @@ func _initialize() -> void:
 	_place = _new_game().player_position()
 	_look("the start")
 	for i: int in 33:
-		_expect("a line of the grid %d m from the origin" % (32 * i), _scene.terrain.offsets.has(32.0 * i), true)
+		for way: int in [32 * i, -32 * i]:
+			_expect("a line of the grid %d m from the origin" % way, _scene.terrain.offsets.has(float(way)), true)
 	_expect("something is near the start", _hydrated.size() > 1, true)
 	_expect("the gravity readout of the planet", _readout("Gravity").contains("6.38 m/s²"), true)
 	await _watch_the_sky()
@@ -83,6 +84,8 @@ func _look(when: String) -> void:
 	_look_at_the_ground(when)
 	_look_at_the_sky(when)
 	_expect(when + ": no line for a reason", _readout("Sky") + _readout("Near") + _readout("Ground"), "")
+	var labels := _scene.overlay.find_children("*", "Label", true, false)
+	_expect(when + ": the lines in the overlay", labels.size(), _scene.overlay.readouts.size())
 	_expect(when + ": the body readout", _readout("Body").contains(_body), true)
 	for k: int in 3:
 		var number := "%.1f" % _place[k]
@@ -137,19 +140,42 @@ func _look_at_the_ground(when: String) -> void:
 	_expect(when + ": the patch goes 8 km each way", offsets[0] < -8000 and offsets[-1] > 8000, true)
 	if _vertices().is_empty():
 		return
-	# The front of a triangle has its corners clockwise.
+	_expect(when + ": the surfaces of the patch", _scene.terrain.mesh.get_surface_count(), 1)
 	var mesh := _scene.terrain.mesh.surface_get_arrays(0)
+	var places: PackedVector3Array = mesh[Mesh.ARRAY_VERTEX]
 	var corners: PackedInt32Array = mesh[Mesh.ARRAY_INDEX]
 	var normals: PackedVector3Array = mesh[Mesh.ARRAY_NORMAL]
-	var a := _vertices()[corners[0]]
-	var front := (_vertices()[corners[2]] - a).cross(_vertices()[corners[1]] - a).normalized()
-	_expect(when + ": the front of the ground is up", front.y > 0.5, true)
-	_expect(when + ": the light meets the ground from above", normals[corners[0]].dot(front) > 0.8, true)
+	var side := offsets.size()
+	# What each corner of a square counts, by how far its vertex is after the first one.
+	var parts: Dictionary[int, int] = {0: 1, 1: 2, side: 4, side + 1: 8}
+	var squares := PackedInt32Array()
+	squares.resize(side ** 2)
+	var not_up := 0
+	var not_lit := 0
+	for i: int in range(0, corners.size(), 3):
+		var a := corners[i]
+		var b := corners[i + 1]
+		var c := corners[i + 2]
+		# The front of a triangle has its corners clockwise.
+		var front := (places[c] - places[a]).cross(places[b] - places[a]).normalized()
+		not_up += int(front.y <= 0.5)
+		not_lit += int(minf(normals[a].dot(front), minf(normals[b].dot(front), normals[c].dot(front))) <= 0.8)
+		var least := mini(a, mini(b, c))
+		var first := least - least % side + mini(a % side, mini(b % side, c % side))
+		for corner: int in [a, b, c]:
+			squares[first] += parts.get(corner - first, 1000)
+		squares[first] += 100
+	# Two triangles that leave out opposite corners cover a square once: 200, and 30 less 1 and 8
+	# or less 2 and 4.
+	_expect(when + ": the squares covered once", squares.count(221) + squares.count(224), (side - 1) ** 2)
+	_expect(when + ": the triangles of the ground that do not face up", not_up, 0)
+	_expect(when + ": the triangles that the light does not meet from above", not_lit, 0)
 
 
 func _look_at_the_sky(when: String) -> void:
 	var bodies: Array[Dictionary] = _core.sky()
 	_expect(when + ": the discs", _scene.sky.discs.size(), bodies.size())
+	_expect(when + ": the discs in the scene", _discs_in_the_scene(), bodies.size())
 	var star := _star()
 	var light := _scene.sky.light
 	_expect(when + ": the light points along the way from the star", light.global_basis.z.distance_to(star) < 1e-5, true)
@@ -319,6 +345,7 @@ func _expect_no_sky(when: String) -> void:
 	_expect(when + ": the overlay says why", _readout("Sky").contains(why), true)
 	_expect(when + ": no light", _scene.sky.light.visible, false)
 	_expect(when + ": no discs", _scene.sky.discs.size(), 0)
+	_expect(when + ": no discs in the scene", _discs_in_the_scene(), 0)
 	_expect(when + ": a black sky", _scene.sky.world.environment.background_color, Palette.SPACE_BLACK)
 
 
@@ -432,6 +459,10 @@ func _star() -> Vector3:
 		if body["id"] == STAR:
 			return body["direction"]
 	return Vector3.ZERO
+
+
+func _discs_in_the_scene() -> int:
+	return _scene.sky.find_children("*", "MeshInstance3D", true, false).size()
 
 
 func _vertices() -> PackedVector3Array:
