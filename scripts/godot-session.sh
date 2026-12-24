@@ -39,7 +39,7 @@ judge() {
     cat "$log"
     [ "$rc" -ne 124 ] || fail "the $what did not end within 120 s"
     [ "$rc" -eq 0 ] || fail "the $what exited with $rc"
-    ! grep -qaE '^(SCRIPT |USER )?ERROR:|Error loading extension|leaked at exit' "$log" ||
+    ! grep -qaE 'ERROR:|Error loading extension|leaked at exit' "$log" ||
         fail "the $what logged an error"
 }
 
@@ -54,7 +54,8 @@ export PATH="$PATH:$HOME/.cargo/bin" CARGO_NET_OFFLINE=true RUSTUP_AUTO_INSTALL=
 cargo build --locked --target aarch64-unknown-linux-gnu --target-dir target -p palimpsest-godot ||
     fail "the library does not build"
 
-# The first import of a project crashes if it has to find the extension itself (ADR 0015).
+# An import crashes if it has to find the extension itself, even if the project was imported
+# before (ADR 0015, D4).
 echo res://palimpsest.gdextension >godot/.godot/extension_list.cfg
 judge import --import
 judge session --fixed-fps 60 --script "$1"
