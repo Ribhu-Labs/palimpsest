@@ -32,7 +32,7 @@ while IFS= read -r name; do
     [[ $name == $allowed || $name == _ ]] || left+=("$name")
 done <<<"$names" || return
 if [ "${#left[@]}" -gt 0 ]; then
-    echo "clean-env: names that are not on the list cannot be cut from the environment, so nothing runs; start without them. There are ${#left[@]}, and this shows at most 20:" >&2
+    echo "clean-env: after the cut a program is still given names that are not on the list; start without them. There are ${#left[@]}, and this shows at most 20:" >&2
     printf '    %s\n' "${left[@]:0:20}" >&2
     return 1
 fi
