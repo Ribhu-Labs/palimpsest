@@ -150,6 +150,9 @@ func _jump() -> void:
 func _take_and_drop() -> void:
 	_expect("a teleport to the start", _core.teleport(PLANET, _new_game().player_position()), "ok")
 	await _steps(1)
+	# To the kit, so that the frames of this session show it.
+	await _hold("look_right", 38)
+	await _hold("look_down", 20)
 	var kit := _find("item/patch-kit")
 	var spool := _find("item/cable-spool")
 	_look_at_the_items("before a take", [], "", "patch-kit")
@@ -172,13 +175,13 @@ func _take_and_drop() -> void:
 	_look_at_the_items("after a drop of nothing", [], "", "patch-kit")
 
 	# 2.93 m and 3.07 m away.
-	await _hold("move_right", 44)
+	await _hold("move_back", 44)
 	_look_at_the_items("just within reach", [], "", "patch-kit")
-	await _hold("move_right", 2)
+	await _hold("move_back", 2)
 	_look_at_the_items("just out of reach", [], "", "")
 	await _hold("take", 2)
 	_look_at_the_items("after a take from too far away", [], "", "")
-	await _hold("move_left", 46)
+	await _hold("move_forward", 46)
 	await _hold("take", 2)
 
 	# The kit lies nearer to the player than the spool, whose ID comes first and which is nearer
@@ -226,6 +229,7 @@ func _walk_over_an_edge() -> void:
 	_scene._physics_process(1.0 / 60)
 	_expect("the player is on the ground", absf(_height()) < 0.002, true)
 	_scene.heading = 0.0
+	_scene.pitch = 0.0
 	var start := _core.player_position()
 	var regions: Array[String] = [_core.region(PLANET, start)]
 	var edge := Vector2.ZERO
