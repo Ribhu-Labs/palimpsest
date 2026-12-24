@@ -135,7 +135,8 @@ targets, and:
 - fails the PR if a file under any `golden/` directory was deleted, or lost
   or changed a line: golden data is append-only by line, and lines can be
   added anywhere;
-- fails the PR if it commits a `.env`, which can hold credentials;
+- fails the PR if it commits a file named `.env`, in any directory: it can hold
+  credentials. Another name, such as `.env.local`, is left to review;
 - fails the PR if it commits a symlink anywhere: a symlink can make the base
   gate compare main with itself;
 - fails the PR if the crate or project that holds acceptance tests on main is
@@ -394,7 +395,8 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
     `godot/tests/`: they decide what the step `client sessions` runs, and the base gate
     neither compares nor restores them, but for a `tests/acceptance/` directory that
     `main` has;
-  - any `.env` or symlink, which must not be committed.
+  - any `.env`, any other file that can hold credentials, such as `.env.local` (the
+    base gate refuses only the name `.env`), and any symlink: none may be committed.
 - Read for what no check covers yet, by rule: 2 (game state held in Godot
   nodes), 4 and 8 (what their rows [above](#keep-the-checks-honest) leave to
   review), 9 (a narrator call on the frame path or during load) and 13

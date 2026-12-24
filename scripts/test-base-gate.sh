@@ -149,6 +149,24 @@ echo 'rm .env' > "$r/.env"
 git -C "$r" add -f .env && rm "$r/.env"
 expect 1 "a committed .env that is gone from the tree fails" ".env"
 
+setup
+touch "$r/core/.env"
+git -C "$r" add -f core/.env
+expect 1 "a committed .env in a directory fails" "core/.env"
+
+# With core.quotePath on, git writes a path with a byte above 127 in quotes, so its line ends with .env".
+setup
+git -C "$r" config core.quotePath true
+mkdir "$r/core/"$'caf\303\251'
+touch "$r/core/"$'caf\303\251/.env'
+git -C "$r" add -f core
+expect 1 "a committed .env in a directory whose name git quotes fails" '/.env"'
+
+setup
+touch "$r/core/a.env" "$r/core/.env.local"
+git -C "$r" add -f core
+expect 0 "a committed a.env and .env.local in a directory pass"
+
 # CI puts the base checkout in .base, inside the tree the change controls. A
 # symlink into it makes the base gate compare the base branch with itself.
 for link in scripts scripts/gate.sh golden golden/hashes core/tests/acceptance core/tests/acceptance/expected; do
