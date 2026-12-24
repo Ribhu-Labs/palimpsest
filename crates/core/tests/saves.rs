@@ -1914,7 +1914,8 @@ fn a_player_can_be_where_the_world_has_no_regions() {
         assert_eq!(core.time(), GameTime(5));
         // The next save loads in the same world, with the same player.
         let (again, found) = load_changed(&setting, GeneratorSet::standard(), &text(&core));
-        assert_eq!(found[0], report[1]);
+        // Not the line of the pack, nor that of the item if the player has taken it.
+        assert_eq!(found, report[1..if has_body { 2 } else { 3 }]);
         assert_eq!(again.state_hash(), core.state_hash());
         // Away, and not back.
         let to = here.clone();
