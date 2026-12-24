@@ -278,6 +278,9 @@ the docs under "Considered options". #119 added D14 on 2026-12-23.
       script go on when the helper is missing (run), and one named `return` lets the
       helper go on after a function that it cannot unset; the check at the end still finds
       that function if it is exported (run). `dirname` runs before the helper in any case.
+      With a `builtin` together with a `return`, or with a `return` that is read-only, the
+      script goes on after a cut that failed: the helper or bash prints what was left, but
+      nothing stops (run). Other such functions together were not tried.
   - *Considered and not taken,* neither of them tried:
     - A start in bash's privileged mode (`-p`), which imports no function from the
       environment (read). It would hold only for a start through the script's first line, not
