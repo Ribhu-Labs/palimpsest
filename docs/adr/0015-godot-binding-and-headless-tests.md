@@ -178,10 +178,11 @@ what #134 added, it means run by the implementer of #134.
     - The setting at `res://../settings/demo/setting.toml`. A game of it starts on the same body
       as that of the main scene. An item lies within the core's reach of the start, and the player
       can walk some metres forward and back from there.
-    - A save is made of files under `user://` that are not hidden. The next save goes in place of
-      it. A load reads the files again, also in a scene made anew, and gives the game as it was
-      at the save. So whoever puts back the files of an older save loads that one. The session
-      does not start if there is a directory `user://saves`, so nothing makes one before it.
+    - A save is made of files under `user://` that are not hidden. After another save, a load
+      gives the later one. A load reads the files again, also in a scene made anew, and gives the
+      game as it was at the save. So whoever puts back the files of an older save loads that one.
+      The session does not start if there is a directory `user://saves`, so nothing makes one
+      before it.
   - There is no `Core` without a game: `Core.new_game` gives a game, or the reason why
     none starts as a `String`. It worked only if the result `is Core`. A script never tests
     that it is not a `String`: after a panic it is `null` (D5). The same holds for
