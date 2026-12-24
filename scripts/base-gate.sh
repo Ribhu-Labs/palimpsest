@@ -34,8 +34,11 @@ if links="$(grep '^120000 ' <<<"$index")"; then
     fail=1
 fi
 
-if [ -f .env ] || grep -q $'\t\\.env$' <<<"$index"; then
+# git writes a path in quotes when it escapes a byte of it.
+envs="$(grep -E $'(\t|/)\\.env"?$' <<<"$index")"
+if [ -f .env ] || [ -n "$envs" ]; then
     echo "base-gate: the change has a .env, which can hold credentials and must not be committed; remove it" >&2
+    [ -z "$envs" ] || echo "$envs" >&2
     fail=1
 fi
 
