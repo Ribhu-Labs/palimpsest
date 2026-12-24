@@ -70,6 +70,24 @@ expect "the session logged an error" "an error that does not start its line, and
 expect "the session exited with 3" "a session with the line that exits with 3" res://tests/judge/bad_exit.gd
 expect "the session exited with 60" "a session that exits with 60 because its frames are 1/60 s long" res://tests/judge/frame_rate.gd
 
+# <case> <session> <message>: Godot does not load the session, for this warning and for no
+# other error of the script (ADR 0015, D8). Each session breaks one setting of
+# godot/project.godot, and passes without it.
+refuses() {
+    expect "the session exited with 1" "$1" "$2"
+    if [ "$(grep -a 'Parse Error: ' <<<"$out")" = "SCRIPT ERROR: Parse Error: $3 (Warning treated as error.)" ]; then
+        echo "ok: $1, and Godot says so"
+    else
+        echo "$out" >&2
+        echo "FAIL: $1, and Godot says so (expected: $3)" >&2
+        failed=1
+    fi
+}
+refuses "a call through a Variant" res://tests/judge/variant_call.gd 'The method "wait()" is not present on the inferred type "Variant" (but may be present on a subtype).'
+refuses "an argument that is a Variant" res://tests/judge/variant_argument.gd 'The argument 1 of the function "wait()" requires the subtype "int" but the supertype "Variant" was provided.'
+refuses "a float for an int" res://tests/judge/float_argument.gd 'Narrowing conversion (float is converted to int and loses precision).'
+refuses "a game in a variable with no static type" res://tests/judge/untyped_variable.gd 'Variable "core" has no static type.'
+
 # <case> <session>
 passes() {
     if out="$(scripts/godot-session.sh "$2" 2>&1)"; then

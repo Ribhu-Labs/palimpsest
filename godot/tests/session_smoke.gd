@@ -64,11 +64,13 @@ func _start() -> void:
 	_expect("another start with the seed -1 than with -2", _new_game(-2).player_position() != below_zero, true)
 	_expect("another start with the seed -1 than with 0", _new_game(0).player_position() != below_zero, true)
 	var error: Variant = Core.new_game("no-such/setting.toml", 1)
-	_expect("no game without a setting", error is String and error.contains("no-such/setting.toml"), true)
+	_expect("no game without a setting", error is String and str(error).contains("no-such/setting.toml"), true)
 
 
 func _show_main_scene() -> void:
-	var scene: Label = load(ProjectSettings.get_setting("application/run/main_scene")).instantiate()
+	var path: String = ProjectSettings.get_setting("application/run/main_scene")
+	var main_scene: PackedScene = load(path)
+	var scene: Label = main_scene.instantiate()
 	root.add_child(scene)
 	await process_frame
 	_expect("the text of the main scene", scene.text, "Game time: 0 s\nBody: " + PLANET)

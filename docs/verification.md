@@ -306,7 +306,7 @@ the gate go red.
 | 3 | the core crate's dependency graph has no Godot crate (A13) |
 | 4 | in the core's library, `scripts/core-bans.sh` runs clippy with `-F` on `disallowed-methods`, `disallowed-types` and `unsafe_code`, so no `#[allow]` can turn them off, for the dev and release profiles on this host and for x86_64. `scripts/clippy/clippy.toml` bans the std float functions whose results std does not specify, the clock methods of `std::time` and `std::fs::Metadata`, `Instant`, `SystemTime`, `HashMap`, `HashSet`, `RandomState`, `DefaultHasher` and `std::process::Command`; `scripts/test-determinism-bans.sh` proves that every ban fires. A search of every `.rs` file that git tracks or does not ignore, and of `crates/core/`, fails on the bare word `clippy`, whose cfg would hide code from the bans, and no crate of the workspace may have a build script, which could do the same. `scripts/check-core-deps.sh` allows only listed crates from crates.io as the core's direct normal and build dependencies, and no `rand`, `rand_*`, `getrandom` or `fastrand` anywhere below them. The determinism tests also run for x86_64. Left to review: code under any other `cfg`; code that the search cannot see (a file outside `crates/core/` that is not `.rs`, brought in by `include!`, `#[path]` or the `path` of `[lib]`, and a macro that builds the cfg); a std float method neither banned nor allowed in the ADR; time learned from a file, a socket or a timeout; thread and process IDs, addresses and environment variables; and the code of a registry crate, which is not linted, with a `[patch]` and what an allowed crate brings with it ([ADR 0002](adr/0002-rust-workspace-determinism-and-ci-installs.md)) |
 | 5 | an ID has one constructor, which takes a slot path |
-| 8 | the fields of the state are private to `crates/core/src/fact.rs`, the module that applies facts, so code outside it that sets one does not compile. Nor does code outside it that makes a fact of a simulation rule from anything but a `MacroFact`, the kinds of fact for macro state, which includes an NPC's own life, relationships, memories and goals. Left to review, as far as is known: the list is not shown to be whole, [ADR 0005](adr/0005-core-api-facts-and-state.md), D5, has the same list, and a change to one is a change to the other. Code in the core that replaces the whole state of a game by another one, for example in a method of `Core`, which compiles: the state of a new game, or the one that reading a save gives; code outside `fact.rs` that applies a fact of the player (`State::act`) for anything but a command of the player or the load of a save, which would log a rule's change as the player's; and what the code in `fact.rs` itself does, such as a change without a fact, or a `MacroFact` that changes an individual entity |
+| 8 | the fields of the state are private to `crates/core/src/fact.rs`, the module that applies facts, so code outside it that sets one does not compile. Nor does code outside it that makes a fact of a simulation rule from anything but a `MacroFact`, the kinds of fact for macro state, which includes an NPC's own life, relationships, memories and goals. Left to review, as far as is known: code in the core that replaces the whole state of a game by another one, for example in a method of `Core`, which compiles: the state of a new game, or the one that reading a save gives; code outside `fact.rs` that applies a fact of the player (`State::act`) for anything but a command of the player, the commit of the player's live steps ([ADR 0008](adr/0008-live-level-and-gravity.md), D9) or the load of a save, which would log a rule's change as the player's; and what the code in `fact.rs` itself does, such as a change without a fact, or a `MacroFact` that changes an individual entity. The list is not shown to be whole. [ADR 0005](adr/0005-core-api-facts-and-state.md), D5, has the same list, and a change to one is a change to the other |
 | 9 | the narrator returns a proposal type; only the validator makes a fact from one |
 
 **Skipped is not passed.** The gate runs cargo's tests in four steps: `tests`,
@@ -330,6 +330,22 @@ while another stays, and a session or script that turns error logging off
 (`Engine.print_error_messages = false`), so that a `push_error` after it does not
 reach the log that the runner judges. Why it is so is in
 [ADR 0015](adr/0015-godot-binding-and-headless-tests.md).
+
+A script calls the binding as ADR 0015, D8, says. `godot/project.godot` sets four of
+GDScript's warnings to error, so Godot does not load a script that has one of these: a call
+through a `Variant`; an argument with no static type, or of type `Variant`; a `float` for an
+`int`; a variable, a parameter or a function with no static type. A red session in
+`godot/tests/judge/` holds each setting. Left to review, as far as is known:
+
+- an `Array` literal or an `Array[float]` variable for a `PackedFloat64Array`, and a
+  `StringName` variable for a `String`;
+- a call by name (`core.call("wait", 1)`) or through a `Callable`;
+- the result of `Core.new_game` that is not asked `is Core`, and an answer that is not
+  compared with `"ok"`;
+- a script that no session and not the main scene loads;
+- a script that turns one of the four off (`@warning_ignore`, `@warning_ignore_start`), is
+  under `godot/addons/`, or is in a directory that `gdscript/warnings/directory_rules` in
+  `godot/project.godot` leaves out.
 
 **A flaky test is a bug.** In a deterministic core, a test that passes and
 fails on the same code has found nondeterminism (rule 4) or is itself wrong.
