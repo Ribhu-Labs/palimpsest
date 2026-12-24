@@ -5,7 +5,7 @@ const Palette := preload("res://palette.gd")
 
 const CAPTIONS: Array[String] = [
 	"No game", "Time", "Body", "Gravity", "Position", "Carried", "In reach", "Step", "Refused",
-	"Near", "Ground", "Sky",
+	"Saved", "Near", "Ground", "Sky",
 ]
 
 var readouts: Dictionary[String, Label] = {}
@@ -26,13 +26,12 @@ func _ready() -> void:
 	add_child(_lines)
 	# So that the order of the lines does not depend on which of them has a text first.
 	for caption: String in CAPTIONS:
+		readouts[caption] = _add_line()
 		show_readout(caption, "")
 
 
 ## An empty text takes the line away.
 func show_readout(caption: String, text: String) -> void:
-	if not readouts.has(caption):
-		readouts[caption] = _add_line()
 	readouts[caption].text = "%-10s%s" % [caption.to_upper(), text]
 	readouts[caption].visible = text != ""
 

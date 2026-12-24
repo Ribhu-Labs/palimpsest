@@ -27,3 +27,5 @@ jump={ "deadzone": 0.2, "events": [Object(InputEventKey,"device":-1,"physical_ke
 take={ "deadzone": 0.2, "events": [Object(InputEventKey,"device":-1,"physical_keycode":69)] }
 drop={ "deadzone": 0.2, "events": [Object(InputEventKey,"device":-1,"physical_keycode":81)] }
 wait={ "deadzone": 0.2, "events": [Object(InputEventKey,"device":-1,"physical_keycode":84)] }
+save={ "deadzone": 0.2, "events": [Object(InputEventKey,"device":-1,"physical_keycode":4194336)] }
+load={ "deadzone": 0.2, "events": [Object(InputEventKey,"device":-1,"physical_keycode":4194340)] }

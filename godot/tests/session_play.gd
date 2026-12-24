@@ -12,10 +12,11 @@ const KEYS: Dictionary[String, Key] = {
 	"move_forward": KEY_W, "move_left": KEY_A, "move_back": KEY_S, "move_right": KEY_D,
 	"look_left": KEY_LEFT, "look_right": KEY_RIGHT, "look_up": KEY_UP, "look_down": KEY_DOWN,
 	"jump": KEY_SPACE, "take": KEY_E, "drop": KEY_Q, "wait": KEY_T,
+	"save": KEY_F5, "load": KEY_F9,
 }
 const LINES: Array[String] = [
-	"NO GAME", "TIME", "BODY", "GRAVITY", "POSITION", "CARRIED", "IN REACH", "STEP", "REFUSED", "NEAR",
-	"GROUND", "SKY",
+	"NO GAME", "TIME", "BODY", "GRAVITY", "POSITION", "CARRIED", "IN REACH", "STEP", "REFUSED", "SAVED",
+	"NEAR", "GROUND", "SKY",
 ]
 ## The time units of a live step, and of a game hour.
 const STEP := 24

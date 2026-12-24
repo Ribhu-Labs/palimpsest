@@ -11,14 +11,15 @@ there. The points marked "implementer" were left open and settled while building
 team read them before the PR and let them stand (#158, comment of 2026-12-24). "Run" means
 run by the implementer of #158 on 2026-12-24, on the aarch64 development host, "seen" means
 looked at in a frame of such a run, and "read" means read, not run. D1, K1 to K4 and the keys of
-D8 came with #159, for which "run", "seen" and "read" are its implementer's. Saving and loading
-(#40) are not in it.
+D8 but for saving and loading came with #159, and D9 with #40. For each of these "run", "seen" and
+"read" are the implementer's of that Issue.
 
 ## Decisions
 
 - **D1. The loop.** On every physics frame, 60 a second, the client moves the origin if it has
-  to, turns the view, gives the commands of the keys that were pressed, gives the core the move
-  input, and asks for one live step ([ADR 0008](0008-live-level-and-gravity.md)). Godot's
+  to, turns the view, loads or saves if one of these keys was pressed, gives the commands of the
+  other keys, gives the core the move input, and asks for one live step
+  ([ADR 0008](0008-live-level-and-gravity.md)). A load that works ends the frame (D9). Godot's
   physics moves nothing. The scene is read on every drawn frame, as before.
   - Nothing measures how long a frame took. When one is late, Godot runs at most 8 physics
     frames before the next and drops the rest (read). So the game falls behind the clock on
@@ -42,10 +43,11 @@ D8 came with #159, for which "run", "seen" and "read" are its implementer's. Sav
   - The origin moves to the player when the player is on another body, in another region, or more
     than 1,024 m from it. Implementer: the first two are one comparison, of the path IDs that
     `region` gives, because the path in the ID of a region, after its layer, starts with that of
-    its body, and every body is in the `auth` layer. That needs a player who is in a region,
-    because `region` gives the same empty text for every place in none. Here every player is in
-    one: a game starts, and a teleport or a step ends, only on a body with regions and not at its
-    centre. A load can give another one (#40).
+    its body, and every body is in the `auth` layer. It cannot see a player in no region, because
+    `region` gives the same empty text for every place in none. A game starts, and a teleport or a
+    step ends, only on a body with regions and not at its centre, but a load can give such a
+    player. So the origin stays only if `player_place` also gives a `Vector3` for it, and else it
+    moves to the player (D9).
   - The hydrated nodes and the camera get their places on every frame, so they follow a move of
     the origin with no code for it. The terrain is built when the origin moves, and only then.
   - An origin is no state that a save needs: any place near the player will do.
@@ -121,11 +123,51 @@ D8 came with #159, for which "run", "seen" and "read" are its implementer's. Sav
   themselves. The time is in standard days. The face is the operating system's monospaced one
   (`SystemFont`), because agents add no font.
   - The keys are actions in `godot/project.godot`, by physical key: W, A, S and D walk, the
-    arrow keys look, Space jumps, E takes, Q drops, and T waits one game hour. There is no
-    mouse look, and no key for a teleport, a save or a load.
+    arrow keys look, Space jumps, E takes, Q drops, T waits one game hour, F5 saves and F9
+    loads. There is no mouse look, and no key for a teleport.
   - More lines: `Carried`, with the kinds of all items that the player carries, and `In reach`,
-    with that of the item that E would take; `Step` and `Refused`, with the core's reason why the
-    last step or the last command was refused.
+    with that of the item that E would take; `Step` and `Refused`, with the reason why the last
+    step was refused, or the last command, save or load; and `Saved`, with the game time of the
+    last save of this run, in the form of `Time`.
+- **D9. Saving and loading.** F5 and F9 are away from the keys of play, so that nobody loads by a
+  slip. Each press counts once, and they are read in the physics frame, before the commands.
+  Neither is a command (`CONTEXT.md`): a save changes nothing in the game, and a load puts
+  another game in its place.
+  - The file is `user://saves/demo.jsonl` (`save_file` in `godot/main.gd`). It has a directory of
+    its own, because the editors are to list a directory of saves (#38). `VISION.md` gives each
+    setting its own saves, and the client opens one setting. Whoever adds a choice of setting
+    makes the file go with it. There is one save, and it is overwritten without a question.
+  - `Core.save` makes the directory if it is missing, writes the bytes to `<path>.new`, syncs that
+    file, and renames it over `path`. So a write that fails keeps the old save (run, with a
+    directory at `<path>.new`). `Core.load` reads at most one byte more than a save can have,
+    because the bytes can be anyone's ([ADR 0006](0006-save-format.md), Limits).
+  - A failed save or load has its reason in `Refused`, and the game goes on unchanged. The core
+    bounds and escapes its own reasons (ADR 0006, Limits). A long one can push the lines below it
+    out of the window. We accept that.
+  - A load while a game runs replaces it without a question, and only if the result `is Core`. The
+    physics frame ends there, so the first step of the loaded game is that of the next frame.
+    Implementer: the load comes before the commands. So if it works, the other keys that were
+    pressed in the same frame do nothing, F5 too (read).
+  - What a load clears: `start` frees all nodes, empties the origin, sets the heading and the pitch
+    to 0, and clears `Refused`, for every game that it takes. The angles go because they are the
+    client's own, and the axes at the loaded place are others. The ground, the sky and the other
+    lines follow from the first `_process(0)` and the next step. The core starts the player at
+    rest, so a player who was saved in a fall falls anew from there
+    ([ADR 0008](0008-live-level-and-gravity.md), Consequences).
+  - With no game (P2), or after a stop (K4), the two keys do nothing, because the scene takes no
+    frames then. A game after a failed call is not saved: the player starts the client again and
+    loads.
+  - The load report is dropped in the binding, also when it has lines. The game that the core gives
+    is the right one to play: what the player dropped stays at its place (ADR 0006, W2), and the
+    lines say it when their body is gone. `VISION.md` wants a load to report a changed pack, and the
+    core does. The overlay is to say it with #41.
+  - A load can give a player in no region: the pack with their body is gone, or the body has no
+    regions now (ADR 0006, W6). It can also give one too far away for a number: at 1.7e308 on each
+    axis the binding refuses the origin. The client treats the two alike. `ground` and `nearby`
+    give their reason, so there is no patch and no node, and the camera stays where it was. The
+    lines `Ground`, `Near`, `In reach`, `Step` and `Sky` say why, and so does `Gravity` where the
+    body is gone. The player can still wait, save and load (run, for both). At 1.7e308 the line
+    `Position` has 939 characters, and pushes `Near`, `Ground` and `Sky` out of the window (run).
 - **P1.** The scene gives a command only for a key (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
@@ -134,12 +176,15 @@ D8 came with #159, for which "run", "seen" and "read" are its implementer's. Sav
   the core takes it. It is the client's own number and no state that a save needs, and so is
   the pitch, which the core never gets. When the origin goes to another region of the body, the
   client adds `turn`, the angle between the north of the two, so that the view and the walk go
-  straight on. The origin moves before the step, so its region is the player's at every step.
+  straight on. On another body it stays the same number. Where `turn` has no answer, in no region
+  or after a panic, the heading stays. The origin moves before the step, so its region is the
+  player's at every step. The arrow keys turn the view by a quarter turn a second, and the pitch
+  stops straight up and straight down.
 - **K2. A command is given only for the player's input.** Another one would log a fact that
   names the player as its cause (AGENTS.md rule 8).
 - **K3. Take and drop.** The key takes the nearest of the items that the core reports within its
-  own reach, and drops the first of those carried, in the order of the IDs. With none the key
-  gives no command.
+  own reach. Of two equally near it is the first by ID. The other key drops the first of those
+  carried, in the order of the IDs. With none the key gives no command.
 - **K4. An empty answer** means that a call failed inside the binding (ADR 0015, D8). The client
   stops the game and says so. The sky goes, and the other lines, the pieces and the ground stay
   as they were last shown.
@@ -161,26 +206,29 @@ argument is given as exactly that type.
 - Implementer: all but `region` are declared to give a `Variant`, because they give a `String`
   with the reason where there is no answer. That is the form of `Core.new_game`. The core says
   why for `nearby`, `ground`, `sky` and `gravity`; the binding does for an origin that is in no
-  region of the player's body. A script asks for the type that it wants (`is Array`, `is float`)
-  and shows a `String` as the reason.
+  region of the player's body, or too far away for a number. A script asks for the type that it
+  wants (`is Array`, `is float`) and shows a `String` as the reason.
 - `nearby` has the binding's first `float` argument. A script gives it a `float`, not an `int`
   variable (ADR 0015, D8). Godot loads and runs a script that gives the `int` variable (run by a
   reviewer of PR #165).
-- What `player_place` gives may go straight into a `Vector3`, because the client asks only with
-  an origin that is in the player's region: `_move_origin` compares the regions first, and moves
-  the origin if they differ. That too needs a player who is in a region (D2).
+- What `player_place` gives goes into a `Variant` first, because a load can give a player who has
+  no origin (D9). `_move_origin` lets the origin stay only for a `Vector3` that is near, and
+  `_process` moves the camera only for a `Vector3`. `_nearest_in_reach` puts the answer straight
+  into one, because `in_reach` has then answered for the same origin.
 - After a panic such a query gives `null`. That is no answer of the right type, so the client
   goes on without one, and only the log has the panic. With a panic in `nearby`, `sky` and
   `gravity`, not committed, the entities, the discs and the light went, and the line of the
-  gravity had `<null>` (run). With one in `player_place`, not committed, the client did not go
-  on: it puts the answer straight into a `Vector3`, which a `null` does not fit. So
-  `_move_origin` and `_process` each ended there with a `SCRIPT ERROR:`, on every frame, and the
-  scene stood still (run). The keys and the steps went on behind that picture (run for #159).
+  gravity had `<null>` (run). With one in `player_place`, not committed, the game went on, the
+  camera stayed where it was, and the origin went to the player on every frame. In
+  `_nearest_in_reach` the `null` did not fit into the `Vector3`: that function ended with a
+  `SCRIPT ERROR:`, and the line `In reach` had `<null>` (run for #40).
 - Implementer: the entities and the bodies are dictionaries, though ADR 0015, D8, rejected one
   for the answer of a command. There it would have held one word. Here each has three or four
   parts, and another Godot class for them would end "one class, `Core`" (`CONTEXT.md`).
 
 ## The binding's acting side
+
+`wait` and `teleport` are older: ADR 0015, D8.
 
 | Method | Arguments | Answer |
 | --- | --- | --- |
@@ -191,14 +239,24 @@ argument is given as exactly that type.
 | `in_reach` | `origin: PackedFloat64Array` | as `nearby` |
 | `carried` | none | an `Array[Dictionary]`: `id` and `kind` (`String`), in the order of the IDs |
 | `turn` | `from: PackedFloat64Array`, `to: PackedFloat64Array` | a `float`, in radians |
+| `save` | `path: String` | a `String`: `ok`, or the reason |
+| `load`, static | `setting: String`, `path: String` | a `Core`, or a `String` with the reason |
 
 - `set_move_input` and `jump` are input and no commands: nothing refuses them, so they give no
   answer, and only the log shows a panic in them.
 - `in_reach`, `carried` and `turn` are declared to give a `Variant`, as the queries of the read
-  side are, with a `String` for the reason.
+  side are, with a `String` for the reason. `turn` uses `libm::atan2`, not std's, because the
+  heading goes into the core (AGENTS.md, rule 4).
+- `save` answers as a command does, but it is none: it changes nothing in the game and logs no
+  fact (read: it takes `&self`). `load` has the form of `Core.new_game`. Both take paths of the
+  operating system. A reason from the file system starts with "the save was not written: " or
+  "the save was not read: ", and one of the core is as the core gives it.
 - With a panic in `step`, `wait` or `take`, not committed, the game stopped as K4 says, and no
   step followed in that frame. With one in `carried` or `in_reach` the game went on, and the line
   had `<null>`. With one in `set_move_input` the player stood still, and the game went on (run).
+- With a panic in `save`, not committed, the game stopped as K4 says. With one in `load` the
+  running game went on, and `Refused` had the client's words for a `null` (P2), because `load` is
+  static and does not touch that game (run for #40).
 
 ## How it is tested
 
@@ -212,6 +270,12 @@ only a frame shows is written with `.claude/skills/verify/SKILL.md`.
 
 `godot/tests/session_play.gd` presses the keys and checks what the core then says.
 `session_world.gd` stops the scene's live steps, so that it can compare exactly.
+
+`godot/tests/session_save.gd` saves and loads with the keys, and also gives the scene saves of
+games that it made itself: of another seed, of a player too far away, and of one in no region.
+`godot/tests/acceptance/a12_client_session.gd` is the acceptance test of A12: it plays the main
+scene from the start with the keys alone, saves twice, loads in a scene made anew, and puts the
+first save back.
 
 ## Considered options
 
