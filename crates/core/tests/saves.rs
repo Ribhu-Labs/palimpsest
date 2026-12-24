@@ -1268,7 +1268,7 @@ fn a_message_can_have_six_times_the_bytes_of_its_line() {
 #[test]
 fn a_load_or_save_error_says_what_is_wrong() {
     let differs = LoadError::Differs {
-        what: "packs",
+        what: "setting",
         saved: "a\u{1b}".into(),
         here: "b\u{7}".into(),
     };
@@ -1292,7 +1292,7 @@ fn a_load_or_save_error_says_what_is_wrong() {
         "the save has more than 256 MiB",
         "the save does not end with the end of a line",
         "the save has format 2, and only 1 is read",
-        r"the save has the packs a\u{1b}, and here it is b\u{7}",
+        r"the save has the setting a\u{1b}, and here it is b\u{7}",
         r"line 3: a\nb",
         "the save has no line of the player",
         "the facts of the save do not lead to the items in it",
@@ -2324,7 +2324,8 @@ proptest! {
         prop_assert_eq!(text(&core), text(&again));
     }
 
-    /// The player has a line, whatever they did.
+    /// The player has a line, whatever they did. And the save of a game has no difference from
+    /// the world that it was made in.
     #[test]
     fn an_entity_whose_state_no_fact_changed_has_no_line(
         seed: u64,
@@ -2338,6 +2339,8 @@ proptest! {
             }
         }
         prop_assert_eq!(entity_lines(&text(&core)), Vec::from_iter(changed));
+        let (_, report) = Core::load(SAMPLE.clone(), &save(&core)).unwrap();
+        prop_assert_eq!(report.differences, []);
     }
 
     /// Whatever the bytes are, a load ends with a game or an error, and the game can be
