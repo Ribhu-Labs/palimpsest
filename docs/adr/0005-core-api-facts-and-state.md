@@ -74,7 +74,7 @@ marks "run". #142 changed the list on 2026-12-24.
     compiles. The implementer of #142 ran one. The state did not change: the state hash, the
     log and every line of a save after its header stayed as they were. Two things changed.
     What a query gives is computed and never stored, which rule 8 leaves out: `nearby` gave
-    other entities. And the header of a later save named the other setting and its packs.
+    other entities. And the header of a later save named the other setting and its one pack.
     The header says which setting, packs and generators a game was made with, so that a load
     can compare them ([ADR 0006](0006-save-format.md), D5 and D8); that is no state that a
     fact could change. Such a save loaded with neither setting. The setting and the
