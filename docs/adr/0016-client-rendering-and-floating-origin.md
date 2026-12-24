@@ -121,8 +121,9 @@ D8 came with #159, for which "run", "seen" and "read" are its implementer's. Sav
   - The keys are actions in `godot/project.godot`, by physical key: W, A, S and D walk, the
     arrow keys look, Space jumps, E takes, Q drops, and T waits one game hour. There is no
     mouse look, and no key for a teleport, a save or a load.
-  - More lines: `Carried` and `In reach`, with the kinds of the items; `Step` and `Refused`,
-    with the core's reason why the last step or the last command was refused.
+  - More lines: `Carried`, with the kinds of all items that the player carries, and `In reach`,
+    with that of the item that E would take; `Step` and `Refused`, with the core's reason why the
+    last step or the last command was refused.
 - **P1.** The scene gives a command only for a key (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
@@ -138,7 +139,8 @@ D8 came with #159, for which "run", "seen" and "read" are its implementer's. Sav
   own reach, and drops the first of those carried, in the order of the IDs. With none the key
   gives no command.
 - **K4. An empty answer** means that a call failed inside the binding (ADR 0015, D8). The client
-  stops the game and says so.
+  stops the game and says so. The sky goes, and the other lines, the pieces and the ground stay
+  as they were last shown.
 
 ## The binding's read side
 
@@ -233,8 +235,11 @@ only a frame shows is written with `.claude/skills/verify/SKILL.md`.
 - The camera moves 60 times a second, also on a display that draws more often.
 - A piece stands along the axes of the origin's region, because the core reports no direction for
   it. So when the origin goes to another region each piece turns on its place by the angle that
-  the heading turns by (K1): 26 degrees at one edge next to a pole of the demo's planet (seen),
-  and at most 4.5e-5 radians at the edges of the region of the start (worked out).
+  the heading turns by (K1): about 27 degrees at one edge next to a pole of the demo's planet
+  (seen), more than 1 degree only within about 200 km of a pole, and at most 4.5e-5 radians at
+  the edges of the region of the start (worked out). The core lays the buildings of a site out
+  along axes of the site's own. A query that reports them would end this; none does yet, because
+  nothing in the demo brings the player near a pole.
 
 ## Not verified
 

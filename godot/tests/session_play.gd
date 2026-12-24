@@ -221,8 +221,8 @@ func _refuse_and_wait() -> void:
 	_expect("the reason goes with a command that is done", _readout("Refused"), "")
 
 
-## Near a pole, where the north of two regions beside each other differs by 26 degrees. The steps
-## come with no picture in between, so the scene has only them to move the origin.
+## Near a pole, where the north of two regions beside each other differs by about 27 degrees. The
+## steps come with no picture in between, so the scene has only them to move the origin.
 func _walk_over_an_edge() -> void:
 	# Below the ground, so that the first step puts the player on it.
 	_expect("a teleport to the pole", _core.teleport(PLANET, PackedFloat64Array([2_918.0, 1_457.0, 3_800_000.0])), "ok")
