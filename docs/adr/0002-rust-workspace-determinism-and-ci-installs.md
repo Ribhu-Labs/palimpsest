@@ -13,7 +13,8 @@ run. #50 tightened the rule 4 check the same day: it changed D6, D7, D9 and the
 consequences about the bans. It also recorded here what #48 (D4) and #49 (D9)
 decided. #73 added D12 on 2026-12-23. #94 added D13 and changed D7 on
 2026-12-23. #110 changed D9 and D13 the same day, and added the point on building
-the docs under "Considered options". #119 added D14 on 2026-12-23.
+the docs under "Considered options". #119 added D14 on 2026-12-23. #139 added the
+last sentence of D11 on 2026-12-24.
 
 ## Decisions
 
@@ -143,7 +144,10 @@ the docs under "Considered options". #119 added D14 on 2026-12-23.
   `determinism`.
 - **D11. Property tests.** The gate exports `PROPTEST_CASES=512` and
   `PROPTEST_RNG_SEED=20261222`. They override a count set in code (run), so a
-  test cannot lower it. Regression files are committed, never ignored.
+  test cannot lower it. Regression files are committed, never ignored. One
+  property test does not use `proptest`, so neither variable reaches it and it has
+  no regression file: the one of the editors
+  ([ADR 0014](0014-editors-front-end-and-browser-test.md), "Changing a field").
 - **D12. No `.cargo` directory.** The gate fails if the repository root has one.
   With `-D warnings` on its command line, the workspace clippy step still passed
   code that breaks a lint under each of these (run by the implementer of #73): an

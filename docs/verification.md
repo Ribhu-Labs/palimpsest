@@ -85,7 +85,12 @@ Pick the hardest test to fool that fits.
    in `tests/acceptance/`. The rule holds for the red run of a PR too: if the
    property as committed failed on the code before the change, the PR commits the
    file saved in that run. Delete a file that was saved while the property itself
-   was wrong.
+   was wrong. One property test does not use `proptest`:
+   `a_save_changes_only_the_field_or_nothing` in `crates/editors/tests/http.rs`
+   has a generator, a seed and a case count of its own. The gate's seed and case
+   count do not reach it, and it saves no counterexample.
+   [ADR 0014](adr/0014-editors-front-end-and-browser-test.md), "Changing a
+   field", says why it stays so. A new property test uses `proptest`.
 3. **Golden and differential tests** compare with data recorded earlier, or
    on another architecture. The base gate fails a PR that removes or changes a
    line of a golden file. It lets a PR add lines anywhere, and an added line
