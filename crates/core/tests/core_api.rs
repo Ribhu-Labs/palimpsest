@@ -1277,6 +1277,8 @@ fn a_heading_goes_from_north_to_east_and_the_direction_is_seen_from_it() {
             // Less than all the way is slower, and more is no faster.
             ([0.0, 0.5], 0.0, [0.0, 2.0]),
             ([3.0, 4.0], 0.0, [2.4, 3.2]),
+            // Its length is no number, and neither is one of its parts seen from the heading.
+            ([f64::MAX, f64::MAX], EAST / 2.0, [4.0, 0.0]),
         ] {
             let mut core = game_at(&start);
             core.set_move_input(direction, heading);

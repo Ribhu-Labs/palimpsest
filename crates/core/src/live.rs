@@ -67,6 +67,11 @@ impl Live {
 
     pub fn set_move_input(&mut self, [right, forward]: [f64; 2], heading: f64) {
         let (sin, cos) = libm::sincos(heading);
+        // By the larger part first: the length of two very large ones is no number.
+        let (a, b) = (right.abs(), forward.abs());
+        let most = if a > b { a } else { b };
+        let scale = if most > 1.0 { most } else { 1.0 };
+        let [right, forward] = [right / scale, forward / scale];
         let length = libm::hypot(right, forward);
         let part = if length > 1.0 { 1.0 / length } else { 1.0 };
         let walk = [forward * sin + right * cos, forward * cos - right * sin];
