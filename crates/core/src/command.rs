@@ -9,7 +9,7 @@ use crate::{
     fact::{Fact, FactKind, Place, Player, PlayerFact, Position, State, StoredItem},
     generators::{GenerateError, GeneratorSet},
     live::{self, Live},
-    lookup::{Entity, EntityKind, LookupError, Parents, World, distance, is_step},
+    lookup::{Entity, EntityKind, LookupError, Parents, World, is_step, within},
     path_id::PathId,
     save::{self, LoadError, LoadReport, SaveError},
     setting::Setting,
@@ -384,10 +384,7 @@ impl Core {
         let below = self.world().nearby(here, radius)?;
         self.with_stored(below, |place| match place {
             Place::Carried => false,
-            Place::In { position, .. } => {
-                position.body == here.body
-                    && distance(position.coordinates, here.coordinates) <= radius
-            }
+            Place::In { position, .. } => within(position, here, radius),
         })
     }
 
@@ -485,7 +482,7 @@ impl Core {
 
 /// Whether a player who is `here` can take what lies at `position`.
 pub(crate) fn in_reach(position: &Position, here: &Position) -> bool {
-    position.body == here.body && distance(position.coordinates, here.coordinates) <= REACH
+    within(position, here, REACH)
 }
 
 /// Refuses a place that the player cannot be at.

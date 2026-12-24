@@ -131,7 +131,7 @@ impl Ground {
 
     /// The place on the plane of `site` that [`Ground::place`] puts on the ground in this
     /// direction, or above or below it. `None` if there is none: it is round the body.
-    fn in_site(&self, site: &Site, direction: [f64; 3]) -> Option<[f64; 2]> {
+    fn on_plane(&self, site: &Site, direction: [f64; 3]) -> Option<[f64; 2]> {
         let along = dot(direction, site.direction);
         let axes = plane(site);
         (along > 0.0).then(|| axes.map(|axis| dot(direction, axis) * self.radius / along))
@@ -277,7 +277,7 @@ impl World<'_> {
             return Ok(Vec::new());
         };
         let mut found = Vec::new();
-        let near = |e: &Entity| distance(e.position.coordinates, from.coordinates) <= radius;
+        let near = |e: &Entity| within(&e.position, from, radius);
         for site in self.sites_near(&ground, from.coordinates, radius)? {
             let made = self.in_site(&site)?.into_iter();
             found.extend(made.map(|made| ground.place(&site, made)).filter(near));
@@ -296,7 +296,7 @@ impl World<'_> {
         let direction = unit(position.coordinates);
         let (mut buildings, mut sites) = (Vec::new(), Vec::new());
         for site in self.sites_near(&ground, direction, 0.0)? {
-            let Some(here) = ground.in_site(&site, direction) else {
+            let Some(here) = ground.on_plane(&site, direction) else {
                 continue;
             };
             for made in self.in_site(&site)? {
@@ -532,8 +532,10 @@ pub(crate) fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-pub(crate) fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
-    length([0, 1, 2].map(|k| a[k] - b[k]))
+/// Whether two positions are on one body and at most `radius` metres apart, in a straight line.
+pub(crate) fn within(a: &Position, b: &Position, radius: f64) -> bool {
+    let apart = [0, 1, 2].map(|k| a.coordinates[k] - b.coordinates[k]);
+    a.body == b.body && length(apart) <= radius
 }
 
 /// The unit vector in the direction of `vector`, which is not zero.
