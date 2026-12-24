@@ -10,8 +10,9 @@ of them that still says how the core works or how it is checked. The points mark
 "implementer" were left open there and settled while building it. D15 let those in D1 and D3
 stand, and D19 those in D4, D9 and D10. D22 is the last point of D4, and D23 amends D15. "Run"
 and "read" mean what they mean in
-[ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md). #156 made the row for `gm` in D10
-say where the range begins, on 2026-12-24.
+[ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md). On 2026-12-24 #156 made D1 and
+D10 say where the ranges of a radius, a period and a `gm` begin. On 2026-12-24 #162 added
+`radius` and the reason for the range of `gm` to D10, and made D3 exact on the period.
 
 ## Decisions
 
@@ -69,10 +70,10 @@ say where the range begins, on 2026-12-24.
     `OnOrbit::iterations` is the number of steps that a call took.
   - **Values that give no orbit give no position** (`None`): an eccentricity outside 0 to 1,
     1 itself included, an angle that is not finite, an axis or a `gm` that is not finite or not
-    above 0, and an axis and a `gm` that divided, or in the period that follows, are too large or
-    too small for an `f64`. The period is worked out as `a sqrt(a / gm) 2 pi`, so an orbit can
-    have none although an `f64` could hold it. Any finite angle will do, however large, and so
-    will any game time.
+    above 0, an axis that divided by the `gm` is too large or too small for an `f64`, and an
+    axis and a `gm` whose period is not a normal number above 0. The period is worked out as
+    `a sqrt(a / gm) 2 pi`, so an orbit can have none although an `f64` could hold it. Any finite
+    angle will do, however large, and so will any game time.
 - **D4. Queries** (`crates/core/src/sky.rs`): `position` in the system frame, `orientation`,
   and `sky`. They are functions of a setting and a game time (D12), so `Core` has no new method,
   and no command, fact, event or save uses them. `sky` gives for each other body of the system,
@@ -128,15 +129,22 @@ say where the range begins, on 2026-12-24.
 
   | Field | Loads |
   | --- | --- |
-  | `gm` | a finite float above 0 and not below the smallest normal `f64`, about 2.2e-308 |
+  | `radius`, `gm` | a finite float above 0 and not below the smallest normal `f64`, about 2.2e-308 |
   | `rotation_period` | from 1.0e-3 to 1.0e18 |
   | `axial_tilt`, `orbit.inclination` | from 0 to pi |
   | `orbit.semi_major_axis` | from 1.0 to 1.0e18 |
   | `orbit.eccentricity` | from 0 to below 1 (D16) |
   | the other three angles | any finite float |
 
+  - The terrain asks for more of the `radius` of a body with a `region_grid`
+    ([ADR 0003](0003-path-ids-generators-and-world-scale.md), Ranges of the terrain parameters).
+  - Where the range of `gm` begins is a choice (#156): only the loader asks for a normal `gm`,
+    and D15 says what a very small one does to an orbit. No body that anyone would make has a
+    smaller one, the property test of the next point takes `gm` from there up, and `radius`,
+    `gm` and the `footprint` of a building then have one range and one wording of it. A smaller
+    `radius` is refused by the frames (D1) and by the terrain.
   - Within the outer bounds no game time makes a number that is not finite (run: a property
-    test over these ranges, with any time).
+    test over these ranges, with any time; a `radius` below 1e4 m is not tested).
   - The fields of `orbit` come together, with a `parent` that has a `gm`. The two fields of the
     rotation come together. Each one that lacks is a problem on that field, after the merge. A
     body with none of them loads.
