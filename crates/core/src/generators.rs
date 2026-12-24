@@ -341,6 +341,11 @@ const REGION: &str = "region";
 /// The rest of 1 is the chance that it is empty. The generator refuses a chance
 /// outside the range that its field names. It also refuses chances that add up to
 /// more than 1 + 1e-9: they may add up to 1, and the 1e-9 is for rounding.
+///
+/// The sum is over all four chances as a setting has them after its packs are merged,
+/// and a chance that no pack sets has its default. So a pack that raises one chance may
+/// have to lower another: a setting whose packs set only `params.settlement = 0.6` for
+/// `region` does not load, because 0.6 + 0.15 + 0.15 + 0.2 = 1.1.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RegionParams {
     /// From 0 to 1, both included.
@@ -1027,6 +1032,50 @@ mod tests {
         }
         // The radius divided by -0 is minus infinity, so the limit of 2^20 lets it by.
         assert!(!makes(&wavelength(-0.0)), "accepted: a wavelength of -0");
+    }
+
+    #[test]
+    fn chances_are_accepted_up_to_their_exact_limits() {
+        fn only<const N: usize>(k: usize, chance: f64) -> [f64; N] {
+            let mut chances = [0.0; N];
+            chances[k] = chance;
+            chances
+        }
+        let makes = |params: &Params| {
+            GeneratorSet::standard()
+                .generate(7, &id("auth:/prime/sol/planet/r0-1-2"), params)
+                .is_ok()
+        };
+        let region = |[settlement, ruin, cave, wild]: [f64; 4]| Params::Region {
+            body: BODY,
+            params: RegionParams {
+                settlement,
+                ruin,
+                cave,
+                wild,
+            },
+        };
+        let site = |[building, container, item]: [f64; 3]| Params::Site {
+            kind: SiteKind::Settlement,
+            params: site_params(building, container, item),
+        };
+        // Each limit of one chance, and the next value outside it.
+        for pair in [[0.0, 0.0_f64.next_down()], [1.0, 1.0_f64.next_up()]] {
+            let regions = (0..4).map(|k| pair.map(|chance| region(only(k, chance))));
+            let sites = (0..3).map(|k| pair.map(|chance| site(only(k, chance))));
+            for [limit, outside] in regions.chain(sites) {
+                assert!(makes(&limit), "refused: {limit:?}");
+                assert!(!makes(&outside), "accepted: {outside:?}");
+            }
+        }
+        // The same for the sum of a region's chances. Each chance is within its own limits.
+        let most = 1.0_f64 + 1e-9;
+        let over = most.next_up();
+        let [limit, outside] = [[1.0, 1e-9, 0.0, 0.0], [1.0, over - 1.0, 0.0, 0.0]];
+        let sums = [limit, outside].map(|chances| chances.iter().sum::<f64>());
+        assert_eq!(sums, [most, over]);
+        assert!(makes(&region(limit)), "refused: {limit:?}");
+        assert!(!makes(&region(outside)), "accepted: {outside:?}");
     }
 
     #[test]

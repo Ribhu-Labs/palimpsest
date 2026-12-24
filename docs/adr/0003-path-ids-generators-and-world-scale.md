@@ -203,11 +203,17 @@ of each range are accepted:
 
 | Parameter | Accepted range |
 | --- | --- |
-| region: `settlement`, `ruin`, `cave`, `wild` | each from 0 to 1, and together at most 1 + 1e-9 |
+| region: `settlement`, `ruin`, `cave`, `wild` | each from 0 to 1, and all four together at most 1 + 1e-9 after the packs are merged, defaults included |
 | site: `building_chance`, `container_chance`, `item_chance` | each from 0 to 1, whatever they add up to |
 
 - The chances of `region` may add up to 1. The 1e-9 is for rounding: chances that add up
-  to 1 on paper can add up to a little more in `f64`.
+  to 1 on paper can add up to a little more in `f64`. The sum is over all four chances
+  as the setting has them after its packs are merged, and a chance that no pack sets has
+  its default. So a pack that raises one chance may have to lower another: a setting
+  whose one pack sets only `params.settlement = 0.6` for `region` does not load, because
+  0.6 + 0.15 + 0.15 + 0.2 = 1.1 (the test
+  `a_chance_that_no_pack_sets_counts_in_the_sum_with_its_default` in
+  `crates/core/tests/packs.rs`).
 
 ## Considered options
 
