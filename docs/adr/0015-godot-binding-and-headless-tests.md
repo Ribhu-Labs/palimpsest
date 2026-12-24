@@ -150,7 +150,38 @@ what #134 added, it means run by the implementer of #134.
   and how it holds the game, are decisions of the research team (#120), made before an
   acceptance test rests on them, and so are the four warnings set to error and what they leave
   to review (#134). The rest is by the implementer, as first choices: only scripts under
-  `godot/` call the binding, so a later client Issue can change one together with its callers.
+  `godot/` call the binding, so a later client Issue can change a method together with its
+  callers, but for what the A12 session uses, which the next point lists.
+  - **The contract of the A12 session.** `godot/tests/acceptance/a12_client_session.gd` is an
+    acceptance test, so once it is on main it changes only by the owner's decision, and in two
+    PRs. A change to something in this list needs both too (AGENTS.md, rule 10;
+    `docs/verification.md`, "Changing an acceptance test on main"). What the list does not name,
+    such as one more key in an answer, stays free.
+    - The main scene that the project names (`application/run/main_scene`), and its property
+      `core`. The scene can be freed and made anew. Each time it has a game in `core` by the
+      first physics frame, with no key pressed. A load may put another `Core` there.
+    - The actions `move_forward`, `move_back`, `take`, `drop`, `wait`, `save` and `load`. Each
+      has a key event of its own. A key held for 10 physics frames counts as one press and is
+      done by then, with no question to the player. A walk of 60 physics frames goes more than
+      1 m, `move_back` goes back towards where `move_forward` came from, and with no key the
+      player stands. `take` takes one item, and right after a `drop` it takes that item again.
+      `drop` puts one item down within 0.5 m of the player. `wait` passes more than a minute of
+      the game, and the live steps of 10 physics frames pass less.
+    - Of `Core`: `new_game` with a path and a seed, which gives a `Core`; the constant `SECOND`,
+      in the units of `time`; `time`, an `int`; `player_body`, a `String`; `player_position`, a
+      `PackedFloat64Array`, which the next three take as the origin; `player_place`, a `Vector3`
+      in metres from that origin; `in_reach`, of which only counts whether it is empty; `nearby`
+      with a radius in metres as a `float`; and `carried`. The last three give an
+      `Array[Dictionary]`. The session reads `id`, a `String`, in the answers of `nearby` and
+      `carried`, and `place`, a `Vector3`, in those of `nearby`. An item that is carried is not in
+      `nearby`. A load gives `carried` in the order that it had at the save.
+    - The setting at `res://../settings/demo/setting.toml`. A game of it starts on the same body
+      as that of the main scene. An item lies within the core's reach of the start, and the player
+      can walk some metres forward and back from there.
+    - A save is made of files under `user://` that are not hidden. The next save goes in place of
+      it. A load reads the files again, also in a scene made anew, and gives the game as it was
+      at the save. So whoever puts back the files of an older save loads that one. The session
+      does not start if there is a directory `user://saves`, so nothing makes one before it.
   - There is no `Core` without a game: `Core.new_game` gives a game, or the reason why
     none starts as a `String`. It worked only if the result `is Core`. A script never tests
     that it is not a `String`: after a panic it is `null` (D5). The same holds for
