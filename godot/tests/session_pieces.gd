@@ -561,6 +561,7 @@ func _refuse_bytes() -> void:
 	_refuse("a zero in the JSON", _file_of(text + PackedByteArray([0, 1, 2, 3])), "its JSON has a zero")
 	# Godot would log a line for each of these but the whole letter, and the runner fails a session with one.
 	_refuse("a byte that is no UTF-8", _named([0xFF]), "its JSON is not plain ASCII")
+	_refuse("the first byte that is not ASCII", _named([0x80]), "its JSON is not plain ASCII")
 	_refuse("the start of a letter", _named([0xE2, 0x82]), "its JSON is not plain ASCII")
 	_refuse("a whole letter", _named([0xC3, 0xA4]), "its JSON is not plain ASCII")
 	_refuse("the escape of a zero", _named("\\u0000".to_ascii_buffer()), "its JSON has a zero")
