@@ -93,16 +93,17 @@ fn is_base(uri: &Uri) -> bool {
     let Some(authority) = uri.authority() else {
         return false;
     };
-    let (all, host) = (authority.as_str(), authority.host());
-    if all.contains('@') || ["", "[]"].contains(&host) {
+    let host = authority.host();
+    // A user stands in front of the host.
+    let Some(after) = authority.as_str().strip_prefix(host) else {
         return false;
-    }
-    let after = &all[host.len()..];
-    match after.strip_prefix(':') {
+    };
+    let port = match after.strip_prefix(':') {
         // `parse` takes a sign too.
         Some(port) => {
             port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<NonZeroU16>().is_ok()
         }
         None => after.is_empty(),
-    }
+    };
+    port && !["", "[]"].contains(&host)
 }

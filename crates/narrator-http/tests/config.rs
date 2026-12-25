@@ -109,6 +109,8 @@ fn an_endpoint_that_could_lead_elsewhere_is_refused() {
         "http://user@host:1/v1",
         "http://:password@host/v1",
         "http://@host/v1",
+        "http://host@host/v1",
+        "http://host:1@host/v1",
         // A path is added at the end.
         "http://host/v1?a=b",
         "http://host/v1?",
