@@ -9,6 +9,7 @@ use palimpsest_core::{
     fact::{Cause, ChangedMarket, Fact, FactKind, MacroFact, PlayerFact, Position},
     generators::{Building, Content, GenerateError, Generator, GeneratorSet, Params},
     lookup::{Entity, EntityKind, LookupError},
+    narrator::{FakeProvider, ShiftDemand},
     path_id::PathId,
     save::{Difference, LoadError, MOST_BYTES, MOST_LINE, SaveError},
     setting::Setting,
@@ -21,6 +22,11 @@ const GOLDEN: &str = include_str!("../../../golden/saves/v1.jsonl");
 
 /// The sample save of format 1 with a market.
 const MARKET_GOLDEN: &str = include_str!("../../../golden/saves/v1-market.jsonl");
+
+/// The sample save of format 1 with two consults of the narrator, and what the fake says in the
+/// session that made it.
+const NARRATOR_GOLDEN: &str = include_str!("../../../golden/saves/v1-narrator.jsonl");
+const TRANSCRIPT: &str = include_str!("fixtures/narrator/session.json");
 
 /// The files of the one pack of the setting that the sample save was made with.
 const MANIFEST: &str = include_str!("fixtures/saves/v1/pack/pack.toml");
@@ -80,6 +86,13 @@ static SAMPLE: LazyLock<Setting> = LazyLock::new(|| {
 static WITH_MARKET: LazyLock<Setting> = LazyLock::new(|| {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let setting = Setting::load(&fixtures.join("saves/v1-market/setting.toml"));
+    setting.unwrap_or_else(|e| panic!("{e}"))
+});
+
+/// [`SAMPLE`] with a market and the texts for the narrator.
+static WITH_NARRATOR: LazyLock<Setting> = LazyLock::new(|| {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-narrator/setting.toml"));
     setting.unwrap_or_else(|e| panic!("{e}"))
 });
 
@@ -803,6 +816,87 @@ fn the_sample_save_with_a_market_loads_and_holds_the_session() {
 #[test]
 fn the_session_makes_the_sample_save_with_a_market() {
     assert_eq!(text(&market_session()), MARKET_GOLDEN);
+}
+
+/// The session that made `golden/saves/v1-narrator.jsonl`: the player asks for news at the market
+/// and the narrator has a good answer after a step. After the first hour they ask again, nobody
+/// answers, and the second hour passes.
+fn narrator_session() -> Core {
+    let mut core = Core::new_game(WITH_NARRATOR.clone(), 7).unwrap();
+    let fake = FakeProvider::from_transcript(TRANSCRIPT).unwrap();
+    core.set_provider(Some(Box::new(fake)));
+    let to = entity(&core, &id(LAMP)).position;
+    go(&mut core, &to);
+    let consult = Command::ConsultNarrator { market: id(MARKET) };
+    core.command(consult.clone()).unwrap();
+    core.step().unwrap();
+    core.pump();
+    let to_the_hour = HOUR - core.time().0;
+    wait(&mut core, to_the_hour);
+    core.command(consult).unwrap();
+    core.pump();
+    wait(&mut core, HOUR);
+    core
+}
+
+/// AGENTS.md, rule 7, for what a consult leaves.
+#[test]
+fn the_sample_save_with_a_narrator_loads_and_holds_the_session() {
+    let load = Core::load(WITH_NARRATOR.clone(), NARRATOR_GOLDEN.as_bytes());
+    let (mut core, report) = load.unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(report.differences, []);
+    assert_eq!(core.time(), GameTime(2 * HOUR));
+    assert_eq!(market(&core), Some((5_070, 443)));
+
+    let lamp = entity(&new_game(7), &id(LAMP)).position;
+    let by_player = |seq, time, kind| Fact::by_player(seq, GameTime(time), kind);
+    let waited = |units| PlayerFact::Waited {
+        duration: GameTime(units),
+    };
+    let moved = PlayerFact::Moved { to: lamp };
+    let consulted = PlayerFact::Consulted { market: id(MARKET) };
+    let shift = |text: &str, percent| ShiftDemand {
+        market: id(MARKET),
+        percent,
+        text: text.to_owned(),
+    };
+    let FactKind::Macro(MacroFact::NarratorShift(accepted)) = core.facts()[4].kind() else {
+        panic!("{:?}", core.facts()[4]);
+    };
+    let of_the_narrator = shift("A crew came in, and every roof needs wire.", 20);
+    assert_eq!(*accepted.shift(), of_the_narrator);
+    let fallback = shift("They say wire goes faster now, by 10 percent.", 10);
+    let fallback = MacroFact::FallbackShift(fallback);
+    let ends = GameTime(HOUR + 36_000);
+    let facts = [
+        by_player(0, 0, moved.clone()),
+        by_player(1, 0, consulted.clone()),
+        by_player(2, 0, waited(24)),
+        by_player(3, 24, moved),
+        Fact::by_narrator(4, GameTime(24), accepted.clone()),
+        by_player(5, 24, waited(HOUR - 24)),
+        // Of the 150 made in an hour 120 are used.
+        ticked(6, 1, (5_030, 447)),
+        by_player(7, HOUR, consulted),
+        by_player(8, HOUR, waited(HOUR)),
+        Fact::by_rule(9, ends, "narrator-fallback", fallback),
+        ticked(10, 2, (5_070, 443)),
+    ];
+    assert_eq!(core.facts(), facts);
+
+    // And the last shift goes on: 110 are used.
+    wait(&mut core, HOUR);
+    assert_eq!(market(&core), Some((5_110, 440)));
+}
+
+/// As `the_session_makes_the_sample_save`. The lines were worked out from the decided rules, and
+/// not taken from the core.
+#[test]
+fn the_session_makes_the_sample_save_with_a_narrator() {
+    let core = narrator_session();
+    assert_eq!(text(&core), NARRATOR_GOLDEN);
+    let replayed = Core::replay(WITH_NARRATOR.clone(), 7, core.facts()).unwrap();
+    assert_eq!(text(&replayed), NARRATOR_GOLDEN);
 }
 
 // -- what loads though no new game writes it --------------------------------------------
@@ -2735,13 +2829,13 @@ proptest! {
     #[test]
     fn a_broken_save_is_an_error_or_a_game(
         edits in vec((any::<prop::sample::Index>(), 0..4u8, any::<u8>()), 1..=3),
-        has_market: bool,
+        sample in 0..3_usize,
     ) {
-        let (setting, save_of) = if has_market {
-            (&WITH_MARKET, MARKET_GOLDEN)
-        } else {
-            (&SAMPLE, GOLDEN)
-        };
+        let (setting, save_of) = [
+            (&SAMPLE, GOLDEN),
+            (&WITH_MARKET, MARKET_GOLDEN),
+            (&WITH_NARRATOR, NARRATOR_GOLDEN),
+        ][sample];
         let load = |save: &[u8]| Core::load(Setting::clone(setting), save).map(|(core, _)| core);
         let loaded = |save: &[u8]| load(save).unwrap_or_else(|error| panic!("{error}"));
         let mut bytes = save_of.as_bytes().to_vec();
@@ -2767,7 +2861,7 @@ proptest! {
                 };
                 prop_assert_eq!(dropped, expected);
             }
-            wait(&mut core, if has_market { HOUR } else { 1 });
+            wait(&mut core, if sample > 0 { HOUR } else { 1 });
             core.nearby(10.0).unwrap();
             prop_assert_eq!(loaded(&save(&core)).state_hash(), core.state_hash());
         }
