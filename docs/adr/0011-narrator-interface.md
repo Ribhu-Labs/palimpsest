@@ -91,8 +91,8 @@ The words "consult", "outcome", "demand shift" and "transcript" are in
   5. if the log has a shift of the narrator for that market on the same standard day, counted from
      time 0. Shifts of the fallback do not count.
 
-  But for the control characters, what rule 4 refuses is a list of numbers and no Unicode category: the
-  standard library has no test for the category of U+202E. The list does not change with the toolchain.
+  But for the control characters, the characters that no text may have are a list of numbers and no
+  Unicode category: the standard library has no test for the category of U+202E. The list does not change with the toolchain.
   What counts as a letter or a digit can: `char::is_alphanumeric` follows the Unicode version of the
   standard library (`char::UNICODE_VERSION`), and a load asks the whole rule again. So a new toolchain
   with another Unicode version needs a look at this rule. U+200C and U+200D are not in the list,
@@ -226,8 +226,8 @@ those.
   the percentage or the text of a fallback again. It can break the replay of an older log that has one
   (run).
 - An answer can be any text, and so can the message of a provider. `Display` of `NoAnswer` and
-  `Rejection` cuts them and escapes their control characters, and no others: U+202E and U+2028 come out
-  as they are (run). So a client that shows a reason takes care of these itself. The text of an
+  `Rejection` cuts them and escapes their control characters. U+202E and U+2028 can come out as they
+  are (run). So a client that shows a reason takes care of these itself. The text of an
   accepted shift is short, stays on one line and
   keeps to D3, rule 4, but it can have the markup of a client, so a client shows it as plain text.
 
