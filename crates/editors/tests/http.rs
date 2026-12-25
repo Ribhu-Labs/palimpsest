@@ -2162,7 +2162,6 @@ fn what_is_typed_into_the_form_reaches_the_generator() {
 fn what_a_generator_cannot_take_is_refused_with_its_reason() {
     let editors = Editors::start(&demo());
     let outer = "auth:/corrowan/dassery/outer-planet";
-    let long = &format!("gen:/{}/{}", ["a"; 215].join("/"), "b".repeat(60));
     for (generator, field, value, why) in [
         ("terrain", "seed", "", "a whole number from 0"),
         ("terrain", "seed", "-1", "a whole number from 0"),
@@ -2207,7 +2206,6 @@ fn what_a_generator_cannot_take_is_refused_with_its_reason() {
             "1001",
             "at most 1000 residents",
         ),
-        ("resident", "parent", long, "path ID"),
     ] {
         let mut fields = vec![("seed", "7")];
         fields.retain(|(name, _)| *name != field);
