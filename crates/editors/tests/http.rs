@@ -2983,6 +2983,9 @@ fn a_run_forward_shows_what_it_adds_and_writes_nothing() {
         let html = page(&saves.editors, &format!("/forward?save=one&ticks={ticks}"));
         wait(&mut game, ticks);
 
+        let what = "It shows what would change by itself in the next hours: the markets at each \
+                    macro tick, and the outcome of a consult that is still open.";
+        assert!(section(&html, "Run forward").contains(what), "{html}");
         let added = rows_below(&html, "Facts added");
         let shown: Vec<_> = added.iter().map(|row| row[..3].to_vec()).collect();
         assert_eq!(shown, starts(&game.facts()[from..]));
