@@ -198,10 +198,10 @@ func _take_and_drop() -> void:
 
 	_scene.check_answer("Refused", "a reason")
 	await _hold("take", 10)
-	_look_at_the_items("after a take", [kit], "patch-kit", "")
+	_look_at_the_items("after a take", [kit], "1: patch-kit", "")
 	_expect("no node is left in the scene", _scene.get_node("Entities").get_child_count(), _scene.nodes.size())
 	await _hold("take", 2)
-	_look_at_the_items("after a take of nothing", [kit], "patch-kit", "")
+	_look_at_the_items("after a take of nothing", [kit], "1: patch-kit", "")
 
 	await _hold("move_forward", 45)
 	_scene.check_answer("Refused", "a reason")
@@ -229,15 +229,15 @@ func _take_and_drop() -> void:
 	await _hold("drop", 2)
 	_look_at_the_items("with two in reach", [], "", "patch-kit")
 	await _hold("take", 10)
-	_look_at_the_items("after a take of the nearest", [kit], "patch-kit", "cable-spool")
+	_look_at_the_items("after a take of the nearest", [kit], "1: patch-kit", "cable-spool")
 	await _hold("take", 2)
-	_look_at_the_items("with both", [spool, kit], "cable-spool, patch-kit", "")
+	_look_at_the_items("with both", [spool, kit], "2: cable-spool, patch-kit", "")
 	await _hold("drop", 10)
-	_look_at_the_items("after a drop of the first", [kit], "patch-kit", "cable-spool")
+	_look_at_the_items("after a drop of the first", [kit], "1: patch-kit", "cable-spool")
 	await _hold("drop", 2)
 	_look_at_the_items("with both at one place", [], "", "cable-spool")
 	await _hold("take", 2)
-	_look_at_the_items("after a take of the first of them", [spool], "cable-spool", "patch-kit")
+	_look_at_the_items("after a take of the first of them", [spool], "1: cable-spool", "patch-kit")
 
 
 ## The two sticks between the middle and the end: nothing up to the dead zone, and from there on

@@ -302,7 +302,7 @@ func _show_readouts() -> void:
 	overlay.show_readout("Gravity", "%.2f m/s²" % gravity if gravity is float else str(gravity))
 	var here := core.player_position()
 	overlay.show_readout("Position", "%.1f  %.1f  %.1f m" % [here[0], here[1], here[2]])
-	overlay.show_readout("Carried", _kinds(core.carried()))
+	overlay.show_readout("Carried", _carried(core.carried()))
 	overlay.show_readout("In reach", _kinds(_nearest_in_reach()))
 	# These two show no reason: where they have no answer, the line `Near` says why.
 	overlay.show_readout("Market", _market(core.markets_near(MARKET_NEAR)))
@@ -312,6 +312,12 @@ func _show_readouts() -> void:
 		anomalies = in_reach
 	overlay.show_readout("Anomaly", ", ".join(anomalies))
 	overlay.show_readout("News", _news(core.news()))
+
+
+## The number comes first, because the kinds can be cut.
+func _carried(items: Variant) -> String:
+	var kinds := _kinds(items)
+	return "%d: %s" % [len(items), kinds] if items is Array and kinds != "" else kinds
 
 
 ## The first market that `Core.markets_near` gave.

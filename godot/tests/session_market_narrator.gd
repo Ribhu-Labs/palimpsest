@@ -33,8 +33,10 @@ func _initialize() -> void:
 	await _go_away()
 	await _load_beside_a_broken_file()
 	await _start_beside_a_broken_file()
-	await _show_all_lines("a wrong address", 'endpoint = "my-server:8000"')
-	await _show_all_lines("a long name", "a-name-that-nobody-knows-".repeat(40) + " = 1")
+	await _show_a_broken_file("a wrong address", 'endpoint = "my-server:8000"')
+	await _show_a_broken_file("a long name", "a-name-that-nobody-knows-".repeat(40) + " = 1")
+	await _show_a_refused_piece()
+	await _make_the_window_larger()
 	if _failed:
 		quit(1)
 		return
@@ -168,15 +170,33 @@ func _start_beside_a_broken_file() -> void:
 	_expect("the line stays", _readout("Narrator") != "", true)
 
 
-## The lines of a game beside a broken file, with the longest text that the news can have and with the
-## lines that a game rarely has together. `mistake` is what the second line of the file has.
-func _show_all_lines(when: String, mistake: String) -> void:
+## `mistake` is what the second line of the file has.
+func _show_a_broken_file(when: String, mistake: String) -> void:
 	_write(BROKEN.get_base_dir().path_join("narrator.toml"), "# A narrator.\n%s\n" % mistake)
 	await _start(BROKEN)
+	await _show_all_lines(when, "Narrator", "narrator.toml: line 2")
+
+
+## With names as long as the line can have them (`pieces.gd`).
+func _show_a_refused_piece() -> void:
+	await _start(SETTING)
+	var file := "pieces/item/%s.glb" % "long-name".repeat(8).left(64)
+	var start := "directory-".repeat(4) + "/" + file
+	_scene.overlay.show_readout("Pieces", "%s: `%s` is a link" % [start, file])
+	await _show_all_lines("a refused piece", "Pieces", start)
+
+
+## The lines of a game with one file that has a mistake, whose line starts with `start`. They have the
+## longest text that the news can have, as many items as a settlement has places for, and lines that a
+## game rarely has together.
+func _show_all_lines(when: String, caption_of_the_file: String, start: String) -> void:
 	_scene.set_process(false)
 	_scene.set_physics_process(false)
+	var items := PackedStringArray()
+	items.resize(108)
+	items.fill("cable-spool")
 	var texts: Dictionary[String, String] = {
-		"Carried": "patch-kit",
+		"Carried": "108: " + ", ".join(items),
 		"News": "Gantry Nine Depot, from the narrator: " + "seven a".repeat(40),
 		"Refused": "the player already waits for news at " + MARKET,
 		"Saved": "0 d 01:00:00", "Loaded": "differences between this save and this world: 12",
@@ -184,7 +204,7 @@ func _show_all_lines(when: String, mistake: String) -> void:
 	}
 	for caption: String in texts:
 		_scene.overlay.show_readout(caption, texts[caption])
-	for caption: String in ["Time", "Body", "Gravity", "Position", "Carried", "In reach", "Market", "News", "Anomaly", "Refused", "Saved", "Loaded", "Narrator"]:
+	for caption: String in ["Time", "Body", "Gravity", "Position", "Carried", "In reach", "Market", "News", "Anomaly", "Refused", "Saved", "Loaded", caption_of_the_file]:
 		_expect("%s: a line for %s" % [when, caption], _readout(caption) != "", true)
 	for i: int in 3:
 		await process_frame
@@ -194,15 +214,32 @@ func _show_all_lines(when: String, mistake: String) -> void:
 	var overlay := _scene.overlay.get_global_rect()
 	print("%s: the overlay with these lines: %s" % [when, overlay])
 	_expect(when + ": the overlay is in the window with these lines", Rect2(0, 0, width, height).encloses(overlay), true)
+	_look_at_a_bounded_line(when, "Carried", 1, "108")
+	_look_at_a_bounded_line(when, caption_of_the_file, 3, start)
 
-	# An overlay that fits proves nothing if the line is cut to no height.
-	var line: Label = _scene.overlay.readouts["Narrator"]
-	print("%s: %d of %d rows in %s: %s" % [when, line.get_visible_line_count(), line.get_line_count(), line.size, line.text.left(60)])
-	_expect(when + ": the line starts with the place of the mistake", _readout("Narrator").begins_with("narrator.toml: line 2: "), true)
-	_expect(when + ": the rows of the line", line.get_visible_line_count(), 3)
-	_expect(when + ": the line has the height of its rows", line.size.y >= 3 * line.get_line_height(), true)
-	var number := line.get_character_bounds(line.text.find("line 2: ") + 5)
-	_expect(when + ": the number of the line is in what is drawn", number.has_area() and Rect2(Vector2.ZERO, line.size).encloses(number), true)
+
+## The way out that the guide gives when the last lines are below the window.
+func _make_the_window_larger() -> void:
+	_scene.overlay.show_readout("Refused", "a long reason ".repeat(40))
+	for height: int in [648, 1000]:
+		root.size = Vector2i(1152, height)
+		for i: int in 3:
+			await process_frame
+		var window := root.get_visible_rect()
+		var overlay := _scene.overlay.get_global_rect()
+		print("a window of %s: the overlay %s" % [window, overlay])
+		_expect("a window %d high has all lines" % height, window.encloses(overlay), height == 1000)
+
+
+## An overlay that fits proves nothing if a line is cut to no height.
+func _look_at_a_bounded_line(when: String, caption: String, rows: int, start: String) -> void:
+	var line: Label = _scene.overlay.readouts[caption]
+	print("%s: %s has %d of %d rows in %s" % [when, caption, line.get_visible_line_count(), line.get_line_count(), line.size])
+	_expect("%s: %s starts with %s" % [when, caption, start], _readout(caption).begins_with(start + ": "), true)
+	_expect("%s: the rows of %s" % [when, caption], line.get_visible_line_count(), rows)
+	_expect("%s: %s has the height of its rows" % [when, caption], line.size.y >= rows * line.get_line_height(), true)
+	var last := line.get_character_bounds(line.text.find(start) + start.length() - 1)
+	_expect("%s: the start of %s is in what is drawn" % [when, caption], last.has_area() and Rect2(Vector2.ZERO, line.size).encloses(last), true)
 
 
 func _look_at_the_news(when: String, source: String, text: String) -> void:

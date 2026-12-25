@@ -8,6 +8,9 @@ const CAPTIONS: Array[String] = [
 	"Anomaly", "Step", "Refused", "Saved", "Loaded", "Near", "Ground", "Sky", "Pieces",
 	"Narrator",
 ]
+## The most rows of a line whose text can be long in a game that goes well but for one file (ADR 0016,
+## D8). The rest is cut.
+const ROWS: Dictionary[String, int] = {"Carried": 1, "Pieces": 3, "Narrator": 3}
 
 var readouts: Dictionary[String, Label] = {}
 
@@ -21,10 +24,9 @@ func _ready() -> void:
 	for caption: String in CAPTIONS:
 		readouts[caption] = _add_line()
 		show_readout(caption, "")
-	# Its message can have the name of an unknown field, which has no limit of length (ADR 0016, M6).
-	var narrator := readouts["Narrator"]
-	narrator.max_lines_visible = 3
-	narrator.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	for caption: String in ROWS:
+		readouts[caption].max_lines_visible = ROWS[caption]
+		readouts[caption].text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 
 
 ## The look of each panel over the view.
