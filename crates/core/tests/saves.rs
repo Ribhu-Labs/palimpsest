@@ -6,7 +6,7 @@ use std::{cell::Cell, collections::BTreeSet, fs, path::Path, process, rc::Rc, sy
 use palimpsest_core::{
     clock::GameTime,
     command::{Command, CommandError, Core, Event, ReplayError},
-    fact::{Cause, Fact, FactKind, PlayerFact, Position},
+    fact::{Cause, ChangedMarket, Fact, FactKind, MacroFact, PlayerFact, Position},
     generators::{Building, Content, GenerateError, Generator, GeneratorSet, Params},
     lookup::{Entity, EntityKind, LookupError},
     path_id::PathId,
@@ -19,6 +19,9 @@ use proptest::{collection::vec, prelude::*};
 /// The sample save of format 1.
 const GOLDEN: &str = include_str!("../../../golden/saves/v1.jsonl");
 
+/// The sample save of format 1 with a market.
+const MARKET_GOLDEN: &str = include_str!("../../../golden/saves/v1-market.jsonl");
+
 /// The files of the one pack of the setting that the sample save was made with.
 const MANIFEST: &str = include_str!("fixtures/saves/v1/pack/pack.toml");
 const PACK: &str = include_str!("fixtures/saves/v1/pack/records/world.toml");
@@ -30,6 +33,12 @@ const CAMP: &str = "auth:/rim/lode/pebble/r0-3-3/site-1";
 const HUT: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/hut";
 const COIL: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/hut/coil";
 const LAMP: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/lamp";
+const MARKET: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/market";
+const HOUR: u64 = GameTime::HOUR.0;
+
+/// The pack that the setting of the sample save with a market has besides.
+const MARKET_MANIFEST: &str = include_str!("fixtures/saves/v1-market/pack/pack.toml");
+const MARKET_PACK: &str = include_str!("fixtures/saves/v1-market/pack/records/market.toml");
 
 /// The setting of the sample save with these files in its pack.
 fn setting_of(name: &str, manifest: &str, records: &[(&str, &str)]) -> Setting {
@@ -65,6 +74,13 @@ fn setting_of_packs(name: &str, packs: &[(&str, &[(&str, &str)])]) -> Setting {
 static SAMPLE: LazyLock<Setting> = LazyLock::new(|| {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     Setting::load(&fixtures.join("saves/v1/setting.toml")).unwrap_or_else(|e| panic!("{e}"))
+});
+
+/// [`SAMPLE`] with a market.
+static WITH_MARKET: LazyLock<Setting> = LazyLock::new(|| {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-market/setting.toml"));
+    setting.unwrap_or_else(|e| panic!("{e}"))
 });
 
 fn id(text: &str) -> PathId {
@@ -719,6 +735,76 @@ fn the_session_makes_the_sample_save() {
     assert_eq!(text(&sample_session()), GOLDEN);
 }
 
+/// The session that made `golden/saves/v1-market.jsonl`: a new game, a wait, two live steps at
+/// rest over a whole hour, an item taken, and a wait of two hours. So the market has changed in
+/// a step and in a wait, and once a move is between the wait and the fact of the rule.
+fn market_session() -> Core {
+    let mut core = Core::new_game(WITH_MARKET.clone(), 7).unwrap();
+    wait(&mut core, HOUR - 38);
+    for _ in 0..2 {
+        core.step().unwrap();
+    }
+    fetch(&mut core, &id(LAMP));
+    wait(&mut core, 2 * HOUR);
+    core
+}
+
+/// The stock and the price of the market of the sample.
+fn market(core: &Core) -> Option<(u32, u32)> {
+    core.market(&id(MARKET)).map(|m| (m.stock, m.price))
+}
+
+/// The fact of the rule in the tick of an hour, with these numbers for the market.
+fn ticked(seq: u64, hour: u64, (stock, price): (u32, u32)) -> Fact {
+    let id = id(MARKET);
+    let changed = vec![ChangedMarket { id, stock, price }];
+    let kind = MacroFact::Markets(changed);
+    Fact::by_rule(seq, GameTime(hour * HOUR), "market", kind)
+}
+
+/// AGENTS.md, rule 7, for what a macro tick leaves.
+#[test]
+fn the_sample_save_with_a_market_loads_and_holds_the_session() {
+    let load = Core::load(WITH_MARKET.clone(), MARKET_GOLDEN.as_bytes());
+    let (mut core, report) = load.unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(report.differences, []);
+    let end = HOUR + 10;
+    assert_eq!(core.time(), GameTime(end + 2 * HOUR));
+    // 250 * 9000 / 2048 is 1098.6.
+    assert_eq!(market(&core), Some((2_048, 1_098)));
+    // A load runs no tick.
+    assert_eq!((core.macro_ticks(), core.market_visits()), (0, 0));
+
+    let start = new_game(7).player().position.clone();
+    let lamp = entity(&new_game(7), &id(LAMP)).position;
+    let by_player = |seq, time, kind| Fact::by_player(seq, GameTime(time), kind);
+    let waited = |units| PlayerFact::Waited {
+        duration: GameTime(units),
+    };
+    let facts = [
+        by_player(0, 0, waited(end)),
+        by_player(1, end, PlayerFact::Moved { to: start }),
+        ticked(2, 1, (2_016, 1_116)),
+        by_player(3, end, PlayerFact::Moved { to: lamp }),
+        by_player(4, end, PlayerFact::Took { item: id(LAMP) }),
+        by_player(5, end, waited(2 * HOUR)),
+        ticked(6, 2, (2_032, 1_107)),
+        ticked(7, 3, (2_048, 1_098)),
+    ];
+    assert_eq!(core.facts(), facts);
+
+    // And the game goes on: 250 * 9000 / 2064 is 1090.1.
+    wait(&mut core, HOUR);
+    assert_eq!(market(&core), Some((2_064, 1_090)));
+    assert_eq!(core.facts().last(), Some(&ticked(9, 4, (2_064, 1_090))));
+}
+
+/// As `the_session_makes_the_sample_save`.
+#[test]
+fn the_session_makes_the_sample_save_with_a_market() {
+    assert_eq!(text(&market_session()), MARKET_GOLDEN);
+}
+
 // -- what loads though no new game writes it --------------------------------------------
 
 /// The sample, but `item-1` was dropped in the hut, which is not where that place is, and
@@ -775,7 +861,11 @@ fn sample_with(from: &str, to: &str) -> String {
 
 /// The sample with line `line`, counted from 1, replaced by these lines.
 fn sample_with_line(line: usize, by: &[&str]) -> String {
-    let mut lines: Vec<_> = GOLDEN.lines().collect();
+    with_line(GOLDEN, line, by)
+}
+
+fn with_line(save: &str, line: usize, by: &[&str]) -> String {
+    let mut lines: Vec<_> = save.lines().collect();
     lines.splice(line - 1..line, by.iter().copied());
     lines.join("\n") + "\n"
 }
@@ -955,8 +1045,8 @@ fn a_wrong_value_is_named() {
     wrong(
         2,
         r#""player""#,
-        r#""market""#,
-        r#"no kind of entity "market""#,
+        r#""ruler""#,
+        r#"no kind of entity "ruler""#,
     );
     wrong(
         2,
@@ -1069,6 +1159,175 @@ fn a_fact_that_cannot_follow_those_before_it_is_named() {
         6,
         "no item has the ID",
     );
+}
+
+/// Line `line` of the sample with a market, counted from 1.
+fn market_line(line: usize) -> &'static str {
+    MARKET_GOLDEN.lines().nth(line - 1).unwrap()
+}
+
+/// P14 of issue 32: what a load checks of the facts of a rule, from the log alone. The lines of
+/// the sample from 5 on are a wait, a move, the tick of hour 1, a move, a take, a wait, and the
+/// ticks of hours 2 and 3.
+#[test]
+fn a_fact_of_a_rule_that_cannot_be_there_is_named() {
+    let line = market_line;
+    let follow = "the fact cannot follow those before it";
+    let changed = |at: usize, from: &str, to: &str| {
+        assert!(line(at).contains(from), "{from} is not in line {at}");
+        with_line(MARKET_GOLDEN, at, &[&line(at).replacen(from, to, 1)])
+    };
+    let hour = |hour: u64| format!(r#""time":{}"#, hour * HOUR);
+    // The whole sample loads also where no pack has a market, so nothing here is compared with
+    // the packs.
+    loaded(MARKET_GOLDEN.as_bytes());
+
+    for (seq, other) in [(6, 5), (6, 7), (7, 6)] {
+        let [from, to] = [seq, other].map(|seq| format!(r#""seq":{seq}"#));
+        assert_wrong(changed(seq + 5, &from, &to), seq + 5, follow);
+    }
+    // No whole hour, though in the wait.
+    for off in [1, 11] {
+        let [from, to] = [216_000, 216_000 + off].map(|time| format!(r#""time":{time}"#));
+        assert_wrong(changed(7, &from, &to), 7, follow);
+    }
+    assert_wrong(changed(11, &hour(2), r#""time":432001"#), 11, follow);
+    // Before the wait and after it.
+    assert_wrong(changed(7, &hour(1), &hour(0)), 7, follow);
+    assert_wrong(changed(7, &hour(1), &hour(2)), 7, follow);
+    assert_wrong(changed(11, &hour(2), &hour(1)), 11, follow);
+    assert_wrong(changed(12, &hour(3), &hour(4)), 12, follow);
+    // Not later than the one before it.
+    assert_wrong(changed(12, &hour(3), &hour(2)), 12, follow);
+
+    // With no wait before it, at the start and after something else of the player.
+    let first = line(7).replace(r#""seq":2"#, r#""seq":0"#);
+    assert_wrong(with_line(MARKET_GOLDEN, 5, &[&first]), 5, follow);
+    let taken = line(9).replace(r#""seq":4"#, r#""seq":2"#);
+    let late = line(7).replace(r#""seq":2"#, r#""seq":3"#);
+    assert_wrong(with_line(MARKET_GOLDEN, 7, &[&taken, &late]), 8, follow);
+    // A move is there only if a step reached the hour, which is then the last one of the wait.
+    let moved = |seq, time: u64| {
+        let from = format!(r#""seq":1,"time":{}"#, HOUR + 10);
+        line(6).replace(&from, &format!(r#""seq":{seq},"time":{time}"#))
+    };
+    let end = 3 * HOUR + 10;
+    let [second, third] = [(11, 6), (12, 7)].map(|(at, seq)| {
+        let from = format!(r#""seq":{seq}"#);
+        line(at).replace(&from, &format!(r#""seq":{}"#, seq + 1))
+    });
+    assert_wrong(
+        with_line(MARKET_GOLDEN, 11, &[&moved(6, end), &second]),
+        12,
+        follow,
+    );
+    assert_wrong(
+        with_line(MARKET_GOLDEN, 12, &[&moved(7, end), &third]),
+        13,
+        follow,
+    );
+    // An hour that has ticked does not tick again behind a short wait and a move.
+    let again = [
+        line(5).replace("216010", "216000"),
+        line(7).replace(r#""seq":2"#, r#""seq":1"#),
+        line(10)
+            .replace(r#""seq":5,"time":216010"#, r#""seq":2,"time":216000"#)
+            .replace("432000", "10"),
+        moved(3, HOUR + 10),
+        line(11)
+            .replace(r#""seq":6"#, r#""seq":4"#)
+            .replace(&hour(2), &hour(1)),
+    ];
+    let again = again.each_ref().map(String::as_str);
+    assert_wrong(with_line(MARKET_GOLDEN, 5, &again), 9, follow);
+    // It is there for the last whole hour of the wait only, however long ago that is: here the
+    // first wait ends 50 minutes after it.
+    let far = MARKET_GOLDEN
+        .replace("216010", "396000")
+        .replace("648010", "828000");
+    loaded(far.as_bytes());
+
+    // A list that is empty, in another order, with a market twice, or with one as it was.
+    let one = |id: &str| format!(r#"{{"id":"{id}","stock":1,"price":1}}"#);
+    let of = |list: &[String]| {
+        let (start, _) = line(7).split_once('[').unwrap();
+        let fact = format!("{start}[{}]}}}}}}", list.join(","));
+        with_line(MARKET_GOLDEN, 7, &[&fact])
+    };
+    let before = MARKET.replace("market", "a-market");
+    assert_wrong(of(&[]), 7, follow);
+    assert_wrong(of(&[one(MARKET), one(&before)]), 7, follow);
+    assert_wrong(of(&[one(MARKET), one(MARKET)]), 7, follow);
+    let same = line(11).replace(
+        r#""stock":2032,"price":1107"#,
+        r#""stock":2016,"price":1116"#,
+    );
+    assert_wrong(with_line(MARKET_GOLDEN, 11, &[&same]), 11, follow);
+    // In order it is a good fact, and only the entity lines have no such market.
+    let error = |save: String| load(save.as_bytes()).err();
+    let markets = Some(LoadError::Facts { what: "markets" });
+    assert_eq!(error(of(&[one(&before), one(MARKET)])), markets);
+
+    // The entity lines have what the facts lead to.
+    assert_eq!(error(changed(3, "2048", "2047")), markets);
+    assert_eq!(error(changed(3, "1098", "1099")), markets);
+    assert_eq!(error(changed(3, "/market", "/market-2")), markets);
+    assert_eq!(error(with_line(MARKET_GOLDEN, 3, &[])), markets);
+}
+
+/// P13 of issue 32.
+#[test]
+fn a_wrong_value_of_a_market_or_a_rule_is_named() {
+    let wrong = |at: usize, from: &str, to: &str, message: &str| {
+        let line = market_line(at);
+        assert!(line.contains(from), "{from} is not in line {at}");
+        let save = with_line(MARKET_GOLDEN, at, &[&line.replacen(from, to, 1)]);
+        assert_wrong(save, at, message);
+    };
+    let rule = r#""cause":{"rule":"market"}"#;
+    let player = r#""cause":"player""#;
+    // The cause and the kind go together.
+    wrong(7, rule, player, "unknown variant `markets`");
+    wrong(5, player, rule, "unknown variant `waited`");
+    wrong(
+        7,
+        rule,
+        r#""cause":{"rule":"trade"}"#,
+        "the fact cannot follow those before it",
+    );
+    wrong(7, rule, r#""cause":"rule""#, "invalid type");
+    wrong(
+        7,
+        rule,
+        r#""cause":{"narrator":"market"}"#,
+        "unknown variant `narrator`",
+    );
+    for (at, after) in [(3, r#""state":{"#), (7, "[{"), (7, r#"{"fact":{"#)] {
+        let more = format!(r#"{after}"more":1,"#);
+        wrong(at, after, &more, "unknown field `more`");
+    }
+    for at in [3, 7] {
+        for (number, message) in [
+            ("4294967296", "invalid value"),
+            ("-1", "invalid value"),
+            ("1.5", "invalid type"),
+            ("null", "invalid type"),
+        ] {
+            wrong(
+                at,
+                r#""stock":"#,
+                &format!(r#""stock":{number},"was":"#),
+                message,
+            );
+            wrong(
+                at,
+                r#""price":"#,
+                &format!(r#""price":{number},"was":"#),
+                message,
+            );
+        }
+    }
+    wrong(7, r#""id":"auth:"#, r#""id":"pack:"#, "is not a path ID");
 }
 
 /// The header and the entities of the sample with a log of these kinds of facts, all at the
@@ -1914,7 +2173,8 @@ fn a_player_can_be_where_the_world_has_no_regions() {
         assert_eq!(core.time(), GameTime(5));
         // The next save loads in the same world, with the same player.
         let (again, found) = load_changed(&setting, GeneratorSet::standard(), &text(&core));
-        assert_eq!(found[0], report[1]);
+        // Not the line of the pack, nor that of the item if the player has taken it.
+        assert_eq!(found, report[1..if has_body { 2 } else { 3 }]);
         assert_eq!(again.state_hash(), core.state_hash());
         // Away, and not back.
         let to = here.clone();
@@ -2121,6 +2381,115 @@ fn the_parent_of_many_items_is_worked_out_once() {
     assert_eq!((elsewhere, other), (without, 0));
 }
 
+/// The first moon with a `gm`, and the market.
+const MARKET_WORLD: &str = r#"
+[[body]]
+id = "auth:/rim/lode/pebble"
+name = "Pebble"
+kind = "moon"
+radius = 1_500.0
+region_grid = 5
+gm = 1.0e7
+
+[[market]]
+id = "auth:/rim/lode/pebble/r0-3-3/site-1/market"
+good = "wire"
+stock = 2000
+target_stock = 9000
+capacity = 60000
+production_per_tick = 47
+consumption_per_tick = 31
+base_price = 250
+min_price = 20
+max_price = 5000
+"#;
+
+/// [`SAMPLE`] with these records in a second pack, whose ID is `market`.
+fn with_records(name: &str, records: &str, more: &str) -> Setting {
+    let packs = [
+        (MANIFEST, &[("world.toml", records)][..]),
+        (MARKET_MANIFEST, &[("market.toml", more)]),
+    ];
+    setting_of_packs(name, &packs)
+}
+
+/// P10 of issue 32: a market whose record is gone stays as it was, and goes on from there with
+/// the numbers that the record has when it is back.
+#[test]
+fn a_stored_market_waits_for_its_record_to_come_back() {
+    let set = GeneratorSet::standard;
+    let (mut core, found) = load_changed(&SAMPLE, set(), MARKET_GOLDEN);
+    let version = "1.0.0".parse().unwrap();
+    let id = "market".to_owned();
+    assert_eq!(found, [Difference::PackMissing { id, version }]);
+    assert_eq!(market(&core), None);
+    let facts = core.facts().len();
+    wait(&mut core, 2 * HOUR);
+    assert_eq!((core.macro_ticks(), core.market_visits()), (2, 0));
+    // One fact, the longer wait, and none of the rule.
+    assert_eq!(core.facts().len(), facts + 1);
+    let saved = text(&core);
+    assert!(saved.contains(market_line(3)));
+
+    // The price that is stored does not follow from the new numbers, which count from the next
+    // tick on. 100 * 9000 / 2047 is 439.6.
+    let records = MARKET_PACK
+        .replace("base_price = 250", "base_price = 100")
+        .replace("production_per_tick = 47", "production_per_tick = 30");
+    let setting = with_records("market-back", PACK, &records);
+    let (mut core, _) = load_changed(&setting, set(), &saved);
+    assert_eq!(market(&core), Some((2_048, 1_098)));
+    wait(&mut core, HOUR);
+    assert_eq!(market(&core), Some((2_047, 439)));
+    let hour = core.time().0 / HOUR;
+    let seq = core.facts().len() as u64 - 1;
+    assert_eq!(core.facts().last(), Some(&ticked(seq, hour, (2_047, 439))));
+    load_changed(&setting, set(), &text(&core));
+}
+
+/// P15 of issue 32: the packs changed, and an item that the player took is now where a market
+/// was. The two are two things, and every save of the game loads.
+#[test]
+fn an_item_and_a_stored_market_can_have_one_id() {
+    let set = GeneratorSet::standard;
+    let of_item =
+        format!("\n[[item]]\nid = \"{MARKET}\"\nkind = \"wire\"\nposition = [0.0, 0.0]\n");
+    let setting = with_records("item-at-market", PACK, &of_item);
+    let (mut core, _) = load_changed(&setting, set(), MARKET_GOLDEN);
+    fetch(&mut core, &id(MARKET));
+    let saved = text(&core);
+    assert_eq!(
+        entity_lines(&saved),
+        [id(LAMP), id(MARKET), id(MARKET), id(PLAYER)]
+    );
+    let (core, _) = load_changed(&setting, set(), &saved);
+    assert!(core.player().carried.contains(&id(MARKET)));
+    // And back where the market is.
+    let (mut core, _) = load_changed(&WITH_MARKET, set(), &saved);
+    assert_eq!(market(&core), Some((2_048, 1_098)));
+    wait(&mut core, HOUR);
+    load_changed(&WITH_MARKET, set(), &text(&core));
+
+    // In this order only, and no other two lines with one ID.
+    let lines: Vec<_> = saved.lines().collect();
+    let [item, stored, player] = [lines[2], lines[3], lines[4]];
+    let same = player.replace(PLAYER, MARKET);
+    let order = "not in the order of their IDs";
+    for (at, by) in [
+        (3, [stored, item]),
+        (3, [item, item]),
+        (4, [stored, stored]),
+        (4, [stored, &same]),
+    ] {
+        let without = if by == [stored, item] {
+            with_line(&saved, 4, &[])
+        } else {
+            saved.clone()
+        };
+        assert_wrong(with_line(&without, at, &by), at + 1, order);
+    }
+}
+
 /// Worlds for the setting of the sample save. No two are the same.
 static WORLDS: LazyLock<Vec<Setting>> = LazyLock::new(|| {
     let moon = format!("id = \"{MOON}\"\n");
@@ -2140,6 +2509,10 @@ static WORLDS: LazyLock<Vec<Setting>> = LazyLock::new(|| {
             &[("player", PLAYER), ("building", HUT), ("item", COIL)],
         ),
         without(PACK, &ON_PEBBLE[1..]).replace("ruin = 0.4", "ruin = 0.0"),
+        // A market, and one with the ID that an item has in other worlds.
+        without(PACK, &[("body", MOON)]) + MARKET_WORLD,
+        without(PACK, &[("body", MOON), ("item", LAMP)])
+            + &MARKET_WORLD.replace(MARKET, LAMP).replace("2000", "3000"),
     ];
     let worlds = worlds.iter().enumerate().map(|(k, records)| {
         setting_of(&format!("world-{k}"), MANIFEST, &[("world.toml", records)])
@@ -2349,8 +2722,16 @@ proptest! {
     #[test]
     fn a_broken_save_is_an_error_or_a_game(
         edits in vec((any::<prop::sample::Index>(), 0..4u8, any::<u8>()), 1..=3),
+        has_market: bool,
     ) {
-        let mut bytes = GOLDEN.as_bytes().to_vec();
+        let (setting, save_of) = if has_market {
+            (&WITH_MARKET, MARKET_GOLDEN)
+        } else {
+            (&SAMPLE, GOLDEN)
+        };
+        let load = |save: &[u8]| Core::load(Setting::clone(setting), save).map(|(core, _)| core);
+        let loaded = |save: &[u8]| load(save).unwrap_or_else(|error| panic!("{error}"));
+        let mut bytes = save_of.as_bytes().to_vec();
         for (at, edit, by) in edits {
             let at = at.index(bytes.len());
             let digit = b'0' + by % 10;
@@ -2373,7 +2754,7 @@ proptest! {
                 };
                 prop_assert_eq!(dropped, expected);
             }
-            wait(&mut core, 1);
+            wait(&mut core, if has_market { HOUR } else { 1 });
             core.nearby(10.0).unwrap();
             prop_assert_eq!(loaded(&save(&core)).state_hash(), core.state_hash());
         }

@@ -1,5 +1,6 @@
 //! Facts, and the state that they make. State has private fields, and outside this module
-//! only `State::act` changes them: code there that sets one itself does not compile. What
+//! only `State::act` and `State::tick` change them: code there that sets one itself does not
+//! compile. What
 //! the types are known not to stop is listed in
 //! `docs/adr/0005-core-api-facts-and-state.md`, D5 (AGENTS.md, rule 8).
 
@@ -60,6 +61,15 @@ pub(crate) enum Place {
     Carried,
     /// In a building, a site or a region.
     In { parent: PathId, position: Position },
+}
+
+/// The state of a market once a macro tick has changed it. Until then it is what its record
+/// gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StoredMarket {
+    pub stock: u32,
+    pub price: u32,
 }
 
 /// What happened, when, and who or what made it happen.
@@ -129,10 +139,25 @@ pub enum PlayerFact {
     },
 }
 
-/// What changes macro state only. There is no macro state yet, and so no such fact.
-#[derive(Clone, Debug, PartialEq)]
+/// What changes macro state only. A save has these as they are here, as it has those of the
+/// player.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
-pub enum MacroFact {}
+pub enum MacroFact {
+    /// The rule `market` in one macro tick: each market that it changed, in the order of the IDs.
+    Markets(Vec<ChangedMarket>),
+}
+
+/// The state of a market since a macro tick.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChangedMarket {
+    pub id: PathId,
+    pub stock: u32,
+    /// Of one unit of the good, in the smallest unit of money.
+    pub price: u32,
+}
 
 impl Fact {
     pub fn by_player(seq: u64, time: GameTime, kind: PlayerFact) -> Self {
@@ -179,6 +204,8 @@ pub(crate) struct State {
     player: Player,
     /// The promoted items.
     items: BTreeMap<PathId, StoredItem>,
+    /// The markets that a macro tick has changed.
+    markets: BTreeMap<PathId, StoredMarket>,
     facts: Vec<Fact>,
 }
 
@@ -194,6 +221,7 @@ impl State {
                 carried: BTreeSet::new(),
             },
             items: BTreeMap::new(),
+            markets: BTreeMap::new(),
             facts: Vec::new(),
         }
     }
@@ -287,6 +315,24 @@ impl State {
         self.facts.push(Fact::by_player(seq, time, kind));
     }
 
+    /// Makes the change of a fact of a simulation rule, in the macro tick of a whole hour, and
+    /// puts the fact in the log. Which rule is its cause follows from its kind. The caller has
+    /// checked that the clock has reached that hour, and what the fact holds.
+    pub fn tick(&mut self, hour: GameTime, kind: MacroFact) {
+        let rule = match &kind {
+            MacroFact::Markets(changed) => {
+                for ChangedMarket { id, stock, price } in changed {
+                    let (stock, price) = (*stock, *price);
+                    self.markets
+                        .insert(id.clone(), StoredMarket { stock, price });
+                }
+                "market"
+            }
+        };
+        let seq = self.facts.len() as u64;
+        self.facts.push(Fact::by_rule(seq, hour, rule, kind));
+    }
+
     pub fn seed(&self) -> u64 {
         self.seed
     }
@@ -302,6 +348,11 @@ impl State {
     /// The promoted items.
     pub fn items(&self) -> &BTreeMap<PathId, StoredItem> {
         &self.items
+    }
+
+    /// The markets that a macro tick has changed.
+    pub fn markets(&self) -> &BTreeMap<PathId, StoredMarket> {
+        &self.markets
     }
 
     pub fn facts(&self) -> &[Fact] {
@@ -331,6 +382,15 @@ impl State {
                 }
             }
         }
+        // Without one the hash is that of a game before there were markets.
+        if !self.markets.is_empty() {
+            hasher.len(self.markets.len());
+        }
+        for (id, StoredMarket { stock, price }) in &self.markets {
+            hasher.str(id.as_str());
+            hasher.u64((*stock).into());
+            hasher.u64((*price).into());
+        }
         Ok(hasher.finish())
     }
 }
@@ -338,4 +398,31 @@ impl State {
 fn hash_position(hasher: &mut ContentHasher, position: &Position) -> Result<(), NonFinite> {
     hasher.str(position.body.as_str());
     position.coordinates.iter().try_for_each(|x| hasher.f64(*x))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A wait of a player is shorter ([`crate::command::MOST_WAIT`]), but not the fact of one.
+    #[test]
+    fn a_wait_can_end_at_the_end_of_time_and_not_later() {
+        let position = Position {
+            body: "auth:/rim/moon".parse().unwrap(),
+            coordinates: [1.0, 0.0, 0.0],
+        };
+        let mut state = State::new(7, "auth:/rim/player".parse().unwrap(), position);
+        let waited = |units| PlayerFact::Waited {
+            duration: GameTime(units),
+        };
+        state.act(waited(5), None).unwrap();
+        let error = state.act(waited(u64::MAX - 4), None);
+        assert_eq!(error, Err(CommandError::EndOfTime));
+        assert_eq!(state.time(), GameTime(5));
+        let log = |units| [Fact::by_player(0, GameTime(0), waited(units))];
+        assert_eq!(state.facts(), log(5));
+        state.act(waited(u64::MAX - 5), None).unwrap();
+        assert_eq!(state.time(), GameTime(u64::MAX));
+        assert_eq!(state.facts(), log(u64::MAX));
+    }
 }

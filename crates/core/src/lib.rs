@@ -16,6 +16,7 @@ pub mod frame;
 pub mod generators;
 mod live;
 pub mod lookup;
+pub mod market;
 mod noise;
 pub mod pack;
 pub mod path_id;
