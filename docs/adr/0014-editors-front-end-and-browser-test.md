@@ -478,7 +478,9 @@ the name of a rule, other rules, the order of the log, other pages, or columns a
   read. A refused form can be a page of 12.6 MB, for a post of 1 MiB. Of one of 10 MB, a
   client that read nothing for 45 s got only the first 4.2 MB (seen). No test covers it.
 - The forms of `/edit`, `/preview` and `/forward`, and the header of R7, in real Firefox.
-- The page of a save near the core's limit of 256 MiB. The page and the lines are in memory at the
-  same time as the game, and it is not known how much they take.
+- What the page of a save near the core's limit of 256 MiB takes in general. The page and the lines
+  are in memory at the same time as the game. One valid save of 253.8 MiB took 47 s and at most
+  1.4 GiB of memory, with 2.2 GiB of address space, in a debug build (seen, #217). Another mix of
+  lines, and several such requests at once, were not tried.
 - A crash or a power cut while a pack's file is written.
 - That the `.tmp` file is removed when writing it fails, for example on a full disk.
