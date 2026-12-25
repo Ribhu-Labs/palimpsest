@@ -260,7 +260,8 @@ impl Core {
         said(self.game.step())
     }
 
-    /// Lets a number of time units pass.
+    /// Lets a number of time units pass, at most 30 standard days in one call. A longer wait is
+    /// refused, and the answer says why.
     #[func]
     fn wait(&mut self, units: i64) -> GString {
         let units = u64::try_from(units).map_err(|_| "a wait cannot be negative".to_owned());
