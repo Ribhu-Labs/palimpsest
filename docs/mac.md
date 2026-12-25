@@ -266,6 +266,8 @@ Only somebody on the Mac can see these. Report them in a new Issue on the forge,
 - whether the window draws, the keys work, and F5 and F9 save and load;
 - whether a game controller, if there is one, walks, looks, jumps, takes, drops, waits, saves and
   loads;
+- whether the controller does nothing while another program is in front: press Start there, and look
+  whether the line `Saved` has changed;
 - whether the skill `mac-client` ran as written;
 - the two results of [Check the core on this machine](#check-the-core-on-this-machine).
 
