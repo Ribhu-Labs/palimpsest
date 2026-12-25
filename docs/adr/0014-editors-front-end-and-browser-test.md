@@ -84,15 +84,17 @@ mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-install
     limit is 1 MiB because a pack has at most that much text (ADR 0004, D2);
   - nothing is written on a GET. Only a POST to `/edit` that passes these checks writes a
     file (see Changing a field), and a POST to another page gets 405;
-  - all text that comes from a pack is escaped in the HTML.
+  - all text that comes from a pack, a save or a request is escaped in the HTML.
 
   A form post of the pinned Chrome passed from a page of the editors, and got 403 from
   another server's page and from a `data:` page. It got 403 too for a page that it opened
   here under another host name. As root in a container, the editors on port 80 gave it
   their page and passed its form (all seen). Form posts of real Firefox passed the same
   checks of `Host` and `Origin` in the research team's trial, before this server (run).
-- **D4. Command line.** `palimpsest-editors --setting <setting.toml> [--port <n>]`.
-  Implementer: without `--port` it is 0, which takes a free one.
+- **D4. Command line.**
+  `palimpsest-editors --setting <setting.toml> [--saves <directory>] [--port <n>]`.
+  Implementer: without `--port` it is 0, which takes a free one. `--saves` came with #38 (see
+  Previews and saves).
 - **D5. Browser test.** A cargo test target, `crates/editors/tests/browser.rs`, starts the
   server's binary and `chromedriver`, and speaks the WebDriver protocol to it with `ureq`
   through a small helper in `tests/support/`. Acceptance tests must live in a cargo test
@@ -155,8 +157,15 @@ mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-install
 - `/record?type=<type>&id=<id>` has each field of the merged record: its value as TOML
   writes it, the pack that set it, and the packs that this one overrode, in load order.
   This is the core's conflict report (ADR 0004, D8).
+- `/edit?pack=<pack>&type=<type>&id=<id>` has the form of Changing a field.
+- `/preview` has the generators, and `/preview?generator=<name>` the form of one. With a `seed`
+  in the address, the page has the output too.
+- `/saves` has the names of the files in the directory of the saves.
+- `/save?name=<name>` has all of one save: header, load report, macro state, stored entities and
+  fact log.
+- `/forward?save=<name>&ticks=<n>` has what a run forward adds to that save.
 - Implementer: if the setting does not load, each of these shows the loader's report
-  instead, with status 200: the report is what the author came for.
+  instead, with status 200: the report is what the author came for. A post gets 422.
 
 ## Changing a field (#37, 2026-12-23)
 
@@ -290,6 +299,116 @@ arrives. There is no other limit of our own:
 **Left open.** Two tabs with the same form (#37, Open question 1). A form that is opened,
 and saved after another save, sets the old value of every field that it has again (seen).
 
+## Previews and saves (#38, 2026-12-24)
+
+The research team made D1 to D6 of #38 on 2026-12-22 under AGENTS.md rule 12, and changed them in
+its comments up to 2026-12-24. The D-numbers in this section are those of #38, unless it says
+otherwise. "Save" is again the word of [CONTEXT.md](../../CONTEXT.md).
+
+- **Both forms are GETs.** They write nothing, and the server keeps nothing between two
+  requests. So each result has a URL, and no body is read. The fields travel in the request
+  line, within the 64 KiB of D2 of this ADR. Any web page can make the browser send such a
+  request, so the work for each is bounded.
+- **D1. Preview.** The form has the seed, the parent and the parameters of one generator of
+  `GeneratorSet::standard()`. It starts with the parameters of the setting. The page has the hash
+  of the output, and then the entities by slot in a table, or for `terrain` a map of the heights
+  of one region. Seeds and hashes are text on the page.
+  - Implementer: the map is an SVG in the page, of 64 by 64 heights that the core gives. Lighter
+    is higher, from the lowest height of the map to the highest. So two maps cannot be compared
+    by their greys, and the page gives both heights in metres.
+  - Implementer: the form starts at the first body with regions, by ID, and at the region and the
+    site of it that come first, whether or not the game has a site there.
+  - Implementer: the kinds of items for `site` are those of the setting and are not in the form.
+    `resident` needs the buildings of its site. The preview makes them with the site generator,
+    for a settlement, with the site parameters of the setting, and the page says so: nobody types
+    them, and without the sentence a reader would take them for input.
+  - Implementer: what a pack puts in the place of something generated is not shown, and the page
+    says so. A preview is what the generator makes, and not the world of the game.
+  - Implementer: an input that the form or the generator does not take gets a 422 with the reason
+    and with what was typed, as a refused edit does. Nothing runs, but for the buildings of
+    `resident`.
+  - The longest one that we tried, a terrain with the 32 octaves that the core allows, took 0.3 s
+    in a debug build (seen).
+- **D2, D4. The page of a save.** `Core::load` decides whether a file is a save of this setting,
+  and gives the load report. Only then does the page show the lines of the save, as they are in
+  the file. They are read as plain JSON with no list of the kinds, so a new kind of fact or
+  entity shows without a change here. The macro state is `Core::market` for each `market` record
+  of the setting. An error of the load is shown with its `Display`.
+  - Implementer: each save has one page with all its parts. They come from one load, and a reader
+    who looks for the cause of a change needs several of them together.
+  - The whole fact log is shown. Paging can wait until a save is large enough to need it (#38).
+  - Implementer: a save that does not load gets status 200 with the reason, as a setting that
+    does not load does: the reason is what the user came for.
+  - Implementer: the load report shows at most 200 characters of a name of a generator or a pack,
+    with control characters written out. The core bounds the names in its errors, and not those in
+    the report. The header is shown whole.
+- **A name from a request is never a part of a path** (#118). It is compared with the names of the
+  files in the directory, and any other name gets 404. Implementer: links, pipes, directories and
+  names that are not UTF-8 are left out of the list, so they get 404 too. A link could lead out of
+  the directory, and reading a pipe could take for ever. A name that is not UTF-8 cannot be
+  compared with the text of a request. Not covered (read): a program on this machine that puts a
+  link in the place of a file after the list is made.
+  - Implementer: a file is read up to the longest save of the core and one byte more. Without
+    `--saves`, the page of the saves says how to give a directory. A directory or a file that
+    cannot be read gets 500 with the error.
+- **D3. Run forward.** One `Wait` of so many whole hours in a copy in memory, so exactly one macro
+  tick for each hour. The page has the facts that it added and each market before and after. The
+  file of the save is only read.
+  - The most is `MOST_WAIT` of the core in hours, now 720, and the page states it. There is no
+    second number in the editors. The number is compared before it is multiplied. 0, a larger
+    number and what is no number get a 422 with a message, and nothing runs. 720 ticks from a save
+    with 8 facts took 0.04 s in a debug build (seen).
+  - The facts added are those from the first place where the two logs differ. A save can end with a
+    wait; then the new one makes that fact longer, and the page says so.
+  - A market can be at rest, and then no tick makes a fact. If no fact added has a rule as its
+    cause, the page says that no rule changed anything.
+- **D5. No graph views.** Production chains, factions, the transport network and families have
+  nothing to show in milestone 1. Each comes with its system.
+- **D6. Severity** medium, for the reasons in #38.
+
+What a GET of these pages can get, besides the refusals of D2 and D3 of this ADR:
+
+| Request | Status |
+| :--- | :--- |
+| A generator that the core does not have, a name that is not in the list of the saves, or no name | 404 |
+| A preview or a run forward with an input that is not taken | 422 |
+| A directory or a file of the saves that cannot be read | 500 |
+| All else, also a save that does not load | 200 |
+
+### What A14 relies on
+
+The A14 test, `crates/editors/tests/acceptance/a14_editors.rs`, changes only by the owner's
+decision once it is on `main`. This is what it needs. A change of any of it can turn the test red.
+
+- **The demo.** `settings/demo/setting.toml` and `packs/`, copied together, load from the copy.
+  The pack `demo` has the `realm` record `auth:/corrowan` with the field `name`, which no other pack
+  sets. Some pack overrides a field of another. Some body has regions. A new game with seed 7
+  starts, and in a wait of two hours some rule makes a fact.
+- **The command line.** `--setting <file>`, and `--saves <directory>`, whose files are listed by
+  name.
+- **Links,** by their whole text, with no other link of that text before them on the page: a pack's
+  ID on `/`, a record's ID on the page of its pack, `Edit in <pack>`, `Generators`, `terrain`,
+  `Saves`, and the file name of a save. `Generators` and `Saves` are on each page that the test
+  leaves by them.
+- **Forms.** An element with the name `name` that takes TOML, and the button `Save`, which leads to
+  the merged record. Inputs `seed` and `parent`, and the button `Run`. Every other field of that
+  form starts with the setting's value.
+- **The merged record.** A row for each field: its name in the `th`, then the value as TOML writes
+  it, then the pack that set it.
+- **The preview.** In `main`, an element whose whole text is `Content::hash`, and the picture with
+  the role `img`.
+- **The fact log.** Every fact is on the page to which the link of the save leads. Each row has the
+  seq alone in the `th`, then cells that contain the time, the cause (`player`, or the rule's own
+  name) and the kind (`waited` and `markets`). New columns go at the end.
+- **A save made before a pack changed** still opens and shows its log.
+- **The core's API** that the test calls, with `Params::Terrain` made of exactly `body` and
+  `params`.
+- **The helpers.** Paths, names and calls of `browser.rs`, `directory.rs` and `editors.rs` in
+  `tests/support/`. What is inside them can change.
+
+It does not rest on the format of a save, a count of records or facts, the numbers of the market,
+the name of a rule, other rules, the order of the log, other pages, or columns after those named.
+
 ## Considered options
 
 - **A front end in JavaScript or WebAssembly (rejected).** It adds a toolchain to CI, and
@@ -316,9 +435,9 @@ and saved after another save, sets the old value of every field that it has agai
 
 ## Consequences
 
-- The gate runs the browser test twice: in the step `tests`, which runs the whole
-  workspace, and in a step of its own, which fails when the target no longer builds or
-  exists. Both need the browser, on a developer's machine too.
+- The gate runs the browser test and the A14 test twice each: in the step `tests`, which runs
+  the whole workspace, and in a step of its own, which fails when the target no longer builds or
+  exists. All need the browser, on a developer's machine too.
 - The HTTP server is ours to maintain. It has no keep-alive, no `Transfer-Encoding` and no
   TLS. #37 adds the first form, and with it the reading of a body, within the limit of D3.
 - The pinned builds are for arm64, like the CI runner. On x86_64 there is no browser test.
@@ -336,6 +455,8 @@ and saved after another save, sets the old value of every field that it has agai
 - That the limit on a write ends a wait after 10 s. It is set together with the one on a
   read. A refused form can be a page of 12.6 MB, for a post of 1 MiB. Of one of 10 MB, a
   client that read nothing for 45 s got only the first 4.2 MB (seen). No test covers it.
-- The form of `/edit`, and the header of R7, in real Firefox.
+- The forms of `/edit`, `/preview` and `/forward`, and the header of R7, in real Firefox.
+- The page of a save near the core's limit of 256 MiB. The page and the lines are in memory at the
+  same time as the game, and it is not known how much they take.
 - A crash or a power cut while a pack's file is written.
 - That the `.tmp` file is removed when writing it fails, for example on a full disk.
