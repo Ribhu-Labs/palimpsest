@@ -1,6 +1,6 @@
 ## Checks the pieces that the packs of this repository have, by the rules of `docs/pieces.md`. And it
 ## proves the loader, `pieces.gd`, and its own rules with files that it makes itself under `user://`, so
-## that it checks something also when no pack has a piece. Then it prints which kinds have a piece, and
+## that it checks something also when no pack has a piece. Then it prints which kinds have a file, and
 ## shows all of them side by side in its last frames.
 extends SceneTree
 
@@ -687,7 +687,7 @@ func _look_at_the_row(what: String, lines: PackedStringArray, packs: PackedStrin
 	_expect(what + "how many stand there", row.size(), lines.size() + 1)
 	_expect(what + "the view is that of the camera", root.get_camera_3d(), _scene.camera)
 	_expect(what + "the light of the star by day", _scene.sky.light.visible and _scene.sky.light.light_energy == 1, true)
-	_expect(what + "there is ground", _scene.terrain.mesh != null, true)
+	_expect(what + "the star is on the side of the fronts", _scene.sky.light.global_basis.z.z > 0, true)
 	_expect(what + "the lines of the game are away", _scene.overlay.is_visible_in_tree(), false)
 	var end := -INF
 	for i: int in mini(row.size(), lines.size() + 1):
@@ -701,6 +701,7 @@ func _look_at_the_row(what: String, lines: PackedStringArray, packs: PackedStrin
 			_expect(what + "what the client shows for " + id, _look_of(thing), _look_of(made))
 			made.free()
 		_expect(what + "visible is " + id, thing.is_visible_in_tree(), true)
+		# The check of the ground below does not see a row that is moved up together with its ground.
 		_expect(what + "on the ground is " + id, thing.position.y, 0.0)
 		var under: Array[float] = []
 		# These four of its eight corners are the bottom.

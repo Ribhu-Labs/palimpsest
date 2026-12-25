@@ -41,7 +41,7 @@ settled while building it. "Run" and "read" mean what they mean in
     and with the 2 MiB that Rust gives a thread, parsing it ended the process.
   - Implementer: a pack has at most 1 MiB of text, all its files together, and the
     setting's file has at most 1 MiB. `toml` can need more than 500 bytes of memory for a
-    byte of text: 1 MB of the worst text we tried took 566 MB. The demo pack has 3 KB. We
+    byte of text: 1 MB of the worst text we tried took 566 MB. The demo pack has a few KB. We
     start low, because a higher limit later refuses no pack that loads today. `Pack::parse`
     gets its text from its caller and has no such limit.
 - **D3. A record** is one `[[<type>]]` table with an `id`. Its key is the type and

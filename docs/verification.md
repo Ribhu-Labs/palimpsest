@@ -440,11 +440,12 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
   (original work).
 - A PR that adds pieces changes only files under `packs/<pack>/pieces/` and `art/<pack>/`. No diff
   shows a `.glb`, so look at the row of `session_pieces.gd` and at frames, written with the skill
-  `verify` or, by whoever sends the piece, on the Mac with the skill `mac-client`, for rule 13 and for
-  what stands open in a building. Read the `.json` and open the links of its `terms`. Read the script
-  and do not run it. Read the text that is anywhere in the `.glb` too, for a name, an account or
-  a path of a person, because the mirror carries it. The command, and what it cannot show, are in
-  [pieces.md](pieces.md#check-it-and-send-it), "What the session does not check".
+  `verify` or, by whoever sends the piece, on the Mac with the second block of
+  [mac.md](mac.md#run-one-session-by-hand), "Run one session by hand", and the skill `mac-client`, for
+  rule 13 and for what stands open in a building. Read the `.json` and open the links of its `terms`.
+  Read the script and do not run it. Read the text that is anywhere in the `.glb` too, for a name, an
+  account or a path of a person, because the mirror carries it. The command, and what it cannot show,
+  are in [pieces.md](pieces.md#check-it-and-send-it), "What the session does not check".
   A model, scene, resource or image file under `godot/` is a `major` finding unless its Issue names
   it: Godot's importer would open it in CI before any session runs.
 - Read every script under `godot/` that a PR adds or changes for what ADR 0015, D8, leaves to

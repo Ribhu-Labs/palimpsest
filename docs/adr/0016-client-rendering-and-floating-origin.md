@@ -407,7 +407,11 @@ action against its tables, so an action without a control on a pad fails it.
 [docs/pieces.md](../pieces.md), and proves the loader and its own rules with files that it makes itself:
 for each rule of the check in [Pieces from a pack](#pieces-from-a-pack), a file that breaks it, and
 the reason that the client then gives. It has no file that makes another class of node, because the
-check lets nothing through that would.
+check lets nothing through that would. Then it prints which file the client shows for each kind, and
+holds a row of all pieces for its last frames ([docs/pieces.md](../pieces.md), "What there is and what
+is missing"). The fronts stand in one line, or a large piece would hide what stands beside it from the
+camera. The session checks the row by numbers. Whether the picture is right, only somebody who looks at
+it can say.
 
 `godot/tests/session_save.gd` saves and loads with the keys, and once with a pad, and also gives the
 scene saves of games that it made itself: of another seed, of a player too far away, and of one in
