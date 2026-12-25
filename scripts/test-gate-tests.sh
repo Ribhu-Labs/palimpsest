@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Self-test for five parts of scripts/gate.sh, run by the gate: no test step may
-# pass when the tests did not run, a .cargo directory fails the gate, and so does a
-# build script of a workspace crate, with a message that says why, or a cargo that
-# fails when asked for one. The step of the client sessions may not pass when a session
+# pass when the tests did not run or leave out an ignored one, a .cargo directory
+# fails the gate, and so does a build script of a workspace crate, with a message that
+# says why, or a cargo that fails when asked for one. The step of the client sessions may not pass when a session
 # did not say that it passed, or when there is none, and that of the acceptance session
 # may not when that one did not. Runs the real gate on two scratch crates, with the other
 # scripts replaced by empty ones, but for scripts/clean-env.sh, which is the real one, and
@@ -111,6 +111,11 @@ expect "FAIL pass pass pass pass pass pass pass pass" "tests that pass, with cli
 
 setup "$failing"
 expect "pass pass FAIL FAIL FAIL FAIL FAIL pass pass" "tests that fail"
+
+# Without --include-ignored cargo leaves the second test out, and passes for the first.
+setup "$passing
+#[test] #[ignore] fn u() { panic!() }"
+expect "pass pass FAIL FAIL FAIL FAIL FAIL pass pass" "tests that pass, with an ignored one that fails"
 
 setup "$failing"
 config <<'TOML'
