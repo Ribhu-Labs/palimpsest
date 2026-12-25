@@ -227,9 +227,9 @@ fn unreadable(error: io::Error) -> Answer {
 }
 
 /// The game of a save, the load report and the bytes, or the answer that says why there is none.
-/// `None` if the directory has no such file.
 type Loaded = Result<(Core, LoadReport, Vec<u8>), Answer>;
 
+/// `None` if the directory has no such file.
 fn load(setting: Setting, directory: &Path, name: &str) -> Option<Loaded> {
     let save = match read(directory, name) {
         Ok(save) => save?,

@@ -318,11 +318,13 @@ otherwise. "Save" is again the word of [CONTEXT.md](../../CONTEXT.md).
   slot in a table, or for `terrain` a map of the heights of one region. Seeds and hashes are text
   on the page.
   - **The parent is in the layer in which the game has it.** For `terrain` that is a body of the
-    setting, in the layer `auth`. For `region`, `site` and `resident` it is what a generator made,
-    in the layer `gen`: the game generates nothing in what a pack made. The seed of a generator
-    comes from the whole ID, so in the other layer the page would show what is nowhere in the game.
-    Such a parent gets a 422 (PR #211, round 1). Not checked: that the region has a site with that
-    ID, and that a site is of the kind in the form.
+    setting, in the layer `auth`. For `region`, `site` and `resident` it is in the layer `gen`: the
+    game makes the sites of a region from its ID in that layer, and generates nothing in a site that
+    a pack made. The seed of a generator comes from the whole ID, so in the other layer the page
+    would show what is nowhere in the game. Such a parent gets a 422 (PR #211, round 1), and so does
+    one for `site` or `resident` that is not directly in a region of a body of the setting (#216).
+    Not checked: that the region has a site with that ID, and that a site is of the kind in the
+    form. Both pages say so.
   - Implementer: beside each number the form states the range that the generator takes. The
     generator refuses what is outside it. The core has no constants for these ranges, so
     `the_form_states_the_ranges_that_the_core_takes` in `tests/http.rs` tries each limit.
@@ -345,9 +347,13 @@ otherwise. "Save" is again the word of [CONTEXT.md](../../CONTEXT.md).
 - **D2, D4. The page of a save.** `Core::load` decides whether a file is a save of this setting,
   and gives the load report. Only then does the page show what the lines of the save hold. They are
   read as plain JSON with no list of the kinds, so a new kind of fact or entity shows without a
-  change here. The page writes the values anew: the fields of an object are in the order of their
-  names, and a name with one value to it reads `rule: market`. The macro state is `Core::market`
-  for each `market` record of the setting. An error of the load is shown with its `Display`.
+  change here. The names of the lines and of their parts are those of save format 1, and the page
+  reads the bytes of the file, which no migration has changed. A line with another name is left out
+  without a word. So a PR that brings a new format also changes `crates/editors/src/inspector.rs`,
+  and tests the page with a save of each older format. The page writes the values anew: the fields
+  of an object are in the order of their names, and a name with one value to it reads
+  `rule: market`. The macro state is `Core::market` for each `market` record of the setting. An
+  error of the load is shown with its `Display`.
   - Implementer: each save has one page with all its parts. They come from one load, and a reader
     who looks for the cause of a change needs several of them together.
   - The whole fact log is shown. Paging can wait until a save is large enough to need it (#38).
@@ -384,7 +390,7 @@ What a GET of these pages can get, besides the refusals of D2 and D3 of this ADR
 
 | Request | Status |
 | :--- | :--- |
-| A generator that the core does not have, a name that is not in the list of the saves, or no name | 404 |
+| A generator that the core does not have, or for a save or a run forward no name or one that is not in the list of the saves | 404 |
 | A preview or a run forward with an input that is not taken | 422 |
 | A directory or a file of the saves that cannot be read | 500 |
 | All else, also a save that does not load | 200 |
@@ -456,10 +462,11 @@ the name of a rule, other rules, the order of the log, other pages, or columns a
 - The HTTP server is ours to maintain. It has no keep-alive, no `Transfer-Encoding` and no
   TLS. #37 adds the first form, and with it the reading of a body, within the limit of D3.
 - The pinned builds are for arm64, like the CI runner. On x86_64 there is no browser test.
-- The editors of milestone 1 are built for Linux only (#122). `VISION.md` names no platform, the
-  gate and CI run on aarch64 Linux only, and the package of record is Linux arm64 (#85). The first
-  code outside the tests that rests on it makes the `.tmp` file with a mode, through
-  `std::os::unix`. No `cfg` for another system is there: nothing builds one.
+- The gate and CI build and check the editors on aarch64 Linux only (#122), and the package of
+  record is Linux arm64 (#85). `VISION.md` names no platform. On a Mac they are for development, and
+  CI checks nothing there ([docs/mac.md](../mac.md)). The first code outside the tests that rests on
+  a Unix system makes the `.tmp` file with a mode, through `std::os::unix`. No `cfg` for another
+  system is there.
 
 ## Not verified
 
