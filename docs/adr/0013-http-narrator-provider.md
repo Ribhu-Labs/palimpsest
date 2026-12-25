@@ -69,18 +69,25 @@ the tests of it are in `crates/narrator-http/tests/`. The names below are those 
   - **No API key in milestone 1, and no user or password in the endpoint.** The first provider is on
     the same machine, and plain `http` would show the key. So `api_key` is a field that is not known
     (`a_mistake_names_the_file_and_the_field` there).
-- **D7. The endpoint learns what the core asks, and nothing of the machine.** The test named at D3
-  compares the whole body and all headers, and
-  `without_a_model_the_first_one_listed_is_used_and_asked_for_once` does so for the question for the
-  model.
+- **D7. The endpoint learns what the core asks, and nothing of the machine.** For the completion the
+  test named at D3 compares the whole body, and the names and values of the headers. For the question
+  for the model, `without_a_model_the_first_one_listed_is_used_and_asked_for_once` compares the names
+  of the headers only.
+  - **No body of an answer is logged above debug level.** No test shows it; the crate logs nothing
+    itself (read).
 - **D8. Severity** medium, for the reasons in #35.
 - **Of the requests that wait, only the newest is sent.** A player can ask, wait an hour and ask
   again while the first request is still open. The time of an older one is over by then, and a
   player could otherwise pile up requests of 20 s each
   (`of_the_requests_that_wait_only_the_newest_is_sent`).
-- **Dropping the provider does not wait for its thread.** A new game or a load would else stand
-  still for up to 20 s (`dropping_the_provider_does_not_wait_and_sends_nothing_more`, and
+- **Dropping the provider does not wait for its thread, and a request that still waits is not sent.**
+  A new game or a load would else stand still for up to 20 s
+  (`dropping_the_provider_does_not_wait_and_a_request_that_waits_is_not_sent`, and
   `tests/worker_thread.rs` for the end of the thread).
+  - **The request under way runs to its end.** A drop during the question for the model is still
+    followed by the one for the completion (run; no test shows it). Accepted for milestone 1: the
+    prompt goes to the endpoint that the player chose for it, the answer is thrown away, and
+    `timeout_ms` bounds it.
 - **Each HTTP request has a connection of its own.** Consults are rare, and a connection that was
   kept may be dead by the next one.
 

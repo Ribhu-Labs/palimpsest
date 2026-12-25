@@ -323,7 +323,7 @@ fn of_the_requests_that_wait_only_the_newest_is_sent() {
 }
 
 #[test]
-fn dropping_the_provider_does_not_wait_and_sends_nothing_more() {
+fn dropping_the_provider_does_not_wait_and_a_request_that_waits_is_not_sent() {
     let server = Server::start();
     let mut provider = with_model(&server);
     provider.submit(request(1)).unwrap();

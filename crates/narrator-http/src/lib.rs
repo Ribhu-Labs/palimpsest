@@ -24,7 +24,8 @@ const MOST_BODY: u64 = 1 << 20;
 type Job = (Request, Instant);
 
 /// The narrator behind an HTTP endpoint. A thread waits for the endpoint, so no call here does.
-/// Dropping this does not wait for the thread, which ends with the request that it is in.
+/// Dropping this does not wait for the thread, which ends with the request that it is in. One that
+/// still waits is not sent.
 pub struct HttpProvider {
     jobs: Sender<Job>,
     answers: Receiver<Answer>,
