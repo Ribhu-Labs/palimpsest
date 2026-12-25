@@ -46,9 +46,16 @@ pub fn answer(setting: &Setting, query: &Query) -> Option<Answer> {
     });
 
     let title = format!("Generator {name}");
+    let homes = match generator.name() {
+        "resident" => {
+            "<p>The residents live and work in the buildings that the site generator makes for a \
+             settlement there, with the parameters of the setting.</p>\n"
+        }
+        _ => "",
+    };
     let mut body = format!(
         "<p>Version {}. The form starts with the parameters of the setting. What a pack puts in \
-         the place of something generated is not shown.</p>\n\
+         the place of something generated is not shown.</p>\n{homes}\
          <form action=\"/preview\">\n<input type=\"hidden\" name=\"generator\" value=\"{name}\">\n\
          {}<p><button>Run</button></p>\n</form>\n",
         generator.version(),

@@ -1981,6 +1981,9 @@ fn a_preview_shows_what_the_core_makes_of_the_values_of_the_setting() {
         });
         assert!(!residents.is_empty());
         assert_eq!(cells(&html), rows.collect::<Vec<_>>());
+        // Nobody typed the homes.
+        let from = "the buildings that the site generator makes for a settlement there";
+        assert!(html.contains(from), "{html}");
 
         let params = Params::Terrain {
             body,
