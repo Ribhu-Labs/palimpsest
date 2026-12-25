@@ -126,7 +126,8 @@ settled while building it. "Run" and "read" mean what they mean in
 
 "Under" means directly under it, and some pack of the setting must have that record; a
 region has no record, so for a site it is the body. This is checked after the merge, and
-so is that `parent`, an item's `kind` and a player's `body` name a record.
+so are the fields that name another record, such as `parent` and `leads_to`: see
+`Setting::incomplete` in `crates/core/src/setting.rs`.
 
 ## What the implementer added
 

@@ -131,6 +131,7 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
   place that is too far to walk to. Implementer: it goes to any position whose coordinates are
   finite and not all zero, on a body with regions, and leaves the player at that height, also
   above or under the ground. A star has no regions, so nobody can go there yet.
+  Another way to a far place came later, the anomaly ([ADR 0012](0012-realms-and-anomalies.md), D3).
 - **D8. A move right after a move replaces it.** A `Moved` fact says where the player is
   since when. While it is the last fact, the next move takes its place and its `seq`.
   `VISION.md` A3 needs it: a player who visits many regions and touches nothing leaves one
@@ -189,7 +190,7 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
   - **The tail has at most one `Moved`, and no two `Waited` side by side.** So it has at most
     three facts: a `Waited`, the `Moved`, a `Waited`. A wait right after a `Waited` adds its
     duration to that fact, whose time stays, and so does the `Waited` of a commit
-    ([ADR 0008](0008-live-level-and-gravity.md), D11). A teleport, or the `Moved` of a commit,
+    ([ADR 0008](0008-live-level-and-gravity.md), D11). A new `Moved`, of a command or of a commit,
     takes the `Moved` of the tail out. If two `Waited` become neighbours by that, they become
     one, with the time of the first and both durations. Then the new `Moved` is added. `seq`
     stays the place in the log (D4), so a `Waited` behind the `Moved` that went gets a new one.

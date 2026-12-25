@@ -15,11 +15,12 @@ shifts and the facts of a consult on the same day.
 The points marked "implementer" were left open there and settled while building it. "Run" and
 "read" mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
-This adds to [ADR 0005](0005-core-api-facts-and-state.md). Its D7 has two commands, and there
-are now five: D1 here adds two, and [ADR 0011](0011-narrator-interface.md) one. Its D9 still says
-that nothing generated is stored, but a promoted item is. Its "An entity is on the ground" holds for
-every entity but a promoted item. Its D2 has one exception, which D8 here names:
-`LoadError::Differs` lost a field.
+This adds to [ADR 0005](0005-core-api-facts-and-state.md). The commands are the variants of
+`Command` in `crates/core/src/command.rs`: ADR 0005, D7, decided `Teleport` and `Wait`, D1 here
+`Take` and `Drop`, [ADR 0011](0011-narrator-interface.md) `ConsultNarrator`, and
+[ADR 0012](0012-realms-and-anomalies.md), D3, `UseAnomaly`. D9 of ADR 0005 still says that nothing
+generated is stored, but a promoted item is. Its "An entity is on the ground" holds for every entity
+but a promoted item. Its D2 has one exception, which D8 here names: `LoadError::Differs` lost a field.
 
 ## Decisions
 
@@ -415,7 +416,7 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
   parent and body, and makes the whole site again for each. The worst save known is just under
   256 MiB, with 469,874 items that each name another missing thing in one site of the demo: 50 s.
   That site is `gen:/corrowan/dassery/pellerby/r4-2-4/site-1`. With 300 items it was one of the two
-  slowest of 900 IDs of sites that we tried on the two bodies of the demo with regions, and the other
+  slowest of 900 IDs of sites that we tried on Pellerby and Tannerow, and the other
   one took 45 s in a full save. A reviewer of PR #163 had 26.8 s with 531,555
   items in another save, and 1.6 s if they share one parent. A shift of the narrator looks up the
   last one of its market, and does not read the log. So 80,000 consults with an answer, each about
