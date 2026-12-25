@@ -31,6 +31,10 @@ and "anomaly" are in [CONTEXT.md](../../CONTEXT.md), and the fields of the recor
   log does not say that the player used an anomaly. A later milestone can add a kind of fact if
   something needs to know.
   - 5 m is a first value.
+  - Of several anomalies in reach it is the first by ID, as a drop does with sites that overlap
+    ([ADR 0006](0006-save-format.md), D1).
+  - Without ground at the far side the command gives `NoSuchPlace` and changes nothing of its own,
+    as a teleport there does.
   - The ID of the player does not change. An ID says where an entity was made, not where it is.
   - Where an anomaly is comes from the packs, and no save can move it. A save can have an item under
     the ID of an anomaly. A load does not refuse it, because what a load refuses does not depend on the

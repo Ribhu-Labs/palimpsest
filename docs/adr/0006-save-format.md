@@ -343,6 +343,7 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `entity`, `contents` | do not ask the player's place, but for what they carry |
   | `market` | asks the packs and the stored markets, not the player's place (read) |
   | `ConsultNarrator` | `NoSuchMarket` or `NoPrompt` if the packs lack those, else `NotAtMarket` (read) |
+  | `UseAnomaly` | `NoAnomaly` |
   | `pump`, `set_provider` | do not ask the player's place (read) |
   | `sky::sky` with `Core::setting` | its own error |
   | `time`, `player`, `facts`, `state_hash`, `setting`, `save` | ask no world |

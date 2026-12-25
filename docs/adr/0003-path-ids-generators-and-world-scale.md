@@ -122,8 +122,9 @@ The research team made decisions D1 to D11 on 2026-12-22 under AGENTS.md rule 12
     stay.
   - Implementer: the inputs use the default parameters, except `item_kinds`,
     whose default is empty. For `site`, the seed picks the kind of site, so that
-    the lines cover all four kinds. A wild site is empty for every seed, so it
-    has one line.
+    the lines cover each kind that `region` makes. Only packs make an anomaly
+    ([ADR 0012](0012-realms-and-anomalies.md)), and it has no buildings. A wild
+    site is empty for every seed, so it has one line.
 - **D11. Severity** medium, for the reasons in #24.
 - **D12. Maximum lengths** (the research team, 2026-12-22, #72). A segment has at
   most 64 bytes, and so has a plain name ([ADR 0004](0004-content-pack-format.md),
@@ -175,7 +176,7 @@ rows "in the code". A change to any of them here needs a new generator version.
 | site: chance of a building, container and item per slot | 0.7, 0.6, 0.5 | Sites differ, and few are bare. The first building of each kind always stands, so that a settlement has a home and work. For the accepted ranges, see below. |
 | site: `item_kinds` | none | Packs define items. Without a kind there are no items. |
 | resident: `residents` | 12 | For its maximum, see Consequences |
-| in the code: building slots | settlement: 8 houses, 3 workshops, 1 store; ruin: 4 ruins; cave: 1 shelter; wild: none | |
+| in the code: building slots | settlement: 8 houses, 3 workshops, 1 store; ruin: 4 ruins; cave: 1 shelter; wild and anomaly: none | |
 | in the code: other slots and sizes | 2 containers in a building; 3 items in a building and in a container; footprints of 6 to 12 m on lots of 24 m, in rows of four around the site's centre, at least 4 m apart; shifts of 6 to 10 hours that start from 5 to 14 | Each building slot has its own lot, so buildings never overlap although no slot knows of another |
 
 ### Ranges of the terrain parameters
