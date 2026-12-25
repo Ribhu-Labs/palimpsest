@@ -125,6 +125,35 @@ D8 but for saving and loading came with #159, and D9 with #40. For each of these
   - The keys are actions in `godot/project.godot`, by physical key: W, A, S and D walk, the
     arrow keys look, Space jumps, E takes, Q drops, T waits one game hour, F5 saves and F9
     loads. There is no mouse look, and no key for a teleport.
+  - Each action also has one control on a game controller, a pad, as an event after that of its key
+    (#191; "run" in this point and the next is by its implementer). `"device":-1` is every pad.
+    Where this document says what a key does, the control of the same action does it too. Godot
+    names the buttons by their place, whatever is printed on them: A is the lower one, B the right
+    one, X the left one and Y the upper one. No real pad was tried: a session makes the events.
+
+    | Action | Control | Godot's number |
+    | --- | --- | --- |
+    | `move_forward`, `move_back` | left stick up, down | axis 1, -1.0 and 1.0 |
+    | `move_left`, `move_right` | left stick left, right | axis 0, -1.0 and 1.0 |
+    | `look_up`, `look_down` | right stick up, down | axis 3, -1.0 and 1.0 |
+    | `look_left`, `look_right` | right stick left, right | axis 2, -1.0 and 1.0 |
+    | `jump` | A | button 0 |
+    | `drop` | B | button 1 |
+    | `take` | X | button 2 |
+    | `wait` | Y | button 3 |
+    | `load` | Back (View, Share) | button 4 |
+    | `save` | Start (Menu, Options) | button 6 |
+
+    Save and load are away from the thumbs, as F5 and F9 are away from the keys of play (D9). The
+    overlay names no button, as it names no key: `README.md` has both.
+  - The sticks have a dead zone of 0.2. At 0.2 the player stands and the view stays. At 0.5 the
+    player walks 1.5 m in a second, at 0.6 2.0 m, and at 1.0 4.0 m, also between two ways. The view
+    turns 0.59 radians a second at 0.5, and 1.57 at 1.0 (run).
+    There is no curve, no setting for the speed and no inverted axis.
+  - Left for later: ship flight and all that comes with it gets its controls in milestone 2, with
+    the axes that it needs, and nothing is reserved for it now. Also not made: a menu to change the
+    controls, names of buttons on the screen, vibration, and a dead zone or a speed that the player
+    sets.
   - More lines: `Carried`, with the kinds of all items that the player carries, and `In reach`,
     with that of the item that E would take; `Step` and `Refused`, with the reason why the last
     step was refused, or the last command, save or load; and `Saved`, with the game time of the
@@ -169,7 +198,7 @@ D8 but for saving and loading came with #159, and D9 with #40. For each of these
     player is in no region. The player can still wait, save and load (run, for both). At 1.7e308
     the line `Position` has 939 characters, and pushes `Near`, `Ground` and `Sky` out of the
     window (run).
-- **P1.** The scene gives a command only for a key (K2).
+- **P1.** The scene gives a command only for a key or its control on a pad (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
   takes no step either.
@@ -269,11 +298,14 @@ the vertices themselves, where their node puts them. It also checks that the cam
 ground, each piece and each disc: they are visible in the tree and on a layer of the camera. What
 only a frame shows is written with `.claude/skills/verify/SKILL.md`.
 
-`godot/tests/session_play.gd` presses the keys and checks what the core then says.
+`godot/tests/session_play.gd` plays the same game twice, with events of a pad and then with those
+of the keys, and checks what the core then says. It holds the one key and the one control of each
+action against its tables, so an action without a control on a pad fails it.
 `session_world.gd` stops the scene's live steps, so that it can compare exactly.
 
-`godot/tests/session_save.gd` saves and loads with the keys, and also gives the scene saves of
-games that it made itself: of another seed, of a player too far away, and of one in no region.
+`godot/tests/session_save.gd` saves and loads with the keys, and once with a pad, and also gives the
+scene saves of games that it made itself: of another seed, of a player too far away, and of one in
+no region.
 `godot/tests/acceptance/a12_client_session.gd` is the acceptance test of A12: it plays the main
 scene from the start with the keys alone, saves twice, loads in a scene made anew, and puts the
 first save back.
@@ -297,7 +329,8 @@ first save back.
 - `VISION.md` says that the client dehydrates objects back into the core when they leave. Here
   nothing is written back, because a node holds nothing that the core does not have. The research
   team reads the two as one (#158): by the same section of `VISION.md` the client changes game
-  state only by commands, so what goes back into the core is nothing new.
+  state only through the core, by commands and live steps, so what goes back into the core is
+  nothing new.
 - A pack cannot replace a piece yet: the kit is in the client's code.
 - The camera moves 60 times a second, also on a display that draws more often.
 - A piece stands along the axes of the origin's region, because the core reports no direction for
@@ -314,5 +347,6 @@ first save back.
   software renderer in a container.
 - How long a frame takes with many entities near.
 - That the scene gives no command that changes nothing, such as a wait of 0: the binding does not
-  give the fact log, so no session sees one. The scripts give a command only for a key (read).
-- How the keys, the walk and the stop at a move of the origin feel to a person (A15).
+  give the fact log, so no session sees one. The scripts give a command only for a key or
+  its control on a pad (read).
+- How the keys, a pad, the walk and the stop at a move of the origin feel to a person (A15).

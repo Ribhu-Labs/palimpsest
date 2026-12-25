@@ -219,6 +219,8 @@ a new Issue, with the commit (`git rev-parse HEAD`) and the output of `sw_vers` 
 - whether `ls "$run/Library/Application Support/Godot/app_userdata"` lists `palimpsest` after the
   session block;
 - whether the window draws, the keys work, and F5 and F9 save and load;
+- whether a game controller, if there is one, walks, looks, jumps, takes, drops, waits, saves and
+  loads;
 - the two results of [Check the core on this machine](#check-the-core-on-this-machine).
 
 ## Troubles known from reading
