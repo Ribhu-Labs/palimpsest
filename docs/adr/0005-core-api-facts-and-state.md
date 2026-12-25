@@ -52,7 +52,11 @@ fallback on 2026-12-24; [ADR 0011](0011-narrator-interface.md) says what they ar
   simulation rule by its name, and the narrator, whose facts only the validator makes
   ([ADR 0011](0011-narrator-interface.md), D3 and D4). Implementer: `seq` is the fact's place in the
   log, from 0. `time` is when it happened, and for a wait when the wait began. Its fields are
-  private, so that a cause and a kind that do not belong together cannot be put into one.
+  private, and a constructor gives the cause: a fact of the player has no other one, and a macro fact
+  never has that of the player. Among macro facts the types leave the pairing open: `Fact::by_rule`
+  takes any name with any `MacroFact`, also with a shift of the narrator (run in a scratch crate, in
+  the review of PR #220). No such fact gets into a game: `State::tick` takes the cause from the kind,
+  and a replay and a load refuse a fact with another one.
 - **D5. Rule 8 as types.** The state has private fields, in `crates/core/src/fact.rs`, the
   module that applies facts. Code anywhere else that sets one of those fields does not
   compile, not even in the rest of the core (run: "field `time` of struct `State` is

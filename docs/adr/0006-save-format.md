@@ -155,7 +155,7 @@ every entity but a promoted item. Its D2 has one exception, which D8 here names:
     Two lines with one ID are refused by their order (D5), but for a shift, an item and a market
     ([below](#the-narrators-facts-and-the-shift));
   - a header that names one pack twice;
-  - a fact of a rule that no tick can have made there
+  - a fact of the rule `market` that no tick can have made there
     ([below](#markets-and-the-facts-of-a-rule));
   - a consult that no command, and an outcome that no answer and no deadline can have made there, and
     a deadline that passed without one ([below](#the-narrators-facts-and-the-shift)).
@@ -171,7 +171,8 @@ every entity but a promoted item. Its D2 has one exception, which D8 here names:
   - the place where the game started. The log says it only with a drop before the first move,
     and with no move it is the place in the player's line;
   - the kind of an item, which is in its entity line;
-  - the stock and the price in a fact of a rule, and whether each whole hour of a wait has one;
+  - the stock and the price in a fact of the rule `market`, and whether each whole hour of a wait
+    has one;
   - whether there is a market where a consult asks about one, whether the player was there, and the
     percentage and the text of a fallback, beyond their range and form;
   - whether any world could have the body of the player's place, or a generator or a pack that
@@ -227,10 +228,11 @@ and a rule are is in [ADR 0010](0010-macro-tick-and-market.md).
   is refused, and one the other way round too.
 - **Only a market that a tick has changed has a line.** Without one, a market starts from its record
   at the time of the save. So a save from before there were markets loads.
-- **A load runs no tick,** and compares no market with the packs. Of a fact of a rule it checks what
-  the log alone shows (P14):
+- **A load runs no tick,** and compares no market with the packs. Of a fact of the rule `market` it
+  checks what the log alone shows (P14). Those of `narrator-fallback` are
+  [below](#the-narrators-facts-and-the-shift):
   - its `seq`, and that its cause is the rule of its kind;
-  - its time is a whole hour, inside the `waited` before it, and later than the fact of the rule
+  - its time is a whole hour, inside the `waited` before it, and later than the fact of this rule
     before it, if one is in the same wait;
   - between it and that `waited` there is no fact of the player but one `moved`. Behind a `moved`,
     its time is the last whole hour that the wait reaches, however long before the end of the wait
@@ -289,6 +291,7 @@ does not know these kinds, or the cause `narrator`, stops and names them.
 - **An outcome inside a wait does not end the claim of the wait on its hours:** ticks later than it
   can follow. Any other fact of the player ends it, a consult too.
 - **Behind a `moved`** stands what the last step reached: the last whole hour, the deadline, or both.
+  Or the outcome that `Core::pump` made of an answer, at the time of the clock.
   Implementer: a load takes a deadline there however long before the end of the wait it is, as it
   takes the last whole hour. No game makes a log with one more than 23 units before that end.
 - **A shift whose market no pack has** stays in the save, and is no line of the load report, as for a
@@ -404,8 +407,15 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
   (run).
 - **Time** has no limit of its own. A load works out what an item is in once for each pair of
   parent and body, and makes the whole site again for each. The worst save known is just under
-  256 MiB, with 531,555 items that each name another missing thing in one site: 26.8 s, and
-  1.6 s if they share one parent (run by a reviewer of PR #163, in a release build). For an
+  256 MiB, with 469,874 items that each name another missing thing in one site of the demo: 51.2 s.
+  That site is `gen:/corrowan/dassery/pellerby/r4-2-4/site-1`, the slowest of 900 IDs of sites that we
+  tried on the two bodies of the demo with regions. A reviewer of PR #163 had 26.8 s with 531,555
+  items in another save, and 1.6 s if they share one parent. A shift of the narrator looks up the
+  last one of its market, and does not read the log. So 80,000 consults with an answer, each about
+  another market that no pack has, in a save of 24.4 MB, took 0.16 s, and 872,317 of them in one just
+  under 256 MiB 2.3 s. Before it was looked up, the first of these took 29.7 s (#33). All in a
+  release build on the development host; a program that is not in the repository wrote the lines and
+  timed `Core::load`. For an
   authored site it reads every building and item that the packs have, each time, so a large
   pack makes it longer (read, not measured). The same cost comes back at every query that gives
   those items, because nothing is kept between two queries (W7): with 40,000 items that each name
@@ -452,7 +462,8 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
   in `narrator.rs`, or the rules `market` and `narrator-fallback`, or a field or a variant of the
   types of the lines in `crates/core/src/save.rs`, and so is another way to write a `GameTime`, a
   `PathId` or a `Version`. The name of a Rust type is in no line.
-- A new field of `State` goes into the save, the load, and `State::hash`.
+- A new field of `State` goes into the save, the load, and `State::hash`. Two do not, because they
+  follow from the facts: the open consult, and when the narrator last changed each market.
 - `nearby` and `contents` look at every promoted item. With hundreds of thousands of them that
   needs an index.
 - Since #30 a new version of a generator makes no older save an error: the load report names the

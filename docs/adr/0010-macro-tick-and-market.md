@@ -114,10 +114,10 @@ The words "macro tick" and "macro state" are in [CONTEXT.md](../../CONTEXT.md). 
 - **P4. A replay makes the rule's facts itself** and compares each with the one in the log. A fact
   that is missing, one too many or another one is `ReplayError::Fact`, with the place of the first
   difference. If the log ends too early, that is its length.
-  - A `Waited` that reaches whole hours ticks right after it. If a `Moved` and then a fact of a rule
-    come behind the `Waited`, a step made them, and the last whole hour of the wait ticks after the
-    `Moved`.
-  - **Behind the `Moved`, only the last whole hour that the wait reaches can have a fact,** however
+  - A `Waited` that reaches whole hours ticks right after it. If a `Moved` and then a macro fact come
+    behind the `Waited`, a step made them, or a `Core::pump` with the answer of the narrator. If the
+    wait reached a whole hour, its last one then ticks after the `Moved`.
+  - **Behind the `Moved`, only the last whole hour that the wait reaches can have a tick,** however
     long before the end of the wait that is. A step commits as soon as it reaches a whole hour, so
     that hour is always the last one. This holds for a step of any length up to an hour, so
     another length later refuses no older save. The deadline of a consult can be reached by that step

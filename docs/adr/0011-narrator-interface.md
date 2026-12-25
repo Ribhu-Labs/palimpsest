@@ -8,9 +8,9 @@ answer comes in time.
 
 The research team made decisions D1 to D9 on 2026-12-22 under AGENTS.md rule 12 (#33), decided on
 2026-12-23 where the cause and the lines of a save are recorded, and settled the details against
-the market of #32 on 2026-12-24, in comments there. Its last comment, on the acceptance test,
-changed D8 and gave the rule for later uses. The points marked "implementer" were left open there
-and settled while building it. "Run" and "read" mean what they mean in
+the market of #32 on 2026-12-24, in comments there. The one on the acceptance test changed D8 and
+gave the rule for later uses, and one of 2026-12-25 made rule 4 of D3 stricter. The points marked
+"implementer" were left open there and settled while building it. "Run" and "read" mean what they mean in
 [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
 The words "consult", "outcome", "demand shift" and "transcript" are in
@@ -82,17 +82,27 @@ The words "consult", "outcome", "demand shift" and "transcript" are in
   1. if it is not one JSON object with those three fields, of their types, and no other;
   2. if it is about another market than the one asked about;
   3. if `percent` is not from -20 to 20;
-  4. if the text is empty, has more than 280 characters, or has a control character;
+  4. if the text is empty, has more than 280 characters, has no letter or digit
+     (`char::is_alphanumeric`), or has a character that breaks the line, turns its direction or is
+     there unseen: a control character (Unicode's category Cc), U+061C, U+200B, U+200E, U+200F,
+     U+2028 to U+202E, U+2060 to U+206F, U+FEFF, or U+E0000 to U+E007F;
   5. if the log has a shift of the narrator for that market on the same standard day, counted from
      time 0. Shifts of the fallback do not count.
+
+  The characters of rule 4 are a list of numbers and no Unicode category: the standard library has no
+  test for the category of U+202E, and a list does not change with the toolchain, so a save that loads
+  goes on loading. U+200C and U+200D are not in it, because Persian, several scripts of India and many
+  emoji need them. The rule does not promise that a text looks like something: U+3164 is a letter and
+  is blank. A text that breaks it is rejected whole and never cleaned: what the log has is what the
+  narrator said.
 
   Implementer: rule 1 also refuses a JSON list of the three values, which `serde` takes for a struct.
   The request asks for an object.
 - **Only the validator makes a fact of the narrator.** It takes a proposal and gives an
   `AcceptedShift`, whose field is private to `narrator.rs` and which cannot be read from a text. The
   fact holds one. A game, a replay and a load use the same validator, which asks the open consult and
-  the log and nothing else. Two documentation tests of `AcceptedShift` do not compile, and the gate
-  runs them.
+  when the narrator last changed the market. Both follow from the log, and it asks nothing else. Two
+  documentation tests of `AcceptedShift` do not compile, and the gate runs them.
 - **D4. The narrator is the third cause,** `Cause::Narrator`, beside the player and a rule by its name
   ([ADR 0005](0005-core-api-facts-and-state.md), D4). The accepted shift and its text are stored,
   because nobody can work them out again. As for a tick, the cause follows from the kind of the
@@ -165,8 +175,9 @@ red without it:
 - **the fake:** `FakeProvider::from_transcript` and `calls`, `Calls::submits` and `polls`, the three
   replies, a part without a request, and that an empty transcript refuses a request;
 - **rules:**
-  - -20 to 20 percent; 1 to 280 characters, none of them a control character; one shift of the
-    narrator for a market in a standard day, where a fallback does not count;
+  - -20 to 20 percent; 1 to 280 characters, and of what else rule 4 of D3 refuses a line end, U+202E
+    and a text without a letter or a digit; one shift of the narrator for a market in a standard day,
+    where a fallback does not count;
   - the fallback is from -10 to 10, has a text, and follows only from the seed, the market and the
     consult;
   - `ANSWER_TIME` is at least 5,042 time units, which are 1.4 game minutes: behind a consult the test
@@ -206,8 +217,8 @@ those.
 - Another template, or another draw within the same range, refuses no save: a load checks only the
   range and the form of a fallback. It breaks the replay of an older log that has one.
 - An answer can be any text, and so can the message of a provider. `Display` of `NoAnswer` and
-  `Rejection` cuts and escapes them. The text of an accepted shift is short and has no control
-  character, but it can have the markup of a client, so a client shows it as plain text.
+  `Rejection` cuts and escapes them. The text of an accepted shift is short, stays on one line and
+  keeps to D3, rule 4, but it can have the markup of a client, so a client shows it as plain text.
 
 ## Not verified
 
