@@ -83,9 +83,13 @@ Pick the hardest test to fool that fits.
    `tests/<name>.proptest-regressions` for the integration test
    `tests/<name>.rs`, and `tests/proptest-regressions/<module>.txt` for a module
    in `tests/acceptance/`. The rule holds for the red run of a PR too: if the
-   property as committed failed on the code before the change, the PR commits the
-   file saved in that run. Delete a file that was saved while the property itself
-   was wrong. One property test does not use `proptest`:
+   property as committed failed on code that `main` had before the change, the PR
+   commits what that run saved. A counterexample saved against a stub of the PR,
+   which does nothing yet, is deleted: nearly any input fails there, so it says
+   nothing of the code to come. One saved after the PR's own code took the place
+   of the stub is committed, however unfinished that code was. One saved while the
+   property itself was wrong is deleted. The PR body says which were deleted, and
+   why. One property test does not use `proptest`:
    `a_save_changes_only_the_field_or_nothing` in `crates/editors/tests/http.rs`
    has a generator, a seed and a case count of its own. The gate's seed and case
    count do not reach it, and it saves no counterexample.
