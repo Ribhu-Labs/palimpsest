@@ -239,7 +239,7 @@ it through a content pack without code changes". `godot/pieces.gd` does this. Th
 the decisions of this section on 2026-12-24 (#190, D1 to D11 there). In it "run" means run on that
 day with the pinned headless Godot on the aarch64 development host, by the research team, or by the
 implementer of #190 where a point is marked so. What a person who makes a piece has to know is in
-[docs/mac.md](../mac.md), "Make a piece".
+[docs/pieces.md](../pieces.md).
 
 - **The place** is `<pack directory>/pieces/<ID>.glb`, outside the Godot project. The core ignores
   other files in a pack ([ADR 0004](0004-content-pack-format.md), D2), so it knows nothing of art,
@@ -258,8 +258,8 @@ implementer of #190 where a point is marked so. What a person who makes a piece 
   that is not there), go round for ever (a node in itself) or take 7.7 GB of memory (an accessor
   without a bufferView) (run). The check asks, and only for its last point does it read the data:
   1. at most 4 MiB; magic, version 2 and length right; one chunk of JSON, of at most 64 KiB, in
-     plain ASCII and without the escape `\u0000` (#223), and one of data, which is not empty; the two
-     fill the file;
+     plain ASCII, without a zero byte and without the escape `\u0000` (#223), and one of data, which
+     is not empty; the two fill the file;
   2. at the top only `asset`, `scene`, `scenes`, `nodes`, `meshes`, `materials`, `accessors`,
      `bufferViews` and `buffers`; nowhere a key `uri`, `extensions`, `extras`, `sparse` or
      `targets`, nor one for a camera, a skin or a texture of a material. So a piece has plain colours
@@ -268,7 +268,7 @@ implementer of #190 where a point is marked so. What a person who makes a piece 
   3. each list has only objects, and at most 1 scene, 1 buffer, 64 nodes, 64 meshes, 16 primitives
      in all, 8 materials, 512 accessors and 512 bufferViews. Implementer: nothing is nested more than
      16 deep (#219). A good file needs 7, and Godot logs an error when it makes a text of a value that
-     is nested about 100 deep (run);
+     is nested about 100 deep (run by the implementer of #219 on 2026-12-25);
   4. each bufferView lies in the data, and each accessor in its bufferView. Implementer: an accessor
      has 1 to 65,536 entries. All parts together have at most 65,536 corners and as many `indices`
      (#219);
@@ -284,13 +284,17 @@ implementer of #190 where a point is marked so. What a person who makes a piece 
   beyond the kinds of nodes and finite numbers. So we do not say that the parser is safe with every
   file. No tool watched its memory. A new fault gets a rule here, or the thing that has it leaves the
   format, whichever is less code. Images left for that reason: a PNG of 4 MB can unpack to 4 GB.
+  The JSON has to be plain ASCII, although glTF allows every letter in UTF-8 (#223): the game shows no
+  name of an object or a material, and a letter can still come as an escape such as `\u00e4`. Rejected:
+  to decode the text and compare it with the bytes, because the decoding itself logs the error.
 - **After the parser** the scene has only `Node3D` and `MeshInstance3D`, with finite transforms and
   finite boxes, or the file is refused. The box of a mesh hides a corner that is no number (run), so
   the client can show a file with one. The check of the repository's own pieces looks at each
   corner.
 - **A file that is refused is not shown.** The client goes on to the next choice, the line `Pieces`
-  has the first reason (D8), and the game goes on. A name out of a pack is cut to 40 characters
-  there, and has a `?` for each one that is not printable ASCII.
+  has the first reason (D8), and the game goes on. The name of a key in the file and the name of a
+  pack's directory are cut to 40 characters there, and have a `?` for each one that is not printable
+  ASCII. The kind of an item is a plain name of at most 64 bytes already.
 - **Links are refused** at `pieces`, at the directory below it and at the file, as ADR 0004, D2,
   does for records: Godot follows them (run).
 - **Each file is read once for a game,** kept as a `PackedScene`, and instantiated for each entity.
@@ -304,9 +308,15 @@ implementer of #190 where a point is marked so. What a person who makes a piece 
 - **The corners stay** where the file has them: `IMPORT_FLAG_FORCE_DISABLE_MESH_COMPRESSION` turns
   off a compression that moves them (run).
 - **The repository's own pieces** are checked by a client session, `godot/tests/session_pieces.gd`.
-  The gate runs every session, so its scripts did not change, and [docs/mac.md](../mac.md) has how
-  to run the same file by hand. Rejected: a step of its own in `scripts/gate.sh`, and a checker in
-  Rust, which would be a second reader of glTF.
+  It also asks for what the client does not: the box and the number of triangles of the kind, at least
+  one triangle, and the `.json`. The gate runs every session, so its scripts did not change, and
+  [docs/pieces.md](../pieces.md) has how to run the same file by hand. Rejected: a step of its own in
+  `scripts/gate.sh`, and a checker in Rust, which would be a second reader of glTF.
+- **How pieces are kept** ([docs/pieces.md](../pieces.md); research team, #203). Nobody keeps a list of
+  them: what there is lies in the packs, and what is missing shows boxes. A piece is changed by a new
+  file at the same path, and git has the old one. Its source is the script that makes it,
+  `art/<pack>/<ID>.py`, outside `packs/`; a `.blend` is not kept, and a piece that was shaped by hand
+  says so in its `inputs`.
 
 ## The binding's read side
 
@@ -394,7 +404,7 @@ action against its tables, so an action without a control on a pad fails it.
 `session_world.gd` stops the scene's live steps, so that it can compare exactly.
 
 `godot/tests/session_pieces.gd` checks the pieces of every pack in `packs/` against
-[docs/mac.md](../mac.md), and proves the loader and its own rules with files that it makes itself:
+[docs/pieces.md](../pieces.md), and proves the loader and its own rules with files that it makes itself:
 for each rule of the check in [Pieces from a pack](#pieces-from-a-pack), a file that breaks it, and
 the reason that the client then gives. It has no file that makes another class of node, because the
 check lets nothing through that would.

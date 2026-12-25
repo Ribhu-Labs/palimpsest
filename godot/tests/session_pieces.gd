@@ -1,7 +1,7 @@
-## Checks the pieces that the packs of this repository have, by the rules of `docs/mac.md`, "Make a
-## piece". And it proves the loader, `pieces.gd`, and its own rules with files that it makes itself
-## under `user://`, so that it checks something also when no pack has a piece. Then it prints which kinds
-## have a piece, and shows all of them side by side in its last frames.
+## Checks the pieces that the packs of this repository have, by the rules of `docs/pieces.md`. And it
+## proves the loader, `pieces.gd`, and its own rules with files that it makes itself under `user://`, so
+## that it checks something also when no pack has a piece. Then it prints which kinds have a piece, and
+## shows all of them side by side in its last frames.
 extends SceneTree
 
 const Kit := preload("res://kit.gd")
@@ -17,8 +17,8 @@ const LIMITS: Dictionary[String, Array] = {
 	"container": [Vector3(-0.7, -0.1, -0.7), Vector3(0.7, 1.2, 0.7), 1000],
 	"item": [Vector3(-0.3, -0.05, -0.3), Vector3(0.3, 0.6, 0.3), 500],
 }
-## The same numbers for the cases at the limits, typed from the table in `docs/mac.md` and in its order,
-## so that a change of `LIMITS` alone is seen.
+## The same numbers for the cases at the limits, typed from the table in `docs/pieces.md` and in its
+## order, so that a change of `LIMITS` alone is seen.
 const TABLE: Dictionary[String, Array] = {
 	"site": [2, -0.5, 0.1, 2000], "building": [4.5, -0.5, 6, 5000],
 	"container": [0.7, -0.1, 1.2, 1000], "item": [0.3, -0.05, 0.6, 500],
@@ -58,7 +58,7 @@ const CORNERS: Array[Vector3] = [
 ## Where the outer node of a made file is. The one with the mesh is in it. With this number a corner
 ## of a `container` at -0.1 m comes out a little lower.
 const SHIFT := Vector3(0, 0.45, 0)
-## The colours of the table in `docs/mac.md`.
+## The colours of the table in `docs/pieces.md`.
 const COLOURS: Dictionary[Color, Array] = {
 	Palette.WARM_WHITE: [0.8879, 0.8632, 0.7913], Palette.LIGHT_GREY: [0.5841, 0.6038, 0.6240],
 	Palette.GRAPHITE: [0.0273, 0.0296, 0.0331], Palette.BARE_METAL: [0.2542, 0.2664, 0.2831],
@@ -213,8 +213,8 @@ func _fits(total: int) -> bool:
 	return total <= MOST_BYTES
 
 
-## What breaks a rule of `docs/mac.md` in the directory `pieces` of a pack. A Mac takes the name in
-## another case for that directory too.
+## What breaks a rule of `docs/pieces.md` in the directory `pieces` of a pack. On a Mac, `Pieces` is the
+## same directory as `pieces`.
 func _faults(pack: String) -> Array[String]:
 	var faults: Array[String] = []
 	for name: String in DirAccess.get_files_at(pack) + DirAccess.get_directories_at(pack):
@@ -471,7 +471,7 @@ func _read_once() -> void:
 func _show_the_palette() -> void:
 	for colour: Color in COLOURS:
 		_show({"first/pieces/building.glb": _file(_coloured(COLOURS[colour]))})
-		_expect("the numbers of a colour in docs/mac.md", _colour("building/house"), colour.to_html())
+		_expect("the numbers of a colour in docs/pieces.md", _colour("building/house"), colour.to_html())
 
 
 func _refuse_values() -> void:
