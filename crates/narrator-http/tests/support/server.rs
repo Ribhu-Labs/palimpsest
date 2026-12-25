@@ -131,11 +131,10 @@ pub fn completion(content: &str) -> String {
     .to_string()
 }
 
-/// An endpoint that refuses each connection, as long as the stream lives: its port is taken by a
-/// connection, so nothing can listen there.
-pub fn refusing() -> (TcpStream, String) {
+/// An endpoint that refuses each connection. The listener has its port at 127.0.0.1, and a listener
+/// for all addresses cannot have it too. Nothing here listens at 127.0.0.2.
+pub fn refusing() -> (TcpListener, String) {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
-    let endpoint = format!("http://{}/v1", stream.local_addr().unwrap());
-    (stream, endpoint)
+    let port = listener.local_addr().unwrap().port();
+    (listener, format!("http://127.0.0.2:{port}/v1"))
 }
