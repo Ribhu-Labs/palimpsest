@@ -105,8 +105,8 @@ fn floats(hasher: &mut ContentHasher, values: &[f64]) {
 }
 
 /// The parent and the parameters of `generator`'s golden hash for `seed`. Any four
-/// seeds in a row cover every kind of site. A wild site is always empty, so one line
-/// for it is enough.
+/// seeds in a row cover every kind of site that `region` makes. A wild site is always
+/// empty, so one line for it is enough.
 pub fn sample(generator: &str, seed: u64) -> Option<(PathId, Params)> {
     let body = Body {
         radius: 4_200_000.0,

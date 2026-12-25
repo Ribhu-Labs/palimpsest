@@ -70,7 +70,9 @@ pub enum Command {
     ConsultNarrator { market: PathId },
     /// Takes the player, who is at most [`ANOMALY_REACH`] from an anomaly, to the ground at the
     /// centre of the one that it leads to, as a teleport there does. Of several in reach it is the
-    /// one whose ID comes first.
+    /// one whose ID comes first. Refused with `NoAnomaly` where none is in reach, and with
+    /// `NoSuchPlace` where the ground at the far side is too far from the centre of the body for a
+    /// number.
     UseAnomaly,
 }
 
@@ -109,7 +111,8 @@ pub enum Event {
 pub enum CommandError {
     /// The setting has no body with this ID that has regions.
     NoSuchBody(PathId),
-    /// The coordinates are the centre of the body, or not all finite.
+    /// The coordinates are the centre of the body, or not all finite. They can be those of the
+    /// ground at the far side of an anomaly.
     NoSuchPlace,
     /// The clock cannot count so far.
     EndOfTime,
@@ -133,8 +136,8 @@ pub enum CommandError {
     ConsultOpen(PathId),
     /// The player is farther than [`ANOMALY_REACH`] from every anomaly.
     NoAnomaly,
-    /// What the item of a take is, what is at the place of a drop or a consult, or the ground
-    /// under a live step, cannot be told.
+    /// What the item of a take is, what is at the place of a drop or a consult, where an anomaly
+    /// is, or the ground under a live step, cannot be told.
     Lookup(LookupError),
     /// A live step and [`Core::gravity`] need this field of the body that the player is on, and
     /// no pack gives it.

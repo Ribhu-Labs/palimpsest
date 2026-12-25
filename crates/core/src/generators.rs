@@ -337,7 +337,7 @@ impl Generator for TerrainGenerator {
 
 const REGION: &str = "region";
 
-/// How likely it is that one of a region's site slots holds a site of each kind.
+/// How likely it is that one of a region's site slots holds a site of the kind that a field names.
 /// The rest of 1 is the chance that it is empty. The generator refuses a chance
 /// outside the range that its field names. It also refuses chances that add up to
 /// more than 1 + 1e-9: they may add up to 1, and the 1e-9 is for rounding.

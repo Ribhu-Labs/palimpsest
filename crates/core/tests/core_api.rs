@@ -55,7 +55,7 @@ fn demo_with(market: &str) -> Setting {
 /// The demo without its market, for tests of what the player leaves in the log.
 static QUIET: LazyLock<Setting> = LazyLock::new(|| demo_with(""));
 
-/// A market in the authored site of the demo. The numbers are its stock, target stock, capacity,
+/// The record of a market with this ID. The numbers are its stock, target stock, capacity,
 /// production and consumption, and its base, least and largest price.
 fn market_text(id: &str, numbers: [u32; 8]) -> String {
     let [stock, target, capacity, made, used, base, min, max] = numbers;
