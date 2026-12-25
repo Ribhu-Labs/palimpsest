@@ -258,15 +258,16 @@ implementer of #190 where a point is marked so. What a person who makes a piece 
   that is not there), go round for ever (a node in itself) or take 7.7 GB of memory (an accessor
   without a bufferView) (run). The check asks, and only for its last point does it read the data:
   1. at most 4 MiB; magic, version 2 and length right; one chunk of JSON, of at most 64 KiB, and one
-     of data, which fill the file;
+     of data, which is not empty; the two fill the file;
   2. at the top only `asset`, `scene`, `scenes`, `nodes`, `meshes`, `materials`, `accessors`,
-     `bufferViews` and `buffers`; nowhere a key `uri`, `extensions`, `sparse` or `targets`. So a
-     piece has plain colours only. Images can come back when milestone 2 decides on textures
-     (#204), together with a limit on what they unpack to;
+     `bufferViews` and `buffers`; nowhere a key `uri`, `extensions`, `extras`, `sparse` or
+     `targets`. So a piece has plain colours only. Images can come back when milestone 2 decides on
+     textures (#204), together with a limit on what they unpack to;
   3. each list has only objects, and at most 1 scene, 1 buffer, 64 nodes, 64 meshes, 16 primitives
      in all, 8 materials, 512 accessors and 512 bufferViews;
   4. each bufferView lies in the data, and each accessor in its bufferView. Implementer: an accessor
-     has 1 to 65,536 entries;
+     has 1 to 65,536 entries. All parts together have at most 65,536 corners and as many `indices`
+     (#219);
   5. the one scene reaches every node exactly once;
   6. each entry of `indices` is a whole number and names a corner that is there.
 - **Where our check ends.** `pieces.gd` lets through only what a piece of today needs, and refuses
@@ -289,8 +290,11 @@ implementer of #190 where a point is marked so. What a person who makes a piece 
   does for records: Godot follows them (run).
 - **Each file is read once for a game,** kept as a `PackedScene`, and instantiated for each entity.
   A new game or a load reads it anew. The game stops while it is read: at the start for the kinds
-  near the player, and in play when the first entity of another kind comes near (read). It took 150
-  ms for a file of 16 parts with 65,535 corners each (run by the implementer, without a display).
+  near the player, and in play when the first entity of another kind comes near (read). It took 27
+  to 49 ms for a file near all of these limits: 4,184,048 bytes, 64 nodes, 65,536 corners and 65,535
+  `indices` (run by the implementer of #219 on 2026-12-25, without a display). There is no limit over
+  all the files of a game. A pack with very many pieces can fill the memory, which is one more reason
+  to install a pack only from somebody you trust ([ADR 0004](0004-content-pack-format.md), D2).
 - **The corners stay** where the file has them: `IMPORT_FLAG_FORCE_DISABLE_MESH_COMPRESSION` turns
   off a compression that moves them (run).
 - **The repository's own pieces** are checked by a client session, `godot/tests/session_pieces.gd`.
