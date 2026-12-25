@@ -6,11 +6,12 @@ use std::{cell::Cell, fmt};
 
 use crate::{
     clock::GameTime,
-    fact::{Fact, FactKind, Place, Player, PlayerFact, Position, State, StoredItem},
+    fact::{Fact, FactKind, MacroFact, Place, Player, PlayerFact, Position, State, StoredItem},
     generators::{GenerateError, GeneratorSet},
     live::{self, Live},
     lookup::{Entity, EntityKind, LookupError, Parents, World, is_step, within},
     market::{self, Market},
+    narrator::{self, NoAnswer, Provider, Request, ShiftDemand, ShiftSource},
     path_id::PathId,
     record::RecordType,
     save::{self, LoadError, LoadReport, SaveError},
@@ -38,6 +39,9 @@ pub struct Core {
     ticks: u64,
     /// How many markets they visited.
     visits: u64,
+    provider: Option<Box<dyn Provider>>,
+    /// The consult that the provider has the request of. In no save: after a load nobody has it.
+    asked: Option<u64>,
 }
 
 /// What the player does.
@@ -55,6 +59,12 @@ pub enum Command {
     /// else in the site, or else in the region. Refused with `NoSuchBody` where the world has no
     /// body with regions under the player: there is nothing to put the item in.
     Drop { item: PathId },
+    /// Asks for news at `market`, at whose site the player has to be. The provider gets the
+    /// request, and the outcome comes later: from [`Core::pump`], or from the step or the wait
+    /// that reaches the end of [`ANSWER_TIME`](crate::narrator::ANSWER_TIME). With no provider,
+    /// or if it does not take the request, the outcome comes at once. One consult is open at a
+    /// time.
+    ConsultNarrator { market: PathId },
 }
 
 /// What a command or a live step made happen.
@@ -75,6 +85,14 @@ pub enum Event {
     },
     /// The player, who was in the air, is on the ground.
     Landed,
+    NarratorConsulted {
+        market: PathId,
+    },
+    /// The outcome of a consult: what a market uses changed.
+    DemandShifted {
+        shift: ShiftDemand,
+        source: ShiftSource,
+    },
 }
 
 /// Why a command or a live step did nothing, or why [`Core::gravity`] has no answer.
@@ -97,8 +115,16 @@ pub enum CommandError {
     AlreadyCarried(PathId),
     /// The player does not carry the item.
     NotCarried(PathId),
-    /// What the item of a take is, what is at the place of a drop, or the ground under a live
-    /// step, cannot be told.
+    /// No pack has a market with this ID.
+    NoSuchMarket(PathId),
+    /// The player is not at the site of this market.
+    NotAtMarket(PathId),
+    /// No pack has the `narrator_prompt` that a consult needs.
+    NoPrompt,
+    /// The consult about this market has no outcome yet.
+    ConsultOpen(PathId),
+    /// What the item of a take is, what is at the place of a drop or a consult, or the ground
+    /// under a live step, cannot be told.
     Lookup(LookupError),
     /// A live step and [`Core::gravity`] need this field of the body that the player is on, and
     /// no pack gives it.
@@ -144,6 +170,10 @@ impl fmt::Display for CommandError {
             Self::OutOfReach(id) => write!(f, "{id} is more than {REACH} m away"),
             Self::AlreadyCarried(id) => write!(f, "the player already carries {id}"),
             Self::NotCarried(id) => write!(f, "the player does not carry {id}"),
+            Self::NoSuchMarket(id) => write!(f, "no market has the ID {id}"),
+            Self::NotAtMarket(id) => write!(f, "the player is not at the site of {id}"),
+            Self::NoPrompt => f.write_str("no pack has the texts for the narrator"),
+            Self::ConsultOpen(id) => write!(f, "the player already waits for news at {id}"),
             Self::Lookup(error) => error.fmt(f),
             Self::Lacks { body, field } => write!(f, "{body} has no {field}"),
         }
@@ -214,6 +244,8 @@ impl Core {
             evaluations: Cell::new(0),
             ticks: 0,
             visits: 0,
+            provider: None,
+            asked: None,
         })
     }
 
@@ -226,17 +258,34 @@ impl Core {
         let mut ticked = GameTime(0);
         while let Some(fact) = facts.get(at) {
             let wrong = |at: usize| ReplayError::Fact { seq: at as u64 };
-            // The replay makes the facts of a rule itself, where they belong.
-            let FactKind::Player(kind) = fact.kind() else {
-                return Err(wrong(at));
-            };
-            let done = match kind.clone() {
-                PlayerFact::Moved { to } => core.command(Command::Teleport { to }).map(drop),
-                // Not by a command: waits that were joined can be longer than one, and the ticks
-                // can come after the next fact.
-                PlayerFact::Waited { .. } => core.state.act(kind.clone(), None),
-                PlayerFact::Took { item } => core.command(Command::Take { item }).map(drop),
-                PlayerFact::Dropped { item, .. } => core.command(Command::Drop { item }).map(drop),
+            let now = core.time();
+            let done = match fact.kind().clone() {
+                FactKind::Player(kind) => match kind {
+                    PlayerFact::Moved { to } => core.command(Command::Teleport { to }).map(drop),
+                    // Not by a command: waits that were joined can be longer than one, and what
+                    // they reach can come after the next fact.
+                    PlayerFact::Waited { .. } => core.state.act(kind, None),
+                    PlayerFact::Took { item } => core.command(Command::Take { item }).map(drop),
+                    PlayerFact::Dropped { item, .. } => {
+                        core.command(Command::Drop { item }).map(drop)
+                    }
+                    // Nor this: the command would have the outcome at once.
+                    PlayerFact::Consulted { market } => core.consult(&market).map(drop),
+                },
+                // The replay makes what is due at a time itself. What is left is an outcome before
+                // the deadline: that it came now is only in the log.
+                FactKind::Macro(kind) => {
+                    let consult = core.state.consult().ok_or_else(|| wrong(at))?;
+                    if let MacroFact::NarratorShift(accepted) = kind {
+                        let proposal = accepted.shift().clone();
+                        let valid = narrator::validate(proposal, consult, core.facts(), now);
+                        let accepted = valid.map_err(|_| wrong(at))?;
+                        core.state.tick(now, MacroFact::NarratorShift(accepted));
+                    } else {
+                        core.fall_back(now, NoAnswer::NoProvider);
+                    }
+                    Ok(())
+                }
             };
             // The same place in the log, and the same time. Its number too: a fact
             // that takes the place of the one before it is the last one as well.
@@ -246,12 +295,13 @@ impl Core {
             }
             at += 1;
 
-            // A step that reached an hour made this wait and the move behind it, and then ticked.
+            // A step that reached an hour or a deadline made this wait and the move behind it,
+            // and then what was due.
             let next = [facts.get(at), facts.get(at + 1)].map(|fact| fact.map(Fact::kind));
             let stepped = matches!(
-                (kind, next),
+                (fact.kind(), next),
                 (
-                    PlayerFact::Waited { .. },
+                    FactKind::Player(PlayerFact::Waited { .. }),
                     [
                         Some(FactKind::Player(PlayerFact::Moved { .. })),
                         Some(FactKind::Macro(_))
@@ -260,11 +310,15 @@ impl Core {
             );
             let now = core.time();
             let to = if stepped {
-                ticked.max(market::before_last_hour(now))
+                // What a load lets be there is in `save::read`.
+                let consult = core.state.consult();
+                let deadline = consult.map_or(u64::MAX, |consult| consult.deadline.0);
+                let before = market::before_last_hour(now).min(GameTime(deadline - 1));
+                ticked.max(before)
             } else {
                 now
             };
-            core.run_ticks(ticked, to);
+            core.run_due(ticked, to);
             ticked = to;
             for made in &core.facts()[at..] {
                 if facts.get(at) != Some(made) {
@@ -274,6 +328,21 @@ impl Core {
             }
         }
         Ok(core)
+    }
+
+    /// Does what the game does by itself after `from` and up to `to`, in the order of time: the
+    /// macro ticks, and the fallback of a consult whose deadline that reaches. At the same time
+    /// the tick is first.
+    fn run_due(&mut self, from: GameTime, to: GameTime) -> Option<Event> {
+        let deadline = self.state.consult().map(|consult| consult.deadline);
+        let Some(deadline) = deadline.filter(|deadline| *deadline <= to) else {
+            self.run_ticks(from, to);
+            return None;
+        };
+        self.run_ticks(from, deadline);
+        let event = self.fall_back(deadline, NoAnswer::Late);
+        self.run_ticks(deadline, to);
+        event
     }
 
     /// Runs the macro ticks of the whole hours after `from` and up to `to`.
@@ -287,6 +356,8 @@ impl Core {
     /// the live steps before it go into the fact log first.
     pub fn command(&mut self, command: Command) -> Result<Vec<Event>, CommandError> {
         self.live.commit(&mut self.state);
+        // The outcome of a consult, if this command brings one.
+        let mut outcome = None;
         let event = match command {
             Command::Teleport { to } => {
                 check_place(&self.world(), &to)?;
@@ -301,7 +372,7 @@ impl Core {
                 }
                 let from = self.time();
                 self.state.act(PlayerFact::Waited { duration }, None)?;
-                self.run_ticks(from, self.time());
+                outcome = self.run_due(from, self.time());
                 Event::TimePassed { now: self.time() }
             }
             Command::Take { item } => {
@@ -336,9 +407,79 @@ impl Core {
                 self.state.act(fact, None)?;
                 Event::ItemDropped { item }
             }
+            Command::ConsultNarrator { market } => {
+                let request = self.consult(&market)?;
+                let consulted = Event::NarratorConsulted { market };
+                return Ok([consulted].into_iter().chain(self.ask(request)).collect());
+            }
         };
         self.live.player = self.state.player().clone();
-        Ok(vec![event])
+        Ok(outcome.into_iter().chain([event]).collect())
+    }
+
+    /// Opens a consult about a market, if the player can ask there. Gives its request.
+    fn consult(&mut self, id: &PathId) -> Result<Request, CommandError> {
+        let market = self.market(id);
+        let market = market.ok_or_else(|| CommandError::NoSuchMarket(id.clone()))?;
+        let number = self.facts().len() as u64;
+        let request = narrator::request(&self.setting, number, id, &market);
+        let request = request.ok_or(CommandError::NoPrompt)?;
+        let here = self.world().building_or_site(&self.player().position)?;
+        // A market is directly under its site, and a building too.
+        let site = id.as_str().rsplit_once('/').map_or("", |(site, _)| site);
+        if !here.is_some_and(|here| is_step(site, here.as_str())) {
+            return Err(CommandError::NotAtMarket(id.clone()));
+        }
+        let market = id.clone();
+        self.state.act(PlayerFact::Consulted { market }, None)?;
+        Ok(request)
+    }
+
+    /// Gives the provider the request of the open consult. If none takes it, the outcome is there
+    /// at once.
+    fn ask(&mut self, request: Request) -> Option<Event> {
+        let number = request.consult;
+        let taken = match &mut self.provider {
+            Some(provider) => provider.submit(request).map_err(NoAnswer::Failed),
+            None => Err(NoAnswer::NoProvider),
+        };
+        if let Err(reason) = taken {
+            return self.fall_back(self.time(), reason);
+        }
+        self.asked = Some(number);
+        None
+    }
+
+    /// Ends the open consult now with what the provider had for it.
+    fn answered(&mut self, result: Result<String, String>) -> Option<Event> {
+        let now = self.time();
+        let consult = self.state.consult()?;
+        let accepted = result.map_err(NoAnswer::Failed).and_then(|text| {
+            let proposal = narrator::parse(&text);
+            let facts = self.state.facts();
+            let valid = proposal.and_then(|p| narrator::validate(p, consult, facts, now));
+            valid.map_err(NoAnswer::Rejected)
+        });
+        let accepted = match accepted {
+            Ok(accepted) => accepted,
+            Err(reason) => return self.fall_back(now, reason),
+        };
+        self.asked = None;
+        let shift = accepted.shift().clone();
+        self.state.tick(now, MacroFact::NarratorShift(accepted));
+        let source = ShiftSource::Narrator;
+        Some(Event::DemandShifted { shift, source })
+    }
+
+    /// Ends the open consult with the rule `narrator-fallback`.
+    fn fall_back(&mut self, time: GameTime, reason: NoAnswer) -> Option<Event> {
+        self.asked = None;
+        let consult = self.state.consult()?;
+        let shift = narrator::fallback(&self.setting, self.state.seed(), consult);
+        self.state
+            .tick(time, MacroFact::FallbackShift(shift.clone()));
+        let source = ShiftSource::Fallback(reason);
+        Some(Event::DemandShifted { shift, source })
     }
 
     /// What the next steps do: the player walks in `direction`, which has a part to the right
@@ -362,8 +503,9 @@ impl Core {
     /// clock moves 24 time units, and says what happened in it, or changes nothing. It is
     /// refused with `EndOfTime` at the end of time, with `Lacks` on a body without `gm`, with
     /// `NoSuchBody` or `Lookup` where the ground cannot be told, and with `NoSuchPlace` where
-    /// it leads to no place. The next command, a save or a step that reaches a whole game hour
-    /// makes facts of all the steps before it. Such a step then runs the macro tick of that hour.
+    /// it leads to no place. The next command, a save, a [`Core::pump`] with an outcome, or a step
+    /// that reaches a whole game hour or the end of the time for an answer makes facts of all the
+    /// steps before it. Such a step then runs the macro tick of that hour, or the fallback.
     pub fn step(&mut self) -> Result<Vec<Event>, CommandError> {
         let now = self.time();
         let world = World {
@@ -372,11 +514,37 @@ impl Core {
             seed: self.state.seed(),
         };
         let landed = self.live.step(&world, now)?;
-        if self.time().0 / GameTime::HOUR.0 > now.0 / GameTime::HOUR.0 {
+        let to = self.time();
+        let consult = self.state.consult();
+        let is_late = consult.is_some_and(|consult| consult.deadline <= to);
+        let mut outcome = None;
+        if is_late || to.0 / GameTime::HOUR.0 > now.0 / GameTime::HOUR.0 {
             self.live.commit(&mut self.state);
-            self.run_ticks(now, self.time());
+            outcome = self.run_due(now, to);
         }
-        Ok(if landed { vec![Event::Landed] } else { vec![] })
+        let landed = landed.then_some(Event::Landed);
+        Ok(outcome.into_iter().chain(landed).collect())
+    }
+
+    /// Whom a consult asks from now on. `None`, as at the start of a game and after a load, means
+    /// that the fallback runs at once. A consult that is open when this is called is for the one
+    /// before, so it takes the fallback when its time is over.
+    pub fn set_provider(&mut self, provider: Option<Box<dyn Provider>>) {
+        self.provider = provider;
+        self.asked = None;
+    }
+
+    /// Takes a finished answer from the provider, if there is one, and says what came of it. The
+    /// caller does this in each frame: nothing else asks for an answer, and it never waits. With
+    /// an answer to the open consult the live steps go into the fact log first, as before a
+    /// command. Without one it changes nothing.
+    pub fn pump(&mut self) -> Vec<Event> {
+        let answer = self.provider.as_mut().and_then(|provider| provider.poll());
+        let Some(answer) = answer.filter(|answer| self.asked == Some(answer.consult)) else {
+            return vec![];
+        };
+        self.live.commit(&mut self.state);
+        self.answered(answer.result).into_iter().collect()
     }
 
     fn world(&self) -> World<'_> {
@@ -584,6 +752,8 @@ impl Core {
             evaluations: Cell::new(0),
             ticks: 0,
             visits: 0,
+            provider: None,
+            asked: None,
         };
         Ok((core, report))
     }
@@ -641,5 +811,51 @@ mod tests {
             &FactKind::Player(waited(u64::MAX - 23))
         );
         assert_eq!(core.facts().len(), 3);
+    }
+
+    /// Point 3 of the ruling on issue 33: a deadline is never past the largest `u64`. A consult at
+    /// that time would have no time for an answer.
+    #[test]
+    fn a_consult_near_the_end_of_time_ends_there() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/saves/v1-narrator");
+        let setting = Setting::load(&root.join("setting.toml"));
+        let setting = setting.unwrap_or_else(|e| panic!("{e}"));
+        let market = setting.records(RecordType::Market).next();
+        let market: PathId = market.unwrap().0.parse().unwrap();
+        let mut core = Core::new_game(setting, 7).unwrap();
+        let lamp = market.as_str().replace("/market", "/lamp").parse().unwrap();
+        let to = core.entity(&lamp).unwrap().unwrap().position;
+        core.command(Command::Teleport { to }).unwrap();
+        let duration = GameTime(u64::MAX - 100);
+        core.state
+            .act(PlayerFact::Waited { duration }, None)
+            .unwrap();
+
+        /// Takes each request and never answers.
+        struct Silent;
+        impl Provider for Silent {
+            fn submit(&mut self, _: Request) -> Result<(), String> {
+                Ok(())
+            }
+            fn poll(&mut self) -> Option<narrator::Answer> {
+                None
+            }
+        }
+        core.set_provider(Some(Box::new(Silent)));
+        let consult = Command::ConsultNarrator { market };
+        core.command(consult.clone()).unwrap();
+        for _ in 0..4 {
+            assert_eq!(core.step(), Ok(vec![]));
+        }
+        assert_eq!(core.step(), Err(CommandError::EndOfTime));
+        let duration = GameTime(4);
+        core.command(Command::Wait { duration }).unwrap();
+        let last = core.facts().last().unwrap();
+        assert_eq!(last.time(), GameTime(u64::MAX));
+        assert!(matches!(
+            last.kind(),
+            FactKind::Macro(MacroFact::FallbackShift(_))
+        ));
+        assert_eq!(core.command(consult), Err(CommandError::EndOfTime));
     }
 }

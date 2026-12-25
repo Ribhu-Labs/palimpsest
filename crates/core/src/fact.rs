@@ -12,6 +12,7 @@ use crate::{
     clock::GameTime,
     command::CommandError,
     determinism::{ContentHasher, NonFinite},
+    narrator::{self, AcceptedShift, ShiftDemand},
     path_id::PathId,
 };
 
@@ -72,6 +73,25 @@ pub(crate) struct StoredMarket {
     pub price: u32,
 }
 
+/// The shift that holds for a market: what it uses in a tick is this many percent more than its
+/// record says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StoredDemand {
+    pub percent: i32,
+}
+
+/// A question to the narrator that has no outcome yet.
+#[derive(Clone, Debug)]
+pub(crate) struct Consult {
+    /// That of its fact.
+    pub number: u64,
+    pub market: PathId,
+    /// When the time for an answer is over. It is later than the consult, and the clock has not
+    /// passed it, but while the facts of a wait are made.
+    pub deadline: GameTime,
+}
+
 /// What happened, when, and who or what made it happen.
 ///
 /// Only the player changes individual entities. A simulation rule makes macro facts:
@@ -101,11 +121,14 @@ pub struct Fact {
     kind: FactKind,
 }
 
-/// Who or what made a fact.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Who or what made a fact. A save has these as they are here.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Cause {
     Player,
+    /// The narrator, whose proposal the validator took.
+    Narrator,
     /// A simulation rule, by its name.
     Rule(String),
 }
@@ -137,6 +160,8 @@ pub enum PlayerFact {
         parent: PathId,
         position: Position,
     },
+    /// The player asked for news at `market`. What came of it is a later fact.
+    Consulted { market: PathId },
 }
 
 /// What changes macro state only. A save has these as they are here, as it has those of the
@@ -147,6 +172,12 @@ pub enum PlayerFact {
 pub enum MacroFact {
     /// The rule `market` in one macro tick: each market that it changed, in the order of the IDs.
     Markets(Vec<ChangedMarket>),
+    /// The narrator, whose proposal the validator took. A text with it is read as a proposal, and
+    /// has to pass the validator again.
+    #[serde(skip_deserializing)]
+    NarratorShift(AcceptedShift),
+    /// The rule `narrator-fallback`, where the narrator had nothing that the validator took.
+    FallbackShift(ShiftDemand),
 }
 
 /// The state of a market since a macro tick.
@@ -178,6 +209,25 @@ impl Fact {
         }
     }
 
+    /// The outcome of a consult that the narrator made. Only the validator gives an
+    /// [`AcceptedShift`], so a proposal does not compile here:
+    ///
+    /// ```compile_fail,E0308
+    /// use palimpsest_core::{clock::GameTime, fact::Fact, narrator::ShiftDemand};
+    ///
+    /// fn the_narrator_decides(proposal: ShiftDemand) -> Fact {
+    ///     Fact::by_narrator(0, GameTime(0), proposal)
+    /// }
+    /// ```
+    pub fn by_narrator(seq: u64, time: GameTime, shift: AcceptedShift) -> Self {
+        Self {
+            seq,
+            time,
+            cause: Cause::Narrator,
+            kind: FactKind::Macro(MacroFact::NarratorShift(shift)),
+        }
+    }
+
     /// Its place in the fact log, from 0.
     pub fn seq(&self) -> u64 {
         self.seq
@@ -206,7 +256,11 @@ pub(crate) struct State {
     items: BTreeMap<PathId, StoredItem>,
     /// The markets that a macro tick has changed.
     markets: BTreeMap<PathId, StoredMarket>,
+    /// The shifts, by market. A pack need not have the market any more.
+    demand: BTreeMap<PathId, StoredDemand>,
     facts: Vec<Fact>,
+    /// It follows from the facts, and is kept so that no step has to look for it.
+    consult: Option<Consult>,
 }
 
 impl State {
@@ -222,7 +276,9 @@ impl State {
             },
             items: BTreeMap::new(),
             markets: BTreeMap::new(),
+            demand: BTreeMap::new(),
             facts: Vec::new(),
+            consult: None,
         }
     }
 
@@ -295,6 +351,19 @@ impl State {
                 };
                 self.player.carried.remove(item);
             }
+            PlayerFact::Consulted { market } => {
+                if let Some(open) = &self.consult {
+                    return Err(CommandError::ConsultOpen(open.market.clone()));
+                }
+                if time == GameTime(u64::MAX) {
+                    return Err(CommandError::EndOfTime);
+                }
+                self.consult = Some(Consult {
+                    number: self.facts.len() as u64,
+                    market: market.clone(),
+                    deadline: GameTime(time.0.saturating_add(narrator::ANSWER_TIME.0)),
+                });
+            }
         }
         self.log(time, kind);
         Ok(())
@@ -315,22 +384,43 @@ impl State {
         self.facts.push(Fact::by_player(seq, time, kind));
     }
 
-    /// Makes the change of a fact of a simulation rule, in the macro tick of a whole hour, and
-    /// puts the fact in the log. Which rule is its cause follows from its kind. The caller has
-    /// checked that the clock has reached that hour, and what the fact holds.
-    pub fn tick(&mut self, hour: GameTime, kind: MacroFact) {
-        let rule = match &kind {
+    /// Makes the change of a macro fact and puts the fact in the log: that of a simulation rule
+    /// in the macro tick of a whole hour, or the outcome of the open consult. What its cause is
+    /// follows from its kind. The caller has checked that the clock has reached that time, what
+    /// the fact holds, and for an outcome that a consult about this market is open.
+    pub fn tick(&mut self, time: GameTime, kind: MacroFact) {
+        let cause = match &kind {
             MacroFact::Markets(changed) => {
                 for ChangedMarket { id, stock, price } in changed {
                     let (stock, price) = (*stock, *price);
                     self.markets
                         .insert(id.clone(), StoredMarket { stock, price });
                 }
-                "market"
+                Cause::Rule("market".to_owned())
+            }
+            MacroFact::NarratorShift(accepted) => {
+                self.shift(accepted.shift());
+                Cause::Narrator
+            }
+            MacroFact::FallbackShift(shift) => {
+                self.shift(shift);
+                Cause::Rule(narrator::FALLBACK.to_owned())
             }
         };
-        let seq = self.facts.len() as u64;
-        self.facts.push(Fact::by_rule(seq, hour, rule, kind));
+        self.facts.push(Fact {
+            seq: self.facts.len() as u64,
+            time,
+            cause,
+            kind: FactKind::Macro(kind),
+        });
+    }
+
+    /// The last shift of a market holds, and the consult about it is over.
+    fn shift(&mut self, shift: &ShiftDemand) {
+        let percent = shift.percent;
+        self.demand
+            .insert(shift.market.clone(), StoredDemand { percent });
+        self.consult = None;
     }
 
     pub fn seed(&self) -> u64 {
@@ -355,8 +445,18 @@ impl State {
         &self.markets
     }
 
+    /// The shifts, by market.
+    pub fn demand(&self) -> &BTreeMap<PathId, StoredDemand> {
+        &self.demand
+    }
+
     pub fn facts(&self) -> &[Fact] {
         &self.facts
+    }
+
+    /// The consult that is open.
+    pub fn consult(&self) -> Option<&Consult> {
+        self.consult.as_ref()
     }
 
     /// The hash of the state that the facts made, without the facts: a move and then a
@@ -390,6 +490,15 @@ impl State {
             hasher.str(id.as_str());
             hasher.u64((*stock).into());
             hasher.u64((*price).into());
+        }
+        // As with the markets. The text keeps the two lists apart.
+        if !self.demand.is_empty() {
+            hasher.str("demand");
+            hasher.len(self.demand.len());
+        }
+        for (id, StoredDemand { percent }) in &self.demand {
+            hasher.str(id.as_str());
+            hasher.i64((*percent).into());
         }
         Ok(hasher.finish())
     }

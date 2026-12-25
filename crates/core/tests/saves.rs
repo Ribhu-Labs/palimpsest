@@ -1093,8 +1093,15 @@ fn a_wrong_value_is_named() {
     wrong(
         5,
         r#""cause":"player""#,
+        r#""cause":"npc""#,
+        "unknown variant `npc`",
+    );
+    // What only the player does.
+    wrong(
+        5,
+        r#""cause":"player""#,
         r#""cause":"narrator""#,
-        "unknown variant `narrator`",
+        "unknown variant `moved`",
     );
     wrong(10, r#""duration":"#, r#""duration":-"#, "invalid value");
 }
@@ -1299,8 +1306,14 @@ fn a_wrong_value_of_a_market_or_a_rule_is_named() {
     wrong(
         7,
         rule,
-        r#""cause":{"narrator":"market"}"#,
-        "unknown variant `narrator`",
+        r#""cause":{"npc":"market"}"#,
+        "unknown variant `npc`",
+    );
+    wrong(
+        7,
+        rule,
+        r#""cause":"narrator""#,
+        "unknown variant `markets`",
     );
     for (at, after) in [(3, r#""state":{"#), (7, "[{"), (7, r#"{"fact":{"#)] {
         let more = format!(r#"{after}"more":1,"#);
