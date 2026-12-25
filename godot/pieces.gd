@@ -19,25 +19,20 @@ const MOST_DEPTH := 16
 ## Of the entries of an accessor, of the corners of all parts together, and of all their indices: parts
 ## can share their bytes, so a small file could fill the memory.
 const MOST_COUNT := 65536
-## No object of a file can have these. They name other files, need more of Godot's code, or are of no
-## use to a piece.
-const BANNED: Array[String] = ["uri", "extensions", "extras", "sparse", "targets"]
-const TEXTURE := {"index": "textures"}
+## No object of a file can have these. They name other files or what no piece has, need more of
+## Godot's code, or are of no use to a piece.
+const BANNED: Array[String] = [
+	"uri", "extensions", "extras", "sparse", "targets", "camera", "skin", "baseColorTexture",
+	"metallicRoughnessTexture", "normalTexture", "occlusionTexture", "emissiveTexture",
+]
 ## What Godot reads of the objects in a list without a check of its own that is enough. The name of a
 ## list stands for an index into it, an array for a list of such, and a number for a list with so many
-## entries. A `!` marks what has to be there. There are no `cameras`, `skins` and `textures`, so no
-## index into one is right.
+## entries. A `!` marks what has to be there.
 const READ: Dictionary[String, Dictionary] = {
 	"scenes": {"nodes!": ["nodes"]},
-	"nodes": {
-		"children": ["nodes"], "mesh": "meshes", "camera": "cameras", "skin": "skins",
-		"matrix": 16, "translation": 3, "rotation": 4, "scale": 3,
-	},
+	"nodes": {"children": ["nodes"], "mesh": "meshes", "matrix": 16, "translation": 3, "rotation": 4, "scale": 3},
 	"meshes": {"primitives!": [{"attributes!": {"POSITION!": "accessors"}, "indices": "accessors", "material": "materials"}]},
-	"materials": {
-		"pbrMetallicRoughness": {"baseColorFactor": 4, "baseColorTexture": TEXTURE, "metallicRoughnessTexture": TEXTURE},
-		"normalTexture": TEXTURE, "occlusionTexture": TEXTURE, "emissiveTexture": TEXTURE, "emissiveFactor": 3,
-	},
+	"materials": {"pbrMetallicRoughness": {"baseColorFactor": 4}, "emissiveFactor": 3},
 	"accessors": {"bufferView!": "bufferViews"},
 	"bufferViews": {"buffer!": "buffers"},
 }
