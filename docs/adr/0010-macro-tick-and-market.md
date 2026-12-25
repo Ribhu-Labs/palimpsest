@@ -68,11 +68,12 @@ The words "macro tick" and "macro state" are in [CONTEXT.md](../../CONTEXT.md). 
   ```
 
   The `percent` is the shift that holds for the market, from -20 to 20, and 0 without one ([ADR
-  0011](0011-narrator-interface.md)). What is used is rounded down, so a small shift of a small
-  consumption changes nothing. The subtraction stops at 0. The price is worked out from the new
-  stock, rounded down, and then brought into `min_price` to `max_price`. All numbers of the record
-  are `u32`, and the sums and products are `u64`, in which the largest one fits. So there are no
-  floats.
+  0011](0011-narrator-interface.md)). What is used is rounded down. So a shift up changes nothing
+  while `consumption_per_tick * percent` is below 100, and a shift down takes at least one unit off
+  any consumption above 0 (run, for twelve consumptions from 0 to 100). The subtraction stops at 0.
+  The price is worked out from the new stock, rounded down, and then brought into `min_price` to
+  `max_price`. All numbers of the record are `u32`, and the sums and products are `u64`, in which
+  the largest one fits. So there are no floats.
 - **P8. The loader refuses** a `min_price` above the `max_price` and a `stock` above the `capacity`,
   after the merge. It also refuses a market that is not directly under a site that a pack has, or
   that has the ID of a building or an item. `good` is a plain name and is compared with nothing in
