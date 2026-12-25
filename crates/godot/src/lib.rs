@@ -1,7 +1,8 @@
 //! The core in Godot: a class `Core`, which is one game. Every method calls the core and
 //! converts values, and no game state is kept outside the core (AGENTS.md, rule 2;
 //! `docs/adr/0015-godot-binding-and-headless-tests.md`). `save` and `load` also write and read
-//! the file of a save. It is tested in Godot only: `godot/tests/`.
+//! the file of a save, and `read_narrator` sets the narrator behind an HTTP endpoint. It is tested
+//! in Godot only: `godot/tests/`.
 
 use std::{
     fs::{self, File},
@@ -16,7 +17,8 @@ use palimpsest_core::{
     command::{self, Command},
     fact::{FactKind, MacroFact, PlayerFact, Position},
     frame::Frame,
-    lookup::{Entity, EntityKind},
+    generators::SiteKind,
+    lookup::{Entity, EntityKind, LookupError},
     narrator::FakeProvider,
     path_id::PathId,
     record::RecordType,
@@ -249,10 +251,6 @@ impl Core {
     fn markets_near(&self, radius: f64) -> Variant {
         let setting = self.game.setting();
         let markets = || setting.records(RecordType::Market).map(|(id, _)| id);
-        // Without a market there is nothing to look for, and no reason to say why not.
-        if markets().next().is_none() {
-            return Array::<VarDictionary>::new().to_variant();
-        }
         answer(self.game.nearby(radius).map(|near| {
             let sites = near
                 .iter()
@@ -270,6 +268,39 @@ impl Core {
                 }
             });
             near.collect::<Array<VarDictionary>>()
+        }))
+    }
+
+    /// The names of the anomalies that the player can use where they are, in the order of the IDs: a
+    /// `PackedStringArray`.
+    #[func]
+    fn anomalies_in_reach(&self) -> Variant {
+        answer(self.game.nearby(command::ANOMALY_REACH).map(|near| {
+            let is_anomaly = |it: &&Entity| matches!(it.kind, EntityKind::Site(SiteKind::Anomaly));
+            let names = near
+                .iter()
+                .filter(is_anomaly)
+                .map(|site| self.name(RecordType::Site, site.id.as_str()));
+            names.map(GString::from).collect::<PackedStringArray>()
+        }))
+    }
+
+    /// Where the player can go in the realm that they are in, an `Array[Dictionary]`: first the bodies
+    /// that have regions, then the authored sites, both in the order of the IDs. Each has the `name`
+    /// and what `teleport` takes, `body` and `position`. A body has no place of its own, so this is
+    /// one on its ground at the equator, far from the poles (ADR 0016, D11).
+    #[func]
+    fn destinations(&self) -> Variant {
+        let places = self.places().map_err(|error| error.to_string());
+        answer(places.map(|places| {
+            let places = places.iter().map(|(name, place)| {
+                vdict! {
+                    "name" => *name,
+                    "body" => place.body.as_str(),
+                    "position" => &PackedFloat64Array::from(place.coordinates),
+                }
+            });
+            places.collect::<Array<VarDictionary>>()
         }))
     }
 
@@ -355,6 +386,12 @@ impl Core {
         self.act(path_id(&item).map(|item| Command::Drop { item }))
     }
 
+    /// Goes through the anomaly that is in reach. Where there are more, it is the first by ID.
+    #[func]
+    fn use_anomaly(&mut self) -> GString {
+        self.act(Ok(Command::UseAnomaly))
+    }
+
     /// Asks for news at the market with this path ID. `news` has what comes of it, at once or after
     /// a `pump`, a step or a wait.
     #[func]
@@ -422,6 +459,37 @@ impl Core {
             });
             Ok(near.collect::<Array<VarDictionary>>())
         }))
+    }
+
+    fn places(&self) -> Result<Vec<(&str, Position)>, LookupError> {
+        let setting = self.game.setting();
+        let here = realm_of(self.game.player().position.body.as_str());
+        let ids = |of| {
+            setting
+                .records(of)
+                .filter(|(id, _)| realm_of(id) == here)
+                .map(|(id, _)| id)
+        };
+        let mut places = Vec::new();
+        for id in ids(RecordType::Body) {
+            let (Some(shape), Ok(body)) = (setting.body(id), id.parse()) else {
+                continue;
+            };
+            let coordinates = [shape.radius, 0.0, 0.0];
+            if let Some(ground) = self.game.ground(&Position { body, coordinates })? {
+                places.push((self.name(RecordType::Body, id), ground));
+            }
+        }
+        for id in ids(RecordType::Site) {
+            let Ok(path) = id.parse() else { continue };
+            // A save that somebody edited can have an item with the ID of a site.
+            if let Some(site) = self.game.entity(&path)?
+                && matches!(site.kind, EntityKind::Site(_))
+            {
+                places.push((self.name(RecordType::Site, id), site.position));
+            }
+        }
+        Ok(places)
     }
 
     /// The name that a pack gives, or the ID if none does.
@@ -532,6 +600,11 @@ fn kind(kind: &EntityKind) -> String {
 /// The site of a market, which is directly under it.
 fn site_of(market: &str) -> &str {
     market.rsplit_once('/').map_or("", |(site, _)| site)
+}
+
+/// The first name in the path of anything in the world.
+fn realm_of(id: &str) -> Option<&str> {
+    id.split('/').nth(1)
 }
 
 fn place(body: &GString, position: &PackedFloat64Array) -> Result<Position, String> {
