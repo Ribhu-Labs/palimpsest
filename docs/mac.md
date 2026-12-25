@@ -1,0 +1,225 @@
+# The client on a Mac, and pieces for it
+
+**Nobody has run the commands of this document on a Mac yet.** Whoever does first reports what
+happened: see [The first run](#the-first-run).
+
+## What it is for
+
+With it a person or an agent on a Mac can build the binding, open the client, run the core's
+tests, make a piece and send it here.
+
+It needs a Mac with Apple silicon and macOS 13 or later, the network, and a clone of this
+repository from the Forgejo forge (see [Send it](#send-it)).
+
+Read two parts of [VISION.md](../VISION.md) first: "Original work only" and "Visual language:
+NASApunk". The words used here are in [CONTEXT.md](../CONTEXT.md).
+
+## Build and open the client
+
+First, once, and wait until its dialog is done:
+
+```sh
+xcode-select --install
+```
+
+If there is no `rustup` yet:
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- --default-toolchain none
+. "$HOME/.cargo/env"
+```
+
+In the clone:
+
+```sh
+rustup toolchain install
+curl -fL -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_macos.arm64.zip
+echo "dfeed8673bc0795672fd895cec7ec0b0a7fe11185b1bff75cfe9883af6f1868a  /tmp/godot.zip" | shasum -a 256 -c -
+```
+
+Only if that said OK:
+
+```sh
+mkdir -p "$HOME/Applications/godot-4.8"
+unzip -q /tmp/godot.zip -d "$HOME/Applications/godot-4.8"
+GODOT="$HOME/Applications/godot-4.8/Godot.app/Contents/MacOS/Godot"
+cargo build --locked --target aarch64-apple-darwin --target-dir target -p palimpsest-godot
+mkdir -p godot/.godot
+echo res://palimpsest.gdextension > godot/.godot/extension_list.cfg
+"$GODOT" --headless --path godot --import
+"$GODOT" --path godot
+```
+
+The line with `extension_list.cfg` is not optional: without it the first import can crash
+(read: Godot issue 111645, reported on macOS too).
+
+The last line opens the client. [README.md](../README.md), "Open the client", has the keys. The
+commands below use `GODOT` too: in a new terminal, set it again with its line above.
+
+## After a change
+
+Get the change with `git pull` and close Godot. Then build and open again:
+
+```sh
+cargo build --locked --target aarch64-apple-darwin --target-dir target -p palimpsest-godot
+"$GODOT" --path godot
+```
+
+Close Godot before you build: on macOS it can fail to load a rebuilt library while it is open
+(read: Godot issues 112202 and 120617).
+
+## Run one session by hand
+
+```sh
+run="$(mktemp -d)"
+HOME="$run" "$GODOT" --headless --path godot --fixed-fps 60 --script res://tests/session_smoke.gd > "$run/session.log" 2>&1; echo "exit $?"
+grep -cx SESSION-OK "$run/session.log"
+grep -E 'ERROR:|Error loading extension|leaked at exit' "$run/session.log"
+```
+
+It passed if the exit is 0, the count is 1 and the last command prints nothing. Nothing limits
+its time. The `HOME` of its own keeps the player's saves out of it.
+
+## Check the core on this machine
+
+```sh
+cargo test --locked -p palimpsest-core --test determinism --test acceptance -- --include-ignored
+cargo test --locked --release -p palimpsest-core --test determinism -- --include-ignored
+```
+
+Do not test the whole workspace: the browser test wants the Linux browser, and a test of
+`crates/core/tests/packs.rs` makes file names that a Mac probably refuses (read).
+
+**CI does not check macOS.** It has no macOS runner, so a green gate says nothing about macOS.
+The gate runs the core on Linux only: all of its tests on aarch64, and the test target
+`determinism` also on x86_64, under qemu.
+
+These two commands compare generated content with the same stored hashes as the gate's A1 test.
+So their pass is evidence for this machine and this commit, and is no gate. A failure is a bug
+under rule 4 of [AGENTS.md](../AGENTS.md): report it in an Issue, with the output, and never
+change a line under `golden/`.
+
+## Make a piece
+
+**Where and which name.** `packs/demo/pieces/<ID>.glb`. The ID is the kind of an entity:
+`pieces/building/house.glb` is for houses, `pieces/building.glb` for every building that has none
+of its own. Small letters, digits and single hyphens, exactly as in this list:
+
+| ID | Shown for |
+| --- | --- |
+| `site`, or `site/settlement`, `site/ruin`, `site/cave`, `site/wild` | the marker in the middle of a site |
+| `building`, or `building/house`, `building/workshop`, `building/store`, `building/ruin`, `building/shelter` | a building |
+| `container` | a locker in a building |
+| `item`, or `item/cable-spool`, `item/hand-lamp`, `item/patch-kit`, `item/ration-pack`, `item/seal-gauge`, `item/water-flask` | an item |
+
+An item kind is a record of a pack, so a new pack can have more. Residents, the market and ships
+have no piece yet: do not make one before this list has it.
+
+**Format.** One binary glTF 2.0 file (`.glb`) with everything in it. Not `.gltf`, `.blend`,
+`.fbx`, `.tscn`, `.tres` or any other: some of them can hold a script or start a program. No
+extension of glTF (no compression, and materials left at plain colour, metallic and roughness),
+no animation, skin, morph target, camera or light. Images are PNG, inside the file.
+
+**Units and axes.** Metres, +Y up. The front is +Z, as glTF has it. The game turns no piece: the
+core reports no direction, so +X is east and +Z is south.
+
+**Origin.** (0, 0, 0) is the entity's place on the ground: the middle of the base. The ground is
+not flat, so a building may go down to 0.5 m below it.
+
+**Size.** Inside this box, in metres, transforms of the nodes included. The walls that a player
+sees stop nobody: nothing collides.
+
+| Kind | x and z, each from the middle | y | Triangles |
+| --- | --- | --- | --- |
+| site | 2 | -0.5 to 0.1 | 2,000 |
+| building | 4.5 | -0.5 to 6 | 5,000 |
+| container | 0.7 | -0.1 to 1.2 | 1,000 |
+| item | 0.3 | -0.05 to 0.6 | 500 |
+
+**A building stays open, with its floor no higher than 0.05 m.** What lies in it is an entity of
+its own, can lie anywhere up to 5.5 m from the middle, and has to be seen and reached. Every
+building has the same piece size whatever its record says.
+
+**Limits of a file.** 4 MiB, 64 nodes, 16 parts of meshes (primitives), 8 materials, 2 images of
+at most 1024 by 1024. All pieces of the repository together: 64 MiB. Every version stays in git's
+history for ever and goes to the GitHub mirror, so send a piece when it is done, not each try. The
+numbers are our judgment, not measured.
+
+**Colours.** The palette of [godot/palette.gd](../godot/palette.gd). glTF wants linear numbers:
+
+| Colour | sRGB | `baseColorFactor` |
+| --- | --- | --- |
+| warm white | `#F2EFE6` | 0.8879, 0.8632, 0.7913 |
+| light grey | `#C9CCCF` | 0.5841, 0.6038, 0.6240 |
+| graphite | `#2E3033` | 0.0273, 0.0296, 0.0331 |
+| bare metal | `#8A8D91` | 0.2542, 0.2664, 0.2831 |
+| safety orange | `#F26A1B` | 0.8879, 0.1441, 0.0110 |
+| signal yellow | `#F5C400` | 0.9131, 0.5520, 0.0000 |
+| deep blue | `#123A6B` | 0.0060, 0.0423, 0.1470 |
+| space black | `#050608` | 0.0015, 0.0018, 0.0024 |
+
+Hulls are white and grey; orange and yellow are accents.
+
+**Original work.** No name, shape, logo or texture from any game, film or product, and none as a
+prompt for a tool. No model, texture or font from a library or a shop, also a free one: the vision
+wants original work, and it would bring a licence.
+
+**Where it comes from.** Beside each `.glb` a text file of the same name, such as `house.json`,
+because no diff shows what is in a `.glb`:
+
+```json
+{
+  "made": "2026-12-28",
+  "tool": "<program and version, and the model that drove it or made the shape>",
+  "inputs": "none, or what went in and who made it",
+  "terms": "<under which terms the tool gives its output, with a link; they have to let this repository hold and publish it>"
+}
+```
+
+No name, account or path of a person in it or in the `.glb`: the mirror carries both. The file
+that the piece was made from, such as a `.blend`, stays on the Mac.
+
+**See and check it.** Until the client can load pieces (`godot/pieces.gd` is in the clone), it
+still shows boxes: look at the `.glb` in any viewer. After that, start the client to see it, and
+run the session block above with `res://tests/session_pieces.gd`, which is the check that CI runs
+too.
+
+**Audio.** Agents may make it, but nothing in the game plays a sound before the audio hooks of
+milestone 4, so it has no place, name or format yet. Keep it on the Mac.
+
+## Send it
+
+1. Clone from the Forgejo forge, with the owner's own login. Its address is `forgejo_url` in
+   [.claude/teamflow.json](../.claude/teamflow.json). Never clone from or push to the GitHub
+   mirror. No token goes into a file of the repository.
+2. Make one branch, `art/<short-name>`, from up-to-date `main`. It adds or changes files under
+   `packs/demo/pieces/` and nothing else: no code, no `pack.toml` and no record. Pieces are no
+   part of a pack's version.
+3. Open a PR on Forgejo to `main`, with the
+   [PR template](../.github/pull_request_template.md) filled in: which pieces, with what they were
+   made, the session and the pictures that were looked at on the Mac, and under "Not verified"
+   that the gate ran in CI only.
+4. The owner then tells the run "review PR #N". The review team reviews it as a PR that the
+   implementation team did not open, and merges it. Requests for changes come back to the owner.
+
+## The first run
+
+Only somebody on the Mac can see these. Report them in a comment on Issue #189 on the forge, or in
+a new Issue, with the commit (`git rev-parse HEAD`) and the output of `sw_vers` and `uname -m`:
+
+- whether each block above ran as written, and if not, which line failed and what it printed;
+- whether the library loaded with no dialog from macOS;
+- whether the import ended without a crash;
+- whether the window draws, the keys work, and F5 and F9 save and load;
+- the two results of [Check the core on this machine](#check-the-core-on-this-machine).
+
+## Troubles known from reading
+
+Nobody here has seen these. The numbers are Godot's issues.
+
+- Start the client from the terminal, not with the editor's play button (126563).
+- If the window hangs at the start, add `--rendering-method gl_compatibility` (123481).
+- macOS puts a library that arrives by browser or AirDrop in quarantine. So build it, do not copy
+  it.
+- The save and the logs are in `~/Library/Application Support/Godot/app_userdata/palimpsest/`:
+  `saves/demo.jsonl` and `logs/godot.log`.
