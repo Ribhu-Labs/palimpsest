@@ -118,9 +118,10 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   can lead to a number that is not finite, or to the centre of the body. For example it is
   refused for a player whose distance from the centre is more than the largest `f64`.
 - **Implementer: a teleport ends a fall.** The player is at the new place at rest, and falls from
-  there if it is in the air. The input stays, a jump that waits included. No other command
-  touches the motion: while a wait passes, a player in the air stays where they are, and falls
-  on with the next step.
+  there if it is in the air. The input stays, a jump that waits included. The use of an
+  anomaly is a teleport too ([ADR 0012](0012-realms-and-anomalies.md), D3). A command that does not
+  move the player leaves the motion alone: while a wait passes, a player in the air stays where they
+  are, and falls on with the next step.
 
 ## Considered options
 

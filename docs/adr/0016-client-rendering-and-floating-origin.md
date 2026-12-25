@@ -109,6 +109,8 @@ with #206, where "read" is the research team's. [Pieces from a pack](#pieces-fro
     so that a night is not wholly black.
   - Without a sky (the error of the query, ADR 0007, Consequences) there is no light from a star,
     no disc and a black background, and the overlay has the reason.
+  - The demo's second realm has a sky without a star ([ADR 0012](0012-realms-and-anomalies.md), D5).
+    No client session shows it yet: that is for #41.
 - **D6. The kit** (`godot/kit.gd`): each piece is a list of boxes, with a colour, a size and a
   place. Its ID is the `kind` of an entity, such as `building/house`, or the part before the
   slash, for every kind with that part. Today there are `site`, `building`, `container` and

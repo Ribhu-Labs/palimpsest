@@ -1,4 +1,4 @@
-# The player starts at the centre of the authored site, on the ground. A position
+# The player starts at the centre of Gantry Nine, on the ground. A position
 # is in metres from the centre of the body, and only its direction counts here: how
 # high the ground is depends on the seed of the game.
 [[player]]

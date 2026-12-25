@@ -1,0 +1,117 @@
+# Two realms. Each has a small body with a camp, a lamp and a market in the camp, and an anomaly
+# that leads to that of the other realm. No site is generated.
+
+[[realm]]
+id = "auth:/inner"
+name = "Inner"
+
+[[system]]
+id = "auth:/inner/lode"
+name = "Lode"
+
+[[body]]
+id = "auth:/inner/lode/pebble"
+name = "Pebble"
+kind = "moon"
+radius = 1_500.0
+region_grid = 5
+gm = 1.0e7
+
+[[player]]
+id = "auth:/inner/player"
+body = "auth:/inner/lode/pebble"
+position = [0.0, 0.0, -1.0]
+
+[[site]]
+id = "auth:/inner/lode/pebble/r0-1-1/camp"
+name = "Inner camp"
+kind = "wild"
+position = [0.5, 0.5]
+
+[[item]]
+id = "auth:/inner/lode/pebble/r0-1-1/camp/lamp"
+kind = "hand-lamp"
+position = [12.0, -7.0]
+
+# The test needs the stock of each market to change in each of its waits.
+[[market]]
+id = "auth:/inner/lode/pebble/r0-1-1/camp/market"
+good = "wire"
+stock = 2000
+target_stock = 3000
+capacity = 60000
+production_per_tick = 9
+consumption_per_tick = 4
+base_price = 200
+min_price = 20
+max_price = 5000
+
+[[site]]
+id = "auth:/inner/lode/pebble/r0-3-3/anomaly"
+name = "The way out"
+kind = "anomaly"
+position = [0.5, 0.5]
+leads_to = "auth:/outer/vein/flint/r3-2-1/anomaly"
+
+[[realm]]
+id = "auth:/outer"
+name = "Outer"
+
+[[system]]
+id = "auth:/outer/vein"
+name = "Vein"
+
+[[body]]
+id = "auth:/outer/vein/flint"
+name = "Flint"
+kind = "planet"
+radius = 2_000.0
+region_grid = 5
+gm = 8.0e6
+
+[[site]]
+id = "auth:/outer/vein/flint/r3-4-4/camp"
+name = "Outer camp"
+kind = "wild"
+position = [0.5, 0.5]
+
+[[item]]
+id = "auth:/outer/vein/flint/r3-4-4/camp/lamp"
+kind = "hand-lamp"
+position = [-9.0, 10.0]
+
+[[market]]
+id = "auth:/outer/vein/flint/r3-4-4/camp/market"
+good = "soap"
+stock = 3000
+target_stock = 2000
+capacity = 60000
+production_per_tick = 3
+consumption_per_tick = 10
+base_price = 100
+min_price = 20
+max_price = 5000
+
+[[site]]
+id = "auth:/outer/vein/flint/r3-2-1/anomaly"
+name = "The way back"
+kind = "anomaly"
+position = [0.5, 0.5]
+leads_to = "auth:/inner/lode/pebble/r0-3-3/anomaly"
+
+[[item_kind]]
+id = "hand-lamp"
+name = "Hand lamp"
+
+[[generator_params]]
+id = "terrain"
+params.amplitude = 100.0
+params.wavelength = 2_000.0
+params.octaves = 4
+
+[[generator_params]]
+id = "region"
+params.settlement = 0.0
+params.ruin = 0.0
+params.cave = 0.0
+params.wild = 0.0

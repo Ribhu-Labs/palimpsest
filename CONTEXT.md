@@ -28,7 +28,8 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | body | A star, planet, moon, station or asteroid field within a system. |
 | region | A part of a body's surface. |
 | region grid | How many regions a body has along each side of each of its six faces. |
-| site | A place within a region: a settlement, ruin, cave or wild area. |
+| site | A place within a region: a settlement, ruin, cave, wild area or anomaly. |
+| anomaly | A site that leads to another anomaly, which can be in another realm. Made by packs, never by a generator. The other one need not lead back ([ADR 0012](docs/adr/0012-realms-and-anomalies.md)). |
 | frame | A coordinate space (system, body or surface) with 64-bit coordinates, nested in its parent. The frame of a system holds that of every body in it, also of a moon, and the frame of a body holds the surface frames of its regions. |
 | on rails | Moving by a formula of game time (orbits, rotation), never by stepping a simulation. |
 | epoch | Game time 0, the start of the game. Where a body is then is part of its orbit. |
@@ -58,7 +59,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | fact | A stored record of a decision or its outcome, with its cause. |
 | cause | Who or what made a fact: the player, an NPC's path ID, the narrator, or a simulation rule. |
 | fact log | All facts in order: the universe's history. |
-| command | What a caller asks the core to do for the player, such as a teleport, a wait, a take, a drop or a consult. What is stored of a game changes only by commands, by the live steps that reach a whole game hour or the deadline of a consult, and by an answer of the narrator to a consult. A command works, and the fact log then holds what it did, or it fails and adds nothing of its own. Either way the commit of the live steps before it comes first. With no other fact between them, two waits are one fact, and a teleport can take an earlier teleport out of the log ([ADR 0005](docs/adr/0005-core-api-facts-and-state.md), D13). |
+| command | What a caller asks the core to do for the player, such as a teleport, a wait, a take, a drop or a consult. What is stored of a game changes only by commands, by the live steps that reach a whole game hour or the deadline of a consult, and by an answer of the narrator to a consult. A command works, and the fact log then holds what it did, or it fails and adds nothing of its own. Either way the commit of the live steps before it comes first. With no other fact between them, two waits are one fact, and a move, such as a teleport or the use of an anomaly, can take an earlier move out of the log ([ADR 0005](docs/adr/0005-core-api-facts-and-state.md), D13). |
 | event | What the core says that a command, a live step or an answer of the narrator made happen. Not stored. |
 | replay | Applying a fact log to a new game with the same setting and seed, which gives the same state again. |
 | state hash | A hash of what a save of the game would store now, but for the fact log and what the header says of the format, the setting and the generators: the seed, the time and the stored state, with the live steps since the last commit. Tests and tools compare two games of one setting by it. |

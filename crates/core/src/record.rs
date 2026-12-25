@@ -119,6 +119,8 @@ impl RecordType {
                         ),
                         // How far across its region it is, along `i` and along `j`.
                         required("position", Kind::Pair(ACROSS)),
+                        // Of an anomaly alone, which needs it: `Setting::incomplete` checks it.
+                        optional("leads_to", Kind::AuthoredId),
                     ]
                 }
             }
@@ -219,11 +221,12 @@ impl RecordType {
     }
 }
 
-pub(crate) const SITE_KINDS: [SiteKind; 4] = [
+pub(crate) const SITE_KINDS: [SiteKind; 5] = [
     SiteKind::Settlement,
     SiteKind::Ruin,
     SiteKind::Cave,
     SiteKind::Wild,
+    SiteKind::Anomaly,
 ];
 
 pub(crate) const BUILDING_KINDS: [BuildingKind; 5] = [

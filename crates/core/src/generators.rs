@@ -337,7 +337,7 @@ impl Generator for TerrainGenerator {
 
 const REGION: &str = "region";
 
-/// How likely it is that one of a region's site slots holds a site of each kind.
+/// How likely it is that one of a region's site slots holds a site of the kind that a field names.
 /// The rest of 1 is the chance that it is empty. The generator refuses a chance
 /// outside the range that its field names. It also refuses chances that add up to
 /// more than 1 + 1e-9: they may add up to 1, and the 1e-9 is for rounding.
@@ -375,6 +375,8 @@ pub enum SiteKind {
     Ruin,
     Cave,
     Wild,
+    /// Leads to another one, which can be in another realm. Only packs make it.
+    Anomaly,
 }
 
 impl SiteKind {
@@ -384,6 +386,7 @@ impl SiteKind {
             Self::Ruin => "ruin",
             Self::Cave => "cave",
             Self::Wild => "wild",
+            Self::Anomaly => "anomaly",
         }
     }
 }
@@ -556,7 +559,7 @@ fn building_slots(kind: SiteKind) -> &'static [(BuildingKind, u32)] {
         ],
         SiteKind::Ruin => &[(BuildingKind::Ruin, 4)],
         SiteKind::Cave => &[(BuildingKind::Shelter, 1)],
-        SiteKind::Wild => &[],
+        SiteKind::Wild | SiteKind::Anomaly => &[],
     }
 }
 
@@ -862,6 +865,7 @@ mod tests {
             Just(SiteKind::Ruin),
             Just(SiteKind::Cave),
             Just(SiteKind::Wild),
+            Just(SiteKind::Anomaly),
         ]
     }
 
@@ -1085,6 +1089,7 @@ mod tests {
             SiteKind::Ruin,
             SiteKind::Cave,
             SiteKind::Wild,
+            SiteKind::Anomaly,
         ] {
             let params = SiteParams {
                 item_kinds: vec!["rope".into(), "la\0mp".into()],
@@ -1296,7 +1301,8 @@ mod tests {
         fn a_site_has_its_things_in_place(seed: u64, kind in any_site_kind(), chance in 0.0..=1.0) {
             let site = id("gen:/prime/site-0");
             let buildings = buildings(seed, kind, site_params(chance, chance, chance));
-            prop_assert_eq!(buildings.is_empty(), kind == SiteKind::Wild);
+            let has_none = matches!(kind, SiteKind::Wild | SiteKind::Anomaly);
+            prop_assert_eq!(buildings.is_empty(), has_none);
             for (k, building) in buildings.iter().enumerate() {
                 prop_assert_eq!(&building.id, &site.child(building.id.slot()).unwrap());
                 for other in &buildings[..k] {
