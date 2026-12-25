@@ -1,7 +1,10 @@
 # The client on a Mac, and pieces for it
 
-**Nobody has run the commands of this document on a Mac yet.** Whoever does first reports what
-happened: see [The first run](#the-first-run).
+**Nobody has run the commands of this document on a Mac as they stand.** Whoever does first reports
+what happened: see [The first run](#the-first-run). Steps like them did run on 2026-12-24, on an M4
+Pro with macOS 26, at commit 576fec7, by the owner's report: with the library in `target/debug/`, the
+client's sessions passed headless, and in a window the client took keys that a script sent. "Seen on
+a Mac" below means that report.
 
 ## What it is for
 
@@ -9,7 +12,13 @@ With it a person or an agent on a Mac can build the binding, open the client, ru
 acceptance and determinism tests, make a piece and send it here.
 
 It needs a Mac with Apple silicon and macOS 13 or later, the network, and a clone of this
-repository from the Forgejo forge (see [Send it](#send-it)).
+repository from the Forgejo forge (see [Send it](#send-it)). Keep the clone outside a folder that a
+service syncs, such as iCloud Drive: `target/` grows to gigabytes (seen on a Mac). If yours is in
+one, make a second clone outside it and work there. Do not make `target` a link: git does not ignore
+a link of that name, and CI fails a PR that commits one.
+
+An agent that is to play the client or use the Godot editor follows the skill
+[mac-client](../.claude/skills/mac-client/SKILL.md).
 
 Read two parts of [VISION.md](../VISION.md) first: "Original work only" and "Visual language:
 NASApunk". The words used here are in [CONTEXT.md](../CONTEXT.md).
@@ -24,12 +33,29 @@ xcode-select --install
 
 If it says that the tools are installed already, go on.
 
+With Homebrew's `rustup` (`brew install rustup`), run this in each new terminal, because Homebrew
+does not put it on the `PATH`, and leave out the block after it:
+
+```sh
+export PATH="/opt/homebrew/opt/rustup/bin:$PATH"
+```
+
 If there is no `rustup` yet:
 
 ```sh
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- --default-toolchain none
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain none
 . "$HOME/.cargo/env"
 ```
+
+With Homebrew's Godot (`brew install --cask godot`):
+
+```sh
+GODOT="$(command -v godot)"
+"$GODOT" --version
+```
+
+If that starts with `4.8.stable.official`, leave out the archive below and the three lines that
+unpack and name it. If not, use the archive, because Homebrew moves on to newer versions.
 
 In the clone:
 
@@ -55,8 +81,12 @@ echo res://palimpsest.gdextension > godot/.godot/extension_list.cfg
 The line with `extension_list.cfg` is not optional: without it the first import can crash
 (read: Godot issue 111645, reported on macOS too).
 
-The last line opens the client. [README.md](../README.md), "Open the client", has the keys. The
-commands below use `GODOT` too: in a new terminal, set it again with its line above.
+The last line opens the client. [README.md](../README.md), "Open the client", has the keys and the
+pad's controls. On an Apple keyboard F5 and F9 may need Fn held down (not tried). The commands below
+use `GODOT` too: in a new terminal, set it again with its line above.
+
+This is the debug library, which this Godot loads. The same `cargo build` with `--release` makes the
+one for an exported game, and nothing here exports one yet (not run on a Mac).
 
 ## After a change
 
@@ -91,8 +121,10 @@ cargo test --locked -p palimpsest-core --test determinism --test acceptance -- -
 cargo test --locked --release -p palimpsest-core --test determinism -- --include-ignored
 ```
 
-Do not test the whole workspace: the browser test wants the Linux browser, and a test of
-`crates/core/tests/packs.rs` makes file names that a Mac probably refuses (read).
+Do not test the whole workspace: three tests fail on a Mac for reasons of the platform (seen on a
+Mac). The two browser tests want the Linux browser, and
+`a_record_file_whose_name_is_not_utf_8_is_reported` in `crates/core/tests/packs.rs` makes a file name
+that macOS refuses.
 
 **CI does not check macOS.** It has no macOS runner, so a green gate says nothing about macOS.
 The gate runs the core on Linux only: all of its tests on aarch64, and the test target
@@ -195,23 +227,36 @@ milestone 4, so it has no place, name or format yet. Keep it on the Mac.
 
 ## Send it
 
-1. Clone from the Forgejo forge, with the owner's own login. Its address is `forgejo_url` in
-   [.claude/teamflow.json](../.claude/teamflow.json). Never clone from or push to the GitHub
-   mirror. No token goes into a file of the repository.
+1. Clone from the Forgejo forge, with the owner's own login.
+   [.claude/teamflow.json](../.claude/teamflow.json) has the address of the server, `forgejo_url`;
+   the page of this repository there shows the address to clone. Never clone from or push to the
+   GitHub mirror. No token goes into a file of the repository. An agent pushes its own branch only,
+   never `main`, and merges nothing.
+
+   The mirror also carries the author and the committer of each commit. Before the first one, set in
+   the clone what may be public: `git config user.name "<name>"` and
+   `git config user.email "<address>"`. Without them git can make both up from the account and the
+   name of the computer.
 2. Make one branch, `art/<short-name>`, from up-to-date `main`. It adds or changes files under
    `packs/demo/pieces/` and nothing else: no code, no `pack.toml` and no record. Pieces are no
-   part of a pack's version.
+   part of a pack's version. The type `art/` is for pieces only. A commit is named
+   `feat(packs): <what it adds>`, with a last line `Refs: #<n>` if there is an Issue. Finder can
+   leave a `.DS_Store` beside the pieces, which is no part of the PR:
+   `find packs -name .DS_Store -delete` removes it.
 3. Open a PR on Forgejo to `main`, with the
    [PR template](../.github/pull_request_template.md) filled in: which pieces, with what they were
    made, the session and the pictures that were looked at on the Mac, and under "Not verified"
-   that the gate ran in CI only.
+   that the gate ran in CI only. If there is no Issue, write "No Issue: a piece under docs/mac.md"
+   in place of the line `Closes`. Under "Red/green" write that a piece has no test of its own.
 4. The owner then tells the run "review PR #N". The review team reviews it as a PR that the
    implementation team did not open, and merges it. Requests for changes come back to the owner.
+   A person sets the goal. Nobody has to approve each piece before its PR (the research team's
+   reading of the owner's words, #189).
 
 ## The first run
 
-Only somebody on the Mac can see these. Report them in a comment on Issue #189 on the forge, or in
-a new Issue, with the commit (`git rev-parse HEAD`) and the output of `sw_vers` and `uname -m`:
+Only somebody on the Mac can see these. Report them in a new Issue on the forge, with the commit
+(`git rev-parse HEAD`) and the output of `sw_vers` and `uname -m`:
 
 - whether each block above ran as written, and if not, which line failed and what it printed;
 - whether the library loaded with no dialog from macOS;
@@ -221,6 +266,7 @@ a new Issue, with the commit (`git rev-parse HEAD`) and the output of `sw_vers` 
 - whether the window draws, the keys work, and F5 and F9 save and load;
 - whether a game controller, if there is one, walks, looks, jumps, takes, drops, waits, saves and
   loads;
+- whether the skill `mac-client` ran as written;
 - the two results of [Check the core on this machine](#check-the-core-on-this-machine).
 
 ## Troubles known from reading
