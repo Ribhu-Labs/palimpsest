@@ -88,12 +88,12 @@ industrial and lived-in.
 - **Interface:** reads like an instrument panel: monospaced readouts, thin
   rules, schematic line drawings, few colours, no ornament.
 
-**How art is made.** Agents make no art assets. The game uses procedural
-geometry, modular kit pieces made in code, and shaders that apply the palette
-and materials above. Every visual piece has an ID, so that art made later, by
-people or by tools, replaces it through a content pack without code changes.
-The research team records the exact palette, type scale and material set in
-an ADR.
+**How art is made.** Agents may make any and all assets, audio included, under
+the direction of a human. The game uses procedural geometry, modular kit
+pieces made in code, and shaders that apply the palette and materials above.
+Every visual piece has an ID, so that art made later, by people or by tools,
+replaces it through a content pack without code changes. The research team
+records the exact palette, type scale and material set in an ADR.
 
 ## The universe
 
@@ -453,7 +453,7 @@ otherwise.
 ## Out of scope for the whole game
 
 Multiplayer, a live GM, events between settings, clients other than Godot,
-consoles, VR, and client-side mod tools. Agents make no art or audio assets (see How art is made).
+consoles, VR, and client-side mod tools.
 
 ## Open for the research team to decide
 

@@ -121,7 +121,7 @@ D8 but for saving and loading came with #159, and D9 with #40. For each of these
   nothing to say is not there. The reasons why a query has no answer are such lines: `Sky`,
   `Near` and `Ground`; those of `Gravity`, `Carried` and `In reach` stand in these lines
   themselves. The time is in standard days. The face is the operating system's monospaced one
-  (`SystemFont`), because agents add no font.
+  (`SystemFont`), so the client has no font of its own.
   - The keys are actions in `godot/project.godot`, by physical key: W, A, S and D walk, the
     arrow keys look, Space jumps, E takes, Q drops, T waits one game hour, F5 saves and F9
     loads. There is no mouse look, and no key for a teleport.

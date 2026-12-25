@@ -33,6 +33,14 @@ what #134 added, it means run by the implementer of #134.
   library in cargo's output, `target/<triple>/<profile>/`. The lines for x86_64 are there,
   but no step builds or loads that library. Git ignores `godot/.godot/`, where Godot keeps
   what it can make again. The `.uid` files that Godot writes are committed.
+  - macOS (decided by the research team on 2026-12-24, #189): the lines `macos.debug.arm64` and
+    `macos.release.arm64` name the library that a Mac with Apple silicon builds for itself.
+    There is no line without an architecture: on an Intel Mac it would pick the arm64 library.
+    The client opens there in the same Godot, 4.8-stable, from
+    `https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_macos.arm64.zip`,
+    SHA-256 `dfeed8673bc0795672fd895cec7ec0b0a7fe11185b1bff75cfe9883af6f1868a`.
+    [docs/mac.md](../mac.md) has the commands. There is no script for them, because nobody here
+    could run it, and `scripts/` stays for aarch64 Linux only.
 - **D3. Install.** `scripts/ci-install.sh` puts the official build that AGENTS.md pins at
   `$HOME/.cache/palimpsest/godot/godot`, by the same swap and lock as the other installs
   (ADR 0002, D9). It checks the SHA-256 of the archive before it unpacks it. With another
@@ -336,6 +344,9 @@ the source of those crates. This is the research team's reading, not legal advic
 ## Not verified
 
 - The x86_64 lines of `godot/palimpsest.gdextension`.
+- The macOS lines of `godot/palimpsest.gdextension`, and the archive of D2 for macOS beyond its
+  hash. CI has no macOS runner. [docs/mac.md](../mac.md) says what the first run on a Mac is to
+  report.
 - The client on a machine with a display: it was opened under a virtual one, with a
   software renderer.
 - These rules of the runner have no case in `scripts/test-godot-session.sh`. The implementer
