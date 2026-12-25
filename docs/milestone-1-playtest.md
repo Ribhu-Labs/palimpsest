@@ -9,7 +9,8 @@ buttons of a game controller are in [README.md, "Open the client"](../README.md#
 and here only the keys are named. On a Mac, [mac.md](mac.md) takes the place of the first two steps.
 
 The words are those of [CONTEXT.md](../CONTEXT.md). The panel in the upper left of the window is the
-overlay. A line of it that has nothing to say is not there.
+overlay. A line of it that has nothing to say is not there. If its last lines are below the window, make
+the window larger.
 
 ## Steps
 
@@ -21,8 +22,8 @@ overlay. A line of it that has nothing to say is not there.
 4. **Watch the sky.** Press T a few times: each press is one game hour. The light and the discs in
    the sky move, and after some hours it is night. Without a key the clock runs too, 24 game seconds
    in one of yours.
-5. **Take and drop.** The line `In reach` names an item. E takes it, and `Carried` names it. Q puts
-   it down where you stand.
+5. **Take and drop.** The line `In reach` names an item. E takes it, and `Carried` has the number of
+   items that you carry and the first kinds. Q puts the first one down where you stand.
 6. **The market.** The line `Market` has the good, the stock and the price of a market near. Press
    T: the stock changes at each whole game hour, and the price can.
 7. **Ask for news.** Press N. The line `News` has the market, who it came from and the text. "From

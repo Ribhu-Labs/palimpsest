@@ -178,12 +178,19 @@ M8, came with #41, with the number of differences in D9 and the new keys of D8.
     the axes that it needs, and nothing is reserved for it now. Also not made: a menu to change the
     controls, names of buttons on the screen, vibration, and a dead zone or a speed that the player
     sets.
-  - More lines: `Carried`, with the kinds of all items that the player carries, and `In reach`,
-    with that of the item that E would take; `Step` and `Refused`, with the reason why the last
+  - More lines: `Carried`, with the number of items that the player carries and then their kinds, and
+    `In reach`, with that of the item that E would take; `Step` and `Refused`, with the reason why the last
     step was refused, or the last command, save or load; `Saved`, with the game time of the
     last save of this run, in the form of `Time`; and `Pieces`, with the first file of a pack that
     was refused as a piece, and why. `Market` and `News` (M2, M3), `Anomaly` (M5), `Narrator` (M6)
     and `Loaded` (D9) came with #41.
+  - **The height** (#41). The overlay stays in the window of 1152 by 648 with all the lines of a game and
+    one file with a mistake, `narrator.toml` or a piece. So `Carried` has one row, and `Pieces` and
+    `Narrator` have at most 3; the rest is cut (`ROWS` in `godot/overlay.gd`, `_show_all_lines` in
+    `godot/tests/session_market_narrator.gd`). Nothing limits what a player carries, and a take and a
+    drop still show in the number. The first kind is that of the item that the drop key takes (K3).
+    The other lines for a fault have no bound, and nothing clips the overlay: a clipped line is as
+    unseen as one below the window.
 - **D9. Saving and loading.** F5 and F9 are away from the keys of play, so that nobody loads by a
   slip. Each press counts once, and they are read in the physics frame, before the commands.
   Neither is a command (`CONTEXT.md`): a save changes nothing in the game, and a load puts
@@ -293,10 +300,9 @@ What a person needs in the client to check A15. The research team decided M1 to 
   before its first request, so a session may open the main scene. A session consults only with the
   recorded fake (`Core.set_recorded_narrator`) or with no provider, and no script
   under `godot/tests/` calls `read_narrator`.
-  - The line has at most 3 rows and names the file without its path. A message has no limit of length,
+  - The line is cut (D8) and names the file without its path. A message has no limit of length,
     because it can have the name of an unknown field, and a path can fill the rows by itself. The cut
-    line is enough for milestone 1: it says where in the file to look. `godot/overlay.gd`, and
-    `_show_all_lines` in `godot/tests/session_market_narrator.gd`.
+    line is enough for milestone 1: it says where in the file to look.
 - **M7. The start stays as it was:** the main scene goes straight into the demo's game, every panel is
   closed, and nothing pauses. The A12 session rests on that (ADR 0015, D8).
 - **M8. The guide** for the check of A15 is [milestone-1-playtest.md](../milestone-1-playtest.md). It has
@@ -543,6 +549,8 @@ packs, so that no `narrator.toml` but its own is beside them.
 - How the travel panel, the lines `News`, `Anomaly`, `Loaded` and `Narrator`, and the second realm
   look: no frame of them was looked at for #41. Sessions read the texts of the lines, the size of the
   panel and that no light and no disc is there. A resident and the line `Market` were seen in frames.
+- That the overlay fits (D8) with other fonts than those of the Linux host, such as those of a Mac: there
+  it has 4 px to spare. With several faults at once its last lines can be below the window.
 - A piece from a pack on a Mac, with a graphics card, or in an exported client.
 - Whether Godot's parser reads outside its memory without a crash, for a file that the check lets
   through: no tool that watches memory was used.
