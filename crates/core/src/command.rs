@@ -10,7 +10,9 @@ use crate::{
     generators::{GenerateError, GeneratorSet},
     live::{self, Live},
     lookup::{Entity, EntityKind, LookupError, Parents, World, is_step, within},
+    market::{self, Market},
     path_id::PathId,
+    record::RecordType,
     save::{self, LoadError, LoadReport, SaveError},
     schedule::Now,
     setting::Setting,
@@ -19,6 +21,10 @@ use crate::{
 /// How far the player reaches to take an item, in metres.
 pub const REACH: f64 = 3.0;
 
+/// The longest [`Command::Wait`]: 30 standard days. A longer wait is several commands. Why it is
+/// this long is in `docs/adr/0010-macro-tick-and-market.md`, D8.
+pub const MOST_WAIT: GameTime = GameTime(30 * GameTime::DAY.0);
+
 /// A game: all its truth, for one setting and one seed.
 pub struct Core {
     setting: Setting,
@@ -26,8 +32,12 @@ pub struct Core {
     /// As the last commit left it.
     state: State,
     live: Live,
-    /// How many schedules were evaluated. In no save.
+    /// How many schedules were evaluated. In no save, as the two below.
     evaluations: Cell<u64>,
+    /// How many macro ticks ran.
+    ticks: u64,
+    /// How many markets they visited.
+    visits: u64,
 }
 
 /// What the player does.
@@ -36,7 +46,7 @@ pub struct Core {
 pub enum Command {
     /// Puts the player at `to`, in no time. It need not be on the ground.
     Teleport { to: Position },
-    /// Lets `duration` pass.
+    /// Lets `duration` pass, at most [`MOST_WAIT`].
     Wait { duration: GameTime },
     /// Takes an item at most [`REACH`] from the player, out of whatever it is in. The player
     /// then carries it.
@@ -77,6 +87,8 @@ pub enum CommandError {
     NoSuchPlace,
     /// The clock cannot count so far.
     EndOfTime,
+    /// The wait is longer than [`MOST_WAIT`].
+    WaitTooLong,
     /// Nothing in the world has this ID, or it is no item.
     NoSuchItem(PathId),
     /// The item is farther than [`REACH`] from the player, or on another body.
@@ -109,7 +121,8 @@ pub enum NewGameError {
 #[non_exhaustive]
 pub enum ReplayError {
     NewGame(NewGameError),
-    /// The game of this setting cannot have this fact after those before it.
+    /// The game of this setting cannot have this fact after those before it, or it has another
+    /// one there and the log ends.
     Fact {
         seq: u64,
     },
@@ -123,6 +136,10 @@ impl fmt::Display for CommandError {
                 f.write_str("a position has three finite coordinates that are not all zero")
             }
             Self::EndOfTime => f.write_str("the clock cannot count so far"),
+            Self::WaitTooLong => {
+                let days = MOST_WAIT.0 / GameTime::DAY.0;
+                write!(f, "a wait is at most {days} standard days")
+            }
             Self::NoSuchItem(id) => write!(f, "no item has the ID {id}"),
             Self::OutOfReach(id) => write!(f, "{id} is more than {REACH} m away"),
             Self::AlreadyCarried(id) => write!(f, "the player already carries {id}"),
@@ -195,6 +212,8 @@ impl Core {
             setting,
             generators,
             evaluations: Cell::new(0),
+            ticks: 0,
+            visits: 0,
         })
     }
 
@@ -202,27 +221,66 @@ impl Core {
     /// of a game with this setting and this seed.
     pub fn replay(setting: Setting, seed: u64, facts: &[Fact]) -> Result<Self, ReplayError> {
         let mut core = Self::new_game(setting, seed).map_err(ReplayError::NewGame)?;
-        for (seq, fact) in (0..).zip(facts) {
-            match fact.kind() {
-                FactKind::Player(kind) => {
-                    let command = match kind.clone() {
-                        PlayerFact::Moved { to } => Command::Teleport { to },
-                        PlayerFact::Waited { duration } => Command::Wait { duration },
-                        PlayerFact::Took { item } => Command::Take { item },
-                        PlayerFact::Dropped { item, .. } => Command::Drop { item },
-                    };
-                    // The same place in the log, and the same time. Its number too: a fact
-                    // that takes the place of the one before it is the last one as well.
-                    let done = core.command(command);
-                    let made = core.facts().last();
-                    if done.is_err() || made != Some(fact) || fact.seq() != seq {
-                        return Err(ReplayError::Fact { seq });
-                    }
+        let mut at = 0;
+        // The macro ticks have run up to here.
+        let mut ticked = GameTime(0);
+        while let Some(fact) = facts.get(at) {
+            let wrong = |at: usize| ReplayError::Fact { seq: at as u64 };
+            // The replay makes the facts of a rule itself, where they belong.
+            let FactKind::Player(kind) = fact.kind() else {
+                return Err(wrong(at));
+            };
+            let done = match kind.clone() {
+                PlayerFact::Moved { to } => core.command(Command::Teleport { to }).map(drop),
+                // Not by a command: waits that were joined can be longer than one, and the ticks
+                // can come after the next fact.
+                PlayerFact::Waited { .. } => core.state.act(kind.clone(), None),
+                PlayerFact::Took { item } => core.command(Command::Take { item }).map(drop),
+                PlayerFact::Dropped { item, .. } => core.command(Command::Drop { item }).map(drop),
+            };
+            // The same place in the log, and the same time. Its number too: a fact
+            // that takes the place of the one before it is the last one as well.
+            let made = core.facts().last();
+            if done.is_err() || made != Some(fact) || fact.seq() != at as u64 {
+                return Err(wrong(at));
+            }
+            at += 1;
+
+            // A step that reached an hour made this wait and the move behind it, and then ticked.
+            let next = [facts.get(at), facts.get(at + 1)].map(|fact| fact.map(Fact::kind));
+            let stepped = matches!(
+                (kind, next),
+                (
+                    PlayerFact::Waited { .. },
+                    [
+                        Some(FactKind::Player(PlayerFact::Moved { .. })),
+                        Some(FactKind::Macro(_))
+                    ]
+                )
+            );
+            let now = core.time();
+            let to = if stepped {
+                ticked.max(market::before_last_hour(now))
+            } else {
+                now
+            };
+            core.run_ticks(ticked, to);
+            ticked = to;
+            for made in &core.facts()[at..] {
+                if facts.get(at) != Some(made) {
+                    return Err(wrong(at));
                 }
-                FactKind::Macro(kind) => match *kind {},
+                at += 1;
             }
         }
         Ok(core)
+    }
+
+    /// Runs the macro ticks of the whole hours after `from` and up to `to`.
+    fn run_ticks(&mut self, from: GameTime, to: GameTime) {
+        let (ticks, visits) = market::run_ticks(&self.setting, &mut self.state, from, to);
+        self.ticks += ticks;
+        self.visits += visits;
     }
 
     /// Does what the player wants and says what happened, or changes nothing. In both cases
@@ -237,7 +295,13 @@ impl Core {
                 Event::PlayerMoved { to }
             }
             Command::Wait { duration } => {
+                let ends = self.time().0.checked_add(duration.0).is_some();
+                if ends && duration > MOST_WAIT {
+                    return Err(CommandError::WaitTooLong);
+                }
+                let from = self.time();
                 self.state.act(PlayerFact::Waited { duration }, None)?;
+                self.run_ticks(from, self.time());
                 Event::TimePassed { now: self.time() }
             }
             Command::Take { item } => {
@@ -298,8 +362,8 @@ impl Core {
     /// clock moves 24 time units, and says what happened in it, or changes nothing. It is
     /// refused with `EndOfTime` at the end of time, with `Lacks` on a body without `gm`, with
     /// `NoSuchBody` or `Lookup` where the ground cannot be told, and with `NoSuchPlace` where
-    /// it leads to no place. It makes no fact: the next command does that, and a save, for all
-    /// the steps before it.
+    /// it leads to no place. The next command, a save or a step that reaches a whole game hour
+    /// makes facts of all the steps before it. Such a step then runs the macro tick of that hour.
     pub fn step(&mut self) -> Result<Vec<Event>, CommandError> {
         let now = self.time();
         let world = World {
@@ -308,6 +372,10 @@ impl Core {
             seed: self.state.seed(),
         };
         let landed = self.live.step(&world, now)?;
+        if self.time().0 / GameTime::HOUR.0 > now.0 / GameTime::HOUR.0 {
+            self.live.commit(&mut self.state);
+            self.run_ticks(now, self.time());
+        }
         Ok(if landed { vec![Event::Landed] } else { vec![] })
     }
 
@@ -335,9 +403,9 @@ impl Core {
         &self.live.player
     }
 
-    /// The fact log, in order, without the live steps since the last command. A command can
-    /// change the moves and waits at its end: with no other fact in between, they are at most a
-    /// wait, a move and a wait.
+    /// The fact log, in order, without the live steps since the last command or the last whole
+    /// game hour. A command and a step can change the moves and waits at its end: with no other
+    /// fact in between, they are at most a wait, a move and a wait.
     pub fn facts(&self) -> &[Fact] {
         self.state.facts()
     }
@@ -377,6 +445,24 @@ impl Core {
     /// its item up. A wait does not, however long it is.
     pub fn schedule_evaluations(&self) -> u64 {
         self.evaluations.get()
+    }
+
+    /// How many macro ticks the game has run, since it was made or loaded.
+    pub fn macro_ticks(&self) -> u64 {
+        self.ticks
+    }
+
+    /// How often a macro tick has worked out what becomes of a market, since the game was made or
+    /// loaded.
+    pub fn market_visits(&self) -> u64 {
+        self.visits
+    }
+
+    /// The market with this ID, if a pack has it. [`Setting::records`] gives the IDs. A market is
+    /// no [`Entity`]: the queries of these do not give it.
+    pub fn market(&self, id: &PathId) -> Option<Market> {
+        let record = self.setting.record(RecordType::Market, id.as_str())?;
+        Market::of(record, self.state.markets().get(id))
     }
 
     fn now(&self) -> Now<'_> {
@@ -496,6 +582,8 @@ impl Core {
             live: Live::new(state.player()),
             state,
             evaluations: Cell::new(0),
+            ticks: 0,
+            visits: 0,
         };
         Ok((core, report))
     }
@@ -522,7 +610,7 @@ mod tests {
     use super::*;
     use std::path::Path;
 
-    /// D13 of issue 29. The test puts the clock there itself: #32 will refuse so long a wait.
+    /// D13 of issue 29. The test puts the clock there itself: no wait is so long.
     #[test]
     fn a_step_past_the_end_of_time_changes_nothing() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
