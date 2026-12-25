@@ -133,6 +133,7 @@ step "tests" native_tests --workspace -- --include-ignored
 step "acceptance tests of the core" native_tests -p palimpsest-core --test acceptance -- --include-ignored
 step "browser test of the editors" native_tests -p palimpsest-editors --test browser -- --include-ignored
 step "acceptance tests of the editors" native_tests -p palimpsest-editors --test acceptance -- --include-ignored
+step "acceptance tests of the narrator provider" native_tests -p palimpsest-narrator-http --test acceptance -- --include-ignored
 
 # The linker and runner are set here, because the repository may have no .cargo
 # directory.
