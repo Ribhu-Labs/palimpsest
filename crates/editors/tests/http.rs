@@ -14,8 +14,9 @@ use std::{
 
 use palimpsest_core::{
     clock::GameTime,
-    command::{Command as GameCommand, Core},
+    command::{Command as GameCommand, Core, MOST_WAIT},
     determinism::SplitMix64,
+    fact::{Cause, Fact},
     generators::{
         Body, Content, GeneratorSet, Params, RegionParams, ResidentParams, SiteKind, SiteParams,
         TerrainParams,
@@ -1980,10 +1981,10 @@ fn a_preview_shows_what_the_core_makes_of_the_values_of_the_setting() {
             ]
         });
         assert!(!residents.is_empty());
-        assert_eq!(cells(&html), rows.collect::<Vec<_>>());
         // Nobody typed the homes.
         let from = "the buildings that the site generator makes for a settlement there";
         assert!(html.contains(from), "{html}");
+        assert_eq!(cells(&html), rows.collect::<Vec<_>>());
 
         let params = Params::Terrain {
             body,
@@ -2658,6 +2659,7 @@ fn the_pages_of_the_tools_are_for_no_frame_and_take_no_post() {
         "/preview?generator=terrain&seed=7",
         "/saves",
         "/save?name=one",
+        "/forward?save=one&ticks=1",
     ] {
         let answer = send(&saves.editors, &[&format!("GET {path} HTTP/1.1"), &to]);
         assert_status(&answer, 200);
@@ -2678,4 +2680,187 @@ fn a_wrong_directory_of_saves_on_the_command_line_is_refused() {
         let started = Editors::launch(&arguments);
         assert_eq!(started.err(), Some(Some(2)), "{arguments:?}");
     }
+}
+
+/// The longest wait of the core, in macro ticks.
+const MOST_TICKS: u64 = MOST_WAIT.0 / HOUR;
+
+/// The rows below a heading, as text.
+#[track_caller]
+fn rows_below(html: &str, heading: &str) -> Vec<Vec<String>> {
+    let mut rows = cells(section(html, heading));
+    rows.iter_mut()
+        .flatten()
+        .for_each(|cell| *cell = plain(cell));
+    rows
+}
+
+/// The seq, the time and the cause of these facts, as a page shows them.
+fn starts(facts: &[Fact]) -> Vec<Vec<String>> {
+    let cause = |cause: &Cause| match cause {
+        Cause::Rule(rule) => format!("rule: {rule}"),
+        _ => "player".to_owned(),
+    };
+    let start = |fact: &Fact| {
+        vec![
+            fact.seq().to_string(),
+            fact.time().0.to_string(),
+            cause(fact.cause()),
+        ]
+    };
+    facts.iter().map(start).collect()
+}
+
+/// The good, the stock and the price of each market.
+fn state(game: &Core) -> Vec<[String; 4]> {
+    let ids = game.setting().records(RecordType::Market);
+    let state = ids.map(|(id, _)| {
+        let market = game.market(&id.parse().unwrap()).unwrap();
+        let (stock, price) = (market.stock.to_string(), market.price.to_string());
+        [id.to_owned(), market.good, stock, price]
+    });
+    state.collect()
+}
+
+/// A3: a run forward leaves the save as it is.
+#[test]
+fn a_run_forward_shows_what_it_adds_and_writes_nothing() {
+    let saves = Saves::start("forward");
+    let mut half = new_game();
+    let duration = GameTime(HOUR / 2);
+    half.command(GameCommand::Wait { duration }).unwrap();
+    let mut long = new_game();
+    wait(&mut long, 2);
+    // Where the logs before and after differ: the wait of the first save becomes longer, and the
+    // other two get a fact of their own.
+    for (mut game, ticks, from) in [(half, 1, 0), (long, 24, 3), (a_game(), 5, 8)] {
+        let save = game.save().unwrap();
+        fs::write(saves.saves.join("one"), &save).unwrap();
+        let before = state(&game);
+        let html = page(&saves.editors, &format!("/forward?save=one&ticks={ticks}"));
+        wait(&mut game, ticks);
+
+        let added = rows_below(&html, "Facts added");
+        let shown: Vec<_> = added.iter().map(|row| row[..3].to_vec()).collect();
+        assert_eq!(shown, starts(&game.facts()[from..]));
+        let line = text_of(game.save().unwrap());
+        let line = line.lines().last().unwrap();
+        let line: Value = serde_json::from_str(line).unwrap();
+        let changed = &line["fact"]["kind"]["markets"];
+        assert_eq!(added.last().unwrap()[3], format!("markets: {changed}"));
+        let longer = html.contains("makes that fact longer");
+        assert_eq!(longer, from == 0, "{html}");
+
+        let after = state(&game);
+        assert_ne!(before, after);
+        let both = before.iter().zip(&after).map(|(old, new)| {
+            [&old[0], &old[1], &old[2], &new[2], &old[3], &new[3]]
+                .map(String::clone)
+                .to_vec()
+        });
+        assert_eq!(rows_below(&html, "Macro state"), both.collect::<Vec<_>>());
+        assert!(!html.contains("No rule changed anything"), "{html}");
+
+        assert_eq!(fs::read(saves.saves.join("one")).unwrap(), save);
+        assert_eq!(fs::read_dir(&saves.saves).unwrap().count(), 1);
+    }
+}
+
+#[test]
+fn a_run_forward_of_too_many_ticks_or_none_is_refused() {
+    let saves = Saves::start("forward-refused");
+    let html = saves.page_of(new_game().save().unwrap());
+    let limit = format!("a whole number from 1 to {MOST_TICKS}");
+    assert!(section(&html, "Run forward").contains(&limit), "{html}");
+
+    // The last one is so many that the number of time units starts again from 0.
+    let around = u64::MAX / HOUR + 1;
+    for ticks in [
+        "",
+        "0",
+        "-1",
+        "1.5",
+        "one",
+        "%3Ci%3E",
+        &(MOST_TICKS + 1).to_string(),
+        "99999999999999999999999",
+        &around.to_string(),
+    ] {
+        let path = format!("/forward?save=one&ticks={ticks}");
+        let (status, html) = get(&saves.editors, &path);
+        assert_eq!(status, 422, "{ticks}: {html}");
+        assert!(section(&html, "Not run").contains(&limit), "{html}");
+        assert!(
+            !html.contains("Facts added") && !html.contains("<i>"),
+            "{html}"
+        );
+        assert_eq!(
+            plain(&held(&html, "ticks")),
+            ticks.replace("%3C", "<").replace("%3E", ">")
+        );
+    }
+    assert_eq!(get(&saves.editors, "/forward?save=one").0, 422);
+
+    let html = page(
+        &saves.editors,
+        &format!("/forward?save=one&ticks={MOST_TICKS}"),
+    );
+    let last = rows_below(&html, "Facts added").pop().unwrap();
+    assert_eq!(last[1], (MOST_TICKS * HOUR).to_string());
+}
+
+#[test]
+fn a_run_forward_in_which_no_rule_changes_anything_says_so() {
+    let saves = Saves::start("forward-rest");
+    let mut game = new_game();
+    // Until the stock is used up, and with it the last thing that a tick changes.
+    let mut last = Vec::new();
+    while last != state(&game) {
+        last = state(&game);
+        wait(&mut game, MOST_TICKS);
+    }
+    fs::write(saves.saves.join("one"), game.save().unwrap()).unwrap();
+    let html = page(&saves.editors, "/forward?save=one&ticks=3");
+    assert!(html.contains("No rule changed anything"), "{html}");
+    let markets = rows_below(&html, "Macro state");
+    assert_eq!(markets.len(), last.len());
+    for (row, [id, good, stock, price]) in markets.iter().zip(&last) {
+        assert_eq!(
+            row[..],
+            [id, good, stock, stock, price, price].map(|text| text.clone())
+        );
+    }
+    let added = rows_below(&html, "Facts added");
+    assert!(added.iter().all(|row| row[2] == "player"), "{added:?}");
+    assert_eq!(added.len(), 1);
+}
+
+#[test]
+fn a_save_that_cannot_run_forward_says_why() {
+    let saves = Saves::start("forward-none");
+    fs::write(saves.copy.0.join("outside"), new_game().save().unwrap()).unwrap();
+    for name in ["nowhere", "..%2Foutside", "."] {
+        let answer = get(&saves.editors, &format!("/forward?save={name}&ticks=1"));
+        assert_eq!(answer.0, 404, "{name}");
+    }
+    assert_eq!(get(&saves.editors, "/forward?ticks=1").0, 404);
+
+    saves.page_of("no save\n");
+    let html = page(&saves.editors, "/forward?save=one&ticks=1");
+    assert_eq!(text(&html)[1], "The save does not load");
+
+    // A game near the end of its time: the core refuses the wait.
+    let mut game = new_game();
+    let duration = GameTime(HOUR / 2);
+    game.command(GameCommand::Wait { duration }).unwrap();
+    let save = text_of(game.save().unwrap());
+    let save = save.replace(&format!(":{}", HOUR / 2), &format!(":{}", u64::MAX - 1));
+    let html = saves.page_of(save);
+    assert!(html.contains("<h2>Fact log</h2>"), "{html}");
+    let (status, html) = get(&saves.editors, "/forward?save=one&ticks=1");
+    assert_eq!(status, 422, "{html}");
+    assert!(
+        section(&html, "Not run").contains("the clock cannot count so far"),
+        "{html}"
+    );
 }

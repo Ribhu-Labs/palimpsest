@@ -50,6 +50,7 @@ pub fn answer(path: &Path, saves: Option<&Path>, url: &str, form: Option<&[u8]>)
         ("/preview", None) => preview::answer(&setting, &query),
         ("/saves", None) => Some(inspector::saves(saves)),
         ("/save", None) => inspector::save(setting, saves, &query),
+        ("/forward", None) => inspector::forward(setting, saves, &query),
         _ => None,
     };
     answer.unwrap_or_else(|| {

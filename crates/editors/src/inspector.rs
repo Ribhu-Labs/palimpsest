@@ -10,7 +10,8 @@ use std::{
 
 use palimpsest_core::{
     clock::GameTime,
-    command::Core,
+    command::{Command, Core, MOST_WAIT},
+    fact::Cause,
     market::Market,
     record::RecordType,
     save::{Difference, LoadReport, MOST_BYTES},
@@ -22,6 +23,13 @@ use crate::{
     http::Answer,
     pages::{Query, escape, link, list, message, page_with, row, table},
 };
+
+/// The most macro ticks of a run forward: one for each whole hour of the longest wait.
+const MOST_TICKS: u64 = MOST_WAIT.0 / GameTime::HOUR.0;
+
+/// The columns of a table of facts, and the parts of a fact in them.
+const FACT: [&str; 4] = ["Seq", "Time", "Cause", "Kind"];
+const FACT_PARTS: [&str; 4] = ["seq", "time", "cause", "kind"];
 
 /// The most characters that the load report shows of a name.
 const MOST_NAME: usize = 200;
@@ -71,25 +79,116 @@ pub fn save(setting: Setting, directory: Option<&Path>, query: &Query) -> Option
         row(&[id, market.good, stock, price])
     });
     let entities = rows(&save, "entity", &["id", "kind", "state"]);
-    let facts = rows(&save, "fact", &["seq", "time", "cause", "kind"]);
+    let facts = rows(&save, "fact", &FACT_PARTS);
     let body = format!(
-        "<p>Times and durations are in time units: {} are one game hour.</p>\n\
-         <h2>Header</h2>\n{}\n<h2>Load report</h2>\n{differences}\n\
+        "{}\n{}\n<h2>Header</h2>\n{}\n<h2>Load report</h2>\n{differences}\n\
          <h2>Macro state</h2>\n{}\n<h2>Stored entities</h2>\n{}\n<h2>Fact log</h2>\n{}",
-        GameTime::HOUR.0,
+        run_form(name, "24"),
+        units(),
         table(&["Field", "Value"], &header),
         table(
             &["Market", "Good", "Stock", "Price"],
             &markets.collect::<String>()
         ),
         table(&["ID", "Kind", "State"], &entities.collect::<String>()),
-        table(
-            &["Seq", "Time", "Cause", "Kind"],
-            &facts.collect::<String>()
-        ),
+        table(&FACT, &facts.collect::<String>()),
     );
     let title = format!("Save {name}");
     Some(Answer::new(200, page_with(&title, "", &body)))
+}
+
+/// The page of a run forward: what a wait of some hours adds to the facts of a save, and what it
+/// does to the macro state. The game is in memory only, and the file stays as it is.
+pub fn forward(setting: Setting, directory: Option<&Path>, query: &Query) -> Option<Answer> {
+    let name = query.get("save")?;
+    let (mut core, ..) = match load(setting, directory?, name)? {
+        Ok(loaded) => loaded,
+        Err(answer) => return Some(answer),
+    };
+    let title = format!("Run forward: {name}");
+    let typed = query.get("ticks").map_or("", |ticks| ticks);
+    let refused = |why: String| {
+        let form = run_form(name, typed);
+        let body = format!("<h2>Not run</h2>\n{}\n{form}", list([why]));
+        Some(Answer::new(422, page_with(&title, "", &body)))
+    };
+    // Compared before it is multiplied, which could go past the largest number.
+    let ticks = typed.trim().parse().ok();
+    let Some(ticks) = ticks.filter(|ticks| (1..=MOST_TICKS).contains(ticks)) else {
+        return refused(format!("field `ticks`: must be {}", ticks_allowed()));
+    };
+    let (facts, old) = (core.facts().to_vec(), markets(&core));
+    let duration = GameTime(ticks * GameTime::HOUR.0);
+    if let Err(error) = core.command(Command::Wait { duration }) {
+        return refused(error.to_string());
+    }
+    let save = match core.save() {
+        Ok(save) => save,
+        Err(error) => return refused(error.to_string()),
+    };
+
+    // A wait right after another one is added to that one's fact.
+    let pairs = facts.iter().zip(core.facts());
+    let same = pairs.take_while(|(old, new)| old == new).count();
+    let mut notes = String::new();
+    if same < facts.len() {
+        notes += "<p>The save ends with a wait. The new one makes that fact longer, so it is the \
+                  first fact here.</p>\n";
+    }
+    let added = &core.facts()[same..];
+    if !added
+        .iter()
+        .any(|fact| matches!(fact.cause(), Cause::Rule(_)))
+    {
+        notes += "<p>No rule changed anything in this time.</p>\n";
+    }
+    let added: String = rows(&save, "fact", &FACT_PARTS).skip(same).collect();
+    let markets = old.into_iter().zip(markets(&core));
+    let markets = markets.map(|((id, old), (_, new))| {
+        let numbers = [old.stock, new.stock, old.price, new.price];
+        let numbers = numbers.map(|number| number.to_string());
+        row(&[&[id, old.good][..], &numbers].concat())
+    });
+    let head = [
+        "Market",
+        "Good",
+        "Stock before",
+        "Stock after",
+        "Price before",
+        "Price after",
+    ];
+    let body = format!(
+        "<p>Macro ticks: {ticks}, one at each whole hour of the wait. The file of the save is as it \
+         was.</p>\n{}\n{}\n<h2>Macro state</h2>\n{}\n<h2>Facts added</h2>\n{notes}{}",
+        run_form(name, typed),
+        units(),
+        table(&head, &markets.collect::<String>()),
+        table(&FACT, &added),
+    );
+    Some(Answer::new(200, page_with(&title, "", &body)))
+}
+
+fn ticks_allowed() -> String {
+    format!("a whole number from 1 to {MOST_TICKS}")
+}
+
+/// The form that runs a save forward, with `ticks` in its field.
+fn run_form(name: &str, ticks: &str) -> String {
+    format!(
+        "<h2>Run forward</h2>\n<p>It shows what the macro ticks of the next hours would do. Nothing \
+         is written to the save.</p>\n<form action=\"/forward\">\n\
+         <input type=\"hidden\" name=\"save\" value=\"{}\">\n\
+         <p><label>ticks<br>\n<input name=\"ticks\" value=\"{}\"> <small>{}</small></label></p>\n\
+         <p><button>Run forward</button></p>\n</form>",
+        escape(name),
+        escape(ticks),
+        ticks_allowed(),
+    )
+}
+
+fn units() -> String {
+    let hour = GameTime::HOUR.0;
+    format!("<p>Times and durations are in time units: {hour} are one game hour.</p>")
 }
 
 /// The names of the files in the directory, in order. A link can lead out of it and a pipe can
