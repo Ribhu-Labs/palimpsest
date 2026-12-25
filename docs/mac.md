@@ -121,10 +121,10 @@ cargo test --locked -p palimpsest-core --test determinism --test acceptance -- -
 cargo test --locked --release -p palimpsest-core --test determinism -- --include-ignored
 ```
 
-Do not test the whole workspace: three tests fail on a Mac for reasons of the platform (seen on a
-Mac). The two browser tests want the Linux browser, and
-`a_record_file_whose_name_is_not_utf_8_is_reported` in `crates/core/tests/packs.rs` makes a file name
-that macOS refuses.
+Do not test the whole workspace: some tests fail on a Mac for reasons of the platform (seen on a Mac
+at 576fec7). The browser tests of the editors want the Linux browser, and
+`a_record_file_whose_name_is_not_utf_8_is_reported` in `crates/core/tests/packs.rs` makes a file
+name that macOS refuses.
 
 **CI does not check macOS.** It has no macOS runner, so a green gate says nothing about macOS.
 The gate runs the core on Linux only: all of its tests on aarch64, and the test target
