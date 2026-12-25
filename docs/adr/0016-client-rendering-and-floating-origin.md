@@ -189,8 +189,8 @@ M8, came with #41, with the number of differences in D9 and the new keys of D8.
     `Narrator` have at most 3; the rest is cut (`ROWS` in `godot/overlay.gd`, `_show_all_lines` in
     `godot/tests/session_market_narrator.gd`). Nothing limits what a player carries, and a take and a
     drop still show in the number. The first kind is that of the item that the drop key takes (K3).
-    The other lines for a fault have no bound, and nothing clips the overlay: a clipped line is as
-    unseen as one below the window.
+    The other lines for a fault have no bound, nor has a long reason in `Refused` (D9), and nothing
+    clips the overlay: a clipped line is as unseen as one below the window.
 - **D9. Saving and loading.** F5 and F9 are away from the keys of play, so that nobody loads by a
   slip. Each press counts once, and they are read in the physics frame, before the commands.
   Neither is a command (`CONTEXT.md`): a save changes nothing in the game, and a load puts
@@ -549,8 +549,9 @@ packs, so that no `narrator.toml` but its own is beside them.
 - How the travel panel, the lines `News`, `Anomaly`, `Loaded` and `Narrator`, and the second realm
   look: no frame of them was looked at for #41. Sessions read the texts of the lines, the size of the
   panel and that no light and no disc is there. A resident and the line `Market` were seen in frames.
-- That the overlay fits (D8) with other fonts than those of the Linux host, such as those of a Mac: there
-  it has 4 px to spare. With several faults at once its last lines can be below the window.
+- That the overlay fits (D8) with other fonts than those of the Linux host, such as those of a Mac. With
+  the fonts of that host it has 4 px to spare.
+- How the overlay looks with several faults at once. Its last lines can then be below the window.
 - A piece from a pack on a Mac, with a graphics card, or in an exported client.
 - Whether Godot's parser reads outside its memory without a crash, for a file that the check lets
   through: no tool that watches memory was used.
