@@ -1,0 +1,6 @@
+{
+  "made": "2026-12-24",
+  "tool": "Blender 5.2.6 LTS, driven by a Python script that Claude Opus 5.6 wrote",
+  "inputs": "none: the script makes the shape from boxes, cylinders and tubes, after the written order in Issue #202 of this repository",
+  "terms": "Blender: its GPL applies to the program and not to the artwork made with it, https://docs.blender.org/manual/en/latest/getting_started/about/license.html. Claude: Anthropic assigns its rights in the output, if any, to the user, under https://www.anthropic.com/legal/consumer-terms (section 4) and https://www.anthropic.com/legal/commercial-terms (section B). Neither forbids to publish it here."
+}
