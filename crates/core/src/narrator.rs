@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use crate::{
     clock::GameTime,
     determinism::{Rng, child_seed},
-    fact::{Consult, Fact, FactKind, MacroFact},
+    fact::{Consult, State},
     market::Market,
     pack::shown,
     path_id::{MOST_SEGMENT, PathId},
@@ -90,11 +90,12 @@ pub(crate) fn parse(text: &str) -> Result<ShiftDemand, Rejection> {
 }
 
 /// The validator: the one way from a proposal to a fact of the narrator, in a game, a replay and
-/// a load. It asks only the log, up to now, and the open consult in it.
+/// a load. It asks only what follows from the log, up to now: the open consult, and when the
+/// narrator last changed the market.
 pub(crate) fn validate(
     proposal: ShiftDemand,
     consult: &Consult,
-    facts: &[Fact],
+    state: &State,
     now: GameTime,
 ) -> Result<AcceptedShift, Rejection> {
     let ShiftDemand {
@@ -111,17 +112,11 @@ pub(crate) fn validate(
     if !is_text(text) {
         return Err(Rejection::Text);
     }
-    // No fact behind one of today is of an earlier day.
     let day = |time: GameTime| time.0 / GameTime::DAY.0;
-    let mut today = facts.iter().rev();
-    let mut today = today
-        .by_ref()
-        .take_while(|fact| day(fact.time()) == day(now));
-    let same = |fact: &Fact| {
-        matches!(fact.kind(), FactKind::Macro(MacroFact::NarratorShift(accepted))
-            if accepted.0.market == *market)
-    };
-    if today.any(same) {
+    if state
+        .narrated(market)
+        .is_some_and(|last| day(last) == day(now))
+    {
         return Err(Rejection::SameDay);
     }
     Ok(AcceptedShift(proposal))

@@ -492,7 +492,7 @@ pub(crate) fn read(
                 let NarratorKind::NarratorShift(proposal) = kind_of(line, text)?;
                 let consult = consult.filter(|_| late.is_none() && is_due);
                 let consult = consult.ok_or_else(cannot_follow)?;
-                let accepted = narrator::validate(proposal, &consult, state.facts(), now);
+                let accepted = narrator::validate(proposal, &consult, state, now);
                 let accepted = accepted.map_err(|error| wrong(line, error.to_string()))?;
                 hours = hours.map(|(from, to)| (from.max(time), to));
                 state.tick(time, MacroFact::NarratorShift(accepted.clone()));
@@ -745,6 +745,53 @@ fn kind_of<'a, K: Deserialize<'a>>(line: usize, text: &'a [u8]) -> Result<K, Loa
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fact::LOOKS;
+    use std::path::Path;
+
+    /// The log need not name markets that a pack has, so a small save can have a shift for each of
+    /// very many on one day. What the game and the load ask of the log grows with its length only.
+    #[test]
+    fn no_shift_of_the_narrator_looks_back_over_the_log() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/saves/v1-narrator");
+        let setting = Setting::load(&root.join("setting.toml")).unwrap_or_else(|e| panic!("{e}"));
+        let generators = GeneratorSet::standard();
+        let position = Position {
+            body: "auth:/rim/lode/pebble".parse().unwrap(),
+            coordinates: [0.0, 0.0, 1500.0],
+        };
+        let mut state = State::new(7, "auth:/rim/player".parse().unwrap(), position);
+        let looks = LOOKS.get();
+        for n in 0..1000 {
+            let market: PathId = format!("auth:/rim/market-{n}").parse().unwrap();
+            let consulted = PlayerFact::Consulted {
+                market: market.clone(),
+            };
+            state.act(consulted, None).unwrap();
+            let text = "x".to_owned();
+            let proposal = ShiftDemand {
+                market,
+                percent: 5,
+                text,
+            };
+            let consult = state.consult().unwrap();
+            let accepted = narrator::validate(proposal, consult, &state, GameTime(0));
+            state.tick(GameTime(0), MacroFact::NarratorShift(accepted.unwrap()));
+        }
+        let made = LOOKS.get() - looks;
+        let save = write(&setting, &generators, &state).unwrap();
+        let looks = LOOKS.get();
+        let (loaded, _) = read(&setting, &generators, &save).unwrap_or_else(|e| panic!("{e}"));
+        let read = LOOKS.get() - looks;
+        assert_eq!(loaded.facts(), state.facts());
+        let facts = 2000;
+        assert_eq!(loaded.facts().len(), facts);
+        for looks in [made, read] {
+            assert!(
+                looks <= 5 * facts as u64,
+                "{made} and {read} looks at {facts} facts"
+            );
+        }
+    }
 
     #[test]
     fn a_coordinate_that_is_not_finite_is_not_written() {

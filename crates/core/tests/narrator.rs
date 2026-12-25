@@ -517,6 +517,85 @@ fn a_deadline_beside_a_whole_hour_comes_in_the_order_of_time() {
     }
 }
 
+/// One step crosses a deadline just before midnight, and midnight. So a fallback of the old day is
+/// behind the move of the new one, and the log is not in the order of the days. The clock says
+/// which day it is, and the shift of the narrator before that which day it was of.
+#[test]
+fn a_fallback_of_yesterday_behind_a_move_of_today_moves_no_day() {
+    // Nothing is made or used, so no tick has a fact.
+    let quiet = world_with(
+        "production_per_tick = 150\nconsumption_per_tick = 100",
+        "production_per_tick = 0\nconsumption_per_tick = 0",
+    );
+    for setting in [&*WORLD, &quiet] {
+        // Whether the validator took the proposal.
+        let ask = |core: &mut Core| {
+            set_answer(core, Some(Ok(proposal(7))));
+            consult(core).unwrap();
+            let events = core.pump();
+            let [Event::DemandShifted { source, .. }] = &events[..] else {
+                panic!("{events:?}");
+            };
+            if *source != ShiftSource::Narrator {
+                let same_day = NoAnswer::Rejected(Rejection::SameDay);
+                assert_eq!(*source, ShiftSource::Fallback(same_day));
+            }
+            *source == ShiftSource::Narrator
+        };
+        let ends = DAY - 10;
+        let mut core = game_in(setting);
+        wait_to(&mut core, ends - LIMIT);
+        assert!(ask(&mut core));
+        assert!(!ask(&mut core));
+        set_answer(&mut core, None);
+        consult(&mut core).unwrap();
+        wait_to(&mut core, ends - 2);
+        let start = core.facts().len();
+        core.step().unwrap();
+        let mut expected = vec![("moved", ends - 2 + STEP), ("fallback", ends)];
+        if setting != &quiet {
+            expected.push(("tick", DAY));
+        }
+        assert_eq!(log(&core.facts()[start..]), expected);
+        assert_same_game(&core);
+
+        let mut loaded = load(setting, &core.save().unwrap());
+        let mut replayed = Core::replay(setting.clone(), 7, core.facts()).unwrap();
+        for core in [&mut core, &mut loaded, &mut replayed] {
+            assert!(ask(core), "the first of the new day");
+            let taken = core.facts().last().unwrap().clone();
+            assert_same_game(core);
+            assert!(!ask(core), "the second of the new day");
+            assert_same_game(core);
+
+            // Nor in a replay and a load, if the log says that the validator took the second.
+            let mut facts = core.facts().to_vec();
+            let seq = facts.len() - 1;
+            let FactKind::Macro(MacroFact::NarratorShift(accepted)) = taken.kind() else {
+                unreachable!("the validator took it");
+            };
+            facts[seq] = Fact::by_narrator(seq as u64, core.time(), accepted.clone());
+            let error = Core::replay(setting.clone(), 7, &facts).err();
+            assert_eq!(error, Some(ReplayError::Fact { seq: seq as u64 }));
+            let save = String::from_utf8(core.save().unwrap()).unwrap();
+            let mut lines: Vec<_> = save.lines().collect();
+            let second = lines
+                .iter()
+                .rfind(|line| line.contains("narrator_shift"))
+                .unwrap();
+            let second = second.replacen(&taken.seq().to_string(), &seq.to_string(), 1);
+            *lines.last_mut().unwrap() = &second;
+            let save = lines.join("\n") + "\n";
+            let message = Rejection::SameDay.to_string();
+            let line = lines.len();
+            assert_eq!(
+                Core::load(setting.clone(), save.as_bytes()).err(),
+                Some(LoadError::Line { line, message })
+            );
+        }
+    }
+}
+
 #[test]
 fn an_answer_on_a_whole_hour_comes_after_the_tick() {
     for setting in [&*WORLD, &*AT_REST] {

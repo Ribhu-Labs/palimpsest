@@ -234,6 +234,8 @@ impl Fact {
     }
 
     pub fn time(&self) -> GameTime {
+        #[cfg(test)]
+        LOOKS.set(LOOKS.get() + 1);
         self.time
     }
 
@@ -242,8 +244,16 @@ impl Fact {
     }
 
     pub fn kind(&self) -> &FactKind {
+        #[cfg(test)]
+        LOOKS.set(LOOKS.get() + 1);
         &self.kind
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How often this thread asked a fact for its time or its kind.
+    pub(crate) static LOOKS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// Everything about a game that is stored. What follows from it is computed.
@@ -261,6 +271,9 @@ pub(crate) struct State {
     facts: Vec<Fact>,
     /// It follows from the facts, and is kept so that no step has to look for it.
     consult: Option<Consult>,
+    /// When the narrator last changed each market. It follows from the facts too, and is kept so
+    /// that no proposal has to look for it.
+    narrated: BTreeMap<PathId, GameTime>,
 }
 
 impl State {
@@ -279,6 +292,7 @@ impl State {
             demand: BTreeMap::new(),
             facts: Vec::new(),
             consult: None,
+            narrated: BTreeMap::new(),
         }
     }
 
@@ -399,7 +413,9 @@ impl State {
                 Cause::Rule("market".to_owned())
             }
             MacroFact::NarratorShift(accepted) => {
-                self.shift(accepted.shift());
+                let shift = accepted.shift();
+                self.shift(shift);
+                self.narrated.insert(shift.market.clone(), time);
                 Cause::Narrator
             }
             MacroFact::FallbackShift(shift) => {
@@ -457,6 +473,11 @@ impl State {
     /// The consult that is open.
     pub fn consult(&self) -> Option<&Consult> {
         self.consult.as_ref()
+    }
+
+    /// When the narrator last changed this market.
+    pub fn narrated(&self, market: &PathId) -> Option<GameTime> {
+        self.narrated.get(market).copied()
     }
 
     /// The hash of the state that the facts made, without the facts: a move and then a

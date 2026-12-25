@@ -278,7 +278,7 @@ impl Core {
                     let consult = core.state.consult().ok_or_else(|| wrong(at))?;
                     if let MacroFact::NarratorShift(accepted) = kind {
                         let proposal = accepted.shift().clone();
-                        let valid = narrator::validate(proposal, consult, core.facts(), now);
+                        let valid = narrator::validate(proposal, consult, &core.state, now);
                         let accepted = valid.map_err(|_| wrong(at))?;
                         core.state.tick(now, MacroFact::NarratorShift(accepted));
                     } else {
@@ -456,8 +456,7 @@ impl Core {
         let consult = self.state.consult()?;
         let accepted = result.map_err(NoAnswer::Failed).and_then(|text| {
             let proposal = narrator::parse(&text);
-            let facts = self.state.facts();
-            let valid = proposal.and_then(|p| narrator::validate(p, consult, facts, now));
+            let valid = proposal.and_then(|p| narrator::validate(p, consult, &self.state, now));
             valid.map_err(NoAnswer::Rejected)
         });
         let accepted = match accepted {
