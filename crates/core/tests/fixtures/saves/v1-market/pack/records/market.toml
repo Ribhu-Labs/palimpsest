@@ -1,0 +1,21 @@
+# What the sample save golden/saves/v1-market.jsonl has and v1.jsonl does not. That save has the
+# hash of the files of this pack, so one changed byte, here or in pack.toml, and its load report
+# is no longer empty.
+
+# For live steps.
+[[body]]
+id = "auth:/rim/lode/pebble"
+gm = 1.0e7
+
+# Its stock changes in each of the first 720 ticks.
+[[market]]
+id = "auth:/rim/lode/pebble/r0-3-3/site-1/market"
+good = "wire"
+stock = 2000
+target_stock = 9000
+capacity = 60000
+production_per_tick = 47
+consumption_per_tick = 31
+base_price = 250
+min_price = 20
+max_price = 5000

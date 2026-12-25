@@ -3,19 +3,21 @@
 `VISION.md` wants a dropped item to stay where it is for good (A2), a save that visits do
 not grow (A3), and saves that every later version can read. So an item that the player
 takes is copied into the saved layer, and a save is a text file of what is stored: the
-header, the promoted entities, and the fact log.
+header, the player, the promoted entities, the markets that a macro tick has changed, and the
+fact log.
 
 The research team made decisions D1 to D10 on 2026-12-22 under AGENTS.md rule 12 (#27), and D11
 to D15 on 2026-12-23 (R8 to R12 in its comments, where R14 and R15 changed D9 and D7). A later
 comment there, for the rework of PR #112, rewrote D8 and D13 (what it adds to R10, and R16).
 W1 to W8 are D1 to D8 of #30, with its rulings of 2026-12-23 and 2026-12-24, which also changed
-D8, D13 and D15 here.
+D8, D13 and D15 here. #32 added the markets and the facts of a rule on 2026-12-24.
 The points marked "implementer" were left open there and settled while building it. "Run" and
 "read" mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
 This adds to [ADR 0005](0005-core-api-facts-and-state.md). Its D7 has two commands, and there
 are now four. Its D9 still says that nothing generated is stored, but a promoted item is. Its
-"An entity is on the ground" holds for every entity but a promoted item.
+"An entity is on the ground" holds for every entity but a promoted item. Its D2 has one
+exception, which D8 here names: `LoadError::Differs` lost a field.
 
 ## Decisions
 
@@ -56,30 +58,31 @@ are now four. Its D9 still says that nothing generated is stored, but a promoted
     cannot be compared like that.
   - Without `float_roundtrip`, 20% of 5,000,000 `f64` values came back different (run by the
     research team, #27), and a save of a loaded game would not have the same bytes.
-- **D5. The lines.** `golden/saves/v1.jsonl` has one of each kind.
+- **D5. The lines.** `golden/saves/v1.jsonl` has one of each kind but those of a market and of a
+  rule, which are in `golden/saves/v1-market.jsonl`.
   1. The header: `format`, the ID of the `setting`, the `seed`, the `time`, the version of each
      of the `generators`, and of each of the `packs` in load order its `id`, `version` and
      content `hash` (D14).
-  2. An `entity` line for the player and for each promoted item, in the order of their IDs,
-     with `id`, `kind` and `state`. The state of the player is the position. What they carry is
-     in the lines of the items.
+  2. An `entity` line for the player, for each promoted item and for each stored market, in the
+     order of their IDs, with `id`, `kind` and `state`. The state of the player is the position.
+     What they carry is in the lines of the items.
   3. A `fact` line for each fact, in the order of the log, with `seq`, `time`, `cause` and
      `kind`.
 
-  For a player who touches nothing, the fact lines are the moves and waits of ADR 0005, D13: at
-  most a `waited`, a `moved` and a `waited`, however many places the player visited.
+  For a player who touches nothing, the fact lines between two facts of a rule are the moves and
+  waits of ADR 0005, D13: at most a `waited`, a `moved` and a `waited`, however many places the
+  player visited.
 - **D6. The same game gives the same bytes.** Lines are written from structs and sorted maps,
   never from `serde_json::Value`, whose order of keys another crate can change with a feature.
   Seeds and hashes are text, because JavaScript, and so an editor, reads a number above 2^53
   wrong. Times, durations and `seq` are numbers. They pass 2^53 only after 4.7 million years of
-  game time, which one long wait can reach. A coordinate that is not finite is an error, because
-  `serde_json` would write `null`.
+  game time. A coordinate that is not finite is an error, because `serde_json` would write `null`.
 - **D7. What a new format is.** A change to the lines, or to what an existing field means, is a
   new format, with a migration (AGENTS.md, rule 7). A new kind of entity or fact is not. A
   loader that does not know a kind, or a field, stops and names it. There is no code for a
   migration while there is one format. A PR that adds a kind of entity line or of fact to
   format 1 adds a new sample file under `golden/saves/` that holds it, with a test that loads it,
-  and never adds a line to `v1.jsonl` (R15).
+  and never adds a line to `v1.jsonl` (R15). `v1-market.jsonl` is such a file (#32).
 - **D8. `Core::save()` gives bytes,** and `Core::load(setting, bytes)` gives the game and a load
   report. The caller decides where the bytes live. Neither calls the narrator. Implementer:
   - The report says what differs between the save and the world that it is loaded into
@@ -89,10 +92,10 @@ are now four. Its D9 still says that nothing generated is stored, but a promoted
     [ADR 0005](0005-core-api-facts-and-state.md), D2, made because nothing outside the core and
     its tests named the variant.
   - `load` applies the facts again, with the code that applied them in the game
-    (`State::act`). It compares each fact, its `seq` and its time with what that code makes, and
-    where a fact says that things are with where the lines before it put them (D13). At the end
-    it compares the time, the place of the player and the items with the header and the entity
-    lines.
+    (`State::act`, and `State::tick` for a fact of a rule). It compares each fact, its `seq` and
+    its time with what that code makes, and where a fact says that things are with where the lines
+    before it put them (D13). At the end it compares the time, the place of the player, the items
+    and the markets with the header and the entity lines.
   - A save that loads need not replay. `Core::replay` plays a log in the world as it is, and a
     load checks no fact against the world (D13). A replay to the same state is promised only for
     the log of a game from `Core::new_game`, with the same setting, seed and generators.
@@ -106,12 +109,18 @@ are now four. Its D9 still says that nothing generated is stored, but a promoted
   teleport to another body (R14). So it has a carried item and one that lies somewhere, the
   player, the item and the first move are in three places, and one fact has a time after 0. A
   loader that takes one for the other does not get the state that the tests expect. No test
-  writes the file.
+  writes the file. The session of `golden/saves/v1-market.jsonl` is beside it (#32): a wait, two live
+  steps at rest that cross a whole hour, a take, and a wait of two hours. So the market changed in
+  a step and in a wait. The PR of #32 wrote its lines of the market by hand from the decided text,
+  and the core then made the same file.
 - **D10. Severity** medium, for the reasons in #27.
-- **D11. A replay checks a take and a drop as the game does** (R8). `Core::replay` turns every
-  fact into its command and sends it through `Core::command`.
+- **D11. A replay checks a take and a drop as the game does** (R8). `Core::replay` turns each move,
+  take and drop into its command and sends it through `Core::command`. It applies a wait itself,
+  because the fact of one can be longer than the command allows, and makes the facts of the rules
+  by running the ticks ([ADR 0010](0010-macro-tick-and-market.md), D9 and P4).
 - **D12. The state hash covers the promoted items** (R9): the ID, the kind and the place of
-  each. What the player carries follows from the places.
+  each. What the player carries follows from the places. It covers the stored markets too
+  ([ADR 0010](0010-macro-tick-and-market.md), P12).
 - **D13. A load refuses a log that no game can have, as far as the log alone shows it** (R10): a
   `seq` that is not the place of the fact, a time that is not that of the clock at that point,
   or moves and waits that ADR 0005, D13 would have joined or taken out. The error names the
@@ -131,8 +140,11 @@ are now four. Its D9 still says that nothing generated is stored, but a promoted
     save could give the player the ID of an item of the world, and after a take of that item
     the save had two lines with one ID and did not load again (run, #30);
   - a second line of a player, whatever its ID: a game has one, and the load would drop the other.
-    Two lines with one ID are refused by their order (D5);
-  - a header that names one pack twice.
+    Two lines with one ID are refused by their order (D5), but for an item and a market
+    ([below](#markets-and-the-facts-of-a-rule));
+  - a header that names one pack twice;
+  - a fact of a rule that no tick can have made there
+    ([below](#markets-and-the-facts-of-a-rule)).
 - **What a load does not check,** and takes as the save has it.
   Of these the load report has only what this world does not have: the parent of a drop (W7),
   the body of the player (W6), and a generator or a pack (W1, W3):
@@ -145,6 +157,7 @@ are now four. Its D9 still says that nothing generated is stored, but a promoted
   - the place where the game started. The log says it only with a drop before the first move,
     and with no move it is the place in the player's line;
   - the kind of an item, which is in its entity line;
+  - the stock and the price in a fact of a rule, and whether each whole hour of a wait has one;
   - whether any world could have the body of the player's place, or a generator or a pack that
     the header names;
   - a generator that the header names twice: the last version counts (run).
@@ -168,12 +181,53 @@ are now four. Its D9 still says that nothing generated is stored, but a promoted
   change. The content hash (D14) guards `pack/pack.toml` and `pack/records/world.toml`: with one
   changed byte in either, the sample still loads since #30, but its load report has a line for
   the pack, and `the_sample_save_loads_and_holds_the_session` asserts that the report is empty.
-  So does `the_sample_save_has_the_recorded_state_hash` in `crates/core/tests/determinism.rs`. A
-  PR that gives a generator a new version, or adds a generator, changes both expectations to the
-  lines that this gives, each with its reason in the PR, which is no weakening.
+  So does `the_sample_save_has_the_recorded_state_hash` in `crates/core/tests/determinism.rs`.
+  A PR that gives a generator a new version, or adds a generator, can change the expected load
+  report of any test that loads a sample save or an edited copy of one, these two among them. The
+  new expectation has the lines that this gives, each with its reason in the PR, which is no
+  weakening.
   The comment at the top of `world.toml` still says that the save no longer loads then; the file
   does not change, so the comment stays. `setting.toml` is in no hash: with a changed
-  comment there, the sample loads and every test of the core passes.
+  comment there, the sample loads and every test of the core passes. The setting of
+  `v1-market.jsonl` is in `crates/core/tests/fixtures/saves/v1-market/`: the pack of `v1`, and a pack
+  of its own that adds a market, and a `gm` to one moon. The same holds for its files (#32).
+
+## Markets and the facts of a rule
+
+The research team decided this on 2026-12-24 (#32, P13 to P15 and the ruling of 16:48). What a market
+and a rule are is in [ADR 0010](0010-macro-tick-and-market.md).
+
+- **The lines** (P13):
+
+  ```json
+  {"entity":{"id":"auth:/...","kind":"market","state":{"stock":3997,"price":1501}}}
+  {"fact":{"seq":1,"time":216000,"cause":{"rule":"market"},"kind":{"markets":[{"id":"auth:/...","stock":3997,"price":1501}]}}}
+  ```
+
+  The cause says which kinds a fact can have. So a line with the cause `player` and a kind of a rule
+  is refused, and one the other way round too.
+- **Only a market that a tick has changed has a line.** Without one, a market starts from its record
+  at the time of the save. So a save from before there were markets loads.
+- **A load runs no tick,** and compares no market with the packs. Of a fact of a rule it checks what
+  the log alone shows (P14):
+  - its `seq`, and that its cause is the rule of its kind;
+  - its time is a whole hour, inside the `waited` before it, and later than the fact of the rule
+    before it, if one is in the same wait;
+  - between it and that `waited` there is no fact of the player but one `moved`. Behind a `moved`,
+    its time is the last whole hour that the wait reaches, however long before the end of the wait
+    that is ([ADR 0010](0010-macro-tick-and-market.md), P4);
+  - it names one market at least, in the order of the IDs, each once, and none with the stock and the
+    price that the log gave it before.
+
+  Implementer: each of these is "the fact cannot follow those before it", with the line. At the end
+  the markets that the facts made are those of the entity lines, or the load gives
+  `LoadError::Facts` with `markets`.
+- **An item and a market can have one ID** (P15). The packs changed, and the player took an item that
+  is now where the market was. Its save has to load again (D13). So the line of a market can come
+  after that of an item with the same ID, in that order. Every other two lines with one ID are
+  refused.
+- **A stored market whose record is gone** stays in the save, and is no line of the load report. The
+  line of the pack says what changed.
 
 ## A save in a changed world
 
@@ -214,6 +268,7 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `gravity` | `Err(NoSuchBody)` |
   | `nearby` | empty from the world, and the promoted items there that W7 gives |
   | `entity`, `contents` | do not ask the player's place, but for what they carry |
+  | `market` | asks the packs and the stored markets, not the player's place (read) |
   | `sky::sky` with `Core::setting` | its own error |
   | `time`, `player`, `facts`, `state_hash`, `setting`, `save` | ask no world |
 
@@ -256,10 +311,12 @@ Implementer:
   - that of an item, until the player takes it, or this world has again what it was dropped
     in. An item whose body no pack has cannot be taken (W6), and one on a body without regions
     only by a player who has it in reach already, because no step and no teleport leads there.
-    So for the first only the second holds, and for the other too unless it is in reach.
+    So the line of an item whose body no pack has goes only when the world has again what it was
+    dropped in, and so does that of an item on a body without regions, unless it is in reach.
 
   So a report that is not empty does not always say that the world has changed since the save.
-- **The report has no text of its own.** Nothing in milestone 1 shows it. Its names of packs and
+- **The report has no text of its own.** What the player is shown of it is the client's part
+  ([ADR 0016](0016-client-rendering-and-floating-origin.md), D9). Its names of packs and
   generators can be any text of the save, whole, so whoever shows them has to cut and escape
   them, as "Limits" says of an error.
 - **A generator can give an error** while a load looks for what an item is in. Then the save does
@@ -324,7 +381,8 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
 
 - The names of the facts and their fields in `crates/core/src/fact.rs` are the names in the
   save. Renaming one is a new format. So is renaming a field or a variant of `Position`,
-  `StoredItem` or `Place` there, or of the types of the lines in `crates/core/src/save.rs`, and
+  `StoredItem`, `Place`, `StoredMarket` or `ChangedMarket` there, or the rule `market`, or a field or
+  a variant of the types of the lines in `crates/core/src/save.rs`, and
   so is another way to write a `GameTime`, a `PathId` or a `Version`. The name of a Rust type is
   in no line.
 - A new field of `State` goes into the save, the load, and `State::hash`.
@@ -335,8 +393,8 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
 
 ## Not verified
 
-- That a save loads on x86_64 is checked for the sample save only, in the test target
-  `determinism`. Writing one is checked on aarch64 only.
+- That a save loads on x86_64 is checked for `v1.jsonl` only, in the test target `determinism`. That
+  target also compares the fact lines of one save that is written there, and no other line.
 - The first ID counts between a generated and an authored place (D1): no test. With
   `.next()` in place of `.min()` for sites in `World::building_or_site`, every test of
   `saves` stayed green (a reviewer of PR #144, in a scratch clone).

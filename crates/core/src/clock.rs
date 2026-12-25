@@ -8,6 +8,8 @@ pub struct GameTime(pub u64);
 
 impl GameTime {
     pub const SECOND: Self = Self(60);
+    /// A game hour. A macro tick runs at every whole one.
+    pub const HOUR: Self = Self(3_600 * Self::SECOND.0);
     /// A standard day, whatever the body.
     pub const DAY: Self = Self(86_400 * Self::SECOND.0);
 }

@@ -1,0 +1,12 @@
+{"format":1,"setting":"sample","seed":"7","time":648010,"generators":{"region":1,"resident":1,"site":1,"terrain":1},"packs":[{"id":"pack","version":"1.0.0","hash":"d0cd3ce0f04f4b6b"},{"id":"market","version":"1.0.0","hash":"4a742e223339ffe2"}]}
+{"entity":{"id":"auth:/rim/lode/pebble/r0-3-3/site-1/lamp","kind":"item","state":{"item_kind":"hand-lamp","place":"carried"}}}
+{"entity":{"id":"auth:/rim/lode/pebble/r0-3-3/site-1/market","kind":"market","state":{"stock":2048,"price":1098}}}
+{"entity":{"id":"auth:/rim/player","kind":"player","state":{"position":{"body":"auth:/rim/lode/pebble","coordinates":[1394.6595699635257,454.3265862745866,454.22872191524874]}}}}
+{"fact":{"seq":0,"time":0,"cause":"player","kind":{"waited":{"duration":216010}}}}
+{"fact":{"seq":1,"time":216010,"cause":"player","kind":{"moved":{"to":{"body":"auth:/rim/lode/pebble","coordinates":[0.0,0.0,-1455.17578125]}}}}}
+{"fact":{"seq":2,"time":216000,"cause":{"rule":"market"},"kind":{"markets":[{"id":"auth:/rim/lode/pebble/r0-3-3/site-1/market","stock":2016,"price":1116}]}}}
+{"fact":{"seq":3,"time":216010,"cause":"player","kind":{"moved":{"to":{"body":"auth:/rim/lode/pebble","coordinates":[1394.6595699635257,454.3265862745866,454.22872191524874]}}}}}
+{"fact":{"seq":4,"time":216010,"cause":"player","kind":{"took":{"item":"auth:/rim/lode/pebble/r0-3-3/site-1/lamp"}}}}
+{"fact":{"seq":5,"time":216010,"cause":"player","kind":{"waited":{"duration":432000}}}}
+{"fact":{"seq":6,"time":432000,"cause":{"rule":"market"},"kind":{"markets":[{"id":"auth:/rim/lode/pebble/r0-3-3/site-1/market","stock":2032,"price":1107}]}}}
+{"fact":{"seq":7,"time":648000,"cause":{"rule":"market"},"kind":{"markets":[{"id":"auth:/rim/lode/pebble/r0-3-3/site-1/market","stock":2048,"price":1098}]}}}

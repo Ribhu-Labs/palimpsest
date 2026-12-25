@@ -1,0 +1,13 @@
+# The one market of the demo. What the numbers mean, and what a tick makes of them:
+# docs/adr/0010-macro-tick-and-market.md.
+[[market]]
+id = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/market"
+good = "ration-pack"
+stock = 4000
+target_stock = 5000
+capacity = 10000
+production_per_tick = 12
+consumption_per_tick = 15
+base_price = 1200
+min_price = 300
+max_price = 10000

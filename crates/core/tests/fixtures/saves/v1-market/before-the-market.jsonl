@@ -1,0 +1,8 @@
+{"format":1,"setting":"demo","seed":"7","time":1298400,"generators":{"region":1,"resident":1,"site":1,"terrain":1},"packs":[{"id":"demo","version":"0.1.0","hash":"800378c429b55ade"},{"id":"demo-addon","version":"0.1.0","hash":"ae21f404ae477a57"}]}
+{"entity":{"id":"auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/dropped-kit","kind":"item","state":{"item_kind":"patch-kit","place":"carried"}}}
+{"entity":{"id":"auth:/corrowan/player","kind":"player","state":{"position":{"body":"auth:/corrowan/dassery/tannerow","coordinates":[-189232.79678823022,3888428.1475680885,228122.5564855835]}}}}
+{"fact":{"seq":0,"time":0,"cause":"player","kind":{"waited":{"duration":1080000}}}}
+{"fact":{"seq":1,"time":1080000,"cause":"player","kind":{"took":{"item":"auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/dropped-kit"}}}}
+{"fact":{"seq":2,"time":1080000,"cause":"player","kind":{"waited":{"duration":2400}}}}
+{"fact":{"seq":3,"time":1082400,"cause":"player","kind":{"moved":{"to":{"body":"auth:/corrowan/dassery/tannerow","coordinates":[-189232.79678823022,3888428.1475680885,228122.5564855835]}}}}}
+{"fact":{"seq":4,"time":1082400,"cause":"player","kind":{"waited":{"duration":216000}}}}
