@@ -1,4 +1,5 @@
-//! The pages, as HTML. Each one is made from the setting's files as they are now.
+//! The pages, as HTML, and the save of a changed field. Each answer is made from the setting's
+//! files as they are now.
 
 use std::{borrow::Cow, collections::BTreeMap, fmt::Display, fs, path::Path};
 
@@ -37,17 +38,14 @@ pub fn answer(path: &Path, url: &str, form: Option<&[u8]>) -> Answer {
             return Answer::new(status, page_with(title, "", &list(problems.0)));
         }
     };
-    let answer = if let Some(form) = form {
-        save(path, &setting, &query, form)
-    } else {
-        let page = match page {
-            "/" => packs,
-            "/pack" => pack,
-            "/record" => record,
-            EDIT => edit,
-            _ => |_: &Setting, _: &Query| None,
-        };
-        page(&setting, &query).map(|html| Answer::new(200, html))
+    let shown = |html| Answer::new(200, html);
+    let answer = match (page, form) {
+        ("/", None) => Some(shown(packs(&setting))),
+        ("/pack", None) => pack(&setting, &query).map(shown),
+        ("/record", None) => record(&setting, &query).map(shown),
+        (EDIT, None) => edit(&setting, &query),
+        (EDIT, Some(form)) => save(path, &setting, &query, form),
+        _ => None,
     };
     answer.unwrap_or_else(|| {
         let html = message("Not found", "The setting has no such page.");
@@ -69,7 +67,7 @@ fn list(problems: impl IntoIterator<Item = impl Display>) -> String {
 }
 
 /// The setting's packs in load order.
-fn packs(setting: &Setting, _: &Query) -> Option<String> {
+fn packs(setting: &Setting) -> String {
     let mut rows = String::new();
     for pack in setting.packs() {
         let manifest = &pack.manifest;
@@ -89,7 +87,7 @@ fn packs(setting: &Setting, _: &Query) -> Option<String> {
          {}",
         table(["Pack", "Version", "Needs"], &rows)
     );
-    Some(page_with(&format!("Setting {}", setting.id()), "", &body))
+    page_with(&format!("Setting {}", setting.id()), "", &body)
 }
 
 /// The records of one pack, by type.
@@ -162,20 +160,28 @@ struct Source<'a> {
 }
 
 impl<'a> Source<'a> {
-    /// What a query names. Its text is only compared with the names that the loader found.
-    fn find(setting: &'a Setting, query: &'a Query) -> Option<Self> {
+    /// What a query names, or the answer if the file cannot be read. The text of the query is
+    /// only compared with the names that the loader found.
+    fn find(setting: &'a Setting, query: &'a Query) -> Option<Result<Self, Answer>> {
         let (id, key) = (query.get("pack")?, key(query)?);
         let pack = setting.packs().iter().find(|p| p.manifest.id == *id)?;
         let record = pack.records.get(&(key.0, key.1.to_owned()))?;
         let directory = setting.directory(id)?;
-        Some(Self {
+        let text = match fs::read_to_string(directory.join(&record.file)) {
+            Ok(text) => text,
+            Err(error) => {
+                let why = format!("cannot read `{}`: {error}", record.file);
+                return Some(Err(Answer::new(500, message("Not read", &why))));
+            }
+        };
+        Some(Ok(Self {
             pack: id,
             key,
             directory,
             file: &record.file,
-            text: fs::read_to_string(directory.join(&record.file)).ok()?,
+            text,
             fields: key.0.field_paths(key.1),
-        })
+        }))
     }
 
     /// The form, below why it was not saved, if it was not. A field has the value that
@@ -247,13 +253,19 @@ impl<'a> Source<'a> {
 }
 
 /// The form for a record in one pack.
-fn edit(setting: &Setting, query: &Query) -> Option<String> {
-    Source::find(setting, query)?.form(&[], &Query::new())
+fn edit(setting: &Setting, query: &Query) -> Option<Answer> {
+    Some(match Source::find(setting, query)? {
+        Ok(source) => Answer::new(200, source.form(&[], &Query::new())?),
+        Err(unreadable) => unreadable,
+    })
 }
 
 /// The answer to a post of that form: the merged record, or the form again.
 fn save(path: &Path, setting: &Setting, query: &Query, form: &[u8]) -> Option<Answer> {
-    let source = Source::find(setting, query)?;
+    let source = match Source::find(setting, query)? {
+        Ok(source) => source,
+        Err(unreadable) => return Some(unreadable),
+    };
     let mut typed = Query::new();
     for (field, value) in form_urlencoded::parse(form) {
         let known = source.fields.iter().any(|path| *path == field);
@@ -329,4 +341,41 @@ fn escape(text: impl Display) -> String {
         }
     }
     escaped
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::edit::tests::with_pack;
+
+    /// The file can go, or lose its permissions, after the setting was read.
+    #[test]
+    fn a_record_file_that_cannot_be_read_is_an_error_and_not_a_missing_page() {
+        with_pack(|directory| {
+            let path = directory.join("setting.toml");
+            let file = directory.join("pack/records/world.toml");
+            fs::write(&path, "id = 'one'\npacks = ['pack']\n").unwrap();
+            let manifest = "id = 'pack'\nversion = '0.1.0'\n";
+            fs::write(directory.join("pack/pack.toml"), manifest).unwrap();
+            fs::write(&file, "[[item_kind]]\nid = 'lamp'\nname = 'Lamp'\n").unwrap();
+            let setting = Setting::load(&path).unwrap();
+            fs::remove_file(&file).unwrap();
+
+            let query = b"pack=pack&type=item_kind&id=lamp";
+            let query: Query = form_urlencoded::parse(query).collect();
+            for (what, answer) in [
+                (
+                    "the save",
+                    save(&path, &setting, &query, b"name=%22Rope%22"),
+                ),
+                ("the form", edit(&setting, &query)),
+            ] {
+                let answer = answer.unwrap_or_else(|| panic!("{what} gives a missing page"));
+                assert_eq!(answer.status, 500, "{what}");
+                let why = "cannot read `records/world.toml`: No such file";
+                assert!(answer.html.contains(why), "{what}: {}", answer.html);
+            }
+            assert!(!file.exists());
+        });
+    }
 }

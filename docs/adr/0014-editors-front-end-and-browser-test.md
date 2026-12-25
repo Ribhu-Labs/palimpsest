@@ -244,8 +244,9 @@ some of them as D7, D8, D10 and D11. D2 and D3 of this ADR were corrected with t
   and showed the page in it without the header (seen).
 
 What a request to `/edit` that is not a GET can get. `tests/http.rs` tries each row, but for
-a file that has changed since it was read: a unit test in `edit.rs` tries that one. It tries
-the first two rows with a GET, which the server reads in the same way (read).
+a file that has changed since it was read, and a read that is refused: unit tests in `edit.rs`
+and in `pages.rs` try these. It tries the first two rows with a GET, which the server reads in
+the same way (read).
 
 | Request | Status |
 | :--- | :--- |
@@ -260,7 +261,7 @@ the first two rows with a GET, which the server reads in the same way (read).
 | A setting that does not load, before the change or with it | 422 |
 | A field that is not one TOML value | 422 |
 | A `.tmp` in the way, a file that has changed since it was read, or a file that would change elsewhere (D1) | 409 |
-| A file system that refuses the write | 500 |
+| A file system that refuses the read or the write | 500 |
 | A valid change | 303 |
 
 **The property test** of D1, `a_save_changes_only_the_field_or_nothing` in `tests/http.rs`,

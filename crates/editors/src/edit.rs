@@ -214,7 +214,7 @@ pub fn write(directory: &Path, file: &str, old: &str, new: &str) -> Result<(), (
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use std::{
         os::unix::fs::{PermissionsExt, symlink},
         path::PathBuf,
@@ -233,7 +233,7 @@ mod tests {
     }
 
     /// A pack with one record file, in a new directory that only this test has.
-    fn with_pack(work: impl FnOnce(&Path)) {
+    pub fn with_pack(work: impl FnOnce(&Path)) {
         let made = Command::new("mktemp").arg("-d").output().unwrap().stdout;
         let made = PathBuf::from(String::from_utf8(made).unwrap().trim_end());
         assert!(made.is_dir(), "mktemp made no directory");
