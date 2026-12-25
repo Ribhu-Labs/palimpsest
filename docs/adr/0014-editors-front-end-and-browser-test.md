@@ -353,7 +353,7 @@ otherwise. "Save" is again the word of [CONTEXT.md](../../CONTEXT.md).
   and tests the page with a save of each older format. The page writes the values anew: the fields
   of an object are in the order of their names, and a name with one value to it reads
   `rule: market`. The macro state is `Core::market` for each `market` record of the setting. A
-  demand shift is macro state too. No query of the core gives it
+  demand shift is macro state too. `Core::market` does not give it
   ([ADR 0011](0011-narrator-interface.md), D4), so it is not in that table: its line, of the kind
   `demand`, is under "Stored entities". An error of the load is shown with its `Display`.
   - Implementer: each save has one page with all its parts. They come from one load, and a reader
@@ -375,11 +375,11 @@ otherwise. "Save" is again the word of [CONTEXT.md](../../CONTEXT.md).
     cannot be read gets 500 with the error.
 - **D3. Run forward.** One `Wait` of so many whole hours in a copy in memory, so exactly one macro
   tick for each hour. The page has the facts that it added and each market before and after. If the
-  save has an open consult, its deadline is within the first of these hours, and a loaded game has no
-  provider. So the outcome of the rule `narrator-fallback` is among the facts added
-  ([ADR 0011](0011-narrator-interface.md), D5 and D6). The table of the markets has no column for the
-  demand shift: it is in that fact, and it acts on the stock from the next tick on. The file of the
-  save is only read.
+  save has an open consult, its deadline is at most 10 game minutes after the time of the save, and a
+  loaded game has no provider. So if the run is not refused, the outcome of the rule
+  `narrator-fallback` is among the facts added ([ADR 0011](0011-narrator-interface.md), D5 and D6).
+  The table of the markets has no column for the demand shift: it is in that fact, and the ticks
+  after it work out with it what the market uses. The file of the save is only read.
   - The most is `MOST_WAIT` of the core in hours, now 720, and the page states it. There is no
     second number in the editors. The number is compared before it is multiplied. 0, a larger
     number and what is no number get a 422 with a message, and nothing runs. 720 ticks from a save
@@ -469,10 +469,10 @@ the name of a rule, other rules, the order of the log, other pages, or columns a
   TLS. #37 adds the first form, and with it the reading of a body, within the limit of D3.
 - The pinned builds are for arm64, like the CI runner. On x86_64 there is no browser test.
 - The gate and CI build and check the editors on aarch64 Linux only (#122), and the package of
-  record is Linux arm64 (#85). `VISION.md` names no platform. On a Mac they are for development, and
-  CI checks nothing there ([docs/mac.md](../mac.md)). The first code outside the tests that rests on
-  a Unix system makes the `.tmp` file with a mode, through `std::os::unix`. No `cfg` for another
-  system is there.
+  record is Linux arm64 (#85). `VISION.md` names no platform. On a Mac we mean them for development
+  (decided in #216). CI does not check macOS ([docs/mac.md](../mac.md)). The first code outside the
+  tests that rests on a Unix system makes the `.tmp` file with a mode, through `std::os::unix`. No
+  `cfg` for another system is there.
 
 ## Not verified
 
@@ -485,8 +485,8 @@ the name of a rule, other rules, the order of the log, other pages, or columns a
   client that read nothing for 45 s got only the first 4.2 MB (seen). No test covers it.
 - The forms of `/edit`, `/preview` and `/forward`, and the header of R7, in real Firefox.
 - What the page of a save near the core's limit of 256 MiB takes in general. The page and the lines
-  are in memory at the same time as the game. One valid save of 253.8 MiB took 47 s and at most
-  1.4 GiB of memory, with 2.2 GiB of address space, in a debug build (seen, #217). Another mix of
-  lines, and several such requests at once, were not tried.
+  are in memory at the same time as the game. One valid save of 253.8 MiB took 47 s and about
+  1.45 GiB of memory, with about 2.2 GiB of address space, in a debug build (seen, #217). Another mix
+  of lines, and several such requests at once, were not tried.
 - A crash or a power cut while a pack's file is written.
 - That the `.tmp` file is removed when writing it fails, for example on a full disk.
