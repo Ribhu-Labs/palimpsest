@@ -81,9 +81,9 @@ they are.
       `save::read` gives (the second by the implementer of #142).
     - Code in the core outside `fact.rs` can call `State::act` with a `PlayerFact` where there
       is no command of the player, no commit of the player's live steps
-      ([ADR 0008](0008-live-level-and-gravity.md), D9) and no load of a save. If a rule does
-      that, the log names the player as the cause (run, with a `Took` from a method of `Core`
-      that is no command).
+      ([ADR 0008](0008-live-level-and-gravity.md), D9), no replay and no load of a save. If a
+      rule does that, the log names the player as the cause (run, with a `Took` from a method of
+      `Core` that is no command).
     - Code in the core outside `fact.rs` can call `State::tick` with a `MacroFact` where no macro
       tick runs and no save is loaded. If a command does that, the log names a rule as the cause
       (read).
