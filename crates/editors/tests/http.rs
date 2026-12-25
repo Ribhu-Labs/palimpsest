@@ -25,6 +25,7 @@ use palimpsest_core::{
         Body, Content, GeneratorSet, Params, RegionParams, ResidentParams, SiteKind, SiteParams,
         TerrainParams,
     },
+    narrator::FakeProvider,
     path_id::PathId,
     record::RecordType,
     region::Region,
@@ -2476,7 +2477,15 @@ fn wait(game: &mut Core, hours: u64) {
     game.command(GameCommand::Wait { duration }).unwrap();
 }
 
-/// A game in which each kind of fact happened, and that has each kind of entity.
+/// Asks for news at the market of the demo, where a new game starts.
+fn consult(game: &mut Core) {
+    let market = format!("{DEPOT}/market").parse().unwrap();
+    game.command(GameCommand::ConsultNarrator { market })
+        .unwrap();
+}
+
+/// A game in which each kind of fact happened but a shift of the narrator's own, and that has each
+/// kind of entity.
 fn a_game() -> Core {
     let mut game = new_game();
     let item: PathId = format!("{DEPOT}/dropped-kit").parse().unwrap();
@@ -2486,6 +2495,8 @@ fn a_game() -> Core {
     let to = game.player().position.clone();
     game.command(GameCommand::Teleport { to }).unwrap();
     game.command(GameCommand::Drop { item }).unwrap();
+    // It has no provider, so the fallback comes at once.
+    consult(&mut game);
     wait(&mut game, 1);
     game
 }
@@ -2666,7 +2677,11 @@ fn the_page_of_a_save_has_its_lines_and_its_markets() {
         );
     }
     let kinds: BTreeSet<_> = entities.iter().map(|row| &row[1][..]).collect();
-    assert_eq!(kinds, BTreeSet::from(["item", "market", "player"]));
+    let expected = BTreeSet::from(["demand", "item", "market", "player"]);
+    assert_eq!(kinds, expected);
+    let shift = entities.iter().find(|row| row[1] == "demand").unwrap();
+    let percent = &lines.last_chunk::<3>().unwrap()[0]["fact"]["kind"]["fallback_shift"]["percent"];
+    assert_eq!(shift[2], format!("percent: {percent}"));
     let player = entities.iter().find(|row| row[1] == "player").unwrap();
     let place = game.player().position.coordinates[0];
     assert!(player[2].starts_with("position: {"), "{player:?}");
@@ -2681,6 +2696,8 @@ fn the_page_of_a_save_has_its_lines_and_its_markets() {
         ("player", &format!("took: item: {DEPOT}/dropped-kit")),
         ("player", "moved: to: {"),
         ("player", "dropped: {"),
+        ("player", &format!("consulted: market: {DEPOT}/market")),
+        ("rule: narrator-fallback", "fallback_shift: {\"market\":\""),
         ("player", "waited: duration: 216000"),
         ("rule: market", "markets: [{\"id\":\""),
     ];
@@ -2952,9 +2969,14 @@ fn a_run_forward_shows_what_it_adds_and_writes_nothing() {
     half.command(GameCommand::Wait { duration }).unwrap();
     let mut long = new_game();
     wait(&mut long, 2);
+    // Its provider never answers, so its consult is still open.
+    let mut open = new_game();
+    let silent = FakeProvider::from_transcript(r#"[{"reply":"never"}]"#).unwrap();
+    open.set_provider(Some(Box::new(silent)));
+    consult(&mut open);
     // Where the logs before and after differ: the wait of the first save becomes longer, and the
-    // other two get a fact of their own.
-    for (mut game, ticks, from) in [(half, 1, 0), (long, 24, 3), (a_game(), 5, 8)] {
+    // others get a fact of their own.
+    for (mut game, ticks, from) in [(half, 1, 0), (long, 24, 3), (a_game(), 5, 10), (open, 1, 1)] {
         let save = game.save().unwrap();
         fs::write(saves.saves.join("one"), &save).unwrap();
         let before = state(&game);
@@ -2964,6 +2986,9 @@ fn a_run_forward_shows_what_it_adds_and_writes_nothing() {
         let added = rows_below(&html, "Facts added");
         let shown: Vec<_> = added.iter().map(|row| row[..3].to_vec()).collect();
         assert_eq!(shown, starts(&game.facts()[from..]));
+        // Only the last game has a consult to end.
+        let ended = shown.iter().any(|row| row[2] == "rule: narrator-fallback");
+        assert_eq!(ended, from == 1, "{shown:?}");
         let line = text_of(game.save().unwrap());
         let line = line.lines().last().unwrap();
         let line: Value = serde_json::from_str(line).unwrap();
