@@ -2260,6 +2260,91 @@ fn a_parent_is_in_the_layer_in_which_the_game_has_it() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// Whether the region has such a site is not looked up: any slot directly in one will do.
+#[test]
+fn the_parent_of_what_is_in_a_site_is_directly_in_a_region_of_a_body() {
+    let editors = Editors::start(&demo());
+    let setting = Setting::load(&demo()).unwrap();
+    let ours = setting.generator_params();
+    let show = |generator, parent| {
+        let fields = [("seed", "7"), ("parent", parent)];
+        get(&editors, &preview(generator, &fields))
+    };
+    let why = "field `parent`: must be the path ID of a site, in the layer gen, in a region of a \
+               body of the setting";
+    let mut taken = Vec::new();
+    for generator in ["site", "resident"] {
+        for parent in [
+            "gen:/a",
+            "gen:/corrowan",
+            "gen:/corrowan/dassery/tannerow/r0-3-4",
+            "gen:/corrowan/dassery/tannerow/r0-3-4/site-0/x",
+            "gen:/corrowan/dassery/tannerow/r9-0-0/site-0",
+            // This body has no regions.
+            "gen:/corrowan/dassery/outer-planet/r0-0-0/site-0",
+        ] {
+            let (status, html) = show(generator, parent);
+            let shown = text(&html);
+            let refused = status == 422 && shown[1..3] == ["Not run", why];
+            if !refused || shown.contains(&"Hash") {
+                taken.push(format!("{generator} {parent}: {status} {:?}", &shown[1..3]));
+            }
+        }
+    }
+    assert!(taken.is_empty(), "{taken:#?}");
+
+    for parent in [
+        "gen:/corrowan/dassery/tannerow/r0-3-4/site-0",
+        "gen:/corrowan/dassery/tannerow/r0-3-4/site-1",
+    ] {
+        let settlement = Params::Site {
+            kind: SiteKind::Settlement,
+            params: ours.site.clone(),
+        };
+        let (content, hash) = made(7, parent, settlement);
+        assert_hash(&show("site", parent).1, &hash);
+        let Content::Site(buildings) = content else {
+            panic!("{content:?}")
+        };
+        let params = Params::Resident {
+            buildings: buildings.into_iter().map(|b| (b.id, b.kind)).collect(),
+            params: ours.resident.clone(),
+        };
+        assert_hash(&show("resident", parent).1, &made(7, parent, params).1);
+    }
+}
+
+#[test]
+fn a_preview_in_a_site_says_how_to_see_whether_the_game_has_it() {
+    let editors = Editors::start(&demo());
+    let note = "<p>The form takes any ID of a site in a region. In the game there is such a site \
+                only if <a href=\"/preview?generator=region\">the region generator</a> makes it \
+                from the same seed, with the parameters of the setting, and it is of the kind \
+                shown there.";
+    // Before "Run", after it, and with a seed that is refused.
+    for (seed, status) in [
+        (&[][..], 200),
+        (&[("seed", "7")], 200),
+        (&[("seed", "")], 422),
+    ] {
+        for (generator, end) in [
+            ("site", "</p>"),
+            ("resident", " Only a settlement has residents.</p>"),
+        ] {
+            let html = get(&editors, &preview(generator, seed));
+            assert_eq!(html.0, status, "{generator} {seed:?}: {}", html.1);
+            let (above, _) = html.1.split_once("<form ").unwrap();
+            let expected = format!("{note}{end}");
+            assert!(above.contains(&expected), "{generator} {seed:?}: {above}");
+        }
+        for generator in ["terrain", "region"] {
+            let (_, html) = get(&editors, &preview(generator, seed));
+            assert!(!html.contains("any ID of a site"), "{html}");
+            assert!(!html.contains("the region generator"), "{html}");
+        }
+    }
+}
+
 /// The limits are the core's, and it has no constants for them. So each one that the form states
 /// is tried here, and what is beyond it.
 #[test]
