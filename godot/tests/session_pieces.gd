@@ -700,12 +700,36 @@ func _look_at_the_row(what: String, lines: PackedStringArray, packs: PackedStrin
 			var made := Pieces.new(packs).make(id)
 			_expect(what + "what the client shows for " + id, _look_of(thing), _look_of(made))
 			made.free()
+		_expect(what + "visible is " + id, thing.is_visible_in_tree(), true)
 		_expect(what + "on the ground is " + id, thing.position.y, 0.0)
+		var under: Array[float] = []
+		# These four of its eight corners are the bottom.
+		for corner: int in [0, 1, 4, 5]:
+			under.append(_ground_at(thing.global_position + box.get_endpoint(corner)))
+		under.append(_ground_at(thing.global_position))
+		_expect(what + "the ground at its corners and its middle is as high as " + id, under, under.map(func(_height: float) -> float: return thing.global_position.y))
 		_expect(what + "with its front in line is " + id, thing.position.z + box.end.z, 0.0)
 		_expect(what + "right of the one before it is " + id, thing.position.x + box.position.x > end, true)
 		end = thing.position.x + box.end.x
 		var corners := range(8).map(func(corner: int) -> Vector3: return thing.position + box.get_endpoint(corner))
 		_expect(what + "the camera sees " + id, corners.all(_scene.camera.is_position_in_frustum), true)
+
+
+## How high the ground is that the camera draws above or below a place, or NAN where it draws none.
+func _ground_at(place: Vector3) -> float:
+	var terrain := _scene.terrain
+	if terrain.mesh == null or not terrain.is_visible_in_tree() or terrain.layers & _scene.camera.cull_mask == 0:
+		return NAN
+	var corners := terrain.global_transform * terrain.mesh.get_faces()
+	for i: int in range(0, corners.size(), 3):
+		# Godot draws the side from which the corners go round clockwise.
+		if (corners[i + 2] - corners[i]).cross(corners[i + 1] - corners[i]).y <= 0:
+			continue
+		var hit: Variant = Geometry3D.ray_intersects_triangle(Vector3(place.x, 100, place.z), Vector3.DOWN, corners[i], corners[i + 1], corners[i + 2])
+		if hit is Vector3:
+			var ground: Vector3 = hit
+			return snappedf(ground.y, 0.001)
+	return NAN
 
 
 ## Every pack in `packs/`. The packs of the demo are the last, in load order, so that the client chooses
