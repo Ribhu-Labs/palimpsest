@@ -39,7 +39,7 @@ judge() {
     cat "$log"
     [ "$rc" -ne 124 ] || fail "the $what did not end within 120 s"
     [ "$rc" -eq 0 ] || fail "the $what exited with $rc"
-    ! grep -qaE 'ERROR:|Error loading extension|leaked at exit' "$log" ||
+    ! grep -qaE 'ERROR:|Error loading extension|leaked at exit|Unicode parsing error' "$log" ||
         fail "the $what logged an error"
 }
 

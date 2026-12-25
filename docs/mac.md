@@ -109,7 +109,7 @@ Close Godot before you build: on macOS it can fail to load a rebuilt library whi
 run="$(mktemp -d)"
 HOME="$run" "$GODOT" --headless --path godot --fixed-fps 60 --script res://tests/session_smoke.gd > "$run/session.log" 2>&1; echo "exit $?"
 grep -cx SESSION-OK "$run/session.log"
-grep -E 'ERROR:|Error loading extension|leaked at exit' "$run/session.log"
+grep -E 'ERROR:|Error loading extension|leaked at exit|Unicode parsing error' "$run/session.log"
 ```
 
 It passed if the exit is 0, the count is 1 and the last command prints nothing. Nothing limits
