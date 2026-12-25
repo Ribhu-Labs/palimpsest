@@ -234,8 +234,7 @@ some of them as D7, D8, D10 and D11. D2 and D3 of this ADR were corrected with t
     so that only its owner can open it. It gets the permissions of the old file, which can be
     wider, before the text is written, and is on disk before it takes its place (read). A
     file that is read-only is replaced too (seen).
-  - Making a file with a mode uses `std::os::unix`: the editors of milestone 1 are built for
-    Linux (#122).
+  - Making a file with a mode uses `std::os::unix`: see the point on Linux under Consequences.
 - **R6. Reading a body.** Only a post to `/edit` has its body read, and only after the
   checks of D3 of this ADR. The body is what `Content-Length` says, whatever follows it.
 - **R7. No frames.** Every answer has `Content-Security-Policy: frame-ancestors 'none'`. The
@@ -323,6 +322,10 @@ and saved after another save, sets the old value of every field that it has agai
 - The HTTP server is ours to maintain. It has no keep-alive, no `Transfer-Encoding` and no
   TLS. #37 adds the first form, and with it the reading of a body, within the limit of D3.
 - The pinned builds are for arm64, like the CI runner. On x86_64 there is no browser test.
+- The editors of milestone 1 are built for Linux only (#122). `VISION.md` names no platform, the
+  gate and CI run on aarch64 Linux only, and the package of record is Linux arm64 (#85). The first
+  code outside the tests that rests on it makes the `.tmp` file with a mode, through
+  `std::os::unix`. No `cfg` for another system is there: nothing builds one.
 
 ## Not verified
 

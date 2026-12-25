@@ -162,7 +162,9 @@ fn end_like(old: &str, text: &mut String) {
     }
 }
 
-/// Makes the file at `path`, where nothing may be yet. Its mode is never wider than 0600.
+/// Makes the file at `path`, where nothing may be yet. Only its owner can open it then
+/// (mode 0600, less the umask): `write` gives it the mode of the old file afterwards, which
+/// can be wider, and nobody else may open it before that.
 fn create_private(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true).mode(0o600).open(path)
