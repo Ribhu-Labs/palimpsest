@@ -16,6 +16,12 @@ const LIMITS: Dictionary[String, Array] = {
 	"container": [Vector3(-0.7, -0.1, -0.7), Vector3(0.7, 1.2, 0.7), 1000],
 	"item": [Vector3(-0.3, -0.05, -0.3), Vector3(0.3, 0.6, 0.3), 500],
 }
+## The same numbers for the cases at the limits, typed from the table in `docs/mac.md` and in its order,
+## so that a change of `LIMITS` alone is seen.
+const TABLE: Dictionary[String, Array] = {
+	"site": [2, -0.5, 0.1, 2000], "building": [4.5, -0.5, 6, 5000],
+	"container": [0.7, -0.1, 1.2, 1000], "item": [0.3, -0.05, 0.6, 500],
+}
 ## How far outside of its box a corner can be, in metres: a number is rounded when a node moves it.
 const SLACK := 0.001
 const MOST_BYTES := 64 * 1024 * 1024
@@ -72,7 +78,11 @@ const BAD_VALUES: Array[Array] = [
 	["materials/0/extensions", {"KHR_materials_unlit": {}}, "it has `extensions`"],
 	["accessors/0/sparse", {}, "it has `sparse`"],
 	[MESH + "targets", [], "it has `targets`"],
-	["nodes/0/extras", {"a": [[{"uri": 1}]]}, "it has `uri`"],
+	["nodes/0/odd", {"a": [[{"uri": 1}]]}, "it has `uri`"],
+	["asset/extras", {}, "it has `extras`"],
+	["nodes/0/extras", {}, "it has `extras`"],
+	["meshes/0/extras", {}, "it has `extras`"],
+	["materials/0/extras", {}, "it has `extras`"],
 	["materials", {}, "`materials` is no list of objects"],
 	["materials/1", 1, "`materials` is no list of objects"],
 
@@ -92,8 +102,8 @@ const BAD_VALUES: Array[Array] = [
 	["nodes/0/mesh", 9, "`mesh` in `nodes` is wrong"],
 	["nodes/0/mesh", -1, "`mesh` in `nodes` is wrong"],
 	["nodes/0/mesh", "0", "`mesh` in `nodes` is wrong"],
-	["nodes/0/camera", 0, "`camera` in `nodes` is wrong"],
-	["nodes/1/skin", 0, "`skin` in `nodes` is wrong"],
+	["nodes/0/camera", 0, "it has `camera`"],
+	["nodes/1/skin", 0, "it has `skin`"],
 	["nodes/0/matrix", [1, 2, 3], "`matrix` in `nodes` is wrong"],
 	["nodes/0/translation", [1, 2], "`translation` in `nodes` is wrong"],
 	["nodes/0/rotation", [1, 2, 3], "`rotation` in `nodes` is wrong"],
@@ -116,12 +126,12 @@ const BAD_VALUES: Array[Array] = [
 	["accessors/2/count", 5, "a part of a triangle"],
 
 	["materials/0/emissiveFactor", [1], "`emissiveFactor` in `materials` is wrong"],
-	["materials/0/normalTexture", {"index": 0}, "`normalTexture` in `materials` is wrong"],
-	["materials/0/occlusionTexture", {"index": 0}, "`occlusionTexture` in `materials` is wrong"],
-	["materials/0/emissiveTexture", {"index": 0}, "`emissiveTexture` in `materials` is wrong"],
+	["materials/0/normalTexture", {"index": 0}, "it has `normalTexture`"],
+	["materials/0/occlusionTexture", {"index": 0}, "it has `occlusionTexture`"],
+	["materials/0/emissiveTexture", {"index": 0}, "it has `emissiveTexture`"],
 	["materials/0/pbrMetallicRoughness/baseColorFactor", [1, 1, 1], "`pbrMetallicRoughness` in `materials` is wrong"],
-	["materials/0/pbrMetallicRoughness/baseColorTexture", {"index": 0}, "`pbrMetallicRoughness` in `materials` is wrong"],
-	["materials/0/pbrMetallicRoughness/metallicRoughnessTexture", {"index": 0}, "`pbrMetallicRoughness` in `materials` is wrong"],
+	["materials/0/pbrMetallicRoughness/baseColorTexture", {"index": 0}, "it has `baseColorTexture`"],
+	["materials/0/pbrMetallicRoughness/metallicRoughnessTexture", {"index": 0}, "it has `metallicRoughnessTexture`"],
 
 	["accessors/0/bufferView", GONE, "`bufferView` in `accessors` is wrong"],
 	["accessors/0/bufferView", 99, "`bufferView` in `accessors` is wrong"],
@@ -183,12 +193,20 @@ func _check_the_repository() -> void:
 		var directory := root_of_packs.path_join(pack)
 		_expect("what is wrong with the pieces of the pack " + pack, _faults(directory), [] as Array[String])
 		total += _bytes(directory)
-	_expect("all pieces together are at most 64 MiB", total <= MOST_BYTES, true)
+	_expect("all pieces together are at most 64 MiB", _fits(total), true)
 
 
-## What breaks a rule of `docs/mac.md` in the directory `pieces` of a pack.
+func _fits(total: int) -> bool:
+	return total <= MOST_BYTES
+
+
+## What breaks a rule of `docs/mac.md` in the directory `pieces` of a pack. A Mac takes the name in
+## another case for that directory too.
 func _faults(pack: String) -> Array[String]:
 	var faults: Array[String] = []
+	for name: String in DirAccess.get_files_at(pack) + DirAccess.get_directories_at(pack):
+		if name != "pieces" and name.nocasecmp_to("pieces") == 0:
+			faults.append(name + ": it is not called pieces")
 	var files := _list(pack.path_join("pieces"))
 	for file: String in files:
 		var id := file.get_basename()
@@ -304,16 +322,19 @@ func _find_faults() -> void:
 	_expect_fault("a corner that is no number", good, {"container.glb": _file(_good(no_number))}, "container.glb: a corner is outside its box")
 	var empty := _file(_changed(_good(), "nodes/1/mesh", GONE))
 	_expect_fault("a piece without a mesh", good, {"container.glb": empty}, "container.glb: it has no triangle")
-	for kind: String in LIMITS:
-		var low: Vector3 = LIMITS[kind][0]
-		var high: Vector3 = LIMITS[kind][1]
+	for kind: String in Kit.PIECES:
+		var side: float = TABLE[kind][0]
+		var bottom: float = TABLE[kind][1]
+		var top: float = TABLE[kind][2]
+		var low := Vector3(-side, bottom, -side)
+		var high := Vector3(side, top, side)
 		_expect_size(kind, low, high, "")
 		for axis: int in 3:
 			var over := Vector3.ZERO
 			over[axis] = 0.002
 			_expect_size(kind, low - over, high, "a corner is outside its box")
 			_expect_size(kind, low, high + over, "a corner is outside its box")
-		var most: int = LIMITS[kind][2]
+		var most: int = TABLE[kind][3]
 		var corners: Array[Vector3] = []
 		for i: int in 3 * most:
 			corners.append(Vector3.ZERO)
@@ -325,6 +346,21 @@ func _find_faults() -> void:
 	_write("user://trial/pieces/site/ruin.glb", "")
 	FileAccess.open("user://trial/pieces/site/ruin.glb", FileAccess.READ_WRITE).resize(MOST_BYTES + 1)
 	_expect("the bytes of the pieces of a pack", _bytes("user://trial"), MOST_BYTES + 1)
+	_expect("64 MiB are not too much", _fits(67_108_864), true)
+	_expect("a byte more is", _fits(67_108_865), false)
+
+	for name: String in ["Pieces", "PIECES", "pieceS"]:
+		_clear("user://trial")
+		DirAccess.make_dir_recursive_absolute("user://trial")
+		var pack := DirAccess.open("user://trial")
+		match name:
+			"Pieces":
+				pack.make_dir(name)
+			"PIECES":
+				_write("user://trial/PIECES", "a file")
+			"pieceS":
+				pack.create_link("nowhere", name)
+		_expect("the faults of a pack with " + name, _faults("user://trial"), [name + ": it is not called pieces"] as Array[String])
 	_clear("user://trial")
 
 
@@ -432,6 +468,13 @@ func _refuse_values() -> void:
 		_refuse("%s = %s" % [path, change[1]], _file(_changed(_good(), path, change[1])), why)
 	var far := _changed(_good(), "scenes/0/nodes/1", 2)
 	_refuse("a node with no place", _file(_changed(far, "nodes/2", {"translation": [1e300, 0, 0]})), "not finite")
+	# The object of the file is level 1, and what a node has as its name starts at level 4.
+	var name: Variant = 0
+	for i: int in 12:
+		name = [name]
+	_show({"first/pieces/building.glb": _file(_changed(_good(), "nodes/0/name", name))})
+	_expect("no line with 16 levels", _readout(), "")
+	_refuse("17 levels", _file(_changed(_good(), "nodes/0/name", [name])), "it is nested more than 16 deep")
 	var odd := "a\n\u001b[31m\u202e" + "x".repeat(300)
 	_refuse("a name with odd characters", _file(_changed(_good(), odd, [])), "it has `a??[31m?%s`" % "x".repeat(32))
 	var part := _changed(_good(CORNERS.slice(0, 4)), MESH + "indices", GONE)
@@ -461,6 +504,30 @@ func _refuse_lists() -> void:
 		parts.append(_at(_good(), "meshes/0/primitives/0"))
 	_refuse("17 primitives in two meshes", _file(_changed(_good(), "meshes/1", {"primitives": parts})), "it has more than 16 `primitives`")
 
+	# All parts together. Indices come in threes, so 65,535 is the most that a file can have.
+	_show({"first/pieces/building.glb": _file(_parts([32_768, 32_768], [3, 3]))})
+	_expect("no line with 65,536 corners in all", _readout(), "")
+	_refuse("65,537 corners in all", _file(_parts([32_768, 32_769], [3, 3])), "it has more than 65536 corners")
+	_show({"first/pieces/building.glb": _file(_parts([3, 3], [32_769, 32_766]))})
+	_expect("no line with 65,535 indices in all", _readout(), "")
+	_refuse("65,538 indices in all", _file(_parts([3, 3], [32_769, 32_769])), "it has more than 65536 `indices`")
+
+
+## The JSON of a file with a mesh for each number of corners and of indices, all out of the same bytes.
+func _parts(corners: Array[int], indices: Array[int]) -> Dictionary:
+	var gltf := _good()
+	_data.clear()
+	_data.resize(4 * 32_769)
+	_changed(gltf, "bufferViews", [{"buffer": 0, "byteLength": _data.size(), "byteStride": 4}])
+	var accessors := []
+	var meshes := []
+	for i: int in corners.size():
+		accessors.append({"bufferView": 0, "componentType": 5121, "count": corners[i], "type": "VEC3"})
+		accessors.append({"bufferView": 0, "componentType": 5121, "count": indices[i], "type": "SCALAR"})
+		meshes.append({"primitives": [{"attributes": {"POSITION": 2 * i}, "indices": 2 * i + 1}]})
+	_changed(gltf, "accessors", accessors)
+	return _changed(gltf, "meshes", meshes)
+
 
 func _refuse_bytes() -> void:
 	var good := _file(_good())
@@ -476,6 +543,15 @@ func _refuse_bytes() -> void:
 	_refuse("a second chunk past the end", _patched(good, 20 + length, good.size()), "not one chunk of JSON and one of data")
 	var third := good + PackedInt32Array([4, 0x004E4942, 0]).to_byte_array()
 	_refuse("a third chunk", _patched(third, 8, third.size()), "not one chunk of JSON and one of data")
+
+	var no_mesh := _good()
+	for path: String in ["nodes/1/mesh", "meshes", "materials", "accessors", "bufferViews"]:
+		_changed(no_mesh, path, GONE)
+	_data.resize(1)
+	_show({"first/pieces/building.glb": _file(no_mesh)})
+	_expect("no line with 1 byte of data", _readout(), "")
+	_data.clear()
+	_refuse("no byte of data", _file(no_mesh), "its data is empty")
 
 	var text := JSON.stringify(_good()).to_utf8_buffer()
 	_refuse("a text that is no JSON", _file_of(text.slice(1)), "its JSON is broken")
