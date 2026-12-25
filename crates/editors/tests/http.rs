@@ -1867,8 +1867,6 @@ fn every_generator_has_a_form_with_the_values_of_the_setting() {
         assert_eq!(held(&form, "generator"), name);
         held(&form, "seed");
         held(&form, "parent");
-        // Nothing runs before the form is sent.
-        assert!(!text(&form).contains(&"Hash"), "{form}");
     }
 
     // Two that packs set, and the generator's own default.
@@ -2173,8 +2171,8 @@ fn what_a_generator_cannot_take_is_refused_with_its_reason() {
         ("terrain", "parent", "nowhere", "the path ID of a body"),
         ("terrain", "parent", outer, "a body with regions"),
         ("terrain", "region", "r9-0-0", "a region of the body"),
-        ("terrain", "params.amplitude", "high", "a finite number"),
-        ("terrain", "params.wavelength", "inf", "a finite number"),
+        ("terrain", "params.amplitude", "high", "a number from 0"),
+        ("terrain", "params.wavelength", "inf", "a number above 0"),
         ("terrain", "params.amplitude", "-1.0", "no terrain can have"),
         ("terrain", "params.octaves", "1.5", "a whole number from 0"),
         ("terrain", "params.octaves", "33", "no terrain can have"),
@@ -2193,7 +2191,12 @@ fn what_a_generator_cannot_take_is_refused_with_its_reason() {
             "2.0",
             "a chance is from 0 to 1",
         ),
-        ("site", "params.item_chance", "<b>\"&", "a finite number"),
+        (
+            "site",
+            "params.item_chance",
+            "<b>\"&",
+            "a number from 0 to 1",
+        ),
         (
             "resident",
             "params.residents",
@@ -2217,6 +2220,127 @@ fn what_a_generator_cannot_take_is_refused_with_its_reason() {
         let typed = value.replace('&', "&amp;").replace('<', "&lt;");
         let typed = typed.replace('>', "&gt;").replace('"', "&quot;");
         assert_eq!(held(&html, field), typed);
+    }
+}
+
+/// The seed of a generator comes from the whole ID of the parent. The game makes a terrain for a
+/// body, which a pack made, and all else for what a generator made. So with the other layer a
+/// preview would show what is nowhere in the game.
+#[test]
+fn a_parent_is_in_the_layer_in_which_the_game_has_it() {
+    let editors = Editors::start(&demo());
+    let region = "corrowan/dassery/tannerow/r0-3-4";
+    let site = format!("{region}/site-0");
+    let cases = [
+        ("terrain", &PLANET["auth:/".len()..], ["auth", "gen"]),
+        ("region", region, ["gen", "auth"]),
+        ("site", &site, ["gen", "auth"]),
+        ("resident", &site, ["gen", "auth"]),
+    ];
+    let mut wrong = Vec::new();
+    for (generator, path, [right, other]) in cases {
+        for (layer, expected) in [(right, 200), (other, 422)] {
+            let parent = format!("{layer}:/{path}");
+            let query = preview(generator, &[("seed", "7"), ("parent", &parent)]);
+            let (status, html) = get(&editors, &query);
+            let refused = html.contains("field `parent`: must be ");
+            if status != expected || refused != (expected == 422) {
+                wrong.push(format!("{generator} {parent}: {status}"));
+            }
+        }
+        let form = page(&editors, &preview(generator, &[]));
+        assert!(held(&form, "parent").starts_with(&format!("{right}:/")));
+        // No output is shown before the form is sent, though it could be: every value is there.
+        assert!(!text(&form).contains(&"Hash"), "{form}");
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The limits are the core's, and it has no constants for them. So each one that the form states
+/// is tried here, and what is beyond it.
+#[test]
+fn the_form_states_the_ranges_that_the_core_takes() {
+    let editors = Editors::start(&demo());
+    let radius = Setting::load(&demo()).unwrap().body(PLANET).unwrap().radius;
+    let shortest = radius / f64::from(1 << 20);
+    let of_body = "a number from 0 to the radius of the body, in metres";
+    let wave = "a number above 0, in metres. The radius of the body is at most 1048576 times this";
+    let chance = "a number from 0 to 1";
+    let share = "a number from 0 to 1. The four together are at most 1";
+    let none = [
+        ("params.settlement", "0.0"),
+        ("params.ruin", "0.0"),
+        ("params.cave", "0.0"),
+        ("params.wild", "0.0"),
+    ];
+    let mut cases = vec![
+        (
+            "terrain",
+            "params.amplitude",
+            of_body,
+            radius,
+            radius * 1.01,
+        ),
+        (
+            "terrain",
+            "params.wavelength",
+            wave,
+            shortest,
+            shortest * 0.99,
+        ),
+        (
+            "terrain",
+            "params.octaves",
+            "a whole number from 0 to 32",
+            32.0,
+            33.0,
+        ),
+        (
+            "resident",
+            "params.residents",
+            "a whole number from 0 to 1000",
+            1000.0,
+            1001.0,
+        ),
+    ];
+    cases.extend(none.map(|(field, _)| ("region", field, share, 1.0, 1.01)));
+    let chances = ["building", "container", "item"].map(|of| format!("params.{of}_chance"));
+    cases.extend(
+        chances
+            .iter()
+            .map(|field| ("site", &field[..], chance, 1.0, 1.01)),
+    );
+    for (generator, field, what, most, beyond) in cases {
+        let zero = if what == wave { 422 } else { 200 };
+        for (value, expected) in [(most, 200), (beyond, 422), (0.0, zero), (-1.0, 422)] {
+            let mut fields = vec![("seed", "7")];
+            if generator == "region" {
+                fields.extend(none.iter().filter(|(name, _)| *name != field));
+            }
+            let value = value.to_string();
+            fields.push((field, &value));
+            if generator == "terrain" {
+                fields.push(("parent", PLANET));
+            }
+            let (status, html) = get(&editors, &preview(generator, &fields));
+            assert!(text(&html).contains(&what), "{field}: {html}");
+            assert_eq!(status, expected, "{field}={value}: {html}");
+        }
+    }
+}
+
+#[test]
+fn a_setting_without_a_body_has_forms_with_no_parent() {
+    let copy = Directory::new("preview-no-body");
+    fs::create_dir(copy.0.join("empty")).unwrap();
+    let pack = "id = \"empty\"\nversion = \"0.1.0\"\n";
+    fs::write(copy.0.join("empty/pack.toml"), pack).unwrap();
+    let setting = copy.0.join("setting.toml");
+    fs::write(&setting, "id = \"empty\"\npacks = [\"empty\"]\n").unwrap();
+    let editors = Editors::start(&setting);
+    for generator in GeneratorSet::standard().iter() {
+        let form = page(&editors, &preview(generator.name(), &[]));
+        assert_eq!(held(&form, "parent"), "", "{form}");
     }
 }
 

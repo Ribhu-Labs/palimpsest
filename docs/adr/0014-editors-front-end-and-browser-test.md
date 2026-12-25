@@ -310,14 +310,25 @@ otherwise. "Save" is again the word of [CONTEXT.md](../../CONTEXT.md).
   line, within the 64 KiB of D2 of this ADR. Any web page can make the browser send such a
   request, so the work for each is bounded.
 - **D1. Preview.** The form has the seed, the parent and the parameters of one generator of
-  `GeneratorSet::standard()`. It starts with the parameters of the setting. The page has the hash
-  of the output, and then the entities by slot in a table, or for `terrain` a map of the heights
-  of one region. Seeds and hashes are text on the page.
+  `GeneratorSet::standard()`, and for `terrain` also the `region` that the map shows. It starts
+  with the parameters of the setting. The page has the hash of the output, and then the entities by
+  slot in a table, or for `terrain` a map of the heights of one region. Seeds and hashes are text
+  on the page.
+  - **The parent is in the layer in which the game has it.** For `terrain` that is a body of the
+    setting, in the layer `auth`. For `region`, `site` and `resident` it is what a generator made,
+    in the layer `gen`: the game generates nothing in what a pack made. The seed of a generator
+    comes from the whole ID, so in the other layer the page would show what is nowhere in the game.
+    Such a parent gets a 422 (PR #211, round 1). Not checked: that the region has a site with that
+    ID, and that a site is of the kind in the form.
+  - Implementer: beside each number the form states the range that the generator takes. The
+    generator refuses what is outside it. The core has no constants for these ranges, so
+    `the_form_states_the_ranges_that_the_core_takes` in `tests/http.rs` tries each limit.
   - Implementer: the map is an SVG in the page, of 64 by 64 heights that the core gives. Lighter
     is higher, from the lowest height of the map to the highest. So two maps cannot be compared
     by their greys, and the page gives both heights in metres.
   - Implementer: the form starts at the first body with regions, by ID, and at the region and the
-    site of it that come first, whether or not the game has a site there.
+    site of it that come first, whether or not the game has a site there. If no body has regions,
+    the parent is empty.
   - Implementer: the kinds of items for `site` are those of the setting and are not in the form.
     `resident` needs the buildings of its site. The preview makes them with the site generator,
     for a settlement, with the site parameters of the setting, and the page says so: nobody types

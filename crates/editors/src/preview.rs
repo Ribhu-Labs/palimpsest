@@ -8,7 +8,7 @@ use palimpsest_core::{
         Content, GeneratorSet, Params, RegionParams, ResidentParams, SiteKind, SiteParams, Terrain,
         TerrainParams,
     },
-    path_id::PathId,
+    path_id::{Layer, PathId},
     record::RecordType,
     region::Region,
     setting::Setting,
@@ -34,16 +34,7 @@ pub fn answer(setting: &Setting, query: &Query) -> Option<Answer> {
         fields: String::new(),
         problems: Vec::new(),
     };
-    let output = inputs(&mut form, setting, &set, generator.name()).and_then(|inputs| {
-        let Inputs { seed, parent, .. } = &inputs;
-        let content = set.generate(*seed, parent, &inputs.params);
-        let content = form.or_problem(content)?;
-        let hash = form.or_problem(content.hash())?;
-        let content = output(&content, &inputs);
-        Some(format!(
-            "<h2>Output</h2>\n<p>Hash <code>{hash}</code></p>\n{content}"
-        ))
-    });
+    let inputs = inputs(&mut form, setting, &set, generator.name());
 
     let title = format!("Generator {name}");
     let homes = match generator.name() {
@@ -65,6 +56,15 @@ pub fn answer(setting: &Setting, query: &Query) -> Option<Answer> {
     if !query.contains_key("seed") {
         return Some(Answer::new(200, page_with(&title, "", &body)));
     }
+    let output = inputs.and_then(|inputs| {
+        let content = set.generate(inputs.seed, &inputs.parent, &inputs.params);
+        let content = form.or_problem(content)?;
+        let hash = form.or_problem(content.hash())?;
+        let content = output(&content, &inputs);
+        Some(format!(
+            "<h2>Output</h2>\n<p>Hash <code>{hash}</code></p>\n{content}"
+        ))
+    });
     let Some(output) = output else {
         body = format!("<h2>Not run</h2>\n{}\n{body}", list(form.problems));
         return Some(Answer::new(422, page_with(&title, "", &body)));
@@ -114,23 +114,23 @@ impl Form<'_> {
         value
     }
 
-    fn float(&mut self, name: &str, ours: f64) -> Option<f64> {
+    /// `what` has the range of the generator, which refuses what is outside it. The core has no
+    /// constants for these ranges: a test tries each.
+    fn float(&mut self, name: &str, ours: f64, what: &str) -> Option<f64> {
         let read = |text: &str| text.parse().ok().filter(|x: &f64| x.is_finite());
-        self.field(
-            name,
-            &format!("{ours:?}"),
-            "a finite number, such as 0.5",
-            read,
-        )
+        self.field(name, &format!("{ours:?}"), what, read)
     }
 
-    fn integer(&mut self, name: &str, ours: u32) -> Option<u32> {
-        let what = format!("a whole number from 0 to {}", u32::MAX);
+    /// `most` is the generator's, which refuses a larger number.
+    fn integer(&mut self, name: &str, ours: u32, most: u32) -> Option<u32> {
+        let what = format!("a whole number from 0 to {most}");
         self.field(name, &ours.to_string(), &what, |text| text.parse().ok())
     }
 
-    fn id(&mut self, ours: &str) -> Option<PathId> {
-        self.field("parent", ours, "a path ID", |text| text.parse().ok())
+    /// The parent of what is in a site. `ours` is the ID of a site.
+    fn site(&mut self, ours: &str) -> Option<PathId> {
+        let what = "the path ID of a site, in the layer gen";
+        self.field("parent", ours, what, generated)
     }
 
     /// The value, or `None` and one problem more.
@@ -149,6 +149,13 @@ struct Inputs {
     region: Option<(Region, NonZeroU32)>,
 }
 
+/// The ID of what a generator made. The game generates only for such regions and sites: the seed
+/// comes from the whole ID, and there is nothing generated in what a pack made.
+fn generated(text: &str) -> Option<PathId> {
+    let id: PathId = text.parse().ok()?;
+    (id.layer() == Layer::Gen).then_some(id)
+}
+
 /// Adds the fields of a generator to the form, and reads them. Every field is there before the
 /// first missing value ends this.
 fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) -> Option<Inputs> {
@@ -159,8 +166,13 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
     let mut bodies = setting.records(RecordType::Body).map(|(id, _)| id);
     let body = bodies.find(|id| setting.body(id).is_some()).unwrap_or("");
     let first = "r0-0-0";
-    let region = format!("{}/{first}", body.replacen("auth:", "gen:", 1));
-    let site = format!("{region}/site-0");
+    let child = |parent: &str, slot| {
+        let parent: Option<PathId> = parent.parse().ok();
+        let child = parent.and_then(|parent| parent.child(slot).ok());
+        child.map_or(String::new(), |child| child.to_string())
+    };
+    let region = child(body, first);
+    let site = child(&region, "site-0");
 
     let (parent, params, region) = match name {
         "terrain" => {
@@ -174,9 +186,12 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
             let what = "the slot of a region of the body, such as r0-0-0. The picture is of it";
             let read = |text: &str| Region::from_slot(text, grid);
             let region = form.field("region", first, what, read);
-            let amplitude = form.float("params.amplitude", ours.terrain.amplitude);
-            let wavelength = form.float("params.wavelength", ours.terrain.wavelength);
-            let octaves = form.integer("params.octaves", ours.terrain.octaves);
+            let what = "a number from 0 to the radius of the body, in metres";
+            let amplitude = form.float("params.amplitude", ours.terrain.amplitude, what);
+            let what = "a number above 0, in metres. The radius of the body is at most 1048576 \
+                        times this";
+            let wavelength = form.float("params.wavelength", ours.terrain.wavelength, what);
+            let octaves = form.integer("params.octaves", ours.terrain.octaves, 32);
             let (parent, body) = parent?;
             let params = TerrainParams {
                 amplitude: amplitude?,
@@ -189,15 +204,17 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
         "region" => {
             let what = "the path ID of a region, in the layer gen, of a body with regions";
             let parent = form.field("parent", &region, what, |text| {
-                let parent: PathId = text.parse().ok()?;
+                let parent = generated(text)?;
                 let (body, _) = parent.path().rsplit_once('/')?;
-                let body = setting.body(&format!("auth:/{body}"))?;
+                let body = PathId::new(Layer::Auth, body).ok()?;
+                let body = setting.body(body.as_str())?;
                 Some((parent, body))
             });
-            let settlement = form.float("params.settlement", ours.region.settlement);
-            let ruin = form.float("params.ruin", ours.region.ruin);
-            let cave = form.float("params.cave", ours.region.cave);
-            let wild = form.float("params.wild", ours.region.wild);
+            let what = "a number from 0 to 1. The four together are at most 1";
+            let settlement = form.float("params.settlement", ours.region.settlement, what);
+            let ruin = form.float("params.ruin", ours.region.ruin, what);
+            let cave = form.float("params.cave", ours.region.cave, what);
+            let wild = form.float("params.wild", ours.region.wild, what);
             let (parent, body) = parent?;
             let params = RegionParams {
                 settlement: settlement?,
@@ -208,7 +225,7 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
             (parent, Params::Region { body, params }, None)
         }
         "site" => {
-            let parent = form.id(&site);
+            let parent = form.site(&site);
             let kinds = [
                 SiteKind::Settlement,
                 SiteKind::Ruin,
@@ -217,9 +234,10 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
             ];
             let read = |text: &str| kinds.into_iter().find(|kind| kind.name() == text);
             let kind = form.field("kind", "settlement", "settlement, ruin, cave or wild", read);
-            let building = form.float("params.building_chance", ours.site.building_chance);
-            let container = form.float("params.container_chance", ours.site.container_chance);
-            let item = form.float("params.item_chance", ours.site.item_chance);
+            let what = "a number from 0 to 1";
+            let building = form.float("params.building_chance", ours.site.building_chance, what);
+            let container = form.float("params.container_chance", ours.site.container_chance, what);
+            let item = form.float("params.item_chance", ours.site.item_chance, what);
             let params = SiteParams {
                 item_kinds: ours.site.item_kinds.clone(),
                 building_chance: building?,
@@ -233,9 +251,12 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
             (parent?, params, None)
         }
         "resident" => {
-            let parent = form.id(&site);
-            let residents = form.integer("params.residents", ours.resident.residents);
+            let parent = form.site(&site);
+            let residents = form.integer("params.residents", ours.resident.residents, 1000);
             let parent = parent?;
+            if !form.typed.contains_key("seed") {
+                return None;
+            }
             // They live and work in what the site generator puts there in the game.
             let settlement = Params::Site {
                 kind: SiteKind::Settlement,
@@ -274,7 +295,12 @@ fn output(content: &Content, inputs: &Inputs) -> String {
     };
     let mut rows = String::new();
     let head: &[&str] = match content {
-        Content::Terrain(terrain) => return map(terrain, inputs.region),
+        Content::Terrain(terrain) => {
+            let region = inputs.region.iter();
+            return region
+                .map(|(region, grid)| map(terrain, *region, *grid))
+                .collect();
+        }
         Content::Region(sites) => {
             for site in sites {
                 let direction = floats(&site.direction);
@@ -327,10 +353,7 @@ fn floats(values: &[f64]) -> String {
 }
 
 /// The heights of the ground in one region, as a picture in which lighter is higher.
-fn map(terrain: &Terrain, region: Option<(Region, NonZeroU32)>) -> String {
-    let Some((region, grid)) = region else {
-        return String::new();
-    };
+fn map(terrain: &Terrain, region: Region, grid: NonZeroU32) -> String {
     let across = |cell: u32| (f64::from(cell) + 0.5) / f64::from(CELLS);
     let mut heights = Vec::new();
     for i in 0..CELLS {
