@@ -6,7 +6,7 @@ happened: see [The first run](#the-first-run).
 ## What it is for
 
 With it a person or an agent on a Mac can build the binding, open the client, run the core's
-tests, make a piece and send it here.
+acceptance and determinism tests, make a piece and send it here.
 
 It needs a Mac with Apple silicon and macOS 13 or later, the network, and a clone of this
 repository from the Forgejo forge (see [Send it](#send-it)).
@@ -98,12 +98,11 @@ Do not test the whole workspace: the browser test wants the Linux browser, and a
 The gate runs the core on Linux only: all of its tests on aarch64, and the test target
 `determinism` also on x86_64, under qemu.
 
-These two commands compare generated content with the same stored hashes as the gate's A1 test.
-So their pass is evidence for this machine and this commit, and is no gate.
-
-Report a failure in an Issue, with the output, and never change a line under `golden/`. A test of
-the target `determinism` that fails is a bug under rule 4 of [AGENTS.md](../AGENTS.md). One that
-fails only in `acceptance` can be about something else.
+These two commands run the core's acceptance tests, and compare what the core computes with stored
+values, among them the hashes of the gate's A1 test. So their pass is evidence for this machine and
+this commit, and is no gate. Report a failure in an Issue, with the output, and never change a line
+under `golden/`. A test of the target `determinism` that fails is a bug under rule 4 of
+[AGENTS.md](../AGENTS.md). One that fails only in `acceptance` can be about something else.
 
 ## Make a piece
 
@@ -186,8 +185,8 @@ because no diff shows what is in a `.glb`:
 No name, account or path of a person in it or in the `.glb`: the mirror carries both. The file
 that the piece was made from, such as a `.blend`, stays on the Mac.
 
-**See and check it.** Until the client can load pieces (`godot/pieces.gd` is in the clone), it
-still shows boxes: look at the `.glb` in any viewer. After that, start the client to see it, and
+**See and check it.** The client can load pieces once `godot/pieces.gd` is in the clone. Until then
+it still shows boxes: look at the `.glb` in any viewer. After that, start the client to see it, and
 run the session block above with `res://tests/session_pieces.gd`, which is the check that CI runs
 too.
 
