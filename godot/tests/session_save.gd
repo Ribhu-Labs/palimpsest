@@ -1,6 +1,6 @@
-## Saves and loads with the keys of the main scene, and checks the file, what the core then says and
-## what the scene shows. Some saves are of games that this session makes itself, to give the scene
-## a player that no key leads to.
+## Saves and loads with the keys of the main scene, and once with the buttons of a pad, and checks
+## the file, what the core then says and what the scene shows. Some saves are of games that this
+## session makes itself, to give the scene a player that no key leads to.
 extends SceneTree
 
 const Main := preload("res://main.gd")
@@ -18,6 +18,7 @@ player = [{ id = "auth:/still/player", body = "auth:/still/air/%s", position = [
 const KEYS: Dictionary[String, Key] = {
 	"move_forward": KEY_W, "wait": KEY_T, "save": KEY_F5, "load": KEY_F9,
 }
+const BUTTONS: Dictionary[String, JoyButton] = {"save": JOY_BUTTON_START, "load": JOY_BUTTON_BACK}
 ## The time units of a live step, and of a game hour.
 const STEP := 24
 const HOUR := 3600 * 60
@@ -26,6 +27,8 @@ var _failed := false
 var _scene: Main
 ## Where the scene has its save, as a path of the operating system.
 var _file := ""
+## Whether the session presses the buttons of a pad now, and not the keys.
+var _pad := false
 
 
 func _initialize() -> void:
@@ -37,6 +40,7 @@ func _initialize() -> void:
 	await _start()
 	await _load_nothing()
 	await _save_and_load()
+	await _save_and_load_with_a_pad()
 	await _refuse_a_save()
 	await _refuse_a_cut_save()
 	await _load_another_world()
@@ -103,6 +107,30 @@ func _save_and_load() -> void:
 	await _steps(28)
 	_expect("a press loads once", _scene.core.time(), time + 28 * STEP)
 	_press("load", false)
+
+
+## The keys play on in between.
+func _save_and_load_with_a_pad() -> void:
+	var bytes := FileAccess.get_file_as_bytes(_file)
+	_pad = true
+	_press("save")
+	await _steps(1)
+	var time := _scene.core.time()
+	var place := _scene.core.player_position()
+	await _steps(9)
+	_press("save", false)
+	_expect("the pad writes a save", FileAccess.get_file_as_bytes(_file) != bytes, true)
+	_expect("the line of the pad's save", _readout("Saved"), _clock(time))
+	_pad = false
+	await _hold("move_forward", 30)
+	await _hold("wait", 10, HOUR)
+	_expect("the keys walked on", _scene.core.player_position() != place, true)
+	_pad = true
+	await _load_the_save("a save of the pad", time, place)
+	await _steps(10)
+	_expect("a press of the pad loads once", _scene.core.time(), time + 10 * STEP)
+	_press("load", false)
+	_pad = false
 
 
 func _refuse_a_save() -> void:
@@ -219,7 +247,8 @@ func _stop() -> void:
 		_expect("the time after a stop and " + action, core.time(), time)
 
 
-## Presses the key and looks at the game right after the frame that loads it. The key stays down.
+## Presses the key, or the button of the pad, and looks at the game right after the frame that loads
+## it. It stays down.
 func _load_the_save(what: String, time: int, place: PackedFloat64Array) -> void:
 	var core := _scene.core
 	_press("load")
@@ -278,8 +307,13 @@ func _hold(action: String, count: int, waited: int = 0) -> void:
 
 
 func _press(action: String, pressed: bool = true) -> void:
-	var event := InputEventKey.new()
-	event.physical_keycode = KEYS[action]
+	var event: InputEvent
+	if _pad:
+		event = InputEventJoypadButton.new()
+		event.button_index = BUTTONS[action]
+	else:
+		event = InputEventKey.new()
+		event.physical_keycode = KEYS[action]
 	event.pressed = pressed
 	Input.parse_input_event(event)
 	Input.flush_buffered_events()

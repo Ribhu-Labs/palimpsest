@@ -9,6 +9,8 @@ a foundation on which other people build their own settings and mods. See
 
 - [CONTEXT.md](CONTEXT.md): the glossary, the words that the code and documents use.
 - [docs/adr/](docs/adr/): the decisions made so far, and why.
+- [docs/mac.md](docs/mac.md): how to build and open the client on a Mac, and how to make a
+  piece for it there and send it here.
 - [crates/core/](crates/core/): the core, a Rust library with no game engine in it.
 - [crates/core/src/command.rs](crates/core/src/command.rs): `Core`, which is one game.
   `Core::new_game` starts it, and `Core::command` and `Core::step` drive it.
@@ -40,7 +42,7 @@ the demo setting this way.
 
 ## Set up and check
 
-Both scripts work on aarch64 Linux only.
+Both scripts work on aarch64 Linux only. On a Mac use [docs/mac.md](docs/mac.md) instead.
 
 1. Run `./scripts/ci-install.sh` once. It installs the pinned Rust toolchain,
    the crates, the files for the x86_64 tests, the browser for the editors' test and
@@ -86,6 +88,8 @@ to the tracked files there.
 
 ## Open the client
 
+On a Mac use [docs/mac.md](docs/mac.md) instead of the commands below.
+
 After the setup, this runner builds the library that the project loads, imports the project
 and plays a short game without a window. Its last line is `SESSION-OK`. Run it again when the
 Rust code changes:
@@ -106,5 +110,19 @@ Space jumps, E takes the nearest item in reach, Q drops one, and T waits one gam
 in place of the last save, and F9 loads that save. Neither asks first. The client starts a new
 game each time it opens. To go on from your save, press F9 before you press F5, which puts the
 new game in its place.
+
+Each action has a control on a game controller too, beside its key. Nobody has tried it with a real
+controller yet. The buttons go by their place, whatever is printed on them:
+
+| Control | What it does |
+| --- | --- |
+| Left stick | walks |
+| Right stick | looks around |
+| A, the lower button | jumps |
+| X, the left button | takes the nearest item in reach |
+| B, the right button | drops one |
+| Y, the upper button | waits one game hour |
+| Start (Menu, Options) | saves |
+| Back (View, Share) | loads |
 
 Copyright (c) 2026 Ashish Kansara

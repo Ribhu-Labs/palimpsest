@@ -120,7 +120,8 @@ Pick the hardest test to fool that fits.
 Look at every change the player would see. The skill
 `.claude/skills/verify/SKILL.md` says how to run a scripted client session and
 write its frames with Godot's Movie Maker mode (`--write-movie`, under a
-virtual display). Look at the frames, and attach those that show the
+virtual display). On a Mac it is the skill `.claude/skills/mac-client/SKILL.md`, which
+saves pictures of the window. Look at the frames, and attach those that show the
 change to the PR.
 
 ## Keep the checks honest
@@ -330,9 +331,11 @@ The step `client sessions` runs every `godot/tests/session_*.gd` in a headless G
 fails if there is none. A session passes only if `scripts/godot-session.sh` exits with 0
 and its output has the line `SESSION-OK` once, so a runner that ran nothing fails.
 On your own machine start a session only with that runner, because Godot alone gives it your own
-`user://`; the container of the verify skill is the other place for one. The two sessions that
-save stop if `user://saves` is there. Whoever moves the saves changes that check too, and in the
-A12 session only by the owner's decision.
+`user://`. Three other ways give it one of its own too: the container of the verify skill and, on a
+Mac, where the runner does not work, the block in [mac.md](mac.md), "Run one session by hand", and
+the skill `mac-client`, which both set `HOME`. The two sessions that save stop if `user://saves` is
+there. Whoever moves the saves changes that check too, and in the A12 session only by the owner's
+decision.
 The step `acceptance session of the client` does the same with one session by name,
 `godot/tests/acceptance/a12_client_session.gd`. `scripts/test-gate-tests.sh` proves both
 steps with a stand-in for the runner, and
