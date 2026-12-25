@@ -293,6 +293,10 @@ What a person needs in the client to check A15. The research team decided M1 to 
   before its first request, so a session may open the main scene. A session consults only with the
   recorded fake (`Core.set_recorded_narrator`) or with no provider, and no script
   under `godot/tests/` calls `read_narrator`.
+  - The line has at most 3 rows and names the file without its path. A message has no limit of length,
+    because it can have the name of an unknown field, and a path can fill the rows by itself. The cut
+    line is enough for milestone 1: it says where in the file to look. `godot/overlay.gd`, and
+    `_show_all_lines` in `godot/tests/session_market_narrator.gd`.
 - **M7. The start stays as it was:** the main scene goes straight into the demo's game, every panel is
   closed, and nothing pauses. The A12 session rests on that (ADR 0015, D8).
 - **M8. The guide** for the check of A15 is [milestone-1-playtest.md](../milestone-1-playtest.md). It has
@@ -542,9 +546,9 @@ packs, so that no `narrator.toml` but its own is beside them.
 - A piece from a pack on a Mac, with a graphics card, or in an exported client.
 - Whether Godot's parser reads outside its memory without a crash, for a file that the check lets
   through: no tool that watches memory was used.
-- That the scene gives no command that changes nothing, such as a wait of 0: the binding does not
-  give the fact log, so no session sees one. The scripts give a command only for a key or
-  its control on a pad (read).
+- That the scene gives no command that changes nothing, such as a wait of 0: of the fact log the
+  binding gives only the last consult and its outcome (`Core.news`, M3), so no session sees one. The
+  scripts give a command only for a key or its control on a pad (read).
 - A real pad: that Godot knows it and by which numbers, and that it does nothing while another
   program has the focus. A session makes the events itself, and those do not pass the filter for
   the focus.
