@@ -1,8 +1,9 @@
 //! A11: the player goes to the second realm through an anomaly and back, and what is in both realms
 //! is as it was after a save and a load. The player drops an item in each. While they are in one
 //! realm the market of the other one changes too. The world is this test's own, so nothing here
-//! depends on the demo. Not looked at: how near an anomaly the player has to be, what the fact log
-//! and the events say, and what a market has to be after a tick.
+//! depends on the demo. Not looked at: how near an anomaly the player has to be, where in the other
+//! realm they come out, what the fact log and the events say, and what a market has to be after a
+//! tick.
 
 use std::path::Path;
 
@@ -104,7 +105,9 @@ fn wait_save_and_load(mut core: Core, here: &Realm, dropped: &[Position; 2]) -> 
     assert!(before[1] != after[1], "{before:?} {after:?}");
 
     let saved = core.save().unwrap();
-    let (loaded, _) = Core::load(setting(), &saved).unwrap_or_else(|error| panic!("{error}"));
+    let (loaded, report) = Core::load(setting(), &saved).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(report.differences, []);
+    assert_eq!(loaded.state_hash(), core.state_hash());
     for core in [&core, &loaded] {
         assert_eq!(realm(core), here.name);
         assert_eq!(
