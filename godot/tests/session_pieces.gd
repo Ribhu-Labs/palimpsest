@@ -72,7 +72,11 @@ const BAD_VALUES: Array[Array] = [
 	["materials/0/extensions", {"KHR_materials_unlit": {}}, "it has `extensions`"],
 	["accessors/0/sparse", {}, "it has `sparse`"],
 	[MESH + "targets", [], "it has `targets`"],
-	["nodes/0/extras", {"a": [[{"uri": 1}]]}, "it has `uri`"],
+	["nodes/0/odd", {"a": [[{"uri": 1}]]}, "it has `uri`"],
+	["asset/extras", {}, "it has `extras`"],
+	["nodes/0/extras", {}, "it has `extras`"],
+	["meshes/0/extras", {}, "it has `extras`"],
+	["materials/0/extras", {}, "it has `extras`"],
 	["materials", {}, "`materials` is no list of objects"],
 	["materials/1", 1, "`materials` is no list of objects"],
 
@@ -432,6 +436,13 @@ func _refuse_values() -> void:
 		_refuse("%s = %s" % [path, change[1]], _file(_changed(_good(), path, change[1])), why)
 	var far := _changed(_good(), "scenes/0/nodes/1", 2)
 	_refuse("a node with no place", _file(_changed(far, "nodes/2", {"translation": [1e300, 0, 0]})), "not finite")
+	# The object of the file is level 1, and what a node has as its name starts at level 4.
+	var name: Variant = 0
+	for i: int in 12:
+		name = [name]
+	_show({"first/pieces/building.glb": _file(_changed(_good(), "nodes/0/name", name))})
+	_expect("no line with 16 levels", _readout(), "")
+	_refuse("17 levels", _file(_changed(_good(), "nodes/0/name", [name])), "it is nested more than 16 deep")
 	var odd := "a\n\u001b[31m\u202e" + "x".repeat(300)
 	_refuse("a name with odd characters", _file(_changed(_good(), odd, [])), "it has `a??[31m?%s`" % "x".repeat(32))
 	var part := _changed(_good(CORNERS.slice(0, 4)), MESH + "indices", GONE)
@@ -461,6 +472,30 @@ func _refuse_lists() -> void:
 		parts.append(_at(_good(), "meshes/0/primitives/0"))
 	_refuse("17 primitives in two meshes", _file(_changed(_good(), "meshes/1", {"primitives": parts})), "it has more than 16 `primitives`")
 
+	# All parts together. Indices come in threes, so 65,535 is the most that a file can have.
+	_show({"first/pieces/building.glb": _file(_parts([32_768, 32_768], [3, 3]))})
+	_expect("no line with 65,536 corners in all", _readout(), "")
+	_refuse("65,537 corners in all", _file(_parts([32_768, 32_769], [3, 3])), "it has more than 65536 corners")
+	_show({"first/pieces/building.glb": _file(_parts([3, 3], [32_769, 32_766]))})
+	_expect("no line with 65,535 indices in all", _readout(), "")
+	_refuse("65,538 indices in all", _file(_parts([3, 3], [32_769, 32_769])), "it has more than 65536 `indices`")
+
+
+## The JSON of a file with a mesh for each number of corners and of indices, all out of the same bytes.
+func _parts(corners: Array[int], indices: Array[int]) -> Dictionary:
+	var gltf := _good()
+	_data.clear()
+	_data.resize(4 * 32_769)
+	_changed(gltf, "bufferViews", [{"buffer": 0, "byteLength": _data.size(), "byteStride": 4}])
+	var accessors := []
+	var meshes := []
+	for i: int in corners.size():
+		accessors.append({"bufferView": 0, "componentType": 5121, "count": corners[i], "type": "VEC3"})
+		accessors.append({"bufferView": 0, "componentType": 5121, "count": indices[i], "type": "SCALAR"})
+		meshes.append({"primitives": [{"attributes": {"POSITION": 2 * i}, "indices": 2 * i + 1}]})
+	_changed(gltf, "accessors", accessors)
+	return _changed(gltf, "meshes", meshes)
+
 
 func _refuse_bytes() -> void:
 	var good := _file(_good())
@@ -476,6 +511,15 @@ func _refuse_bytes() -> void:
 	_refuse("a second chunk past the end", _patched(good, 20 + length, good.size()), "not one chunk of JSON and one of data")
 	var third := good + PackedInt32Array([4, 0x004E4942, 0]).to_byte_array()
 	_refuse("a third chunk", _patched(third, 8, third.size()), "not one chunk of JSON and one of data")
+
+	var no_mesh := _good()
+	for path: String in ["nodes/1/mesh", "meshes", "materials", "accessors", "bufferViews"]:
+		_changed(no_mesh, path, GONE)
+	_data.resize(1)
+	_show({"first/pieces/building.glb": _file(no_mesh)})
+	_expect("no line with 1 byte of data", _readout(), "")
+	_data.clear()
+	_refuse("no byte of data", _file(no_mesh), "its data is empty")
 
 	var text := JSON.stringify(_good()).to_utf8_buffer()
 	_refuse("a text that is no JSON", _file_of(text.slice(1)), "its JSON is broken")

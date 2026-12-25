@@ -13,10 +13,15 @@ const LISTS: Dictionary[String, int] = {
 	"buffers": 1,
 }
 const MOST_PRIMITIVES := 16
-## Of the entries of an accessor.
+## A good file needs 7. Godot logs an error when it makes a text, such as a name, of a value that is
+## nested more than 100 deep.
+const MOST_DEPTH := 16
+## Of the entries of an accessor, of the corners of all parts together, and of all their indices: parts
+## can share their bytes, so a small file could fill the memory.
 const MOST_COUNT := 65536
-## No object of a file can have these. They name other files, or need more of Godot's code.
-const BANNED: Array[String] = ["uri", "extensions", "sparse", "targets"]
+## No object of a file can have these. They name other files, need more of Godot's code, or are of no
+## use to a piece.
+const BANNED: Array[String] = ["uri", "extensions", "extras", "sparse", "targets"]
 const TEXTURE := {"index": "textures"}
 ## What Godot reads of the objects in a list without a check of its own that is enough. The name of a
 ## list stands for an index into it, an array for a list of such, and a number for a list with so many
@@ -154,6 +159,8 @@ static func _look_through(bytes: PackedByteArray) -> String:
 			or bytes.slice(start - 4, start) != PackedByteArray([0x42, 0x49, 0x4E, 0]) \
 			or start + bytes.decode_u32(start - 8) != bytes.size():
 		return "it is not one chunk of JSON and one of data"
+	if start == bytes.size():
+		return "its data is empty"
 	var text := bytes.slice(20, 20 + length)
 	var json := JSON.new()
 	# A text of Godot ends at a zero, so what comes after one would not be looked at.
@@ -179,19 +186,21 @@ static func _look_at_the_lists(gltf: Dictionary, _data: PackedByteArray) -> Stri
 			return "`%s` is no list of objects" % key
 		if list.size() > LISTS[key]:
 			return "it has more than %d `%s`" % [LISTS[key], key]
-	var rest := [gltf]
-	while not rest.is_empty():
-		var value: Variant = rest.pop_back()
-		if value is Array:
-			var list: Array = value
-			rest.append_array(list)
-		elif value is Dictionary:
-			var object: Dictionary = value
-			for key: String in BANNED:
-				if object.has(key):
-					return "it has `%s`" % key
-			rest.append_array(object.values())
-	return "ok"
+	var level: Array = [gltf]
+	for depth: int in MOST_DEPTH:
+		var below := []
+		for value: Variant in level:
+			if value is Array:
+				var list: Array = value
+				below.append_array(list)
+			elif value is Dictionary:
+				var object: Dictionary = value
+				for key: String in BANNED:
+					if object.has(key):
+						return "it has `%s`" % key
+				below.append_array(object.values())
+		level = below
+	return "ok" if level.is_empty() else "it is nested more than %d deep" % MOST_DEPTH
 
 
 static func _look_at_the_values(gltf: Dictionary, _data: PackedByteArray) -> String:
@@ -288,11 +297,16 @@ static func _look_at_the_meshes(gltf: Dictionary, data: PackedByteArray) -> Stri
 		primitives.append_array(parts)
 	if primitives.size() > MOST_PRIMITIVES:
 		return "it has more than %d `primitives`" % MOST_PRIMITIVES
+	var all_corners := 0
+	var all_indices := 0
 	for primitive: Dictionary in primitives:
 		if not _is_whole(primitive.get("mode", 4.0), 4, 4):
 			return "a mesh has something other than triangles"
 		var attributes: Dictionary = primitive["attributes"]
 		var corners: int = accessors[attributes["POSITION"]]["count"]
+		all_corners += corners
+		if all_corners > MOST_COUNT:
+			return "it has more than %d corners" % MOST_COUNT
 		for name: String in attributes:
 			if not ATTRIBUTES.has(name):
 				return "a mesh has `%s`" % _plain(name)
@@ -305,16 +319,20 @@ static func _look_at_the_meshes(gltf: Dictionary, data: PackedByteArray) -> Stri
 			var indices := accessors[primitive["indices"]]
 			if indices["type"] != "SCALAR" or indices["componentType"] not in [5121.0, 5123.0, 5125.0]:
 				return "the `indices` are no single whole numbers"
+			var count: int = indices["count"]
+			all_indices += count
+			if all_indices > MOST_COUNT:
+				return "it has more than %d `indices`" % MOST_COUNT
 			var view := _objects(gltf, "bufferViews")[indices["bufferView"]]
 			var width: int = WIDTHS[indices["componentType"]]
 			var stride: int = view.get("byteStride", width)
 			var at: int = view.get("byteOffset", 0) + indices.get("byteOffset", 0)
-			for i: int in indices["count"]:
+			for i: int in count:
 				var index := data[at] if width == 1 else data.decode_u16(at) if width == 2 else data.decode_u32(at)
 				if index >= corners:
 					return "an index is past the last corner"
 				at += stride
-			corners = indices["count"]
+			corners = count
 		if corners % 3 != 0:
 			return "a mesh has a part of a triangle"
 	return "ok"
