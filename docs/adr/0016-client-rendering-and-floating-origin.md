@@ -257,8 +257,9 @@ implementer of #190 where a point is marked so. What a person who makes a piece 
   does not survive a hostile file. Files of 1 to 2 KB made it crash (a `byteOffset` below 0, a node
   that is not there), go round for ever (a node in itself) or take 7.7 GB of memory (an accessor
   without a bufferView) (run). The check asks, and only for its last point does it read the data:
-  1. at most 4 MiB; magic, version 2 and length right; one chunk of JSON, of at most 64 KiB, and one
-     of data, which is not empty; the two fill the file;
+  1. at most 4 MiB; magic, version 2 and length right; one chunk of JSON, of at most 64 KiB, in
+     plain ASCII and without the escape `\u0000` (#223), and one of data, which is not empty; the two
+     fill the file;
   2. at the top only `asset`, `scene`, `scenes`, `nodes`, `meshes`, `materials`, `accessors`,
      `bufferViews` and `buffers`; nowhere a key `uri`, `extensions`, `extras`, `sparse` or
      `targets`, nor one for a camera, a skin or a texture of a material. So a piece has plain colours
@@ -276,13 +277,13 @@ implementer of #190 where a point is marked so. What a person who makes a piece 
 - **Where our check ends.** `pieces.gd` lets through only what a piece of today needs, and refuses
   the rest by name. Beyond the limits of #190 it has a rule for each thing that crashed Godot's
   parser, kept it busy, filled the memory, made it log an error or gave a wrong picture in our
-  trials: the type and range of each index, the length of each list of numbers, the kind and count
-  of what a corner has, whole triangles, at most 65,536 entries in an accessor, at most 65,536
-  corners and as many `indices` in all parts together, how deep values are nested, and data that is
-  not empty. What passes is read by Godot, and we do not check its result beyond the kinds of nodes
-  and finite numbers. So we do not say that the parser is safe with every file. No tool watched its
-  memory. A new fault gets a rule here, or the thing that has it leaves the format, whichever is less
-  code. Images left for that reason: a PNG of 4 MB can unpack to 4 GB.
+  trials: the bytes of the JSON, the type and range of each index, the length of each list of
+  numbers, the kind and count of what a corner has, whole triangles, at most 65,536 entries in an
+  accessor, at most 65,536 corners and as many `indices` in all parts together, how deep values are
+  nested, and data that is not empty. What passes is read by Godot, and we do not check its result
+  beyond the kinds of nodes and finite numbers. So we do not say that the parser is safe with every
+  file. No tool watched its memory. A new fault gets a rule here, or the thing that has it leaves the
+  format, whichever is less code. Images left for that reason: a PNG of 4 MB can unpack to 4 GB.
 - **After the parser** the scene has only `Node3D` and `MeshInstance3D`, with finite transforms and
   finite boxes, or the file is refused. The box of a mesh hides a corner that is no number (run), so
   the client can show a file with one. The check of the repository's own pieces looks at each
