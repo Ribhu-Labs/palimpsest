@@ -2733,11 +2733,18 @@ fn a_save_that_does_not_load_says_why_and_shows_none_of_its_lines() {
 /// A web page can ask for any save whose name it knows, so the size of the file is no bound.
 #[test]
 fn a_file_longer_than_any_save_is_not_read_to_its_end() {
-    let saves = Saves::start("save-long");
-    let file = fs::File::create(saves.saves.join("long")).unwrap();
+    let saves = Directory::new("save-long");
+    let file = fs::File::create(saves.0.join("long")).unwrap();
     // It takes no room on the disk.
     file.set_len(1 << 40).unwrap();
-    let html = page(&saves.editors, "/save?name=long");
+    // With 4 GiB of addresses, here in KiB, editors that read on run out of memory before the
+    // machine does. This page takes 0.8 GiB, and that of the longest save 2.2 GiB.
+    let script = r#"ulimit -v 4194304 && exec "$0" "$@""#;
+    let mut limited = Command::new("sh");
+    limited.args(["-c", script, PROGRAM, "--setting"]);
+    limited.arg(demo()).arg("--saves").arg(&saves.0);
+    let editors = Editors::run(&mut limited).expect("the editors start");
+    let html = page(&editors, "/save?name=long");
     let why = format!("the save has more than {} MiB", MOST_BYTES >> 20);
     assert_eq!(text(&html)[1..], ["The save does not load", &why]);
 }
@@ -3029,12 +3036,18 @@ fn a_run_forward_of_too_many_ticks_or_none_is_refused() {
 fn a_run_forward_in_which_no_rule_changes_anything_says_so() {
     let saves = Saves::start("forward-rest");
     let mut game = new_game();
-    // Until the stock is used up, and with it the last thing that a tick changes.
+    // Until the stock is used up, and with it the last thing that a tick changes. The demo needs
+    // two of these waits.
     let mut last = Vec::new();
-    while last != state(&game) {
+    for _ in 0..10 {
         last = state(&game);
         wait(&mut game, MOST_TICKS);
     }
+    assert_eq!(
+        last,
+        state(&game),
+        "the demo has no market at rest any more: give this test a setting of its own"
+    );
     fs::write(saves.saves.join("one"), game.save().unwrap()).unwrap();
     let html = page(&saves.editors, "/forward?save=one&ticks=3");
     assert!(html.contains("No rule changed anything"), "{html}");
