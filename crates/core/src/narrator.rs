@@ -305,7 +305,8 @@ impl fmt::Display for Rejection {
 ///
 /// The transcript is a JSON list. Each part has the `request` that it expects next, whole, and the
 /// `reply`: `{"answer": "..."}` with the text of the narrator, `{"error": "..."}`, or `"never"`.
-/// Another request than the next one is refused, and so is one after the last.
+/// Another request than the next one is refused, and so is one after the last. A part without a
+/// `request` takes any, for a test of what becomes of an answer.
 pub struct FakeProvider {
     transcript: VecDeque<Part>,
     finished: VecDeque<Answer>,
@@ -315,7 +316,7 @@ pub struct FakeProvider {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Part {
-    request: Request,
+    request: Option<Request>,
     reply: Reply,
 }
 
@@ -361,7 +362,10 @@ impl FakeProvider {
 impl Provider for FakeProvider {
     fn submit(&mut self, request: Request) -> Result<(), String> {
         self.calls.submits.fetch_add(1, Ordering::Relaxed);
-        let next = self.transcript.pop_front_if(|part| part.request == request);
+        let next = self.transcript.pop_front_if(|part| {
+            let expected = part.request.as_ref();
+            expected.is_none_or(|expected| *expected == request)
+        });
         let Some(Part { reply, .. }) = next else {
             return Err("the transcript does not have this request next".to_owned());
         };

@@ -278,9 +278,30 @@ fn the_fake_plays_its_transcript_and_refuses_another_request() {
 
     let mut more = whole.clone();
     more[0]["more"] = json!(1);
-    for no_transcript in ["", "{}", r#"[{"reply": "never"}]"#, &more.to_string()] {
+    for no_transcript in ["", "{}", r#"[{"request": {}}]"#, &more.to_string()] {
         let fake = FakeProvider::from_transcript(no_transcript);
         assert!(fake.is_err(), "{no_transcript}");
+    }
+}
+
+/// A part without a request records nothing, so it says nothing of what was asked.
+#[test]
+fn a_part_of_a_transcript_without_a_request_takes_any() {
+    let mut core = game();
+    let error = |text| json!({"reply": {"error": text}});
+    let transcript = json!([error("the first"), error("the second")]).to_string();
+    let fake = FakeProvider::from_transcript(&transcript).unwrap_or_else(|error| panic!("{error}"));
+    core.set_provider(Some(Box::new(fake)));
+    for (reason, is_refused) in [("the first", false), ("the second", false), ("", true)] {
+        let events = consult(&mut core).unwrap();
+        assert_eq!(events.len(), 1 + usize::from(is_refused), "{reason}");
+        let events = core.pump();
+        let Some(Event::DemandShifted { source, .. }) = events.first() else {
+            assert!(is_refused, "{reason}: {events:?}");
+            continue;
+        };
+        let failed = NoAnswer::Failed(reason.to_owned());
+        assert_eq!(*source, ShiftSource::Fallback(failed));
     }
 }
 
@@ -876,6 +897,16 @@ fn a_consult_or_an_outcome_that_cannot_be_there_is_named() {
     good(&[&day(DAY)[..], &[narrator(DAY)]].concat());
     good(&[&day(DAY - 1)[..], &[fallback(DAY - 1)]].concat());
     good(&[consulted(0), fallback(0), consulted(0), narrator(0)]);
+    // The next standard day can start a moment after the shift of this one.
+    let eve = DAY - 10;
+    good(&[
+        waited(0, eve),
+        consulted(eve),
+        narrator(eve),
+        waited(eve, 10),
+        consulted(DAY),
+        narrator(DAY),
+    ]);
     // The cause and the kind go together.
     for (cause, kind) in [
         (json!("player"), narrator(0).2),
@@ -1090,12 +1121,14 @@ fn three_lines_can_have_one_id_in_one_order() {
         panic!("{error:?}");
     };
     assert_eq!(message, format!("no item has the ID {MARKET}"));
-    let player = lines[4].replace("auth:/rim/player", MARKET);
-    let error = Core::load(setting.clone(), save.replace(lines[4], &player).as_bytes()).err();
-    assert!(
-        matches!(error, Some(LoadError::Line { line: 5, .. })),
-        "{error:?}"
-    );
+    // None of them with the ID of the player.
+    for line in [1, 3] {
+        let of_player = lines[line].replace(MARKET, "auth:/rim/player");
+        let entities = [lines[0], &of_player, lines[4]].map(|line| format!("{line}\n"));
+        let error = Core::load(setting.clone(), entities.concat().as_bytes()).err();
+        let message = "the entities are not in the order of their IDs".to_owned();
+        assert_eq!(error, Some(LoadError::Line { line: 3, message }));
+    }
 }
 
 /// The texts can hold anything of an answer.

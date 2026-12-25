@@ -1,5 +1,5 @@
-//! The core: one game, which changes only by commands and live steps and is read by queries
-//! (`docs/adr/0005-core-api-facts-and-state.md`; taking, dropping and saves:
+//! The core: one game, which changes only by commands, live steps and answers of the narrator, and
+//! is read by queries (`docs/adr/0005-core-api-facts-and-state.md`; taking, dropping and saves:
 //! `docs/adr/0006-save-format.md`; live steps: `docs/adr/0008-live-level-and-gravity.md`).
 
 use std::{cell::Cell, fmt};
@@ -571,9 +571,9 @@ impl Core {
         &self.live.player
     }
 
-    /// The fact log, in order, without the live steps since the last command or the last whole
-    /// game hour. A command and a step can change the moves and waits at its end: with no other
-    /// fact in between, they are at most a wait, a move and a wait.
+    /// The fact log, in order, without the live steps since the last commit, which a command, a
+    /// step and a [`Core::pump`] can make. Each can change the moves and waits at its end: with no
+    /// other fact in between, they are at most a wait, a move and a wait.
     pub fn facts(&self) -> &[Fact] {
         self.state.facts()
     }
