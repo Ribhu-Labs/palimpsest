@@ -153,7 +153,8 @@ git -C "${work:?}/repo" diff godot/main.tscn
 
 It worked if the exit is 0 and the diff has your node. The editor also writes IDs into the other
 lines of the scene, and logs errors for scripts in `godot/tests/judge/`, which are wrong on purpose.
-Each run adds the node again, so run `git restore godot/main.tscn` in the copy before the next one.
+Each run adds the node again, so run `git -C "${work:?}/repo" restore godot/main.tscn` in the copy
+before the next one.
 
 To keep a change, copy that one file to a branch of the checkout, `feat/<n>-<short-name>` or
 `fix/<n>-<short-name>` with the number of its Issue, never the copy's `project.godot` or the plugin.
