@@ -43,9 +43,11 @@ the tests of it are in `crates/narrator-http/tests/`. The names below are those 
   | `timeout_ms` | 20000 | less than the 25 s that a consult has in live play (ADR 0011, D5) |
   | `max_completion_tokens` | 512 | a proposal is short |
 
-  - **No connection before the first request.** The client is to set the provider at its start, and
-    the demo ships the file. So each session of the gate would otherwise reach for port 8000, which
-    is a real model on one machine and nothing on another
+  - **No connection before the first request.** The client sets the provider for each game that it
+    starts or loads ([ADR 0016](0016-client-rendering-and-floating-origin.md#the-rest-of-milestone-1),
+    M6), and the demo ships the file. So a session that opens the client in the demo setting has a
+    provider too, and would otherwise reach for port 8000, which is a real model on one machine and
+    nothing on another
     (`there_is_no_connection_before_the_first_request`).
   - **`timeout_ms` is for all that one request of the core causes,** the question for the model
     included. Two limits of 20 s would pass the 25 s
@@ -153,8 +155,8 @@ the file on disk. The tests beside the directory have those.
   one of the two limits can be in it (run).
 - A model that the endpoint has named stays until the provider is dropped. If the server then
   changes its model, consults can fail until another provider is set, or `model` is set.
-- No test makes a provider from the demo's file or with the default endpoint. A new test keeps to
-  that: port 8000 can be a real model.
+- No test sends a request through a provider made from the demo's file or with the default endpoint.
+  A new test keeps to that: port 8000 can be a real model.
 
 ## Not verified
 

@@ -148,7 +148,7 @@ The words "consult", "outcome", "demand shift" and "transcript" are in
   whole. It refuses another request than that, and one after the last part. A part without a request
   takes any (the ruling on the acceptance test, which replaced "the request it expects" of the
   Issue): it is for a test of what becomes of an answer, and claims no recording. The fake counts its
-  calls. Transcripts are fixtures in `crates/core/tests/fixtures/narrator/`, and no golden data.
+  calls. Transcripts are fixtures beside the tests that play them, and no golden data.
 - **D9. Severity** medium, for the reasons in #33.
 
 ## What A10 relies on
