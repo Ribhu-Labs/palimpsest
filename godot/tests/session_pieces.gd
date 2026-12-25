@@ -16,6 +16,12 @@ const LIMITS: Dictionary[String, Array] = {
 	"container": [Vector3(-0.7, -0.1, -0.7), Vector3(0.7, 1.2, 0.7), 1000],
 	"item": [Vector3(-0.3, -0.05, -0.3), Vector3(0.3, 0.6, 0.3), 500],
 }
+## The same numbers for the cases at the limits, typed from the table in `docs/mac.md` and in its order,
+## so that a change of `LIMITS` alone is seen.
+const TABLE: Dictionary[String, Array] = {
+	"site": [2, -0.5, 0.1, 2000], "building": [4.5, -0.5, 6, 5000],
+	"container": [0.7, -0.1, 1.2, 1000], "item": [0.3, -0.05, 0.6, 500],
+}
 ## How far outside of its box a corner can be, in metres: a number is rounded when a node moves it.
 const SLACK := 0.001
 const MOST_BYTES := 64 * 1024 * 1024
@@ -187,12 +193,20 @@ func _check_the_repository() -> void:
 		var directory := root_of_packs.path_join(pack)
 		_expect("what is wrong with the pieces of the pack " + pack, _faults(directory), [] as Array[String])
 		total += _bytes(directory)
-	_expect("all pieces together are at most 64 MiB", total <= MOST_BYTES, true)
+	_expect("all pieces together are at most 64 MiB", _fits(total), true)
 
 
-## What breaks a rule of `docs/mac.md` in the directory `pieces` of a pack.
+func _fits(total: int) -> bool:
+	return total <= MOST_BYTES
+
+
+## What breaks a rule of `docs/mac.md` in the directory `pieces` of a pack. A Mac takes the name in
+## another case for that directory too.
 func _faults(pack: String) -> Array[String]:
 	var faults: Array[String] = []
+	for name: String in DirAccess.get_files_at(pack) + DirAccess.get_directories_at(pack):
+		if name != "pieces" and name.nocasecmp_to("pieces") == 0:
+			faults.append(name + ": it is not called pieces")
 	var files := _list(pack.path_join("pieces"))
 	for file: String in files:
 		var id := file.get_basename()
@@ -308,16 +322,19 @@ func _find_faults() -> void:
 	_expect_fault("a corner that is no number", good, {"container.glb": _file(_good(no_number))}, "container.glb: a corner is outside its box")
 	var empty := _file(_changed(_good(), "nodes/1/mesh", GONE))
 	_expect_fault("a piece without a mesh", good, {"container.glb": empty}, "container.glb: it has no triangle")
-	for kind: String in LIMITS:
-		var low: Vector3 = LIMITS[kind][0]
-		var high: Vector3 = LIMITS[kind][1]
+	for kind: String in Kit.PIECES:
+		var side: float = TABLE[kind][0]
+		var bottom: float = TABLE[kind][1]
+		var top: float = TABLE[kind][2]
+		var low := Vector3(-side, bottom, -side)
+		var high := Vector3(side, top, side)
 		_expect_size(kind, low, high, "")
 		for axis: int in 3:
 			var over := Vector3.ZERO
 			over[axis] = 0.002
 			_expect_size(kind, low - over, high, "a corner is outside its box")
 			_expect_size(kind, low, high + over, "a corner is outside its box")
-		var most: int = LIMITS[kind][2]
+		var most: int = TABLE[kind][3]
 		var corners: Array[Vector3] = []
 		for i: int in 3 * most:
 			corners.append(Vector3.ZERO)
@@ -329,6 +346,21 @@ func _find_faults() -> void:
 	_write("user://trial/pieces/site/ruin.glb", "")
 	FileAccess.open("user://trial/pieces/site/ruin.glb", FileAccess.READ_WRITE).resize(MOST_BYTES + 1)
 	_expect("the bytes of the pieces of a pack", _bytes("user://trial"), MOST_BYTES + 1)
+	_expect("64 MiB are not too much", _fits(67_108_864), true)
+	_expect("a byte more is", _fits(67_108_865), false)
+
+	for name: String in ["Pieces", "PIECES", "pieceS"]:
+		_clear("user://trial")
+		DirAccess.make_dir_recursive_absolute("user://trial")
+		var pack := DirAccess.open("user://trial")
+		match name:
+			"Pieces":
+				pack.make_dir(name)
+			"PIECES":
+				_write("user://trial/PIECES", "a file")
+			"pieceS":
+				pack.create_link("nowhere", name)
+		_expect("the faults of a pack with " + name, _faults("user://trial"), [name + ": it is not called pieces"] as Array[String])
 	_clear("user://trial")
 
 
