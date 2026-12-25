@@ -14,9 +14,10 @@ use godot::prelude::*;
 use palimpsest_core::{
     clock::GameTime,
     command::{self, Command},
-    fact::Position,
+    fact::{FactKind, MacroFact, PlayerFact, Position},
     frame::Frame,
     lookup::{Entity, EntityKind},
+    narrator::FakeProvider,
     path_id::PathId,
     record::RecordType,
     region::Region,
@@ -24,6 +25,7 @@ use palimpsest_core::{
     setting::Setting,
     sky,
 };
+use palimpsest_narrator_http::{Config, HttpProvider};
 
 struct Palimpsest;
 
@@ -239,6 +241,69 @@ impl Core {
         }))
     }
 
+    /// The markets that have the centre of their site within `radius` metres of the player, in the
+    /// order of the IDs of the sites: an `Array[Dictionary]`. Each has the path ID `id`, the `name`
+    /// of its site, the `good`, the `stock` and the `price`. Near is not at: the core decides where a
+    /// consult can be.
+    #[func]
+    fn markets_near(&self, radius: f64) -> Variant {
+        let setting = self.game.setting();
+        let markets = || setting.records(RecordType::Market).map(|(id, _)| id);
+        // Without a market there is nothing to look for, and no reason to say why not.
+        if markets().next().is_none() {
+            return Array::<VarDictionary>::new().to_variant();
+        }
+        answer(self.game.nearby(radius).map(|near| {
+            let sites = near
+                .iter()
+                .filter(|it| matches!(it.kind, EntityKind::Site(_)));
+            let near = sites
+                .flat_map(|site| markets().filter(|id| site_of(id) == site.id.as_str()))
+                .filter_map(|id| Some((id, self.game.market(&id.parse().ok()?)?)));
+            let near = near.map(|(id, market)| {
+                vdict! {
+                    "id" => id,
+                    "name" => self.name(RecordType::Site, site_of(id)),
+                    "good" => market.good.as_str(),
+                    "stock" => market.stock,
+                    "price" => market.price,
+                }
+            });
+            near.collect::<Array<VarDictionary>>()
+        }))
+    }
+
+    /// The last news of a market: a `Dictionary` with the path ID `market`, the `name` of its site,
+    /// and whether the consult is still `open`. If it is not, the `text` is what the player was
+    /// told, and the `source` is `narrator` or `fallback`; else both are empty. The whole is empty
+    /// if the player never asked. It is read from the fact log, so a load has it too.
+    #[func]
+    fn news(&self) -> VarDictionary {
+        // shortcut: a game with no consult reads the whole log each time, until the log is so long
+        // that a frame feels it. Then the core has to say which fact it was.
+        for fact in self.game.facts().iter().rev() {
+            let (market, source, text) = match fact.kind() {
+                FactKind::Player(PlayerFact::Consulted { market }) => (market, "", ""),
+                FactKind::Macro(MacroFact::NarratorShift(accepted)) => {
+                    let shift = accepted.shift();
+                    (&shift.market, "narrator", shift.text.as_str())
+                }
+                FactKind::Macro(MacroFact::FallbackShift(shift)) => {
+                    (&shift.market, "fallback", shift.text.as_str())
+                }
+                _ => continue,
+            };
+            return vdict! {
+                "market" => market.as_str(),
+                "name" => self.name(RecordType::Site, site_of(market.as_str())),
+                "open" => source.is_empty(),
+                "source" => source,
+                "text" => text,
+            };
+        }
+        VarDictionary::new()
+    }
+
     /// Which way the player walks in the next steps, and how fast: `direction` has a part to the
     /// right and a part forward, as seen from `heading`. That is an angle in radians from north to
     /// east, along the axes of the region that the player is in. It stays until the next call.
@@ -289,6 +354,46 @@ impl Core {
     fn drop_item(&mut self, item: GString) -> GString {
         self.act(path_id(&item).map(|item| Command::Drop { item }))
     }
+
+    /// Asks for news at the market with this path ID. `news` has what comes of it, at once or after
+    /// a `pump`, a step or a wait.
+    #[func]
+    fn consult(&mut self, market: GString) -> GString {
+        self.act(path_id(&market).map(|market| Command::ConsultNarrator { market }))
+    }
+
+    /// Takes an answer of the narrator, if there is one. The client calls it in each frame: it never
+    /// waits. It answers as a command does.
+    #[func]
+    fn pump(&mut self) -> GString {
+        self.game.pump();
+        "ok".into()
+    }
+
+    /// Sets the narrator of `narrator.toml`, if that file is beside the setting. Without it the
+    /// narrator stays as it is: none after `new_game` and `load`, and then the fallback answers. It
+    /// answers as a command does, but it is none. No session calls it (ADR 0015).
+    #[func]
+    fn read_narrator(&mut self, setting: GString) -> GString {
+        let file = Path::new(&setting.to_string()).with_file_name("narrator.toml");
+        if !file.exists() {
+            return "ok".into();
+        }
+        let provider = Config::load(&file)
+            .and_then(|config| HttpProvider::new(config).map_err(|error| error.to_string()));
+        said(provider.map(|provider| self.game.set_provider(Some(Box::new(provider)))))
+    }
+
+    /// Sets the recorded fake of the core, for a session. `transcript` is a path of the operating
+    /// system. It answers as a command does, but it is none.
+    #[func]
+    fn set_recorded_narrator(&mut self, transcript: GString) -> GString {
+        let text = fs::read_to_string(transcript.to_string()).map_err(|error| error.to_string());
+        let fake = text.and_then(|text| {
+            FakeProvider::from_transcript(&text).map_err(|error| error.to_string())
+        });
+        said(fake.map(|fake| self.game.set_provider(Some(Box::new(fake)))))
+    }
 }
 
 impl Core {
@@ -317,6 +422,13 @@ impl Core {
             });
             Ok(near.collect::<Array<VarDictionary>>())
         }))
+    }
+
+    /// The name that a pack gives, or the ID if none does.
+    fn name<'a>(&'a self, of: RecordType, id: &'a str) -> &'a str {
+        let record = self.game.setting().record(of, id);
+        let name = record.and_then(|record| record.get("name")?.as_str());
+        name.unwrap_or(id)
     }
 
     fn view(&self, origin: &PackedFloat64Array) -> Result<View, String> {
@@ -415,6 +527,11 @@ fn kind(kind: &EntityKind) -> String {
         // A kind that the core gains later is shown too, as a plain box (`godot/kit.gd`).
         _ => "other".to_owned(),
     }
+}
+
+/// The site of a market, which is directly under it.
+fn site_of(market: &str) -> &str {
+    market.rsplit_once('/').map_or("", |(site, _)| site)
 }
 
 fn place(body: &GString, position: &PackedFloat64Array) -> Result<Position, String> {

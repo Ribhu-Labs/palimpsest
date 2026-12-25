@@ -19,6 +19,9 @@ const DEHYDRATE := 250.0
 const EYES := Vector3(0, 1.7, 0)
 ## How fast the view turns, in radians per second.
 const TURNING := PI / 2
+## How near the centre of a site is whose market is shown, in metres. It is no rule: the core decides
+## whether a consult can be there.
+const MARKET_NEAR := 60.0
 ## One game hour, in time units.
 const HOUR := 3600 * Core.SECOND
 
@@ -47,6 +50,8 @@ var nodes: Dictionary[String, Node3D] = {}
 
 func _ready() -> void:
 	start(Core.new_game(ProjectSettings.globalize_path(setting), SEED))
+	if core != null:
+		_read_narrator()
 
 
 ## Takes what `Core.new_game` or `Core.load` gave: a game, or the reason why there is none. A game
@@ -68,6 +73,11 @@ func start(game: Variant) -> void:
 	_process(0)
 
 
+## Not a part of `start`, which a session calls with a game of its own: that game gets no narrator.
+func _read_narrator() -> void:
+	check_answer("Narrator", core.read_narrator(ProjectSettings.globalize_path(setting)))
+
+
 ## Shows why the core refused a command or a step, or that it did not. An empty answer means that
 ## the call failed: that ends the game (ADR 0015, D8). Says whether the game goes on.
 func check_answer(caption: String, answer: String) -> bool:
@@ -87,6 +97,7 @@ func _physics_process(delta: float) -> void:
 		var game: Variant = Core.load(ProjectSettings.globalize_path(setting), ProjectSettings.globalize_path(save_file))
 		if game is Core:
 			start(game)
+			_read_narrator()
 			return
 		overlay.show_readout("Refused", _why_none(game))
 	if Input.is_action_just_pressed("save"):
@@ -105,10 +116,15 @@ func _physics_process(delta: float) -> void:
 			return
 	if Input.is_action_just_pressed("wait") and not check_answer("Refused", core.wait(HOUR)):
 		return
+	if Input.is_action_just_pressed("consult"):
+		var market := _first_id(core.markets_near(MARKET_NEAR))
+		if market != "" and not check_answer("Refused", core.consult(market)):
+			return
 	if Input.is_action_just_pressed("jump"):
 		core.jump()
 	core.set_move_input(Input.get_vector("move_left", "move_right", "move_back", "move_forward"), heading)
-	check_answer("Step", core.step())
+	if check_answer("Step", core.pump()):
+		check_answer("Step", core.step())
 
 
 func _process(_delta: float) -> void:
@@ -245,6 +261,26 @@ func _show_readouts() -> void:
 	overlay.show_readout("Position", "%.1f  %.1f  %.1f m" % [here[0], here[1], here[2]])
 	overlay.show_readout("Carried", _kinds(core.carried()))
 	overlay.show_readout("In reach", _kinds(_nearest_in_reach()))
+	overlay.show_readout("Market", _market(core.markets_near(MARKET_NEAR)))
+	overlay.show_readout("News", _news(core.news()))
+
+
+## The first market that `Core.markets_near` gave, or the reason why it has no answer.
+func _market(markets: Variant) -> String:
+	if markets is not Array:
+		return str(markets)
+	for market: Dictionary in markets:
+		return "near, at {name}: {good}, stock {stock}, price {price}".format(market)
+	return ""
+
+
+## The text is of the narrator, so it never stands alone (ADR 0011).
+func _news(news: Dictionary) -> String:
+	if news.is_empty():
+		return ""
+	if news["open"]:
+		return "%s: no answer yet" % news["name"]
+	return "%s, from the %s: %s" % [news["name"], news["source"], news["text"]]
 
 
 func _clock(units: int) -> String:

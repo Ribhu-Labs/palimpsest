@@ -12,7 +12,7 @@ const KEYS: Dictionary[String, Key] = {
 	"move_forward": KEY_W, "move_left": KEY_A, "move_back": KEY_S, "move_right": KEY_D,
 	"look_left": KEY_LEFT, "look_right": KEY_RIGHT, "look_up": KEY_UP, "look_down": KEY_DOWN,
 	"jump": KEY_SPACE, "take": KEY_E, "drop": KEY_Q, "wait": KEY_T,
-	"save": KEY_F5, "load": KEY_F9,
+	"consult": KEY_N, "save": KEY_F5, "load": KEY_F9,
 }
 ## Every action again, with its control on a pad: a button, or an axis and which end of it.
 const PAD: Dictionary[String, Array] = {
@@ -23,10 +23,11 @@ const PAD: Dictionary[String, Array] = {
 	"jump": ["button", JOY_BUTTON_A], "drop": ["button", JOY_BUTTON_B],
 	"take": ["button", JOY_BUTTON_X], "wait": ["button", JOY_BUTTON_Y],
 	"load": ["button", JOY_BUTTON_BACK], "save": ["button", JOY_BUTTON_START],
+	"consult": ["button", JOY_BUTTON_LEFT_SHOULDER],
 }
 const LINES: Array[String] = [
-	"NO GAME", "TIME", "BODY", "GRAVITY", "POSITION", "CARRIED", "IN REACH", "STEP", "REFUSED", "SAVED",
-	"NEAR", "GROUND", "SKY", "PIECES",
+	"NO GAME", "TIME", "BODY", "GRAVITY", "POSITION", "CARRIED", "IN REACH", "MARKET", "NEWS",
+	"STEP", "REFUSED", "SAVED", "NEAR", "GROUND", "SKY", "PIECES", "NARRATOR",
 ]
 ## The time units of a live step, and of a game hour.
 const STEP := 24
