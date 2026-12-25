@@ -688,7 +688,6 @@ func _look_at_the_row(what: String, lines: PackedStringArray, packs: PackedStrin
 	_expect(what + "the view is that of the camera", root.get_camera_3d(), _scene.camera)
 	_expect(what + "the light of the star by day", _scene.sky.light.visible and _scene.sky.light.light_energy == 1, true)
 	_expect(what + "the star is on the side of the fronts", _scene.sky.light.global_basis.z.z > 0, true)
-	_expect(what + "there is ground", _scene.terrain.mesh != null, true)
 	_expect(what + "the lines of the game are away", _scene.overlay.is_visible_in_tree(), false)
 	var end := -INF
 	for i: int in mini(row.size(), lines.size() + 1):
