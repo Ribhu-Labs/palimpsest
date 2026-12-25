@@ -80,8 +80,9 @@ impl<'a> LocalHour<'a> {
 }
 
 /// The hour that the star gives, which is 12 when it is highest, and how many game seconds one
-/// lasts. `None` for a body without a rotation, in a system without one origin, or that is
-/// itself the origin.
+/// lasts. `None` for a body without a rotation, for the origin itself, and for a body whose place
+/// cannot be told: its system has more than one body without a parent, or the body, or one that
+/// it goes round, has a parent and no orbit.
 fn by_the_star(
     setting: &Setting,
     body: &PathId,

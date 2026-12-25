@@ -18,6 +18,10 @@ a foundation on which other people build their own settings and mods. See
   `Core::new_game` starts it, and `Core::command` and `Core::step` drive it.
   [ADR 0005](docs/adr/0005-core-api-facts-and-state.md) has the rules and the reasons, and
   [ADR 0008](docs/adr/0008-live-level-and-gravity.md) those of the live steps.
+  `Core::set_provider` gives the game a narrator, and `Core::pump` takes its answers.
+- [crates/core/src/narrator.rs](crates/core/src/narrator.rs): the interface to a narrator, what
+  the core takes of an answer, and the fallback without one.
+  [ADR 0011](docs/adr/0011-narrator-interface.md) has the rules and the reasons.
 - [crates/core/src/save.rs](crates/core/src/save.rs): the save of a game. `Core::save` gives
   it as bytes, and `Core::load` makes the same game from them and the setting.
   If a generator or a pack has changed since, it keeps what the player touched and the macro

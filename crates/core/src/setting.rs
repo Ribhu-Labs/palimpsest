@@ -413,7 +413,8 @@ impl Setting {
                 RecordType::Realm
                 | RecordType::Site
                 | RecordType::ItemKind
-                | RecordType::GeneratorParams => &[],
+                | RecordType::GeneratorParams
+                | RecordType::NarratorPrompt => &[],
             };
             let parent = id.rsplit_once('/').map_or("", |(parent, _)| parent);
             if record_type == RecordType::Realm && parent != "auth:" {

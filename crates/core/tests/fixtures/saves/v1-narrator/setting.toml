@@ -1,0 +1,4 @@
+# The setting of the sample save golden/saves/v1-narrator.jsonl: that of v1.jsonl, and a pack that
+# adds a market and the texts for the narrator (docs/adr/0006-save-format.md, D15).
+id = "sample"
+packs = ["../v1/pack", "pack"]

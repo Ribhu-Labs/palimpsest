@@ -2822,6 +2822,10 @@ fn a_shift_is_at_the_same_height_of_the_star_all_year() {
 #[test]
 fn without_a_day_of_its_own_a_body_has_the_standard_day() {
     let round_first = format!("{}\n", orbit(PEBBLE));
+    let round_second = format!("{}\n{ROTATION}", orbit(PEBBLE_2));
+    let star = "auth:/rim/lode/star";
+    let star_record =
+        format!("[[body]]\nid = '{star}'\nname = 'Star'\nkind = 'star'\nradius = 1.0e8\n");
     for (name, records, body) in [
         // No rotation.
         ("no-turn", round_a_star(50_000.0), PEBBLE_2),
@@ -2831,6 +2835,18 @@ fn without_a_day_of_its_own_a_body_has_the_standard_day() {
         (
             "origin",
             small_with(&format!("{ROTATION}\ngm = 9.1e19"), &round_first),
+            PEBBLE,
+        ),
+        // A parent, and no orbit.
+        (
+            "no-orbit",
+            small_with(&format!("{ROTATION}\nparent = '{PEBBLE_2}'"), ""),
+            PEBBLE,
+        ),
+        // An orbit round a body that has a parent and no orbit.
+        (
+            "no-orbit-of-the-parent",
+            small_with(&round_second, &format!("gm = 9.1e19\nparent = '{star}'")) + &star_record,
             PEBBLE,
         ),
     ] {
