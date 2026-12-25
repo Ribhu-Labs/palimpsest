@@ -111,4 +111,18 @@ in place of the last save, and F9 loads that save. Neither asks first. The clien
 game each time it opens. To go on from your save, press F9 before you press F5, which puts the
 new game in its place.
 
+Each action has a control on a game controller too, beside its key. Nobody has tried it with a real
+controller yet. The buttons go by their place, whatever is printed on them:
+
+| Control | What it does |
+| --- | --- |
+| Left stick | walks |
+| Right stick | looks around |
+| A, the lower button | jumps |
+| X, the left button | takes the nearest item in reach |
+| B, the right button | drops one |
+| Y, the upper button | waits one game hour |
+| Start (Menu, Options) | saves |
+| Back (View, Share) | loads |
+
 Copyright (c) 2026 Ashish Kansara
