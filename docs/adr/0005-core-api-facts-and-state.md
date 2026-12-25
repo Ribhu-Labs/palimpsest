@@ -21,7 +21,7 @@ queries `Core::setting`, `Core::ground` and `Core::gravity` to
 entity there on 2026-12-24. #32 brought the opening, D1, D3, D5, D10 and D13 in line with the
 macro tick and its market on 2026-12-24; [ADR 0010](0010-macro-tick-and-market.md) says what
 they are. #33 brought the opening, D1, D3, D4, D5, D10 and D13 in line with the narrator and its
-fallback on 2026-12-24; [ADR 0011](0011-narrator-interface.md) says what they are.
+fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) says what they are.
 
 ## Decisions
 
@@ -49,7 +49,7 @@ fallback on 2026-12-24; [ADR 0011](0011-narrator-interface.md) says what they ar
   of 0 is allowed, and goes into the log like any other: if the last fact is a `Waited` it changes
   nothing there, and else it is a fact (D13).
 - **D4. A fact** is `{ seq, time, cause, kind }`. The causes are the player, a
-  simulation rule by its name, and the narrator, whose facts only the validator makes
+  simulation rule by its name, and the narrator, whose facts hold a shift that the validator took
   ([ADR 0011](0011-narrator-interface.md), D3 and D4). Implementer: `seq` is the fact's place in the
   log, from 0. `time` is when it happened, and for a wait when the wait began. Its fields are
   private, and a constructor gives the cause: a fact of the player has no other one, and a macro fact

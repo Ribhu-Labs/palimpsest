@@ -13,7 +13,7 @@ before the PR and let them stand (#29, comment of 2026-12-24). #152 changed on 2
 what the opening says of A8, and added `Core::gravity` to D3, the axes of the region of the
 step to D2, the jump that waits to the point on a teleport, and the point on the test of A8
 to Consequences. #32 changed the opening, D8, D10, D11 and one point of Consequences on 2026-12-24
-for the macro tick, and #33 the opening, D8, D10, D11 and that point for the narrator. "Run" and
+for the macro tick, and #33 the opening, D6, D8, D10, D11 and that point for the narrator. "Run" and
 "read" mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
 The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The code is in
@@ -68,7 +68,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
 - **D5. First values:** walking 4 m/s, and 3 m/s upwards at the start of a jump. A jump goes
   0.68 m high on the demo's planet and 3.0 m on its moon (run).
 - **D6. Events.** `step` gives what happened in it. So far that is `Event::Landed`: the player
-  was in the air and is on the ground. `nearby` and the other queries of the game follow the
+  was in the air and is on the ground. And it is `Event::DemandShifted`, if the step reaches the
+  deadline of a consult ([ADR 0011](0011-narrator-interface.md)). `nearby` and the other queries of the game follow the
   player and the clock (D12). Nothing is kept for them.
 - **D7. Severity** medium, for the reasons in #29.
 - **D8. The time of live steps is live state until the commit.** A step does not move the

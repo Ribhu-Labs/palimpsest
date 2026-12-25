@@ -30,7 +30,7 @@ The words "consult", "outcome", "demand shift" and "transcript" are in
   `pump` polls, and only a consult submits.
 - **D7. The request** has the number of the consult's fact, the system text, the prompt and the JSON
   schema of the answer. The texts are pack content: a record of the type `narrator_prompt`
-  ([ADR 0004](0004-content-pack-format.md)). A setting has one for this use, with the ID
+  ([ADR 0004](0004-content-pack-format.md)). A setting can have one for this use, with the ID
   `market-news`, and the loader refuses another ID. A setting without one loads. Implementer:
   - The request template can have `{market}`, `{good}`, `{stock}` and `{price}`. The templates of
     the fallback, `fallback_more`, `fallback_less` and `fallback_same`, can have `{good}` and
@@ -48,7 +48,8 @@ The words "consult", "outcome", "demand shift" and "transcript" are in
 
 - **D2. The player asks for news at a market,** with `Command::ConsultNarrator`. That is a fact of
   the player, and the command returns at once. It is refused, and adds no fact of its own, with
-  `NoSuchMarket`, `NoPrompt` (no pack has the texts), `NotAtMarket`, or `ConsultOpen`. Implementer:
+  `NoSuchMarket`, `NoPrompt` (no pack has the texts), `NotAtMarket`, `ConsultOpen`, `EndOfTime`, or
+  `Lookup` (what is at the player's place cannot be told, as for a drop). Implementer:
   - The player is at the market if they are at its site, or in a building of it, as for a drop
     ([ADR 0006](0006-save-format.md), D1).
   - At the largest `u64` of time it is refused with `EndOfTime`: its deadline would not come after
@@ -70,8 +71,8 @@ The words "consult", "outcome", "demand shift" and "transcript" are in
     the `Moved` before it.
   - Inside one `Wait` the ticks and the deadline run in the order of time, and a tick after the
     outcome uses the new shift. At the same time the tick comes first.
-- **An outcome is an event wherever it happens:** `DemandShifted`, with the shift, its text, and who
-  it came from. For the fallback that has the reason. No fact has the reason, or a proposal that was
+- **An outcome is an event of the command, the step or the `pump` that makes it:** `DemandShifted`,
+  with the shift, its text, and who it came from. For the fallback that has the reason. No fact has the reason, or a proposal that was
   rejected: whether the editors should show those is open. Implementer: the event comes before
   `TimePassed` or `Landed` of the same call.
 
@@ -90,19 +91,22 @@ The words "consult", "outcome", "demand shift" and "transcript" are in
   5. if the log has a shift of the narrator for that market on the same standard day, counted from
      time 0. Shifts of the fallback do not count.
 
-  The characters of rule 4 are a list of numbers and no Unicode category: the standard library has no
-  test for the category of U+202E, and a list does not change with the toolchain, so a save that loads
-  goes on loading. U+200C and U+200D are not in it, because Persian, several scripts of India and many
-  emoji need them. The rule does not promise that a text looks like something: U+3164 is a letter and
-  is blank. A text that breaks it is rejected whole and never cleaned: what the log has is what the
-  narrator said.
+  But for the control characters, what rule 4 refuses is a list of numbers and no Unicode category: the
+  standard library has no test for the category of U+202E. The list does not change with the toolchain.
+  What counts as a letter or a digit can: `char::is_alphanumeric` follows the Unicode version of the
+  standard library (`char::UNICODE_VERSION`), and a load asks the whole rule again. So a new toolchain
+  with another Unicode version needs a look at this rule. U+200C and U+200D are not in the list,
+  because Persian, several scripts of India and many emoji need them. The rule does not promise that a
+  text looks like something, or that nothing in it is unseen: U+3164 is a letter and is blank, and
+  U+00AD is taken between two letters (run). A text that breaks the rule is rejected whole and never
+  cleaned: what the log has is what the narrator said.
 
   Implementer: rule 1 also refuses a JSON list of the three values, which `serde` takes for a struct.
   The request asks for an object.
-- **Only the validator makes a fact of the narrator.** It takes a proposal and gives an
+- **No fact of the narrator without the validator.** It takes a proposal and gives an
   `AcceptedShift`, whose field is private to `narrator.rs` and which cannot be read from a text. The
-  fact holds one. A game, a replay and a load use the same validator, which asks the open consult and
-  when the narrator last changed the market. Both follow from the log, and it asks nothing else. Two
+  fact holds one. A game, a replay and a load use the same validator, which asks the open consult, the
+  time, and when the narrator last changed the market. All three follow from the log. Two
   documentation tests of `AcceptedShift` do not compile, and the gate runs them.
 - **D4. The narrator is the third cause,** `Cause::Narrator`, beside the player and a rule by its name
   ([ADR 0005](0005-core-api-facts-and-state.md), D4). The accepted shift and its text are stored,
@@ -111,8 +115,9 @@ The words "consult", "outcome", "demand shift" and "transcript" are in
   `narrator-fallback`.
 - **The shift is state of its own,** a percentage for a market. The last one holds and takes the
   place of the one before: they do not add up. The formula with it is in
-  [ADR 0010](0010-macro-tick-and-market.md), P7. No query gives it: it shows in the stock after the
-  next ticks. If no pack has the market any more, the shift stays in the save and changes nothing.
+  [ADR 0010](0010-macro-tick-and-market.md), P7. `Core::market` does not give it: the event and the
+  fact have it, and the next ticks work with it. If no pack has the market any more, the shift stays in
+  the save and no tick uses it.
 
 ## The fallback
 
@@ -164,7 +169,8 @@ red without it:
   start;
 - **commands and queries:** `Teleport`, `Wait`, `Take`, `Drop` and `ConsultNarrator { market }`;
   `step`, `pump`, `set_provider`, `save`, `load`, `state_hash`, `facts`, `time`, `player`, `entity`,
-  `ground`, `market` and `macro_ticks`;
+  `ground`, `market` and `macro_ticks`; and what other acceptance tests use too, such as
+  `Core::new_game` and `Core::command`;
 - **events:** `NarratorConsulted { market }` comes first from a consult. An outcome is
   `DemandShifted { shift, source }`. Both have these fields only. In this world `pump` gives nothing
   else, and a consult whose request was taken only the first;
@@ -179,8 +185,8 @@ red without it:
   - -20 to 20 percent; 1 to 280 characters, and of what else rule 4 of D3 refuses a line end, U+202E
     and a text without a letter or a digit; one shift of the narrator for a market in a standard day,
     where a fallback does not count;
-  - the fallback is from -10 to 10, has a text, and follows only from the seed, the market and the
-    consult;
+  - the fallback is from -10 to 10, has a text, and in one setting follows only from the seed, the
+    market and the number of the consult's fact;
   - `ANSWER_TIME` is at least 5,042 time units, which are 1.4 game minutes: behind a consult the test
     takes 60 steps and waits for a minute and one unit more, and then no outcome may be there. With
     5,042 it is green, and with 5,041 red (run). It is also at most the 30 standard days of one wait
@@ -211,14 +217,18 @@ those.
 - **A new use of the narrator gets its own command, type of proposal, kind of fact and event beside
   these.** It adds no tag and no field to them, because the acceptance test compares them whole. It
   also needs a rule of its own for the fallback (AGENTS.md, rule 9).
-- **Another `ANSWER_TIME`, or a stricter limit on the percentage or the text, refuses older saves,**
-  `golden/saves/v1-narrator.jsonl` among them: a load works out the deadline again and asks the
-  validator again. So does a narrower range of the fallback. Such a change needs a migration
-  (AGENTS.md, rule 7), as another length of a tick does.
-- Another template, or another draw within the same range, refuses no save: a load checks only the
-  range and the form of a fallback. It breaks the replay of an older log that has one.
+- **Another `ANSWER_TIME`, or a stricter limit on the percentage or the text, can refuse an older
+  save:** a load works out the deadline again and asks the validator again. So can a narrower range of
+  the fallback. `golden/saves/v1-narrator.jsonl` did not load with an `ANSWER_TIME` one second shorter
+  or longer, with 19 percent for the narrator, or with 9 for the fallback (run). Such a change needs a
+  migration (AGENTS.md, rule 7), as another length of a tick does.
+- Another template, or another draw within the same range, refuses no save: a load does not work out
+  the percentage or the text of a fallback again. It can break the replay of an older log that has one
+  (run).
 - An answer can be any text, and so can the message of a provider. `Display` of `NoAnswer` and
-  `Rejection` cuts and escapes them. The text of an accepted shift is short, stays on one line and
+  `Rejection` cuts them and escapes their control characters, and no others: U+202E and U+2028 come out
+  as they are (run). So a client that shows a reason takes care of these itself. The text of an
+  accepted shift is short, stays on one line and
   keeps to D3, rule 4, but it can have the markup of a client, so a client shows it as plain text.
 
 ## Not verified

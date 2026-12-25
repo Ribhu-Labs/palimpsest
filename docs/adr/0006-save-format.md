@@ -126,10 +126,10 @@ every entity but a promoted item. Its D2 has one exception, which D8 here names:
 - **D10. Severity** medium, for the reasons in #27.
 - **D11. A replay checks a take and a drop as the game does** (R8). `Core::replay` turns each move,
   take and drop into its command and sends it through `Core::command`. It applies a wait itself,
-  because the fact of one can be longer than the command allows, and makes the facts of the rules
-  by running the ticks ([ADR 0010](0010-macro-tick-and-market.md), D9 and P4). A consult goes through
-  the checks of its command, without the request that the command makes of it: the outcome comes from
-  the log ([ADR 0011](0011-narrator-interface.md), "Save, load and replay").
+  because the fact of one can be longer than the command allows, and makes the facts of the rule
+  `market` by running the ticks ([ADR 0010](0010-macro-tick-and-market.md), D9 and P4). A consult goes
+  through the checks of its command, and its request goes to no provider. What becomes of it is in
+  [ADR 0011](0011-narrator-interface.md), "Save, load and replay".
 - **D12. The state hash covers the promoted items** (R9): the ID, the kind and the place of
   each. What the player carries follows from the places. It covers the stored markets
   ([ADR 0010](0010-macro-tick-and-market.md), P12) and the shifts too.
@@ -157,8 +157,8 @@ every entity but a promoted item. Its D2 has one exception, which D8 here names:
   - a header that names one pack twice;
   - a fact of the rule `market` that no tick can have made there
     ([below](#markets-and-the-facts-of-a-rule));
-  - a consult that no command, and an outcome that no answer and no deadline can have made there, and
-    a deadline that passed without one ([below](#the-narrators-facts-and-the-shift)).
+  - a consult or an outcome that cannot follow the facts before it, and a deadline that passed without
+    an outcome ([below](#the-narrators-facts-and-the-shift)).
 - **What a load does not check,** and takes as the save has it.
   Of these the load report has only what this world does not have: the parent of a drop (W7),
   the body of the player (W6), and a generator or a pack (W1, W3):
@@ -272,7 +272,7 @@ does not know these kinds, or the cause `narrator`, stops and names them.
 - **Lines with one ID** are in the order of their kinds: `demand`, `item`, `market`. Any two or three
   of them can have one ID, no kind twice, and the line of the player shares its ID with none.
 - **A load asks the log alone,** with the validator that the game has. It refuses, as "the fact
-  cannot follow those before it" or with the text of the rule that was broken:
+  cannot follow those before it" or with the text of the `CommandError` or the `Rejection`:
   - a consult while one is open, at the largest `u64` of time, or about the player's own ID, which
     would give a shift the ID of the player (implementer);
   - an outcome where no consult is open, or about another market;
@@ -286,12 +286,14 @@ does not know these kinds, or the cause `narrator`, stops and names them.
     older than its clock allows, and its next save would not load.
 
   At the end the shifts that the facts made are those of the entity lines, or the load gives
-  `LoadError::Facts` with `demand`. If the log ends with the outcome missing, it is
-  `outcome of the last consult`.
+  `LoadError::Facts` with `demand`. If the clock has reached the deadline and the log ends without the
+  outcome, it is `outcome of the last consult`.
 - **An outcome inside a wait does not end the claim of the wait on its hours:** ticks later than it
-  can follow. Any other fact of the player ends it, a consult too.
-- **Behind a `moved`** stands what the last step reached: the last whole hour, the deadline, or both.
-  Or the outcome that `Core::pump` made of an answer, at the time of the clock.
+  can follow. A fact of the player ends it, a consult too, but for one `moved` right behind the
+  `waited`, which leaves it the last hour.
+- **A macro fact right behind a `moved`** is what the last step reached: the last whole hour or the
+  deadline, or one after the other. Or it is the outcome that `Core::pump` made of an answer, at the
+  time of the clock.
   Implementer: a load takes a deadline there however long before the end of the wait it is, as it
   takes the last whole hour. No game makes a log with one more than 23 units before that end.
 - **A shift whose market no pack has** stays in the save, and is no line of the load report, as for a
@@ -407,13 +409,14 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
   (run).
 - **Time** has no limit of its own. A load works out what an item is in once for each pair of
   parent and body, and makes the whole site again for each. The worst save known is just under
-  256 MiB, with 469,874 items that each name another missing thing in one site of the demo: 51.2 s.
-  That site is `gen:/corrowan/dassery/pellerby/r4-2-4/site-1`, the slowest of 900 IDs of sites that we
-  tried on the two bodies of the demo with regions. A reviewer of PR #163 had 26.8 s with 531,555
+  256 MiB, with 469,874 items that each name another missing thing in one site of the demo: 50 s.
+  That site is `gen:/corrowan/dassery/pellerby/r4-2-4/site-1`. With 300 items it was one of the two
+  slowest of 900 IDs of sites that we tried on the two bodies of the demo with regions, and the other
+  one took 45 s in a full save. A reviewer of PR #163 had 26.8 s with 531,555
   items in another save, and 1.6 s if they share one parent. A shift of the narrator looks up the
   last one of its market, and does not read the log. So 80,000 consults with an answer, each about
   another market that no pack has, in a save of 24.4 MB, took 0.16 s, and 872,317 of them in one just
-  under 256 MiB 2.3 s. Before it was looked up, the first of these took 29.7 s (#33). All in a
+  under 256 MiB 1.8 s. Before it was looked up, the first of these took 20 s (#33). All in a
   release build on the development host; a program that is not in the repository wrote the lines and
   timed `Core::load`. For an
   authored site it reads every building and item that the packs have, each time, so a large
@@ -433,7 +436,9 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
   of an error can hold text of the save as it is. What is shown of it, the `Display` of
   `LoadError`, is bounded (#121, D3), and so is that of a `Problem` of a pack or a setting:
   - It has at most 1,024 bytes of each line of a message, and of each name or value beside it,
-    with control characters escaped. A longer text is cut between two characters and ends with
+    with control characters escaped, and no others: a character that turns the direction of the text,
+    such as U+202E, or U+2028, which can break a line, can come out as it is (run). A longer text is
+    cut between two characters and ends with
     `... [cut]`, which is part of the 1,024 bytes. If a save differs from the game only in what
     is cut, the two texts shown are the same.
   - Implementer: a `Problem` shows at most 8 lines of its message, and then the mark, because a
@@ -457,10 +462,11 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
 ## Consequences
 
 - The names of the facts and their fields in `crates/core/src/fact.rs` are the names in the
-  save. Renaming one is a new format. So is renaming a field or a variant of `Position`,
+  save. Renaming one is a new format. So is renaming a field or a variant of `Cause`, `Position`,
   `StoredItem`, `Place`, `StoredMarket`, `ChangedMarket` or `StoredDemand` there or of `ShiftDemand`
   in `narrator.rs`, or the rules `market` and `narrator-fallback`, or a field or a variant of the
-  types of the lines in `crates/core/src/save.rs`, and so is another way to write a `GameTime`, a
+  types of the lines in `crates/core/src/save.rs`, or a kind of entity there (`demand`, `item`,
+  `market` and `player`), and so is another way to write an `AcceptedShift`, a `GameTime`, a
   `PathId` or a `Version`. The name of a Rust type is in no line.
 - A new field of `State` goes into the save, the load, and `State::hash`. Two do not, because they
   follow from the facts: the open consult, and when the narrator last changed each market.

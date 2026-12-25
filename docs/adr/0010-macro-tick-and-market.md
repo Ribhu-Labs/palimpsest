@@ -8,8 +8,8 @@ cause, and a replay runs the ticks again and gets the same facts.
 The research team made decisions D1 to D7 on 2026-12-22 under AGENTS.md rule 12 (#32), D8 to D12
 on 2026-12-23, and P1 to P17 on 2026-12-24, in comments there. The last of them, of 2026-12-24
 16:48, settled what P4 and P14 say of a move. #33 brought P2, P4, P6, P7, P11, P16, D4, "What A9
-relies on" and Consequences in line with the narrator's shift on 2026-12-24
-([ADR 0011](0011-narrator-interface.md)). The numbers are those of the Issue. "Run"
+relies on", one of the considered options and Consequences in line with the narrator's shift on
+2026-12-24 and 2026-12-25 ([ADR 0011](0011-narrator-interface.md)). The numbers are those of the Issue. "Run"
 and "read" mean what they mean in
 [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md), and "worked out" is arithmetic.
 
@@ -23,7 +23,7 @@ The words "macro tick" and "macro state" are in [CONTEXT.md](../../CONTEXT.md). 
 - **P1. Which hours.** When the clock goes from one time to a later one, the hours after the first
   and up to the second tick, one after another. None ticks at time 0. So 30 standard days are 720
   ticks, whatever time they start at.
-- **P2. A rule's fact has the time of its hour,** and not that of the clock. In a wait the log has
+- **P2. The fact of a tick has the time of its hour,** and not that of the clock. In a wait the log has
   the `Waited`, and then the facts of the rule in the order of the hours, with the fallback of a
   consult among them if its deadline is in the wait. At the same time the tick comes first.
 - **P3. A live step that reaches a whole hour commits at once,** also if the tick then changes
@@ -222,8 +222,8 @@ of the player hold do not matter to it.
 - A new rule adds a kind to `MacroFact`, an arm in `State::tick` that names it, and its state to the
   save and to `State::hash`. So did the narrator and its fallback, with two kinds and one state. Only
   a rule of the tick also runs in `run_ticks`.
-- With another length of a tick, a load refuses an older save whose facts of a rule are not at a
-  whole tick of the new length. That change needs a migration (AGENTS.md, rule 7).
+- With another length of a tick, a load refuses an older save whose facts of the rule `market` are not
+  at a whole tick of the new length. That change needs a migration (AGENTS.md, rule 7).
 - **Milestone 3 needs fewer or smaller facts of a tick.** One wait of 30 standard days with 4,000
   markets like that of the demo makes more than a save can hold (P17), and none of its facts is older
   than that wait. So merging facts as they age (`VISION.md`, "Touch, promotion and history") may not
