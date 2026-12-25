@@ -21,8 +21,7 @@ last sentence of D11 on 2026-12-23.
 - **D1. Layout.** One workspace, `members = ["crates/*"]`, edition 2024,
   `Cargo.lock` committed. Milestone 1's crates are `crates/core`
   (`palimpsest-core`), `crates/narrator-http`, `crates/editors` and
-  `crates/godot`. `crates/core`, `crates/editors` and
-  `crates/godot` exist so far.
+  `crates/godot`.
 - **D2. Pins.** Every dependency of milestone 1 is pinned with `=` in the root
   `[workspace.dependencies]`, once, so that later PRs do not edit the root
   manifest. Until a crate uses a pin, cargo warns that it is unused; the
