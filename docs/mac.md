@@ -21,8 +21,7 @@ does not ignore a link of that name, and CI fails a PR that commits one.
 An agent that is to play the client or use the Godot editor follows the skill
 [mac-client](../.claude/skills/mac-client/SKILL.md).
 
-Read two parts of [VISION.md](../VISION.md) first: "Original work only" and "Visual language:
-NASApunk". The words used here are in [CONTEXT.md](../CONTEXT.md).
+The words used here are in [CONTEXT.md](../CONTEXT.md).
 
 ## Build and open the client
 
@@ -124,7 +123,7 @@ its time. The `HOME` of its own keeps the player's saves out of it (read in Godo
 run the whole block each time.
 
 With `res://tests/session_pieces.gd` in place of `session_smoke.gd` it checks the pieces, and
-`cat "$run/session.log"` shows which kinds have one ([pieces.md](pieces.md) says how to read that).
+`cat "$run/session.log"` shows which kinds have a file ([pieces.md](pieces.md) says how to read that).
 For a picture of all pieces side by side, run that session in a window (not run on a Mac):
 
 ```sh
