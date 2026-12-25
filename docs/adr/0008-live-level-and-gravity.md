@@ -3,8 +3,8 @@
 `VISION.md` wants a player who walks on a planet, a gravity for each body that changes
 walking, jumping and falling, of which A8 asks for the fall, and a sky that a human can watch
 move (A15). So the core moves the player in steps of a fixed length, which the client asks for
-on every physics frame. No step is stored: before a command, at a whole game hour, and for a
-save, the steps so far become two facts.
+on every physics frame. No step is stored: before a command, at a whole game hour, at the outcome of
+a consult, and for a save, the steps so far become two facts.
 
 The research team made decisions D1 to D7 on 2026-12-22 under AGENTS.md rule 12 (#29), D8 to
 D13 on 2026-12-23 and D14 on 2026-12-24, in comments there. The points marked "implementer"
@@ -13,8 +13,8 @@ before the PR and let them stand (#29, comment of 2026-12-24). #152 changed on 2
 what the opening says of A8, and added `Core::gravity` to D3, the axes of the region of the
 step to D2, the jump that waits to the point on a teleport, and the point on the test of A8
 to Consequences. #32 changed the opening, D8, D10, D11 and one point of Consequences on 2026-12-24
-for the macro tick. "Run" and "read" mean what they mean in
-[ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
+for the macro tick, and #33 the opening, D8, D10, D11 and that point for the narrator. "Run" and
+"read" mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
 The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The code is in
 `crates/core/src/live.rs`.
@@ -74,8 +74,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
 - **D8. The time of live steps is live state until the commit.** A step does not move the
   stored clock. The steps since the last commit are counted beside the live position and the
   vertical speed, outside the state, and no save has the count. So the fields of the state
-  still change only in `State::act`, and in `State::tick` for a macro tick
-  ([ADR 0005](0005-core-api-facts-and-state.md), D5).
+  still change only in `State::act`, and in `State::tick` for a macro tick or the outcome of a
+  consult ([ADR 0005](0005-core-api-facts-and-state.md), D5).
 - **D9. The commit is two facts of the player,** in this order, if there was a step since the
   last commit, and else none:
   1. `Waited`, for 24 units for each step, at the stored time, which is when the steps began;
@@ -84,11 +84,14 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   A `Moved` says where the player is since its time (ADR 0005, D13), which is true only at the
   end of the steps. Both are written also when the player ends where they began. That costs one
   fact and makes D11 hold.
-- **D10. When.** Before a command does anything, in a step that reaches a whole game hour, and for a
+- **D10. When.** Before a command does anything, in a step that reaches a whole game hour or the
+  deadline of a consult, in a `Core::pump` that finds the answer to the open one, and for a
   save. `Core::facts` shows the log as the last commit left it. A command that fails leaves the
   commit before it in the log.
   - The step that reaches a whole hour commits also if the macro tick after it changes nothing
     ([ADR 0010](0010-macro-tick-and-market.md), P3).
+  - A `Core::pump` that finds nothing, or an answer to another consult, commits nothing
+    ([ADR 0011](0011-narrator-interface.md)).
   - `Core::save` reads the game and does not change it. The bytes are those of the game as a
     commit at that moment would store it, and the log of the running game stays as it was.
     Implementer: for that, and for the state hash, the core commits into a copy of the state.
@@ -96,8 +99,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
     since the last commit.
 - **D11. The log does not depend on where the commits fell.** The rule for moves and waits
   (ADR 0005, D13) joins the `Waited` of two commits, and the second `Moved` takes the first one
-  out. So a player who walks for hours and touches nothing leaves at most two facts before
-  each fact of a rule in that time and two after the last
+  out. So a player who walks for hours, touches nothing and asks for no news leaves at most two facts
+  before each fact of a rule in that time and two after the last
   ([ADR 0010](0010-macro-tick-and-market.md), D11). A commit changes
   nothing in the motion: a fall goes on after it (run, in a test, with a wait in the middle).
 - **D12. Queries read the live game.** `Core::time` has the steps in it, `Core::player` is where
@@ -143,7 +146,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
 - **Another time scale** is one constant, and no other save format.
 - The macro tick runs in the step in which the clock reaches a whole game hour, and the commit comes
   first ([ADR 0010](0010-macro-tick-and-market.md), P3). So the log has the move of that step before
-  the fact of the rule, though the hour can be up to 23 units earlier.
+  the fact of the rule, though the hour can be up to 23 units earlier. The same holds for the
+  deadline of a consult ([ADR 0011](0011-narrator-interface.md)).
 - Each step makes the terrain of the body again. A walking step took 1.6 to 1.7 microseconds
   in a release build on the development host, and 51 in a debug build (run, 100,000 steps on
   the demo's planet and on its moon).

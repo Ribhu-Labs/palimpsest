@@ -3,8 +3,9 @@
 The client, the editors and every acceptance test drive the core through one surface,
 and an acceptance test on `main` is the owner's contract (AGENTS.md, rule 10). A save
 will hold what this surface stores. So we put a game behind one type, change what is stored
-of it only by commands and by the live steps that reach a whole game hour, make every such
-change a fact with a cause, and compute what is generated each time it is asked for.
+of it only by commands, by the live steps that reach a time at which something is due, and by an
+answer of the narrator, make every such change a fact with a cause, and compute what is generated
+each time it is asked for.
 
 The research team made decisions D1 to D12 on 2026-12-22 under AGENTS.md rule 12 (#26; D12 is
 R8 of its comment), and D13 on the same day (#84). The points marked "implementer" were left
@@ -19,17 +20,23 @@ queries `Core::setting`, `Core::ground` and `Core::gravity` to
 [What a query gives](#what-a-query-gives) on 2026-12-24. #31 added residents to the kinds of
 entity there on 2026-12-24. #32 brought the opening, D1, D3, D5, D10 and D13 in line with the
 macro tick and its market on 2026-12-24; [ADR 0010](0010-macro-tick-and-market.md) says what
-they are.
+they are. #33 brought the opening, D1, D3, D4, D5, D10 and D13 in line with the narrator and its
+fallback on 2026-12-24; [ADR 0011](0011-narrator-interface.md) says what they are.
 
 ## Decisions
 
 - **D1. One type, `Core`.** `Core::new_game(setting, seed)` starts a game. State changes
   through `Core::command(Command)`, which returns the events that it caused, or an
   error, and then it has changed nothing, but for the commit of the live steps before it
-  ([ADR 0008](0008-live-level-and-gravity.md), D10). It also changes in a live step that reaches a
-  whole game hour, by a commit and a macro tick ([ADR 0010](0010-macro-tick-and-market.md), P3), and
-  in no other call. Reads are `&self` methods. The core does no file I/O apart from the loader
-  reading packs.
+  ([ADR 0008](0008-live-level-and-gravity.md), D10). It also changes
+  - in a live step that reaches a whole game hour, by a commit and a macro tick
+    ([ADR 0010](0010-macro-tick-and-market.md), P3);
+  - in a live step that reaches the deadline of a consult, by a commit and the fallback, and in a
+    `Core::pump` that finds the answer to one, by a commit and its outcome
+    ([ADR 0011](0011-narrator-interface.md)).
+
+  It changes in no other call. Reads are `&self` methods. The core does no file I/O apart from the
+  loader reading packs.
 - **D2. The API only grows.** `Command`, `Event`, the kinds of fact, the causes and the
   error types are `#[non_exhaustive]`, and so are `Player`, `Entity` and `EntityKind`. A
   later Issue adds a variant, a field or a method. It changes and removes none.
@@ -38,13 +45,14 @@ they are.
   wait and the commit of live steps move the stored clock
   ([ADR 0008](0008-live-level-and-gravity.md), D8 to D10). One wait passes at most 30 standard days
   ([ADR 0010](0010-macro-tick-and-market.md), D8). Implementer: a wait
-  that would pass the largest `u64` is an error, `EndOfTime`. A wait of 0 is allowed, and goes
-  into the log like any other: if the last fact is a `Waited` it changes nothing there, and else it
-  is a fact (D13).
-- **D4. A fact** is `{ seq, time, cause, kind }`. The causes are the player, and a
-  simulation rule by its name. Implementer: `seq` is the fact's place in the log, from 0.
-  `time` is when it happened, and for a wait when the wait began. Its fields are private,
-  so that a cause and a kind that do not belong together cannot be put into one.
+  that would pass the largest `u64` is an error, `EndOfTime`, as a consult at that time is. A wait
+  of 0 is allowed, and goes into the log like any other: if the last fact is a `Waited` it changes
+  nothing there, and else it is a fact (D13).
+- **D4. A fact** is `{ seq, time, cause, kind }`. The causes are the player, a
+  simulation rule by its name, and the narrator, whose facts only the validator makes
+  ([ADR 0011](0011-narrator-interface.md), D3 and D4). Implementer: `seq` is the fact's place in the
+  log, from 0. `time` is when it happened, and for a wait when the wait began. Its fields are
+  private, so that a cause and a kind that do not belong together cannot be put into one.
 - **D5. Rule 8 as types.** The state has private fields, in `crates/core/src/fact.rs`, the
   module that applies facts. Code anywhere else that sets one of those fields does not
   compile, not even in the rest of the core (run: "field `time` of struct `State` is
@@ -67,9 +75,11 @@ they are.
 
   The gate runs the same example, as a documentation test of `Fact`, beside a copy with a
   `MacroFact` that does compile. Implementer:
-  - `MacroFact` has one variant, `Markets`, for the rule `market`
-    ([ADR 0010](0010-macro-tick-and-market.md), D4). `State::tick` in `fact.rs` makes the change of
-    such a fact, as `State::act` does for one of the player, and takes its cause from its kind.
+  - `MacroFact` has one variant for the rule `market`, `Markets`
+    ([ADR 0010](0010-macro-tick-and-market.md), D4), and two for the outcome of a consult,
+    `NarratorShift` and `FallbackShift` ([ADR 0011](0011-narrator-interface.md), D4). `State::tick`
+    in `fact.rs` makes the change of such a fact, as `State::act` does for one of the player, and
+    takes its cause from its kind.
   - What the types do not stop, as far as is known. Nobody has shown that this list is
     whole: whoever finds another case adds it here and to the row. Review reads for these
     cases, by the row for rule 8 in
@@ -85,8 +95,9 @@ they are.
       rule does that, the log names the player as the cause (run, with a `Took` from a method of
       `Core` that is no command).
     - Code in the core outside `fact.rs` can call `State::tick` with a `MacroFact` where no macro
-      tick runs and no save is loaded. If a command does that, the log names a rule as the cause
-      (read).
+      tick runs, no consult has its outcome and no save is loaded. If a command does that, the log
+      names a rule as the cause, or the narrator with a shift that the validator took for something
+      else (read).
     - Code in `fact.rs` itself can change the state without a fact, or change an individual
       entity for a `MacroFact` (run: both compile).
   - Not a case of rule 8 (the research team, #142): the setting and the generator set of a
@@ -134,16 +145,20 @@ they are.
   next commit, a replay of `Core::facts()` reaches the state of the last commit, which has
   another hash (run). Implementer:
   - The hash covers the seed, the time, the player's ID, body and coordinates, and the ID,
-    item kind and place of each promoted item ([ADR 0006](0006-save-format.md)), and the ID, stock
-    and price of each stored market ([ADR 0010](0010-macro-tick-and-market.md), P12). It leaves
-    out the fact log, and what the header of a save says of the format, the setting and the
-    generators. The log is stored too, but it says how the state came about: a move and then
-    a wait end at the same hash as the wait and then the move, and their logs differ. #26
-    asks that two waits end at the same hash as one that is as long. Since D13 their logs are the
-    same too, if no fact of a rule comes between the two.
+    item kind and place of each promoted item ([ADR 0006](0006-save-format.md)), the ID, stock
+    and price of each stored market ([ADR 0010](0010-macro-tick-and-market.md), P12), and the
+    percentage of each shift by the ID of its market ([ADR 0011](0011-narrator-interface.md)). It
+    leaves out the fact log, that a consult is open, which only the log says, and what the header of
+    a save says of the format, the setting and the generators. The log is stored too, but it says
+    how the state came about: a move and then a wait end at the same hash as the wait and then the
+    move, and their logs differ. #26 asks that two waits end at the same hash as one that is as
+    long. Since D13 their logs are the same too, if no fact of a rule or of the narrator comes
+    between the two.
   - A replay checks each fact of the player as a command would, but for the limit of a wait, and
     compares it with the one that it made. It runs the macro ticks itself, and compares the facts of
     rules that these make with those in the log ([ADR 0010](0010-macro-tick-and-market.md), P4).
+    It asks no narrator: when an outcome came, and what the narrator proposed, is taken from the log
+    and checked ([ADR 0011](0011-narrator-interface.md), "Save, load and replay").
     A fact that is missing, has another time or `seq`, or goes to a place that the setting
     does not have is an error with its place in the log. So is a fact that D13 would have
     replaced or joined to another.
@@ -186,9 +201,10 @@ they are.
     (run).
   - **Commands and events are the same as before** (D2). Only what `Core::facts` holds after
     them is not.
-  - **The facts of a rule end the tail** (#32). So the log grows with game time and with what the
-    player touches, by at most three moves and waits between two other facts, and not with the
-    number of places visited.
+  - **The facts of a rule end the tail** (#32), and so do a consult and its outcome (#33). So the
+    log grows with game time, with what the player touches and with how often they ask for news, by
+    at most three moves and waits between two other facts, and not with the number of places
+    visited.
   - **Rejected:**
     - *Accept the growth.* A3 would then hold only for a player who never lets time pass between
       two places.
