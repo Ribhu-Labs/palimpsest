@@ -1678,7 +1678,7 @@ fn a_step_puts_a_player_below_the_ground_on_it() {
 }
 
 #[test]
-fn a_teleport_ends_a_fall_and_no_other_command_does() {
+fn a_teleport_ends_a_fall_and_a_wait_or_a_refused_command_does_not() {
     let high = above(&ground(7, PLANET, [1.0, 2.0, 3.0]), 10.0);
     let alone = fall(&mut game_at(&high));
 

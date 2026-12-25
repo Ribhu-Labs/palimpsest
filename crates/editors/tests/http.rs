@@ -2436,7 +2436,7 @@ fn a_setting_without_a_body_has_forms_with_no_parent() {
 
 // -- the saves ----------------------------------------------------------------
 
-/// The authored site of the demo.
+/// Gantry Nine, an authored site of the demo.
 const DEPOT: &str = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0";
 const HOUR: u64 = GameTime::HOUR.0;
 
