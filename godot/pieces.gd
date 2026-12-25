@@ -163,7 +163,8 @@ static func _look_through(bytes: PackedByteArray) -> String:
 		if byte > 0x7F:
 			return "its JSON is not plain ASCII"
 	# A text of Godot ends at a zero, so what comes after one would not be looked at. And Godot logs a
-	# line when it makes a text of the escape.
+	# line when it makes a text of the escape. An escaped backslash before `u0000` is no zero and is
+	# refused too, which does no harm.
 	if text.has(0) or text.get_string_from_utf8().contains("\\u0000"):
 		return "its JSON has a zero"
 	var json := JSON.new()
