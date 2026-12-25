@@ -154,10 +154,13 @@ of its own. Small letters, digits and single hyphens, exactly as in this list:
 An item kind is a record of a pack, so a new pack can have more. Residents, the market and ships
 have no piece yet: do not make one before this list has it.
 
+Nothing else lies in `pieces/`, no hidden file and no link: look for a `.DS_Store` before you
+commit. A wrong name after the slash passes the check, and the piece is then never shown.
+
 **Format.** One binary glTF 2.0 file (`.glb`) with everything in it. Not `.gltf`, `.blend`,
 `.fbx`, `.tscn`, `.tres` or any other: some of them can hold a script or start a program. No
 extension of glTF (no compression, and materials left at plain colour, metallic and roughness),
-no animation, skin, morph target, camera or light. Images are PNG, inside the file.
+no animation, skin, morph target, camera or light. No images: a piece has plain colours only.
 
 **Units and axes.** Metres, +Y up. The front is +Z, as glTF has it. The game turns no piece: the
 core reports no direction, so +X is east and +Z is south.
@@ -175,15 +178,23 @@ sees stop nobody: nothing collides.
 | container | 0.7 | -0.1 to 1.2 | 1,000 |
 | item | 0.3 | -0.05 to 0.6 | 500 |
 
+A corner may lie exactly on a limit. The check allows 1 mm more on each side, because a number is
+rounded when a node moves it. Do not build into that millimetre.
+
 **A building stays open, with its floor no higher than 0.05 m.** What lies in it is an entity of
 its own and has to be seen and reached. It can lie up to 5.5 m from the middle along x and along z,
 or wherever a pack or the player puts it, so also outside the piece. Every building has the same
 piece size whatever its record says.
 
-**Limits of a file.** 4 MiB, 64 nodes, 16 parts of meshes (primitives), 8 materials, 2 images of
-at most 1024 by 1024. All pieces of the repository together: 64 MiB. Every version stays in git's
-history for ever and goes to the GitHub mirror, so send a piece when it is done, not each try. The
-numbers are our judgment, not measured.
+**Limits of a file.** 4 MiB, 64 nodes, 16 parts of meshes (primitives), 8 materials. The client
+also refuses a file with more than one scene or a node outside of it, more than 64 meshes, more
+than 64 KiB of JSON, or an accessor with more than 65,536 entries. A mesh is a plain list of whole
+triangles: no lines, points, strips or fans, and at least one triangle in a piece. A corner has only
+`POSITION`, `NORMAL`, `TANGENT`, `TEXCOORD_0`, `TEXCOORD_1` and `COLOR_0`.
+
+All pieces of the repository together: 64 MiB. Every version stays in git's history for ever and
+goes to the GitHub mirror, so send a piece when it is done, not each try. The numbers are our
+judgment, not measured.
 
 **Colours.** The palette of [godot/palette.gd](../godot/palette.gd). glTF wants linear numbers:
 
@@ -216,13 +227,14 @@ because no diff shows what is in a `.glb`:
 }
 ```
 
+The file has just these four texts, and none is empty.
+
 No name, account or path of a person in it or in the `.glb`: the mirror carries both. The file
 that the piece was made from, such as a `.blend`, stays on the Mac.
 
-**See and check it.** The client can load pieces once `godot/pieces.gd` is in the clone. Until then
-it still shows boxes: look at the `.glb` in any viewer. After that, start the client to see it, and
-run the session block above with `res://tests/session_pieces.gd`, which is the check that CI runs
-too.
+**See and check it.** Start the client to see it. If the client refuses the file, it shows the boxes
+as before, and the line `Pieces` over the view says why. Then run the session block above with
+`res://tests/session_pieces.gd`, which is the check that CI runs too.
 
 **Audio.** Agents may make it, but nothing in the game plays a sound before the audio hooks of
 milestone 4, so it has no place, name or format yet. Keep it on the Mac.

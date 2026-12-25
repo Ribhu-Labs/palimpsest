@@ -40,7 +40,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 
 | Word | Meaning |
 | --- | --- |
-| content pack | Authored data written by the GM. Read-only at play time. Applied in load order, merged field by field. |
+| content pack | Authored data written by the GM. Read-only at play time. Applied in load order: records merge field by field, and of pieces a whole file wins. |
 | load order | The order in which a setting's packs apply: each pack after its dependencies, and otherwise as the setting lists them. |
 | record | One entry of a content pack, with a type and an ID. Describes an entity or a definition, such as an item kind. Packs that have the same record are merged field by field. |
 | item kind | What an item is, such as a hand lamp. Defined by a record; its ID is a plain name. |
@@ -98,8 +98,8 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | fallback | The rule- or template-based behavior used when the narrator is unavailable, late or rejected. |
 | hydrate | Make engine objects in the client from the core's state. |
 | dehydrate | Remove the client object of an entity that is no longer near the player, that the player carries, or that is no longer in the world. The core already has all of its state, so nothing is written back. |
-| piece | What the client shows for an entity: a list of boxes made in code. Its ID is the kind of entity that it is for, such as `building/house`, or the part before the slash, for every kind with that part. A kind without one is shown as a plain box ([ADR 0016](docs/adr/0016-client-rendering-and-floating-origin.md), D6). |
-| kit | All the pieces of the client, in `godot/kit.gd`. A pack cannot replace one yet. |
+| piece | What the client shows for an entity: a file `pieces/<ID>.glb` of a pack, or a list of boxes made in code. Its ID is the kind of entity that it is for, such as `building/house`, or the part before the slash, for every kind with that part. A kind without one is shown as a plain box ([ADR 0016](docs/adr/0016-client-rendering-and-floating-origin.md), D6 and "Pieces from a pack"). |
+| kit | The pieces that the client has of its own, made of boxes, in `godot/kit.gd`. A file of a pack goes before them. |
 | gate | `scripts/gate.sh`: the checks every PR passes before merge. A PR must also pass the base gate. |
 | base gate | `scripts/base-gate.sh`: main's check of every PR, run by CI after the PR's own gate. Compares the PR with main, and runs main's gate against the PR if `scripts/` or a `tests/acceptance/` directory differs from main's. |
 | acceptance test | A test in `tests/acceptance/` that proves one acceptance criterion of a milestone by driving a public surface the way a player or a modder would. Once on main, it changes only by the owner's decision. |
