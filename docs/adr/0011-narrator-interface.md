@@ -154,9 +154,9 @@ The words "consult", "outcome", "demand shift" and "transcript" are in
 ## What A10 relies on
 
 The test `crates/core/tests/acceptance/a10_narrator_boundary.rs` is the owner's from the merge on. It
-proves the first two sentences of A10. The third, on a real server, has a test of its own with the
-HTTP provider. It does not play in the demo, because the demo grows. It needs all of this, and goes
-red without it:
+proves the first two sentences of A10. The third, the HTTP provider against a local test server, has
+a test of its own ([ADR 0013](0013-http-narrator-provider.md)). The test here does not play in the
+demo, because the demo grows. It needs all of this, and goes red without it:
 
 - **the world** of the sample save, `crates/core/tests/fixtures/saves/v1-narrator/setting.toml`: its
   player; the pack `news` with the file `records/news.toml`, which has a `gm` for the body, the

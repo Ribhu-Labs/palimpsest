@@ -321,9 +321,10 @@ the gate go red.
 | 8 | the fields of the state are private to `crates/core/src/fact.rs`, the module that applies facts, so code outside it that sets one does not compile. Nor does code outside it that makes a fact of a simulation rule from anything but a `MacroFact`, the kinds of fact for macro state, which includes an NPC's own life, relationships, memories and goals. Left to review, as far as is known: code in the core that replaces the whole state of a game by another one, for example in a method of `Core`, which compiles: the state of a new game, or the one that reading a save gives; code outside `fact.rs` that applies a fact of the player (`State::act`) for anything but a command of the player, the commit of the player's live steps ([ADR 0008](adr/0008-live-level-and-gravity.md), D9), a replay or the load of a save, which would log a rule's change as the player's; code outside `fact.rs` that applies a macro fact (`State::tick`) for anything but a macro tick, the outcome of a consult ([ADR 0011](adr/0011-narrator-interface.md), D5) or the load of a save, which would log another's change as that of a rule or of the narrator; and what the code in `fact.rs` itself does, such as a change without a fact, or a `MacroFact` that changes an individual entity. The list is not shown to be whole. [ADR 0005](adr/0005-core-api-facts-and-state.md), D5, has the same list, and a change to one is a change to the other |
 | 9 | the narrator returns a proposal type; only the validator makes a fact from one |
 
-**Skipped is not passed.** The gate runs cargo's tests in five steps: `tests`,
-`acceptance tests of the core`, `browser test of the editors` and
-`acceptance tests of the editors` on aarch64, and `determinism on x86_64`. Each
+**Skipped is not passed.** The gate runs cargo's tests in six steps: `tests`,
+`acceptance tests of the core`, `browser test of the editors`,
+`acceptance tests of the editors` and `acceptance tests of the narrator provider` on
+aarch64, and `determinism on x86_64`. Each
 passes `--include-ignored` to the tests (rule 11), so ignoring a test does not take
 it out of the gate. Each fails unless every test binary that cargo ran reported a
 passing result and at least one test passed, doc tests not counted: cargo itself

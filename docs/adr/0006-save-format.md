@@ -213,8 +213,9 @@ but a promoted item. Its D2 has one exception, which D8 here names: `LoadError::
   `v1-market.jsonl` is in `crates/core/tests/fixtures/saves/v1-market/`: the pack of `v1`, and a pack
   of its own that adds a market, and a `gm` to one moon. The same holds for its files (#32). That of
   `v1-narrator.jsonl` is in `crates/core/tests/fixtures/saves/v1-narrator/`: the pack of `v1`, and
-  one with a `gm`, a market and the texts for the narrator. The same holds for its files, and the
-  acceptance test of A10 plays there too (#33).
+  one with a `gm`, a market and the texts for the narrator. The same holds for its files (#33), and
+  the acceptance tests of A10 play there too ([ADR 0011](0011-narrator-interface.md) and
+  [ADR 0013](0013-http-narrator-provider.md), "What A10 relies on").
 
 ## Markets and the facts of a rule
 
