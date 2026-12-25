@@ -5,7 +5,7 @@ const Palette := preload("res://palette.gd")
 
 const CAPTIONS: Array[String] = [
 	"No game", "Time", "Body", "Gravity", "Position", "Carried", "In reach", "Market", "News",
-	"Anomaly", "Step", "Refused", "Saved", "Near", "Ground", "Sky", "Pieces",
+	"Anomaly", "Step", "Refused", "Saved", "Loaded", "Near", "Ground", "Sky", "Pieces",
 	"Narrator",
 ]
 

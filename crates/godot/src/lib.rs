@@ -48,6 +48,7 @@ unsafe impl ExtensionLibrary for Palimpsest {}
 #[class(no_init)]
 struct Core {
     game: command::Core,
+    differences: i64,
 }
 
 #[godot_api]
@@ -67,13 +68,18 @@ impl Core {
                 command::Core::new_game(setting, seed.cast_unsigned())
                     .map_err(|error| error.to_string())
             });
-        answer(game.map(|game| Gd::from_object(Self { game })))
+        answer(game.map(|game| {
+            Gd::from_object(Self {
+                game,
+                differences: 0,
+            })
+        }))
     }
 
     /// The game of a save, or, if it does not load, a `String` that says why. It worked only if
     /// the result `is Core`: after a panic that gdext caught it is `null` (ADR 0015, D8).
-    /// `setting` and `path` are paths of the operating system. What the core reports of a
-    /// changed world is dropped (ADR 0016, D9).
+    /// `setting` and `path` are paths of the operating system. Of what the core reports
+    /// of a changed world only `differences` is kept.
     #[func]
     fn load(setting: GString, path: GString) -> Variant {
         let game = Setting::load(Path::new(&setting.to_string()))
@@ -83,7 +89,19 @@ impl Core {
                     .map_err(|error| format!("the save was not read: {error}"))?;
                 command::Core::load(setting, &bytes).map_err(|error| error.to_string())
             });
-        answer(game.map(|(game, _)| Gd::from_object(Self { game })))
+        answer(game.map(|(game, report)| {
+            Gd::from_object(Self {
+                game,
+                differences: report.differences.len() as i64,
+            })
+        }))
+    }
+
+    /// How many differences between the save and the world the load that made this game found, and 0
+    /// for a new game. What they are is not given: their names are texts of the save.
+    #[func]
+    fn differences(&self) -> i64 {
+        self.differences
     }
 
     /// Writes a save of this game to a file, in place of what is there, and makes its directory if

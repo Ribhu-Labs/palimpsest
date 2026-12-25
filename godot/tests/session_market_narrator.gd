@@ -175,12 +175,12 @@ func _show_all_lines() -> void:
 	var texts: Dictionary[String, String] = {
 		"News": "Gantry Nine Depot, from the narrator: " + "seven a".repeat(40),
 		"Refused": "the player already waits for news at " + MARKET,
-		"Saved": "0 d 01:00:00",
+		"Saved": "0 d 01:00:00", "Loaded": "differences between this save and this world: 12",
 		"Anomaly": "The Far Margin",
 	}
 	for caption: String in texts:
 		_scene.overlay.show_readout(caption, texts[caption])
-	for caption: String in ["Time", "Body", "Gravity", "Position", "In reach", "Market", "News", "Anomaly", "Narrator"]:
+	for caption: String in ["Time", "Body", "Gravity", "Position", "In reach", "Market", "News", "Anomaly", "Loaded", "Narrator"]:
 		_expect("a line for " + caption, _readout(caption) != "", true)
 	for i: int in 3:
 		await process_frame

@@ -28,7 +28,7 @@ const PAD: Dictionary[String, Array] = {
 }
 const LINES: Array[String] = [
 	"NO GAME", "TIME", "BODY", "GRAVITY", "POSITION", "CARRIED", "IN REACH", "MARKET", "NEWS",
-	"ANOMALY", "STEP", "REFUSED", "SAVED", "NEAR", "GROUND", "SKY", "PIECES", "NARRATOR",
+	"ANOMALY", "STEP", "REFUSED", "SAVED", "LOADED", "NEAR", "GROUND", "SKY", "PIECES", "NARRATOR",
 ]
 ## The time units of a live step, and of a game hour.
 const STEP := 24

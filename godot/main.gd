@@ -72,6 +72,8 @@ func start(game: Variant) -> void:
 	heading = 0.0
 	pitch = 0.0
 	overlay.show_readout("Refused", "")
+	var differences := core.differences()
+	overlay.show_readout("Loaded", "differences between this save and this world: %d" % differences if differences > 0 else "")
 	travel.hide()
 	_process(0)
 
