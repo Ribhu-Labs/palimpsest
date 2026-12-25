@@ -99,9 +99,11 @@ The gate runs the core on Linux only: all of its tests on aarch64, and the test 
 `determinism` also on x86_64, under qemu.
 
 These two commands compare generated content with the same stored hashes as the gate's A1 test.
-So their pass is evidence for this machine and this commit, and is no gate. A failure is a bug
-under rule 4 of [AGENTS.md](../AGENTS.md): report it in an Issue, with the output, and never
-change a line under `golden/`.
+So their pass is evidence for this machine and this commit, and is no gate.
+
+Report a failure in an Issue, with the output, and never change a line under `golden/`. A test of
+the target `determinism` that fails is a bug under rule 4 of [AGENTS.md](../AGENTS.md). One that
+fails only in `acceptance` can be about something else.
 
 ## Make a piece
 
