@@ -1,5 +1,6 @@
-## The pieces that show the entities, made of boxes. A piece has an ID, which is a kind of
-## entity as `Core.nearby` gives it, or the part before its `/`, for all of those kinds.
+## The pieces of the client itself, made of boxes. A piece has an ID, which is a kind of entity as
+## `Core.nearby` gives it, or the part before its `/`, for all of those kinds. A file of a pack goes
+## before them (`pieces.gd`).
 
 const Palette := preload("res://palette.gd")
 

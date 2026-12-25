@@ -83,9 +83,13 @@ Pick the hardest test to fool that fits.
    `tests/<name>.proptest-regressions` for the integration test
    `tests/<name>.rs`, and `tests/proptest-regressions/<module>.txt` for a module
    in `tests/acceptance/`. The rule holds for the red run of a PR too: if the
-   property as committed failed on the code before the change, the PR commits the
-   file saved in that run. Delete a file that was saved while the property itself
-   was wrong. One property test does not use `proptest`:
+   property as committed failed on code that `main` had before the change, the PR
+   commits what that run saved. A counterexample saved against a stub of the PR,
+   which does nothing yet, is deleted: nearly any input fails there, so it says
+   nothing of the code to come. One saved after the PR's own code took the place
+   of the stub is committed, however unfinished that code was. One saved while the
+   property itself was wrong is deleted. The PR body says which were deleted, and
+   why. One property test does not use `proptest`:
    `a_save_changes_only_the_field_or_nothing` in `crates/editors/tests/http.rs`
    has a generator, a seed and a case count of its own. The gate's seed and case
    count do not reach it, and it saves no counterexample.
@@ -120,7 +124,8 @@ Pick the hardest test to fool that fits.
 Look at every change the player would see. The skill
 `.claude/skills/verify/SKILL.md` says how to run a scripted client session and
 write its frames with Godot's Movie Maker mode (`--write-movie`, under a
-virtual display). Look at the frames, and attach those that show the
+virtual display). On a Mac it is the skill `.claude/skills/mac-client/SKILL.md`, which
+saves pictures of the window. Look at the frames, and attach those that show the
 change to the PR.
 
 ## Keep the checks honest
@@ -316,12 +321,13 @@ the gate go red.
 | 8 | the fields of the state are private to `crates/core/src/fact.rs`, the module that applies facts, so code outside it that sets one does not compile. Nor does code outside it that makes a fact of a simulation rule from anything but a `MacroFact`, the kinds of fact for macro state, which includes an NPC's own life, relationships, memories and goals. Left to review, as far as is known: code in the core that replaces the whole state of a game by another one, for example in a method of `Core`, which compiles: the state of a new game, or the one that reading a save gives; code outside `fact.rs` that applies a fact of the player (`State::act`) for anything but a command of the player, the commit of the player's live steps ([ADR 0008](adr/0008-live-level-and-gravity.md), D9), a replay or the load of a save, which would log a rule's change as the player's; code outside `fact.rs` that applies a fact of a rule (`State::tick`) for anything but a macro tick or the load of a save, which would log another's change as the rule's; and what the code in `fact.rs` itself does, such as a change without a fact, or a `MacroFact` that changes an individual entity. The list is not shown to be whole. [ADR 0005](adr/0005-core-api-facts-and-state.md), D5, has the same list, and a change to one is a change to the other |
 | 9 | the narrator returns a proposal type; only the validator makes a fact from one |
 
-**Skipped is not passed.** The gate runs cargo's tests in four steps: `tests`,
-`acceptance tests of the core` and `browser test of the editors` on aarch64, and
-`determinism on x86_64`. Each passes `--include-ignored` to the tests (rule 11), so
-ignoring a test does not take it out of the gate. Each fails unless every test
-binary that cargo ran reported a passing result and at least one test passed, doc
-tests not counted: cargo itself passes a binary that exits 0 and ran nothing.
+**Skipped is not passed.** The gate runs cargo's tests in five steps: `tests`,
+`acceptance tests of the core`, `browser test of the editors` and
+`acceptance tests of the editors` on aarch64, and `determinism on x86_64`. Each
+passes `--include-ignored` to the tests (rule 11), so ignoring a test does not take
+it out of the gate. Each fails unless every test binary that cargo ran reported a
+passing result and at least one test passed, doc tests not counted: cargo itself
+passes a binary that exits 0 and ran nothing.
 `scripts/test-gate-tests.sh` proves it on scratch crates, and the gate runs it.
 The count does not show that one test is missing among others that pass, and a
 program that prints a false result passes it. Both are left to review.
@@ -330,9 +336,11 @@ The step `client sessions` runs every `godot/tests/session_*.gd` in a headless G
 fails if there is none. A session passes only if `scripts/godot-session.sh` exits with 0
 and its output has the line `SESSION-OK` once, so a runner that ran nothing fails.
 On your own machine start a session only with that runner, because Godot alone gives it your own
-`user://`; the container of the verify skill is the other place for one. The two sessions that
-save stop if `user://saves` is there. Whoever moves the saves changes that check too, and in the
-A12 session only by the owner's decision.
+`user://`. Three other ways give it one of its own too: the container of the verify skill and, on a
+Mac, where the runner does not work, the block in [mac.md](mac.md), "Run one session by hand", and
+the skill `mac-client`, which both set `HOME`. The two sessions that save stop if `user://saves` is
+there. Whoever moves the saves changes that check too, and in the A12 session only by the owner's
+decision.
 The step `acceptance session of the client` does the same with one session by name,
 `godot/tests/acceptance/a12_client_session.gd`. `scripts/test-gate-tests.sh` proves both
 steps with a stand-in for the runner, and
@@ -430,6 +438,11 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
   nodes), 4 and 8 (what their rows [above](#keep-the-checks-honest) leave to
   review), 9 (a narrator call on the frame path or during load) and 13
   (original work).
+- A PR that adds pieces changes only files under `packs/<pack>/pieces/`. No diff shows a `.glb`, so
+  look at frames, written with the skill `verify` or, by whoever sends the piece, on the Mac with
+  the skill `mac-client`, for rule 13 and for what stands open in a building, and read the `.json`.
+  A model, scene, resource or image file under `godot/` is a `major` finding unless its Issue names
+  it: Godot's importer would open it in CI before any session runs.
 - Read every script under `godot/` that a PR adds or changes for what ADR 0015, D8, leaves to
   review: the list above that starts "A script calls the binding". No check finds these
   forms.

@@ -33,6 +33,17 @@ what #134 added, it means run by the implementer of #134.
   library in cargo's output, `target/<triple>/<profile>/`. The lines for x86_64 are there,
   but no step builds or loads that library. Git ignores `godot/.godot/`, where Godot keeps
   what it can make again. The `.uid` files that Godot writes are committed.
+  - macOS (decided by the research team on 2026-12-24, #189): the lines `macos.debug.arm64` and
+    `macos.release.arm64` name the library that a Mac with Apple silicon builds for itself.
+    There is no line without an architecture: on an Intel Mac it would pick the arm64 library.
+    The client opens there in the same Godot, 4.8-stable, from
+    `https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_macos.arm64.zip`,
+    SHA-256 `dfeed8673bc0795672fd895cec7ec0b0a7fe11185b1bff75cfe9883af6f1868a`, which is also what
+    Homebrew's cask `godot` gave on 2026-12-24.
+    [docs/mac.md](../mac.md) has the commands. There is no script for them, because nobody here
+    could run it, and `scripts/` stays for aarch64 Linux only. The release package has no macOS part
+    (#189): an app that others download needs Apple's notarization, and so a paid developer account,
+    which is the owner's to decide.
 - **D3. Install.** `scripts/ci-install.sh` puts the official build that AGENTS.md pins at
   `$HOME/.cache/palimpsest/godot/godot`, by the same swap and lock as the other installs
   (ADR 0002, D9). It checks the SHA-256 of the archive before it unpacks it. With another
@@ -322,10 +333,11 @@ what #134 added, it means run by the implementer of #134.
     the unsigned number with the same bits. A negative wait is refused. A time too large
     for an `int` reads as the largest `int`; at 60 time units a second that is some
     4.9 billion years. That was seen with a check that is not committed: it needs a wait
-    longer than #32 is to let the core take.
+    longer than the core takes ([ADR 0010](0010-macro-tick-and-market.md), D8).
 - **D9. Frames.** `.claude/skills/verify/SKILL.md` has the commands that write the frames
   of a session, in a container with a virtual display. `--headless --write-movie` crashed,
-  with the main scene and with a session (both seen).
+  with the main scene and with a session (both seen). For a Mac,
+  `.claude/skills/mac-client/SKILL.md` has a script that saves pictures of the window.
 
 ## Licence
 
@@ -336,8 +348,14 @@ the source of those crates. This is the research team's reading, not legal advic
 ## Not verified
 
 - The x86_64 lines of `godot/palimpsest.gdextension`.
+- The macOS lines of `godot/palimpsest.gdextension`, and the archive of D2 for macOS beyond its
+  hash. CI has no macOS runner. [docs/mac.md](../mac.md) says what the first run on a Mac is to
+  report. A library built on a Mac loaded there on 2026-12-24 (M4 Pro, macOS 26, commit 576fec7, by
+  the owner's report), through another line, `macos.debug` on `target/debug/`: the four sessions of
+  then and the A12 session passed headless. The two lines themselves and a release library were not
+  tried.
 - The client on a machine with a display: it was opened under a virtual one, with a
-  software renderer.
+  software renderer. On that Mac it ran in a window, and took keys that a script sent.
 - These rules of the runner have no case in `scripts/test-godot-session.sh`. The implementer
   of #124 broke each of them in a copy, some of them together, and every case stayed green:
   - the limit of 120 s, and the judging of the import. They were seen in trials only:

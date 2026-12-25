@@ -3,16 +3,35 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    ffi::OsStr,
     fs,
     io::{ErrorKind, Read, Write},
     net::{Shutdown, TcpStream},
-    os::unix::fs::{PermissionsExt, symlink},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{PermissionsExt, symlink},
+    },
     path::{Path, PathBuf},
     process::{self, Command},
     time::Duration,
 };
 
-use palimpsest_core::{determinism::SplitMix64, record::RecordType, setting::Setting};
+use palimpsest_core::{
+    clock::GameTime,
+    command::{Command as GameCommand, Core, MOST_WAIT},
+    determinism::SplitMix64,
+    fact::{Cause, Fact},
+    generators::{
+        Body, Content, GeneratorSet, Params, RegionParams, ResidentParams, SiteKind, SiteParams,
+        TerrainParams,
+    },
+    path_id::PathId,
+    record::RecordType,
+    region::Region,
+    save::MOST_BYTES,
+    setting::Setting,
+};
+use serde_json::Value;
 
 #[path = "support/directory.rs"]
 mod directory;
@@ -1765,4 +1784,1214 @@ fn a_save_changes_only_the_field_or_nothing() {
     println!("{count:?}");
     // Each of the changes was made, and each was refused.
     assert_eq!(count.len(), 6, "{count:?}");
+}
+
+// -- the preview of a generator -----------------------------------------------
+
+const PLANET: &str = "auth:/corrowan/dassery/tannerow";
+
+/// What a field of a form holds.
+#[track_caller]
+fn held(html: &str, field: &str) -> String {
+    let (_, rest) = html
+        .split_once(&format!("name=\"{field}\" value=\""))
+        .unwrap_or_else(|| panic!("no field {field}: {html}"));
+    rest.split('"').next().unwrap().to_owned()
+}
+
+fn preview(generator: &str, fields: &[(&str, &str)]) -> String {
+    let fields = [&[("generator", generator)], fields].concat();
+    format!("/preview?{}", form(&fields))
+}
+
+/// What the core makes, and its hash.
+fn made(seed: u64, parent: &str, params: Params) -> (Content, String) {
+    let parent = parent.parse().unwrap();
+    let content = GeneratorSet::standard().generate(seed, &parent, &params);
+    let content = content.unwrap();
+    let hash = content.hash().unwrap();
+    (content, hash)
+}
+
+/// The page has this hash, and no other.
+#[track_caller]
+fn assert_hash(html: &str, hash: &str) {
+    let shown = text(html);
+    let at = shown.iter().position(|text| *text == "Hash");
+    let at = at.unwrap_or_else(|| panic!("no hash: {html}"));
+    assert_eq!(shown[at + 1], hash);
+}
+
+/// The table of a page: its cells, row by row, without the head.
+fn cells(html: &str) -> Vec<Vec<String>> {
+    let body = html.split_once("<tbody>").map_or("", |(_, rest)| rest);
+    let body = body.split("</tbody>").next().unwrap();
+    let rows = body.split("<tr>").skip(1);
+    let cell = |cell: &str| cell.split_once('>').unwrap().1.trim().to_owned();
+    rows.map(|row| {
+        let cells = row.split("</t").map(|part| part.rsplit_once("<t"));
+        cells.flatten().map(|(_, text)| cell(text)).collect()
+    })
+    .collect()
+}
+
+fn debug(values: &[f64]) -> String {
+    let values: Vec<_> = values.iter().map(|value| format!("{value:?}")).collect();
+    values.join(", ")
+}
+
+#[test]
+fn every_generator_has_a_form_with_the_values_of_the_setting() {
+    let set = GeneratorSet::standard();
+    let editors = Editors::start(&fixture("three-packs"));
+    let expected: Vec<_> = set
+        .iter()
+        .flat_map(|g| [g.name().to_owned(), g.version().to_string()])
+        .collect();
+    let list = page(&editors, "/preview");
+    assert_eq!(
+        text(&list),
+        [
+            &["Generators", "Generator", "Version"].map(str::to_owned)[..],
+            &expected
+        ]
+        .concat()
+    );
+    for generator in set.iter() {
+        let name = generator.name();
+        assert!(
+            list.contains(&format!("href=\"/preview?generator={name}\"")),
+            "{list}"
+        );
+        let form = page(&editors, &preview(name, &[]));
+        // So a parameter that a generator gets later is not forgotten here.
+        for path in RecordType::GeneratorParams.field_paths(name) {
+            held(&form, path);
+        }
+        assert_eq!(held(&form, "generator"), name);
+        held(&form, "seed");
+        held(&form, "parent");
+    }
+
+    // Two that packs set, and the generator's own default.
+    let terrain = page(&editors, &preview("terrain", &[]));
+    assert_eq!(held(&terrain, "params.amplitude"), "200.0");
+    assert_eq!(held(&terrain, "params.octaves"), "4");
+    let default = TerrainParams::default().wavelength;
+    assert_eq!(held(&terrain, "params.wavelength"), format!("{default:?}"));
+    assert_eq!(get(&editors, &preview("no-such", &[])).0, 404);
+}
+
+#[test]
+fn a_preview_shows_what_the_core_makes_of_the_values_of_the_setting() {
+    let editors = Editors::start(&demo());
+    let setting = Setting::load(&demo()).unwrap();
+    let ours = setting.generator_params();
+    let body = setting.body(PLANET).unwrap();
+    // A float cannot hold the second one, and a cast to a float and back gives the last one again.
+    for seed in [7, (1 << 53) + 1, u64::MAX] {
+        let typed = &seed.to_string();
+        let show = |generator: &str, more: &[(&str, &str)]| {
+            page(
+                &editors,
+                &preview(generator, &[&[("seed", &typed[..])], more].concat()),
+            )
+        };
+
+        let region = "gen:/corrowan/dassery/tannerow/r2-1100-960";
+        let params = Params::Region {
+            body,
+            params: ours.region.clone(),
+        };
+        let (content, hash) = made(seed, region, params);
+        let html = show("region", &[("parent", region)]);
+        assert_hash(&html, &hash);
+        let Content::Region(sites) = content else {
+            panic!("{content:?}")
+        };
+        let rows = sites.iter().map(|site| {
+            let kind = site.kind.name().to_owned();
+            vec![site.id.slot().to_owned(), kind, debug(&site.direction)]
+        });
+        assert!(!sites.is_empty());
+        assert_eq!(cells(&html), rows.collect::<Vec<_>>());
+
+        let site = "gen:/corrowan/dassery/tannerow/r2-1100-960/site-3";
+        let settlement = Params::Site {
+            kind: SiteKind::Settlement,
+            params: ours.site.clone(),
+        };
+        let (content, hash) = made(seed, site, settlement);
+        let html = show("site", &[("parent", site), ("kind", "settlement")]);
+        assert_hash(&html, &hash);
+        let Content::Site(buildings) = content else {
+            panic!("{content:?}")
+        };
+        let mut rows = Vec::new();
+        let mut add = |id: &PathId, kind: &str, position: &[f64], size: &[f64]| {
+            let slot = id.as_str().strip_prefix(&format!("{site}/")).unwrap();
+            rows.push(
+                [slot, kind, &debug(position), &debug(size)]
+                    .map(str::to_owned)
+                    .to_vec(),
+            );
+        };
+        for building in &buildings {
+            add(
+                &building.id,
+                building.kind.name(),
+                &building.position,
+                &building.footprint,
+            );
+            for item in &building.items {
+                add(&item.id, &item.kind, &item.position, &[]);
+            }
+            for container in &building.containers {
+                add(&container.id, "container", &container.position, &[]);
+                for item in &container.items {
+                    add(&item.id, &item.kind, &item.position, &[]);
+                }
+            }
+        }
+        // It has each of the kinds of row.
+        assert!(
+            buildings
+                .iter()
+                .any(|b| b.containers.iter().any(|c| !c.items.is_empty()))
+        );
+        assert_eq!(cells(&html), rows);
+
+        let buildings = buildings.iter().map(|b| (b.id.clone(), b.kind)).collect();
+        let params = Params::Resident {
+            buildings,
+            params: ours.resident.clone(),
+        };
+        let (content, hash) = made(seed, site, params);
+        let html = show("resident", &[("parent", site)]);
+        assert_hash(&html, &hash);
+        let Content::Resident(residents) = content else {
+            panic!("{content:?}")
+        };
+        let rows = residents.iter().map(|r| {
+            let [slot, home, work] = [&r.id, &r.home, &r.work].map(|id| id.slot().to_owned());
+            vec![
+                slot,
+                home,
+                work,
+                r.shift_start.to_string(),
+                r.shift_length.to_string(),
+            ]
+        });
+        assert!(!residents.is_empty());
+        // Nobody typed the homes.
+        let from = "the buildings that the site generator makes for a settlement there";
+        assert!(html.contains(from), "{html}");
+        assert_eq!(cells(&html), rows.collect::<Vec<_>>());
+
+        let params = Params::Terrain {
+            body,
+            params: ours.terrain.clone(),
+        };
+        let html = show("terrain", &[("parent", PLANET)]);
+        assert_hash(&html, &made(seed, PLANET, params).1);
+    }
+}
+
+/// A map of one region, whose lightest cell is the highest one.
+#[test]
+fn a_terrain_is_shown_as_the_heights_of_one_region() {
+    let editors = Editors::start(&demo());
+    let setting = Setting::load(&demo()).unwrap();
+    let body = setting.body(PLANET).unwrap();
+    let params = Params::Terrain {
+        body,
+        params: setting.generator_params().terrain.clone(),
+    };
+    let (Content::Terrain(terrain), _) = made(7, PLANET, params) else {
+        panic!("no terrain")
+    };
+    let slot = "r2-1100-960";
+    let region = Region::from_slot(slot, body.region_grid).unwrap();
+    // West to east, and in each column from the bottom, as the grid of a region counts.
+    let heights: Vec<_> = (0..64 * 64)
+        .map(|k| {
+            let part = [k / 64, k % 64].map(|cell| (f64::from(cell) + 0.5) / 64.0);
+            terrain.height(region.direction(body.region_grid, part))
+        })
+        .collect();
+    let by_height = |a: &&f64, b: &&f64| a.total_cmp(b);
+    let low = *heights.iter().min_by(by_height).unwrap();
+    let high = *heights.iter().max_by(by_height).unwrap();
+
+    let fields = [("seed", "7"), ("parent", PLANET), ("region", slot)];
+    let html = page(&editors, &preview("terrain", &fields));
+    let range = format!("from {low:.1} m to {high:.1} m");
+    assert!(
+        text(&html)
+            .iter()
+            .any(|text| text.contains(slot) && text.contains(&range)),
+        "{range}"
+    );
+
+    let part = |rect: &str, name: &str| {
+        let (_, rest) = rect.split_once(&format!("{name}=\"")).unwrap();
+        rest.split('"').next().unwrap().to_owned()
+    };
+    let (_, svg) = html.split_once("<svg ").expect("a map");
+    let rects: Vec<_> = svg.split("<rect ").skip(1).collect();
+    assert_eq!(rects.len(), heights.len());
+    let mut shades = BTreeMap::new();
+    for rect in rects {
+        let [x, y]: [usize; 2] = ["x", "y"].map(|name| part(rect, name).parse().unwrap());
+        // The top row of a picture is its row 0.
+        let height = heights[x * 64 + 63 - y];
+        shades.insert((x, y), (height, part(rect, "fill")));
+    }
+    assert_eq!(shades.len(), heights.len());
+    let mut shades: Vec<_> = shades.into_values().collect();
+    shades.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // Grey, such as `#828282`, so the order of the texts is that of the shades.
+    assert!(shades.is_sorted_by_key(|(_, shade)| shade.clone()));
+    assert_ne!(shades[0].1, shades[shades.len() - 1].1);
+}
+
+#[test]
+fn what_is_typed_into_the_form_reaches_the_generator() {
+    let editors = Editors::start(&demo());
+    let setting = Setting::load(&demo()).unwrap();
+    let body: Body = setting.body(PLANET).unwrap();
+    let site = "gen:/corrowan/dassery/tannerow/r0-3-4/site-1";
+    let item_kinds = setting.generator_params().site.item_kinds.clone();
+    let site_params = |a, b, c| SiteParams {
+        item_kinds: item_kinds.clone(),
+        building_chance: a,
+        container_chance: b,
+        item_chance: c,
+    };
+    for (generator, parent, fields, params) in [
+        (
+            "terrain",
+            PLANET,
+            &[
+                ("params.amplitude", "900.5"),
+                ("params.wavelength", "7e4"),
+                ("params.octaves", "3"),
+            ][..],
+            Params::Terrain {
+                body,
+                params: TerrainParams {
+                    amplitude: 900.5,
+                    wavelength: 7e4,
+                    octaves: 3,
+                },
+            },
+        ),
+        (
+            "region",
+            "gen:/corrowan/dassery/tannerow/r0-3-4",
+            &[
+                ("params.settlement", "0.4"),
+                ("params.ruin", "0.3"),
+                ("params.cave", "0.2"),
+                ("params.wild", "0.05"),
+            ],
+            Params::Region {
+                body,
+                params: RegionParams {
+                    settlement: 0.4,
+                    ruin: 0.3,
+                    cave: 0.2,
+                    wild: 0.05,
+                },
+            },
+        ),
+        (
+            "site",
+            site,
+            &[
+                ("kind", "ruin"),
+                ("params.building_chance", "0.95"),
+                ("params.container_chance", "0.9"),
+                ("params.item_chance", "0.8"),
+            ],
+            Params::Site {
+                kind: SiteKind::Ruin,
+                params: site_params(0.95, 0.9, 0.8),
+            },
+        ),
+        (
+            "resident",
+            site,
+            &[("params.residents", "3")],
+            Params::Resident {
+                buildings: {
+                    let ours = setting.generator_params().site.clone();
+                    let params = Params::Site {
+                        kind: SiteKind::Settlement,
+                        params: ours,
+                    };
+                    let (Content::Site(made), _) = made(11, site, params) else {
+                        panic!()
+                    };
+                    made.into_iter().map(|b| (b.id, b.kind)).collect()
+                },
+                params: ResidentParams { residents: 3 },
+            },
+        ),
+    ] {
+        let all = [&[("seed", "11"), ("parent", parent)], fields].concat();
+        let html = page(&editors, &preview(generator, &all));
+        assert_hash(&html, &made(11, parent, params).1);
+        // The form keeps what was typed.
+        for (field, value) in all {
+            assert_eq!(held(&html, field), value);
+        }
+    }
+    // Nothing is in the wilds.
+    let html = page(
+        &editors,
+        &preview("site", &[("seed", "1"), ("kind", "wild")]),
+    );
+    assert!(
+        text(&html).contains(&"The generator makes nothing there."),
+        "{html}"
+    );
+}
+
+#[test]
+fn what_a_generator_cannot_take_is_refused_with_its_reason() {
+    let editors = Editors::start(&demo());
+    let outer = "auth:/corrowan/dassery/outer-planet";
+    let long = &format!("gen:/{}/{}", ["a"; 215].join("/"), "b".repeat(60));
+    for (generator, field, value, why) in [
+        ("terrain", "seed", "", "a whole number from 0"),
+        ("terrain", "seed", "-1", "a whole number from 0"),
+        (
+            "terrain",
+            "seed",
+            "18446744073709551616",
+            "a whole number from 0",
+        ),
+        ("terrain", "parent", "nowhere", "the path ID of a body"),
+        ("terrain", "parent", outer, "a body with regions"),
+        ("terrain", "region", "r9-0-0", "a region of the body"),
+        ("terrain", "params.amplitude", "high", "a number from 0"),
+        ("terrain", "params.wavelength", "inf", "a number above 0"),
+        ("terrain", "params.amplitude", "-1.0", "no terrain can have"),
+        ("terrain", "params.octaves", "1.5", "a whole number from 0"),
+        ("terrain", "params.octaves", "33", "no terrain can have"),
+        ("region", "parent", PLANET, "a body with regions"),
+        (
+            "region",
+            "parent",
+            "gen:/corrowan/dassery/tannerow/r9-0-0",
+            "is not a region of its body",
+        ),
+        ("region", "params.wild", "0.9", "add up to more than 1"),
+        ("site", "kind", "castle", "settlement, ruin, cave or wild"),
+        (
+            "site",
+            "params.item_chance",
+            "2.0",
+            "a chance is from 0 to 1",
+        ),
+        (
+            "site",
+            "params.item_chance",
+            "<b>\"&",
+            "a number from 0 to 1",
+        ),
+        (
+            "resident",
+            "params.residents",
+            "1001",
+            "at most 1000 residents",
+        ),
+        ("resident", "parent", long, "path ID"),
+    ] {
+        let mut fields = vec![("seed", "7")];
+        fields.retain(|(name, _)| *name != field);
+        fields.push((field, value));
+        if field == "seed" && value.is_empty() {
+            fields.push(("parent", PLANET));
+        }
+        let (status, html) = get(&editors, &preview(generator, &fields));
+        assert_eq!(status, 422, "{field}={value}: {html}");
+        let shown = text(&html);
+        assert_eq!(shown[1], "Not run", "{html}");
+        assert!(shown[2].contains(why), "{field}={value}: {}", shown[2]);
+        assert!(!shown.contains(&"Hash"), "{html}");
+        let typed = value.replace('&', "&amp;").replace('<', "&lt;");
+        let typed = typed.replace('>', "&gt;").replace('"', "&quot;");
+        assert_eq!(held(&html, field), typed);
+    }
+}
+
+/// The seed of a generator comes from the whole ID of the parent. The game makes a terrain for a
+/// body, which a pack made, and all else for what a generator made. So with the other layer a
+/// preview would show what is nowhere in the game.
+#[test]
+fn a_parent_is_in_the_layer_in_which_the_game_has_it() {
+    let editors = Editors::start(&demo());
+    let region = "corrowan/dassery/tannerow/r0-3-4";
+    let site = format!("{region}/site-0");
+    let cases = [
+        ("terrain", &PLANET["auth:/".len()..], ["auth", "gen"]),
+        ("region", region, ["gen", "auth"]),
+        ("site", &site, ["gen", "auth"]),
+        ("resident", &site, ["gen", "auth"]),
+    ];
+    let mut wrong = Vec::new();
+    for (generator, path, [right, other]) in cases {
+        for (layer, expected) in [(right, 200), (other, 422)] {
+            let parent = format!("{layer}:/{path}");
+            let query = preview(generator, &[("seed", "7"), ("parent", &parent)]);
+            let (status, html) = get(&editors, &query);
+            let refused = html.contains("field `parent`: must be ");
+            if status != expected || refused != (expected == 422) {
+                wrong.push(format!("{generator} {parent}: {status}"));
+            }
+        }
+        let form = page(&editors, &preview(generator, &[]));
+        assert!(held(&form, "parent").starts_with(&format!("{right}:/")));
+        // No output is shown before the form is sent, though it could be: every value is there.
+        assert!(!text(&form).contains(&"Hash"), "{form}");
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The limits are the core's, and it has no constants for them. So each one that the form states
+/// is tried here, and what is beyond it.
+#[test]
+fn the_form_states_the_ranges_that_the_core_takes() {
+    let editors = Editors::start(&demo());
+    let radius = Setting::load(&demo()).unwrap().body(PLANET).unwrap().radius;
+    let shortest = radius / f64::from(1 << 20);
+    let of_body = "a number from 0 to the radius of the body, in metres";
+    let wave = "a number above 0, in metres. The radius of the body is at most 1048576 times this";
+    let chance = "a number from 0 to 1";
+    let share = "a number from 0 to 1. The four together are at most 1";
+    let none = [
+        ("params.settlement", "0.0"),
+        ("params.ruin", "0.0"),
+        ("params.cave", "0.0"),
+        ("params.wild", "0.0"),
+    ];
+    let mut cases = vec![
+        (
+            "terrain",
+            "params.amplitude",
+            of_body,
+            radius,
+            radius * 1.01,
+        ),
+        (
+            "terrain",
+            "params.wavelength",
+            wave,
+            shortest,
+            shortest * 0.99,
+        ),
+        (
+            "terrain",
+            "params.octaves",
+            "a whole number from 0 to 32",
+            32.0,
+            33.0,
+        ),
+        (
+            "resident",
+            "params.residents",
+            "a whole number from 0 to 1000",
+            1000.0,
+            1001.0,
+        ),
+    ];
+    cases.extend(none.map(|(field, _)| ("region", field, share, 1.0, 1.01)));
+    let chances = ["building", "container", "item"].map(|of| format!("params.{of}_chance"));
+    cases.extend(
+        chances
+            .iter()
+            .map(|field| ("site", &field[..], chance, 1.0, 1.01)),
+    );
+    for (generator, field, what, most, beyond) in cases {
+        let zero = if what == wave { 422 } else { 200 };
+        for (value, expected) in [(most, 200), (beyond, 422), (0.0, zero), (-1.0, 422)] {
+            let mut fields = vec![("seed", "7")];
+            if generator == "region" {
+                fields.extend(none.iter().filter(|(name, _)| *name != field));
+            }
+            let value = value.to_string();
+            fields.push((field, &value));
+            if generator == "terrain" {
+                fields.push(("parent", PLANET));
+            }
+            let (status, html) = get(&editors, &preview(generator, &fields));
+            assert!(text(&html).contains(&what), "{field}: {html}");
+            assert_eq!(status, expected, "{field}={value}: {html}");
+        }
+    }
+}
+
+#[test]
+fn a_setting_without_a_body_has_forms_with_no_parent() {
+    let copy = Directory::new("preview-no-body");
+    fs::create_dir(copy.0.join("empty")).unwrap();
+    let pack = "id = \"empty\"\nversion = \"0.1.0\"\n";
+    fs::write(copy.0.join("empty/pack.toml"), pack).unwrap();
+    let setting = copy.0.join("setting.toml");
+    fs::write(&setting, "id = \"empty\"\npacks = [\"empty\"]\n").unwrap();
+    let editors = Editors::start(&setting);
+    for generator in GeneratorSet::standard().iter() {
+        let form = page(&editors, &preview(generator.name(), &[]));
+        assert_eq!(held(&form, "parent"), "", "{form}");
+    }
+}
+
+// -- the saves ----------------------------------------------------------------
+
+/// The authored site of the demo.
+const DEPOT: &str = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0";
+const HOUR: u64 = GameTime::HOUR.0;
+
+/// The editors on the demo and a directory of saves.
+struct Saves {
+    editors: Editors,
+    saves: PathBuf,
+    copy: Directory,
+}
+
+impl Saves {
+    fn start(test: &str) -> Self {
+        let copy = Directory::new(test);
+        let saves = copy.0.join("saves");
+        fs::create_dir(&saves).unwrap();
+        let demo = demo();
+        let arguments = ["--setting".as_ref(), demo.as_ref(), "--saves".as_ref()];
+        let editors = Editors::launch(&[&arguments[..], &[saves.as_ref()]].concat());
+        Self {
+            editors: editors.expect("the editors start"),
+            saves,
+            copy,
+        }
+    }
+
+    /// The page of a save with these bytes.
+    #[track_caller]
+    fn page_of(&self, save: impl AsRef<[u8]>) -> String {
+        fs::write(self.saves.join("one"), save).unwrap();
+        page(&self.editors, "/save?name=one")
+    }
+}
+
+fn new_game() -> Core {
+    Core::new_game(Setting::load(&demo()).unwrap(), 7).unwrap()
+}
+
+fn wait(game: &mut Core, hours: u64) {
+    let duration = GameTime(hours * HOUR);
+    game.command(GameCommand::Wait { duration }).unwrap();
+}
+
+/// A game in which each kind of fact happened, and that has each kind of entity.
+fn a_game() -> Core {
+    let mut game = new_game();
+    let item: PathId = format!("{DEPOT}/dropped-kit").parse().unwrap();
+    wait(&mut game, 2);
+    let take = GameCommand::Take { item: item.clone() };
+    game.command(take).unwrap();
+    let to = game.player().position.clone();
+    game.command(GameCommand::Teleport { to }).unwrap();
+    game.command(GameCommand::Drop { item }).unwrap();
+    wait(&mut game, 1);
+    game
+}
+
+fn text_of(save: Vec<u8>) -> String {
+    String::from_utf8(save).unwrap()
+}
+
+/// The part of a page below this heading, up to the next one.
+#[track_caller]
+fn section<'a>(html: &'a str, heading: &str) -> &'a str {
+    let (_, rest) = html
+        .split_once(&format!("<h2>{heading}</h2>"))
+        .unwrap_or_else(|| panic!("no {heading}: {html}"));
+    rest.split("<h2>").next().unwrap()
+}
+
+fn plain(html: &str) -> String {
+    let html = html.replace("&quot;", "\"").replace("&lt;", "<");
+    html.replace("&gt;", ">")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+}
+
+fn links(html: &str) -> Vec<String> {
+    let (_, main) = html.split_once("<main>").unwrap();
+    let links = main.split("href=\"").skip(1);
+    links
+        .map(|link| plain(link.split('"').next().unwrap()))
+        .collect()
+}
+
+/// Nothing ever writes into it, so who opens it to read waits for good.
+fn pipe(path: &Path) {
+    assert!(Command::new("mkfifo").arg(path).status().unwrap().success());
+}
+
+#[test]
+fn the_saves_are_the_files_of_their_directory() {
+    let saves = Saves::start("saves-list");
+    let list = || get(&saves.editors, "/saves");
+    let (status, html) = list();
+    assert_eq!(status, 200, "{html}");
+    assert!(text(&html).contains(&"There is no file in it."), "{html}");
+
+    let odd = "<i>&\"'%2F.jsonl";
+    for name in ["b.jsonl", "a.jsonl", odd] {
+        fs::write(saves.saves.join(name), new_game().save().unwrap()).unwrap();
+    }
+    // None of these is a file of this directory.
+    fs::create_dir(saves.saves.join("c.jsonl")).unwrap();
+    symlink("a.jsonl", saves.saves.join("d.jsonl")).unwrap();
+    pipe(&saves.saves.join("e.jsonl"));
+    // Nor can a request have this name.
+    let name = OsStr::from_bytes(b"f\xff.jsonl");
+    fs::write(saves.saves.join(name), "").unwrap();
+
+    let (_, html) = list();
+    let shown = text(&html);
+    let names: Vec<_> = shown[shown.len() - 3..]
+        .iter()
+        .map(|name| plain(name))
+        .collect();
+    assert_eq!(names, [odd, "a.jsonl", "b.jsonl"]);
+    assert!(!html.contains("<i>") && !html.contains("d.jsonl"), "{html}");
+    let links = links(&html);
+    assert_eq!(links.len(), 3);
+    for (link, name) in links.iter().zip(names) {
+        let title = format!("Save {name}");
+        assert_eq!(plain(text(&page(&saves.editors, link))[0]), title);
+    }
+
+    fs::remove_dir_all(&saves.saves).unwrap();
+    for path in ["/saves", "/save?name=a.jsonl"] {
+        let (status, html) = get(&saves.editors, path);
+        assert_eq!(status, 500, "{html}");
+        assert!(html.contains("No such file"), "{html}");
+    }
+}
+
+#[test]
+fn without_a_directory_the_page_of_the_saves_says_how_to_give_one() {
+    let editors = Editors::start(&demo());
+    let html = page(&editors, "/saves");
+    assert!(html.contains("--saves &lt;directory&gt;"), "{html}");
+    assert_eq!(get(&editors, "/save?name=a.jsonl").0, 404);
+}
+
+/// #118: a name from a request never becomes a part of a path.
+#[test]
+fn only_a_file_in_the_directory_of_the_saves_is_opened() {
+    let saves = Saves::start("saves-outside");
+    let outside = saves.copy.0.join("outside.jsonl");
+    // Whoever opens it gives no answer.
+    pipe(&outside);
+    pipe(&saves.saves.join("pipe"));
+    fs::create_dir(saves.saves.join("directory")).unwrap();
+    symlink("../outside.jsonl", saves.saves.join("link")).unwrap();
+    fs::write(saves.saves.join("in.jsonl"), new_game().save().unwrap()).unwrap();
+    page(&saves.editors, "/save?name=in.jsonl");
+
+    let nowhere = get(&saves.editors, "/save?name=nowhere");
+    assert_eq!(nowhere.0, 404);
+    let absolute = outside.to_str().unwrap();
+    let inside = saves.saves.join("in.jsonl");
+    for name in [
+        "..%2Foutside.jsonl",
+        "../outside.jsonl",
+        "%2e%2e%2foutside.jsonl",
+        "..%252Foutside.jsonl",
+        ".%2F..%2Foutside.jsonl",
+        "directory%2F..%2F..%2Foutside.jsonl",
+        absolute,
+        &absolute.replace('/', "%2F"),
+        // Not even another way to write a name that is there.
+        ".%2Fin.jsonl",
+        "directory%2F..%2Fin.jsonl",
+        "in.jsonl%2F",
+        "in.jsonl%00",
+        inside.to_str().unwrap(),
+        "directory",
+        "link",
+        "pipe",
+        ".",
+        "..",
+        "",
+    ] {
+        let answer = get(&saves.editors, &format!("/save?name={name}"));
+        assert_eq!(answer, nowhere, "{name}");
+    }
+    assert_eq!(get(&saves.editors, "/save"), nowhere);
+}
+
+#[test]
+fn the_page_of_a_save_has_its_lines_and_its_markets() {
+    let saves = Saves::start("save-lines");
+    let game = a_game();
+    let save = text_of(game.save().unwrap());
+    let html = saves.page_of(&save);
+    let lines: Vec<Value> = save
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let shown = |heading: &str| {
+        let mut rows = cells(section(&html, heading));
+        rows.iter_mut()
+            .flatten()
+            .for_each(|cell| *cell = plain(cell));
+        rows
+    };
+
+    let header = lines[0].as_object().unwrap();
+    for name in ["setting", "seed", "time", "generators", "packs"] {
+        let value = &header[name];
+        let value = value
+            .as_str()
+            .map_or_else(|| value.to_string(), str::to_owned);
+        assert!(
+            shown("Header").contains(&vec![name.to_owned(), value]),
+            "{name}"
+        );
+    }
+    assert_eq!(shown("Header").len(), header.len());
+    assert_eq!(text(&html)[0], "Save one");
+    assert!(
+        section(&html, "Load report").contains("No difference"),
+        "{html}"
+    );
+
+    // A name with one value to it reads `rule: market`.
+    let entities = shown("Stored entities");
+    let stored: Vec<_> = lines.iter().filter_map(|line| line.get("entity")).collect();
+    assert_eq!(entities.len(), stored.len());
+    for (row, entity) in entities.iter().zip(stored) {
+        assert_eq!(
+            row[..2],
+            [&entity["id"], &entity["kind"]].map(|text| text.as_str().unwrap())
+        );
+    }
+    let kinds: BTreeSet<_> = entities.iter().map(|row| &row[1][..]).collect();
+    assert_eq!(kinds, BTreeSet::from(["item", "market", "player"]));
+    let player = entities.iter().find(|row| row[1] == "player").unwrap();
+    let place = game.player().position.coordinates[0];
+    assert!(player[2].starts_with("position: {"), "{player:?}");
+    assert!(player[2].contains(&place.to_string()), "{player:?}");
+
+    let facts = shown("Fact log");
+    assert_eq!(facts.len(), game.facts().len());
+    let starts = [
+        ("player", "waited: duration: 432000"),
+        ("rule: market", "markets: [{\"id\":\""),
+        ("rule: market", "markets: [{\"id\":\""),
+        ("player", &format!("took: item: {DEPOT}/dropped-kit")),
+        ("player", "moved: to: {"),
+        ("player", "dropped: {"),
+        ("player", "waited: duration: 216000"),
+        ("rule: market", "markets: [{\"id\":\""),
+    ];
+    assert_eq!(facts.len(), starts.len());
+    for (at, (row, (cause, kind))) in facts.iter().zip(starts).enumerate() {
+        let time = game.facts()[at].time().0;
+        assert_eq!(row[..3], [&at.to_string(), &time.to_string(), cause]);
+        assert!(row[3].starts_with(kind), "{row:?}");
+    }
+
+    let ids = game.setting().records(RecordType::Market);
+    let markets = ids.map(|(id, _)| {
+        let market = game.market(&id.parse().unwrap()).unwrap();
+        let (stock, price) = (market.stock.to_string(), market.price.to_string());
+        vec![id.to_owned(), market.good, stock, price]
+    });
+    let markets: Vec<_> = markets.collect();
+    assert!(!markets.is_empty());
+    assert_eq!(shown("Macro state"), markets);
+}
+
+#[test]
+fn a_save_that_does_not_load_says_why_and_shows_none_of_its_lines() {
+    let saves = Saves::start("save-broken");
+    let save = text_of(new_game().save().unwrap());
+    let other = save.replacen("\"setting\":\"demo\"", "\"setting\":\"<b>other</b>\"", 1);
+    let cut = save.trim_end();
+    let fact = "{\"fact\":{\"seq\":0,\"time\":0,\"cause\":\"player\",\"kind\":{\"sung\":{}}}}\n";
+    for (save, why) in [
+        ("", "does not end with the end of a line"),
+        ("no save\n", "line 1: "),
+        (cut, "does not end with the end of a line"),
+        (
+            &other,
+            "the save has the setting \"<b>other</b>\", and here it is \"demo\"",
+        ),
+        (&format!("{save}{fact}"), "unknown variant `sung`"),
+    ] {
+        let html = saves.page_of(save);
+        let shown = text(&html);
+        assert_eq!(shown[..2], ["Save one", "The save does not load"], "{html}");
+        assert_eq!(shown.len(), 3, "{html}");
+        assert!(plain(shown[2]).contains(why), "{html}");
+        assert!(!html.contains("<b>"), "{html}");
+    }
+}
+
+/// A web page can ask for any save whose name it knows, so the size of the file is no bound.
+#[test]
+fn a_file_longer_than_any_save_is_not_read_to_its_end() {
+    let saves = Saves::start("save-long");
+    let file = fs::File::create(saves.saves.join("long")).unwrap();
+    // It takes no room on the disk.
+    file.set_len(1 << 40).unwrap();
+    let html = page(&saves.editors, "/save?name=long");
+    let why = format!("the save has more than {} MiB", MOST_BYTES >> 20);
+    assert_eq!(text(&html)[1..], ["The save does not load", &why]);
+}
+
+#[test]
+fn the_load_report_has_a_line_for_each_difference() {
+    let saves = Saves::start("save-report");
+    let game = a_game();
+    let item = format!("{DEPOT}/dropped-kit");
+    let save = text_of(game.save().unwrap());
+    let report = |change: &dyn Fn(&mut Value), texts: &[(&str, &str)]| {
+        let (header, rest) = save.split_once('\n').unwrap();
+        let mut header: Value = serde_json::from_str(header).unwrap();
+        change(&mut header);
+        let mut save = format!("{header}\n{rest}");
+        for (old, new) in texts {
+            assert!(save.contains(old), "{old}");
+            save = save.replace(old, new);
+        }
+        let html = saves.page_of(&save);
+        let report = format!("<main>{}", section(&html, "Load report"));
+        plain(&text(&report).join("\n"))
+    };
+    let changed = report(
+        &|header| {
+            header["generators"]["terrain"] = 9.into();
+            header["generators"]["<i>rivers</i>"] = 2.into();
+            header["generators"].as_object_mut().unwrap().remove("site");
+        },
+        &[],
+    );
+    let ours = |name: &str| {
+        let set = GeneratorSet::standard();
+        set.iter().find(|g| g.name() == name).unwrap().version()
+    };
+    let expected = [
+        "generator `<i>rivers</i>`: version 2 in the save, none here".to_owned(),
+        format!(
+            "generator `site`: none in the save, version {} here",
+            ours("site")
+        ),
+        format!(
+            "generator `terrain`: version 9 in the save, version {} here",
+            ours("terrain")
+        ),
+    ];
+    assert_eq!(changed, expected.join("\n"));
+
+    let versions = [0, 1].map(|at| game.setting().packs()[at].manifest.version);
+    let changed = report(
+        &|header| {
+            header["packs"][0]["hash"] = "0123456789abcdef".into();
+            header["packs"][1]["version"] = "0.0.1".into();
+            let mut gone = header["packs"][0].clone();
+            gone["id"] = format!("<b>\u{202e}{}", "x".repeat(5_000)).into();
+            header["packs"].as_array_mut().unwrap().insert(0, gone);
+        },
+        &[],
+    );
+    let lines: Vec<_> = changed.lines().collect();
+    // A name has any length and any character, so it is cut, and its control characters show.
+    assert!(
+        lines[0].starts_with("pack `<b>\\u{202e}xxx"),
+        "{}",
+        lines[0]
+    );
+    let end = format!(
+        "xxx... [cut]`: version {} in the save, none here",
+        versions[0]
+    );
+    assert!(lines[0].ends_with(&end), "{}", lines[0]);
+    assert!(lines[0].len() < 400, "{}", lines[0].len());
+    let expected = [
+        format!(
+            "pack `demo`: version {} in both, with other files",
+            versions[0]
+        ),
+        format!(
+            "pack `demo-addon`: version 0.0.1 in the save, version {} here",
+            versions[1]
+        ),
+    ];
+    assert_eq!(lines[1..], expected);
+
+    let changed = report(
+        &|header| _ = header["packs"].as_array_mut().unwrap().pop(),
+        &[],
+    );
+    let expected = format!(
+        "pack `demo-addon`: none in the save, version {} here",
+        versions[1]
+    );
+    assert_eq!(changed, expected);
+    let changed = report(
+        &|header| header["packs"].as_array_mut().unwrap().reverse(),
+        &[],
+    );
+    let expected =
+        "the order of the packs: `demo-addon`, `demo` in the save, `demo`, `demo-addon` here";
+    assert_eq!(changed, expected);
+
+    let (player, other) = ("auth:/corrowan/player", "auth:/corrowan/somebody");
+    let changed = report(&|_| (), &[(player, other)]);
+    let expected =
+        format!("the player: {other} in the save, {player} here. The game keeps {other}");
+    assert_eq!(changed, expected);
+    let (shed, gone) = (format!("\"parent\":\"{DEPOT}\""), format!("{DEPOT}/gone"));
+    let changed = report(&|_| (), &[(&shed, &format!("\"parent\":\"{gone}\""))]);
+    let expected =
+        format!("item {item}: dropped in {gone}, which is not here. It is now in {DEPOT}");
+    assert_eq!(changed, expected);
+    let lost = "auth:/corrowan/dassery/lost";
+    let bodies = (
+        format!("\"body\":\"{PLANET}\""),
+        format!("\"body\":\"{lost}\""),
+    );
+    let changed = report(&|_| (), &[(&bodies.0, &bodies.1)]);
+    let expected = [
+        format!("the player is on {lost}, which is no body with regions here"),
+        format!(
+            "item {item}: dropped in {DEPOT}, on a body that is not here. It is only in the save"
+        ),
+    ];
+    assert_eq!(changed, expected.join("\n"));
+}
+
+#[test]
+fn the_pages_of_the_tools_are_for_no_frame_and_take_no_post() {
+    let saves = Saves::start("tools-server");
+    fs::write(saves.saves.join("one"), new_game().save().unwrap()).unwrap();
+    let host = host(&saves.editors);
+    let (to, origin) = (format!("Host: {host}"), format!("Origin: http://{host}"));
+    for path in [
+        "/preview",
+        "/preview?generator=terrain&seed=7",
+        "/saves",
+        "/save?name=one",
+        "/forward?save=one&ticks=1",
+    ] {
+        let answer = send(&saves.editors, &[&format!("GET {path} HTTP/1.1"), &to]);
+        assert_status(&answer, 200);
+        let policy = "\r\nContent-Security-Policy: frame-ancestors 'none'\r\n";
+        assert!(answer.contains(policy), "{answer}");
+        let post = format!("POST {path} HTTP/1.1");
+        let post = [&post, &to[..], &origin, "Content-Length: 0"];
+        assert_status(&send(&saves.editors, &post), 405);
+    }
+}
+
+#[test]
+fn a_wrong_directory_of_saves_on_the_command_line_is_refused() {
+    let demo = demo();
+    let demo = demo.to_str().unwrap();
+    for arguments in [&["--setting", demo, "--saves"][..], &["--saves", demo]] {
+        let arguments: Vec<_> = arguments.iter().map(|text| text.as_ref()).collect();
+        let started = Editors::launch(&arguments);
+        assert_eq!(started.err(), Some(Some(2)), "{arguments:?}");
+    }
+}
+
+/// The longest wait of the core, in macro ticks.
+const MOST_TICKS: u64 = MOST_WAIT.0 / HOUR;
+
+/// The rows below a heading, as text.
+#[track_caller]
+fn rows_below(html: &str, heading: &str) -> Vec<Vec<String>> {
+    let mut rows = cells(section(html, heading));
+    rows.iter_mut()
+        .flatten()
+        .for_each(|cell| *cell = plain(cell));
+    rows
+}
+
+/// The seq, the time and the cause of these facts, as a page shows them.
+fn starts(facts: &[Fact]) -> Vec<Vec<String>> {
+    let cause = |cause: &Cause| match cause {
+        Cause::Rule(rule) => format!("rule: {rule}"),
+        _ => "player".to_owned(),
+    };
+    let start = |fact: &Fact| {
+        vec![
+            fact.seq().to_string(),
+            fact.time().0.to_string(),
+            cause(fact.cause()),
+        ]
+    };
+    facts.iter().map(start).collect()
+}
+
+/// The good, the stock and the price of each market.
+fn state(game: &Core) -> Vec<[String; 4]> {
+    let ids = game.setting().records(RecordType::Market);
+    let state = ids.map(|(id, _)| {
+        let market = game.market(&id.parse().unwrap()).unwrap();
+        let (stock, price) = (market.stock.to_string(), market.price.to_string());
+        [id.to_owned(), market.good, stock, price]
+    });
+    state.collect()
+}
+
+/// A3: a run forward leaves the save as it is.
+#[test]
+fn a_run_forward_shows_what_it_adds_and_writes_nothing() {
+    let saves = Saves::start("forward");
+    let mut half = new_game();
+    let duration = GameTime(HOUR / 2);
+    half.command(GameCommand::Wait { duration }).unwrap();
+    let mut long = new_game();
+    wait(&mut long, 2);
+    // Where the logs before and after differ: the wait of the first save becomes longer, and the
+    // other two get a fact of their own.
+    for (mut game, ticks, from) in [(half, 1, 0), (long, 24, 3), (a_game(), 5, 8)] {
+        let save = game.save().unwrap();
+        fs::write(saves.saves.join("one"), &save).unwrap();
+        let before = state(&game);
+        let html = page(&saves.editors, &format!("/forward?save=one&ticks={ticks}"));
+        wait(&mut game, ticks);
+
+        let added = rows_below(&html, "Facts added");
+        let shown: Vec<_> = added.iter().map(|row| row[..3].to_vec()).collect();
+        assert_eq!(shown, starts(&game.facts()[from..]));
+        let line = text_of(game.save().unwrap());
+        let line = line.lines().last().unwrap();
+        let line: Value = serde_json::from_str(line).unwrap();
+        let changed = &line["fact"]["kind"]["markets"];
+        assert_eq!(added.last().unwrap()[3], format!("markets: {changed}"));
+        let longer = html.contains("makes that fact longer");
+        assert_eq!(longer, from == 0, "{html}");
+
+        let after = state(&game);
+        assert_ne!(before, after);
+        let both = before.iter().zip(&after).map(|(old, new)| {
+            [&old[0], &old[1], &old[2], &new[2], &old[3], &new[3]]
+                .map(String::clone)
+                .to_vec()
+        });
+        assert_eq!(rows_below(&html, "Macro state"), both.collect::<Vec<_>>());
+        assert!(!html.contains("No rule changed anything"), "{html}");
+
+        assert_eq!(fs::read(saves.saves.join("one")).unwrap(), save);
+        assert_eq!(fs::read_dir(&saves.saves).unwrap().count(), 1);
+    }
+}
+
+#[test]
+fn a_run_forward_of_too_many_ticks_or_none_is_refused() {
+    let saves = Saves::start("forward-refused");
+    let html = saves.page_of(new_game().save().unwrap());
+    let limit = format!("a whole number from 1 to {MOST_TICKS}");
+    assert!(section(&html, "Run forward").contains(&limit), "{html}");
+
+    // The last one is so many that the number of time units starts again from 0.
+    let around = u64::MAX / HOUR + 1;
+    for ticks in [
+        "",
+        "0",
+        "-1",
+        "1.5",
+        "one",
+        "%3Ci%3E",
+        &(MOST_TICKS + 1).to_string(),
+        "99999999999999999999999",
+        &around.to_string(),
+    ] {
+        let path = format!("/forward?save=one&ticks={ticks}");
+        let (status, html) = get(&saves.editors, &path);
+        assert_eq!(status, 422, "{ticks}: {html}");
+        assert!(section(&html, "Not run").contains(&limit), "{html}");
+        assert!(
+            !html.contains("Facts added") && !html.contains("<i>"),
+            "{html}"
+        );
+        assert_eq!(
+            plain(&held(&html, "ticks")),
+            ticks.replace("%3C", "<").replace("%3E", ">")
+        );
+    }
+    assert_eq!(get(&saves.editors, "/forward?save=one").0, 422);
+
+    let html = page(
+        &saves.editors,
+        &format!("/forward?save=one&ticks={MOST_TICKS}"),
+    );
+    let last = rows_below(&html, "Facts added").pop().unwrap();
+    assert_eq!(last[1], (MOST_TICKS * HOUR).to_string());
+}
+
+#[test]
+fn a_run_forward_in_which_no_rule_changes_anything_says_so() {
+    let saves = Saves::start("forward-rest");
+    let mut game = new_game();
+    // Until the stock is used up, and with it the last thing that a tick changes.
+    let mut last = Vec::new();
+    while last != state(&game) {
+        last = state(&game);
+        wait(&mut game, MOST_TICKS);
+    }
+    fs::write(saves.saves.join("one"), game.save().unwrap()).unwrap();
+    let html = page(&saves.editors, "/forward?save=one&ticks=3");
+    assert!(html.contains("No rule changed anything"), "{html}");
+    let markets = rows_below(&html, "Macro state");
+    assert_eq!(markets.len(), last.len());
+    for (row, [id, good, stock, price]) in markets.iter().zip(&last) {
+        assert_eq!(
+            row[..],
+            [id, good, stock, stock, price, price].map(|text| text.clone())
+        );
+    }
+    let added = rows_below(&html, "Facts added");
+    assert!(added.iter().all(|row| row[2] == "player"), "{added:?}");
+    assert_eq!(added.len(), 1);
+}
+
+#[test]
+fn a_save_that_cannot_run_forward_says_why() {
+    let saves = Saves::start("forward-none");
+    fs::write(saves.copy.0.join("outside"), new_game().save().unwrap()).unwrap();
+    for name in ["nowhere", "..%2Foutside", "."] {
+        let answer = get(&saves.editors, &format!("/forward?save={name}&ticks=1"));
+        assert_eq!(answer.0, 404, "{name}");
+    }
+    assert_eq!(get(&saves.editors, "/forward?ticks=1").0, 404);
+
+    saves.page_of("no save\n");
+    let html = page(&saves.editors, "/forward?save=one&ticks=1");
+    assert_eq!(text(&html)[1], "The save does not load");
+
+    // A game near the end of its time: the core refuses the wait.
+    let mut game = new_game();
+    let duration = GameTime(HOUR / 2);
+    game.command(GameCommand::Wait { duration }).unwrap();
+    let save = text_of(game.save().unwrap());
+    let save = save.replace(&format!(":{}", HOUR / 2), &format!(":{}", u64::MAX - 1));
+    let html = saves.page_of(save);
+    assert!(html.contains("<h2>Fact log</h2>"), "{html}");
+    let (status, html) = get(&saves.editors, "/forward?save=one&ticks=1");
+    assert_eq!(status, 422, "{html}");
+    assert!(
+        section(&html, "Not run").contains("the clock cannot count so far"),
+        "{html}"
+    );
 }

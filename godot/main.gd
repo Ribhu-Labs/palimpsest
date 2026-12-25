@@ -1,11 +1,11 @@
 ## Plays a game: it gives the core the player's input and one live step on every physics frame, and
-## shows the world around the player. It gives a command, saves and loads only for a key. On every
-## frame it asks the core again, and what it keeps between frames is no state that a save needs: the
-## origin and the nodes can be made again at any time, and the view is the client's own
-## (docs/adr/0016-client-rendering-and-floating-origin.md).
+## shows the world around the player. It gives a command, saves and loads only for a key or its
+## control on a pad. On every frame it asks the core again, and what it keeps between frames is no
+## state that a save needs: the origin and the nodes can be made again at any time, and the view is
+## the client's own (docs/adr/0016-client-rendering-and-floating-origin.md).
 extends Node3D
 
-const Kit := preload("res://kit.gd")
+const Pieces := preload("res://pieces.gd")
 const Overlay := preload("res://overlay.gd")
 const SkyView := preload("res://sky.gd")
 const Terrain := preload("res://terrain.gd")
@@ -34,6 +34,8 @@ var origin := PackedFloat64Array()
 ## upwards, in radians.
 var heading := 0.0
 var pitch := 0.0
+## What shows the entities of this game.
+var pieces := Pieces.new([])
 ## The node of each hydrated entity, by its path ID.
 var nodes: Dictionary[String, Node3D] = {}
 
@@ -54,6 +56,7 @@ func start(game: Variant) -> void:
 		_stop(_why_none(game))
 		return
 	core = game
+	pieces = Pieces.new(core.pack_directories())
 	for id: String in nodes:
 		nodes[id].free()
 	nodes.clear()
@@ -175,8 +178,9 @@ func _hydrate() -> void:
 		var id: String = entity["id"]
 		if not nodes.has(id):
 			var kind: String = entity["kind"]
-			nodes[id] = Kit.make(kind)
+			nodes[id] = pieces.make(kind)
 			$Entities.add_child(nodes[id])
+	overlay.show_readout("Pieces", pieces.refused)
 	var gone := nodes.duplicate()
 	for entity: Dictionary in around:
 		var id: String = entity["id"]
