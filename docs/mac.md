@@ -47,6 +47,8 @@ curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --defaul
 . "$HOME/.cargo/env"
 ```
 
+With `-y` the installer changes the start files of your shell without asking (not run on a Mac).
+
 With Homebrew's Godot (`brew install --cask godot`):
 
 ```sh
