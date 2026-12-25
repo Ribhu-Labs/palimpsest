@@ -1,8 +1,8 @@
 ## Plays a game: it gives the core the player's input and one live step on every physics frame, and
-## shows the world around the player. It gives a command, saves and loads only for a key. On every
-## frame it asks the core again, and what it keeps between frames is no state that a save needs: the
-## origin and the nodes can be made again at any time, and the view is the client's own
-## (docs/adr/0016-client-rendering-and-floating-origin.md).
+## shows the world around the player. It gives a command, saves and loads only for a key or its
+## control on a pad. On every frame it asks the core again, and what it keeps between frames is no
+## state that a save needs: the origin and the nodes can be made again at any time, and the view is
+## the client's own (docs/adr/0016-client-rendering-and-floating-origin.md).
 extends Node3D
 
 const Kit := preload("res://kit.gd")
