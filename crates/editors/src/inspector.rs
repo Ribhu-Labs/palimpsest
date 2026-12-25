@@ -175,8 +175,9 @@ fn ticks_allowed() -> String {
 /// The form that runs a save forward, with `ticks` in its field.
 fn run_form(name: &str, ticks: &str) -> String {
     format!(
-        "<h2>Run forward</h2>\n<p>It shows what the macro ticks of the next hours would do. Nothing \
-         is written to the save.</p>\n<form action=\"/forward\">\n\
+        "<h2>Run forward</h2>\n<p>It shows what would change by itself in the next hours: the \
+         markets at each macro tick, and the outcome of a consult that is still open. Nothing is \
+         written to the save.</p>\n<form action=\"/forward\">\n\
          <input type=\"hidden\" name=\"save\" value=\"{}\">\n\
          <p><label>ticks<br>\n<input name=\"ticks\" value=\"{}\"> <small>{}</small></label></p>\n\
          <p><button>Run forward</button></p>\n</form>",
@@ -227,9 +228,9 @@ fn unreadable(error: io::Error) -> Answer {
 }
 
 /// The game of a save, the load report and the bytes, or the answer that says why there is none.
-/// `None` if the directory has no such file.
 type Loaded = Result<(Core, LoadReport, Vec<u8>), Answer>;
 
+/// `None` if the directory has no such file.
 fn load(setting: Setting, directory: &Path, name: &str) -> Option<Loaded> {
     let save = match read(directory, name) {
         Ok(save) => save?,

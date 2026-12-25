@@ -25,6 +25,7 @@ use palimpsest_core::{
         Body, Content, GeneratorSet, Params, RegionParams, ResidentParams, SiteKind, SiteParams,
         TerrainParams,
     },
+    narrator::FakeProvider,
     path_id::PathId,
     record::RecordType,
     region::Region,
@@ -2162,7 +2163,6 @@ fn what_is_typed_into_the_form_reaches_the_generator() {
 fn what_a_generator_cannot_take_is_refused_with_its_reason() {
     let editors = Editors::start(&demo());
     let outer = "auth:/corrowan/dassery/outer-planet";
-    let long = &format!("gen:/{}/{}", ["a"; 215].join("/"), "b".repeat(60));
     for (generator, field, value, why) in [
         ("terrain", "seed", "", "a whole number from 0"),
         ("terrain", "seed", "-1", "a whole number from 0"),
@@ -2207,7 +2207,6 @@ fn what_a_generator_cannot_take_is_refused_with_its_reason() {
             "1001",
             "at most 1000 residents",
         ),
-        ("resident", "parent", long, "path ID"),
     ] {
         let mut fields = vec![("seed", "7")];
         fields.retain(|(name, _)| *name != field);
@@ -2258,6 +2257,91 @@ fn a_parent_is_in_the_layer_in_which_the_game_has_it() {
         assert!(!text(&form).contains(&"Hash"), "{form}");
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Whether the region has such a site is not looked up: any slot directly in one will do.
+#[test]
+fn the_parent_of_what_is_in_a_site_is_directly_in_a_region_of_a_body() {
+    let editors = Editors::start(&demo());
+    let setting = Setting::load(&demo()).unwrap();
+    let ours = setting.generator_params();
+    let show = |generator, parent| {
+        let fields = [("seed", "7"), ("parent", parent)];
+        get(&editors, &preview(generator, &fields))
+    };
+    let why = "field `parent`: must be the path ID of a site, in the layer gen, in a region of a \
+               body of the setting";
+    let mut taken = Vec::new();
+    for generator in ["site", "resident"] {
+        for parent in [
+            "gen:/a",
+            "gen:/corrowan",
+            "gen:/corrowan/dassery/tannerow/r0-3-4",
+            "gen:/corrowan/dassery/tannerow/r0-3-4/site-0/x",
+            "gen:/corrowan/dassery/tannerow/r9-0-0/site-0",
+            // This body has no regions.
+            "gen:/corrowan/dassery/outer-planet/r0-0-0/site-0",
+        ] {
+            let (status, html) = show(generator, parent);
+            let shown = text(&html);
+            let refused = status == 422 && shown[1..3] == ["Not run", why];
+            if !refused || shown.contains(&"Hash") {
+                taken.push(format!("{generator} {parent}: {status} {:?}", &shown[1..3]));
+            }
+        }
+    }
+    assert!(taken.is_empty(), "{taken:#?}");
+
+    for parent in [
+        "gen:/corrowan/dassery/tannerow/r0-3-4/site-0",
+        "gen:/corrowan/dassery/tannerow/r0-3-4/site-1",
+    ] {
+        let settlement = Params::Site {
+            kind: SiteKind::Settlement,
+            params: ours.site.clone(),
+        };
+        let (content, hash) = made(7, parent, settlement);
+        assert_hash(&show("site", parent).1, &hash);
+        let Content::Site(buildings) = content else {
+            panic!("{content:?}")
+        };
+        let params = Params::Resident {
+            buildings: buildings.into_iter().map(|b| (b.id, b.kind)).collect(),
+            params: ours.resident.clone(),
+        };
+        assert_hash(&show("resident", parent).1, &made(7, parent, params).1);
+    }
+}
+
+#[test]
+fn a_preview_in_a_site_says_how_to_see_whether_the_game_has_it() {
+    let editors = Editors::start(&demo());
+    let note = "<p>The form takes any ID of a site in a region. In the game there is such a site \
+                only if <a href=\"/preview?generator=region\">the region generator</a> makes it \
+                from the same seed, with the parameters of the setting, and it is of the kind \
+                shown there.";
+    // Before "Run", after it, and with a seed that is refused.
+    for (seed, status) in [
+        (&[][..], 200),
+        (&[("seed", "7")], 200),
+        (&[("seed", "")], 422),
+    ] {
+        for (generator, end) in [
+            ("site", "</p>"),
+            ("resident", " Only a settlement has residents.</p>"),
+        ] {
+            let html = get(&editors, &preview(generator, seed));
+            assert_eq!(html.0, status, "{generator} {seed:?}: {}", html.1);
+            let (above, _) = html.1.split_once("<form ").unwrap();
+            let expected = format!("{note}{end}");
+            assert!(above.contains(&expected), "{generator} {seed:?}: {above}");
+        }
+        for generator in ["terrain", "region"] {
+            let (_, html) = get(&editors, &preview(generator, seed));
+            assert!(!html.contains("any ID of a site"), "{html}");
+            assert!(!html.contains("the region generator"), "{html}");
+        }
+    }
 }
 
 /// The limits are the core's, and it has no constants for them. So each one that the form states
@@ -2393,7 +2477,15 @@ fn wait(game: &mut Core, hours: u64) {
     game.command(GameCommand::Wait { duration }).unwrap();
 }
 
-/// A game in which each kind of fact happened, and that has each kind of entity.
+/// Asks for news at the market of the demo, where a new game starts.
+fn consult(game: &mut Core) {
+    let market = format!("{DEPOT}/market").parse().unwrap();
+    game.command(GameCommand::ConsultNarrator { market })
+        .unwrap();
+}
+
+/// A game in which each kind of fact happened but a shift of the narrator's own, and that has each
+/// kind of entity.
 fn a_game() -> Core {
     let mut game = new_game();
     let item: PathId = format!("{DEPOT}/dropped-kit").parse().unwrap();
@@ -2403,6 +2495,8 @@ fn a_game() -> Core {
     let to = game.player().position.clone();
     game.command(GameCommand::Teleport { to }).unwrap();
     game.command(GameCommand::Drop { item }).unwrap();
+    // It has no provider, so the fallback comes at once.
+    consult(&mut game);
     wait(&mut game, 1);
     game
 }
@@ -2583,7 +2677,11 @@ fn the_page_of_a_save_has_its_lines_and_its_markets() {
         );
     }
     let kinds: BTreeSet<_> = entities.iter().map(|row| &row[1][..]).collect();
-    assert_eq!(kinds, BTreeSet::from(["item", "market", "player"]));
+    let expected = BTreeSet::from(["demand", "item", "market", "player"]);
+    assert_eq!(kinds, expected);
+    let shift = entities.iter().find(|row| row[1] == "demand").unwrap();
+    let percent = &lines.last_chunk::<3>().unwrap()[0]["fact"]["kind"]["fallback_shift"]["percent"];
+    assert_eq!(shift[2], format!("percent: {percent}"));
     let player = entities.iter().find(|row| row[1] == "player").unwrap();
     let place = game.player().position.coordinates[0];
     assert!(player[2].starts_with("position: {"), "{player:?}");
@@ -2598,6 +2696,8 @@ fn the_page_of_a_save_has_its_lines_and_its_markets() {
         ("player", &format!("took: item: {DEPOT}/dropped-kit")),
         ("player", "moved: to: {"),
         ("player", "dropped: {"),
+        ("player", &format!("consulted: market: {DEPOT}/market")),
+        ("rule: narrator-fallback", "fallback_shift: {\"market\":\""),
         ("player", "waited: duration: 216000"),
         ("rule: market", "markets: [{\"id\":\""),
     ];
@@ -2648,11 +2748,18 @@ fn a_save_that_does_not_load_says_why_and_shows_none_of_its_lines() {
 /// A web page can ask for any save whose name it knows, so the size of the file is no bound.
 #[test]
 fn a_file_longer_than_any_save_is_not_read_to_its_end() {
-    let saves = Saves::start("save-long");
-    let file = fs::File::create(saves.saves.join("long")).unwrap();
+    let saves = Directory::new("save-long");
+    let file = fs::File::create(saves.0.join("long")).unwrap();
     // It takes no room on the disk.
     file.set_len(1 << 40).unwrap();
-    let html = page(&saves.editors, "/save?name=long");
+    // Editors that read on cannot take more memory than this: 4 GiB of addresses, here in KiB.
+    // This page takes 0.8 GiB, and that of a save of 254 MiB took 2.2 GiB.
+    let script = r#"ulimit -v 4194304 && exec "$0" "$@""#;
+    let mut limited = Command::new("sh");
+    limited.args(["-c", script, PROGRAM, "--setting"]);
+    limited.arg(demo()).arg("--saves").arg(&saves.0);
+    let editors = Editors::run(&mut limited).expect("the editors start");
+    let html = page(&editors, "/save?name=long");
     let why = format!("the save has more than {} MiB", MOST_BYTES >> 20);
     assert_eq!(text(&html)[1..], ["The save does not load", &why]);
 }
@@ -2862,18 +2969,29 @@ fn a_run_forward_shows_what_it_adds_and_writes_nothing() {
     half.command(GameCommand::Wait { duration }).unwrap();
     let mut long = new_game();
     wait(&mut long, 2);
+    // Its provider never answers, so its consult is still open.
+    let mut open = new_game();
+    let silent = FakeProvider::from_transcript(r#"[{"reply":"never"}]"#).unwrap();
+    open.set_provider(Some(Box::new(silent)));
+    consult(&mut open);
     // Where the logs before and after differ: the wait of the first save becomes longer, and the
-    // other two get a fact of their own.
-    for (mut game, ticks, from) in [(half, 1, 0), (long, 24, 3), (a_game(), 5, 8)] {
+    // others get a fact of their own.
+    for (mut game, ticks, from) in [(half, 1, 0), (long, 24, 3), (a_game(), 5, 10), (open, 1, 1)] {
         let save = game.save().unwrap();
         fs::write(saves.saves.join("one"), &save).unwrap();
         let before = state(&game);
         let html = page(&saves.editors, &format!("/forward?save=one&ticks={ticks}"));
         wait(&mut game, ticks);
 
+        let what = "It shows what would change by itself in the next hours: the markets at each \
+                    macro tick, and the outcome of a consult that is still open.";
+        assert!(section(&html, "Run forward").contains(what), "{html}");
         let added = rows_below(&html, "Facts added");
         let shown: Vec<_> = added.iter().map(|row| row[..3].to_vec()).collect();
         assert_eq!(shown, starts(&game.facts()[from..]));
+        // Only the last game has a consult to end.
+        let ended = shown.iter().any(|row| row[2] == "rule: narrator-fallback");
+        assert_eq!(ended, from == 1, "{shown:?}");
         let line = text_of(game.save().unwrap());
         let line = line.lines().last().unwrap();
         let line: Value = serde_json::from_str(line).unwrap();
@@ -2944,12 +3062,18 @@ fn a_run_forward_of_too_many_ticks_or_none_is_refused() {
 fn a_run_forward_in_which_no_rule_changes_anything_says_so() {
     let saves = Saves::start("forward-rest");
     let mut game = new_game();
-    // Until the stock is used up, and with it the last thing that a tick changes.
+    // Until the stock is used up, and with it the last thing that a tick changes. The demo needs
+    // two of these waits.
     let mut last = Vec::new();
-    while last != state(&game) {
+    for _ in 0..10 {
         last = state(&game);
         wait(&mut game, MOST_TICKS);
     }
+    assert_eq!(
+        last,
+        state(&game),
+        "the demo has no market at rest any more: give this test a setting of its own"
+    );
     fs::write(saves.saves.join("one"), game.save().unwrap()).unwrap();
     let html = page(&saves.editors, "/forward?save=one&ticks=3");
     assert!(html.contains("No rule changed anything"), "{html}");

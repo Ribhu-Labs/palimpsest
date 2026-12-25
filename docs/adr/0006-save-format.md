@@ -83,7 +83,10 @@ every entity but a promoted item. Its D2 has one exception, which D8 here names:
 - **D7. What a new format is.** A change to the lines, or to what an existing field means, is a
   new format, with a migration (AGENTS.md, rule 7). A new kind of entity or fact is not. A
   loader that does not know a kind, or a field, stops and names it. There is no code for a
-  migration while there is one format. A PR that adds a kind of entity line or of fact to
+  migration while there is one format. The editors read the lines of a save by the names of format 1
+  too, so a PR that brings a new format changes them with it
+  ([ADR 0014](0014-editors-front-end-and-browser-test.md), "Previews and saves"). A PR that adds a
+  kind of entity line or of fact to
   format 1 adds a new sample file under `golden/saves/` that holds it, with a test that loads it,
   and never adds a line to `v1.jsonl` (R15). `v1-market.jsonl` (#32) and `v1-narrator.jsonl` (#33)
   are such files.

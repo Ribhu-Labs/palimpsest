@@ -107,8 +107,8 @@ cargo run -p palimpsest-editors -- --setting settings/demo/setting.toml \
 
 A save opens only with the setting that it was made in, by the setting's `id`, and the client plays
 the demo setting. "Saves" lists the files in the directory. The page of a save has its facts with
-their causes, and can run the macro ticks of the next hours to show what they would change. The
-editors never write to a save.
+their causes, and can run the next hours to show what would change by itself: the markets at each
+macro tick, and the outcome of a consult that is still open. The editors never write to a save.
 
 ## Open the client
 

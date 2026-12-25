@@ -5,8 +5,8 @@ use std::num::NonZeroU32;
 
 use palimpsest_core::{
     generators::{
-        Content, GeneratorSet, Params, RegionParams, ResidentParams, SiteKind, SiteParams, Terrain,
-        TerrainParams,
+        Body, Content, GeneratorSet, Params, RegionParams, ResidentParams, SiteKind, SiteParams,
+        Terrain, TerrainParams,
     },
     path_id::{Layer, PathId},
     record::RecordType,
@@ -37,16 +37,28 @@ pub fn answer(setting: &Setting, query: &Query) -> Option<Answer> {
     let inputs = inputs(&mut form, setting, &set, generator.name());
 
     let title = format!("Generator {name}");
-    let homes = match generator.name() {
-        "resident" => {
-            "<p>The residents live and work in the buildings that the site generator makes for a \
+    let region = link(
+        "/preview",
+        &[("generator", "region")],
+        "the region generator",
+    );
+    let any = format!(
+        "<p>The form takes any ID of a site in a region. In the game there is such a site only if \
+         {region} makes it from the same seed, with the parameters of the setting, and it is of \
+         the kind shown there."
+    );
+    let notes = match generator.name() {
+        "site" => format!("{any}</p>\n"),
+        "resident" => format!(
+            "{any} Only a settlement has residents.</p>\n\
+             <p>The residents live and work in the buildings that the site generator makes for a \
              settlement there, with the parameters of the setting.</p>\n"
-        }
-        _ => "",
+        ),
+        _ => String::new(),
     };
     let mut body = format!(
         "<p>Version {}. The form starts with the parameters of the setting. What a pack puts in \
-         the place of something generated is not shown.</p>\n{homes}\
+         the place of something generated is not shown.</p>\n{notes}\
          <form action=\"/preview\">\n<input type=\"hidden\" name=\"generator\" value=\"{name}\">\n\
          {}<p><button>Run</button></p>\n</form>\n",
         generator.version(),
@@ -128,9 +140,15 @@ impl Form<'_> {
     }
 
     /// The parent of what is in a site. `ours` is the ID of a site.
-    fn site(&mut self, ours: &str) -> Option<PathId> {
-        let what = "the path ID of a site, in the layer gen";
-        self.field("parent", ours, what, generated)
+    fn site(&mut self, setting: &Setting, ours: &str) -> Option<PathId> {
+        let what = "the path ID of a site, in the layer gen, in a region of a body of the setting";
+        self.field("parent", ours, what, |text| {
+            let site = generated(text)?;
+            let (region, _) = site.path().rsplit_once('/')?;
+            let (body, slot) = body_of(setting, region)?;
+            Region::from_slot(slot, body.region_grid)?;
+            Some(site)
+        })
     }
 
     /// The value, or `None` and one problem more.
@@ -149,11 +167,19 @@ struct Inputs {
     region: Option<(Region, NonZeroU32)>,
 }
 
-/// The ID of what a generator made. The game generates only for such regions and sites: the seed
-/// comes from the whole ID, and there is nothing generated in what a pack made.
+/// The ID of a region or a site in the layer in which the game generates for it. The game makes the
+/// sites of a region from its ID in the layer gen, and generates nothing in a site that a pack
+/// made. The seed of a generator comes from the whole ID, so the layer counts.
 fn generated(text: &str) -> Option<PathId> {
     let id: PathId = text.parse().ok()?;
     (id.layer() == Layer::Gen).then_some(id)
+}
+
+/// The body of the setting that the path of a region has before its slot, and that slot.
+fn body_of<'a>(setting: &Setting, region: &'a str) -> Option<(Body, &'a str)> {
+    let (body, slot) = region.rsplit_once('/')?;
+    let body = PathId::new(Layer::Auth, body).ok()?;
+    Some((setting.body(body.as_str())?, slot))
 }
 
 /// Adds the fields of a generator to the form, and reads them. Every field is there before the
@@ -205,9 +231,7 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
             let what = "the path ID of a region, in the layer gen, of a body with regions";
             let parent = form.field("parent", &region, what, |text| {
                 let parent = generated(text)?;
-                let (body, _) = parent.path().rsplit_once('/')?;
-                let body = PathId::new(Layer::Auth, body).ok()?;
-                let body = setting.body(body.as_str())?;
+                let (body, _) = body_of(setting, parent.path())?;
                 Some((parent, body))
             });
             let what = "a number from 0 to 1. The four together are at most 1";
@@ -225,7 +249,7 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
             (parent, Params::Region { body, params }, None)
         }
         "site" => {
-            let parent = form.site(&site);
+            let parent = form.site(setting, &site);
             let kinds = [
                 SiteKind::Settlement,
                 SiteKind::Ruin,
@@ -251,7 +275,7 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
             (parent?, params, None)
         }
         "resident" => {
-            let parent = form.site(&site);
+            let parent = form.site(setting, &site);
             let residents = form.integer("params.residents", ours.resident.residents, 1000);
             let parent = parent?;
             if !form.typed.contains_key("seed") {
