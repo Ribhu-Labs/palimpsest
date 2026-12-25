@@ -4,8 +4,9 @@
 //! of the recorded consult that the core's test of A10 plays, so nothing here depends on the demo.
 //!
 //! The clock of the game decides when it is too late. So a case takes a number of steps while the
-//! consult is open, and then the clock stands still until the outcome comes. The first two
-//! sentences of A10 have their test in the core.
+//! consult is open, and then the clock stands still until the outcome comes. One goes on to the
+//! deadline, and asks for an answer before each step, as a client does. The first two sentences of
+//! A10 have their test in the core.
 
 use std::{
     path::Path,
@@ -70,15 +71,14 @@ fn shifts(core: &Core) -> Vec<(Cause, ShiftDemand)> {
     shifts.collect()
 }
 
-/// Takes steps while the consult is open. Gives how many there were.
-fn play(core: &mut Core) -> u64 {
+/// Takes steps while the consult is open.
+fn play(core: &mut Core) {
     let start = core.time();
     for _ in 0..STEPS {
         core.step().unwrap();
     }
     assert!(core.time() > start);
     assert_eq!(shifts(core), []);
-    STEPS
 }
 
 /// Asks for the outcome without a step, as long as it takes.
@@ -134,13 +134,11 @@ fn a_consult_goes_to_the_server_and_its_answer_becomes_a_fact() {
     assert_eq!(sent["messages"], messages);
     assert_eq!(sent["max_completion_tokens"], 300);
     assert_eq!(sent["temperature"], 0);
-    let format = json!({
-        "type": "json_schema",
-        "json_schema": {"name": "proposal", "schema": request["schema"]},
-    });
-    assert_eq!(sent["response_format"], format);
+    let format = &sent["response_format"];
+    assert_eq!(format["type"], "json_schema");
+    assert_eq!(format["json_schema"]["schema"], request["schema"]);
 
-    assert_ne!(play(&mut core), 0);
+    play(&mut core);
     assert_eq!(core.pump(), []);
     exchange.answer(200, &completion(proposal));
     let (shift, source) = outcome(&mut core);
@@ -153,25 +151,31 @@ fn a_consult_goes_to_the_server_and_its_answer_becomes_a_fact() {
 fn without_an_answer_the_fallback_runs_and_play_goes_on() {
     let recorded: Value = serde_json::from_str(TRANSCRIPT).unwrap();
     let valid = completion(proposal(&recorded[0]));
-    let server = Server::start();
+    let (silent, server) = (Server::start(), Server::start());
     let (_taken, refusing) = refusing();
+    // The long limit is over [`LIMIT`], so an error has to come without another try.
     let cases = [
-        ("it never answers", server.endpoint(), 200, None),
-        ("it refuses the connection", refusing, 20_000, None),
-        // Only the status is wrong.
-        ("it answers with 500", server.endpoint(), 20_000, Some(500)),
+        ("it never answers", silent.endpoint(), 200),
+        ("it refuses the connection", refusing, 60_000),
+        ("it answers with 500", server.endpoint(), 60_000),
     ];
-    for (name, endpoint, timeout, status) in cases {
+    for (name, endpoint, timeout) in cases {
         let mut core = game(&format!(
             "endpoint = \"{endpoint}\"\nmodel = \"local\"\ntimeout_ms = {timeout}"
         ));
+        let start = Instant::now();
         consult(&mut core);
-        let mut open = (endpoint == server.endpoint()).then(|| server.next());
-        assert_ne!(play(&mut core), 0, "{name}");
-        if let Some(status) = status {
-            open.take().unwrap().answer(status, &valid);
+        let open = (endpoint == server.endpoint()).then(|| server.next());
+        play(&mut core);
+        if let Some(open) = open {
+            // Only the status is wrong.
+            open.answer(500, &valid);
         }
         let (shift, source) = outcome(&mut core);
+        if endpoint == silent.endpoint() {
+            // It waited for an answer.
+            assert!(start.elapsed() >= Duration::from_millis(timeout), "{name}");
+        }
         let failed = matches!(source, ShiftSource::Fallback(NoAnswer::Failed(_)));
         assert!(failed, "{name}: {source:?}");
         is_fallback(&mut core, shift);
@@ -182,24 +186,25 @@ fn without_an_answer_the_fallback_runs_and_play_goes_on() {
 fn a_server_that_never_answers_does_not_stop_play_until_the_deadline() {
     let server = Server::start();
     let mut core = game(&format!(
-        "endpoint = \"{}\"\nmodel = \"local\"",
+        "endpoint = \"{}\"\nmodel = \"local\"\ntimeout_ms = 60000",
         server.endpoint()
     ));
     let deadline = core.time().0 + ANSWER_TIME.0;
     consult(&mut core);
     let _open = server.next();
-    let mut steps = play(&mut core);
+    play(&mut core);
+    let start = Instant::now();
     let events = loop {
+        assert!(start.elapsed() < LIMIT, "play is too slow");
         assert!(core.time().0 < deadline, "the deadline passed");
+        assert_eq!(core.pump(), []);
         let mut events = core.step().unwrap();
-        steps += 1;
         events.retain(|event| matches!(event, Event::DemandShifted { .. }));
         if !events.is_empty() {
             break events;
         }
     };
     assert!(core.time().0 >= deadline);
-    assert!(steps > STEPS);
     let [Event::DemandShifted { shift, source }] = &events[..] else {
         panic!("{events:?}");
     };

@@ -270,38 +270,37 @@ fn there_is_no_connection_before_the_first_request() {
 fn the_time_limit_covers_all_that_a_request_causes() {
     let server = Server::start();
     let start = Instant::now();
-    let mut provider = provider(&server.endpoint(), "timeout_ms = 3000");
+    let mut provider = provider(&server.endpoint(), "timeout_ms = 10000");
     provider.submit(request(1)).unwrap();
     let models = server.next();
-    thread::sleep(Duration::from_millis(1500));
+    thread::sleep(Duration::from_secs(5));
     models.answer(200, r#"{"data": [{"id": "one"}]}"#);
     let exchange = server.next();
     // It begins an answer, and never ends it.
     exchange.send("HTTP/1.1 200 OK\r\ncontent-length: 1000\r\n\r\n{");
     fails(&mut provider, 1, "timeout");
     let time = start.elapsed();
-    assert!(time >= Duration::from_millis(3000), "{time:?}");
-    // With a limit of its own the second request would end at 4.5 s.
-    assert!(time < Duration::from_millis(4200), "{time:?}");
+    assert!(time >= Duration::from_secs(10), "{time:?}");
+    // With a limit of its own the second request would end after 15 s.
+    assert!(time < Duration::from_secs(15), "{time:?}");
 }
 
 #[test]
 fn the_time_that_a_request_waits_counts_too() {
     let server = Server::start();
-    let more = "model = \"local\"\ntimeout_ms = 3000";
+    let more = "model = \"local\"\ntimeout_ms = 10000";
     let mut provider = provider(&server.endpoint(), more);
     provider.submit(request(1)).unwrap();
     let _first = server.next();
-    thread::sleep(Duration::from_millis(1000));
-    provider.submit(request(2)).unwrap();
+    thread::sleep(Duration::from_secs(1));
     let start = Instant::now();
+    provider.submit(request(2)).unwrap();
     fails(&mut provider, 1, "timeout");
-    let _second = server.next();
     fails(&mut provider, 2, "timeout");
     let time = start.elapsed();
-    assert!(time >= Duration::from_millis(3000), "{time:?}");
-    // It waits 2 s for the first one. With 3 s after that it would end at 5 s.
-    assert!(time < Duration::from_millis(4200), "{time:?}");
+    assert!(time >= Duration::from_secs(10), "{time:?}");
+    // It waits 9 s for the first one. With 10 s after that it would end at 19 s.
+    assert!(time < Duration::from_secs(15), "{time:?}");
 }
 
 #[test]

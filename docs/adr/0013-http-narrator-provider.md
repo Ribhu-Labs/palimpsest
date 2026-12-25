@@ -6,8 +6,7 @@ the proof against a local test server. The interface, the validator and the fall
 [ADR 0011](0011-narrator-interface.md).
 
 The research team made decisions D1 to D8 on 2026-12-22 under AGENTS.md rule 12 (#35), and added to
-them in comments there up to 2026-12-25. The points marked "implementer" were left open there and
-settled while building it. "Run" and "read" mean what they mean in
+them in comments there up to 2026-12-25. "Run" and "read" mean what they mean in
 [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
 This file has what was decided and why. What the code does is in `crates/narrator-http/src/`, and
@@ -50,13 +49,15 @@ the tests of it are in `crates/narrator-http/tests/`. The names below are those 
     (`there_is_no_connection_before_the_first_request`).
   - **`timeout_ms` is for all that one request of the core causes,** the question for the model
     included. Two limits of 20 s would pass the 25 s
-    (`the_time_limit_covers_all_that_a_request_causes`). Implementer: it counts from `submit`, also
-    for a request that has to wait, for the same reason
+    (`the_time_limit_covers_all_that_a_request_causes`). It counts from `submit`, also for a request
+    that has to wait, because the 25 s run from there too
     (`the_time_that_a_request_waits_counts_too`).
-  - Implementer: after a list that did not come or has no model, the next request asks again. A
-    server that starts after the game is then found.
-  - Implementer: a field that is not known is a mistake, and so is a 0 for a limit. The mistakes
-    are in `tests/config.rs`.
+  - **After a list that did not come or has no model, the next request asks again.** Else a server
+    that starts after the game is never found
+    (`without_a_list_of_models_the_request_fails_and_the_next_one_asks_again`).
+  - **A field that is not known is a mistake, and so is a 0 for a limit.** A misspelt field would
+    otherwise be ignored without a word (`a_mistake_names_the_file_and_the_field` in
+    `tests/config.rs`).
 - **D6. `http` only.** The first provider is on the same machine, and TLS would bring in a tree of
   crates for cryptography. An `https` endpoint is refused when the file is read, so that nobody
   takes it for a server that does not answer
@@ -73,8 +74,8 @@ the tests of it are in `crates/narrator-http/tests/`. The names below are those 
 - **Dropping the provider does not wait for its thread.** A new game or a load would else stand
   still for up to 20 s (`dropping_the_provider_does_not_wait_and_sends_nothing_more`, and
   `tests/worker_thread.rs` for the end of the thread).
-- Implementer: each HTTP request has a connection of its own. A server may have closed
-  one that was kept since the last consult.
+- **Each HTTP request has a connection of its own.** Consults are rare, and a connection that was
+  kept may be dead by the next one.
 
 ## What A10 relies on
 
@@ -101,11 +102,16 @@ on. It proves the third sentence of A10. It needs all of this:
     read, with the four fields of D5 by these names. A field that the test leaves out has a default;
   - with a model in the configuration, the request for the completion comes first: a `POST` to
     `<endpoint>/chat/completions`, with the type `application/json`, a `Content-Length` and a body
-    that is not compressed. It has `model`, `messages`, `max_completion_tokens`, `temperature` and
-    `response_format` as D3 has them, and may have more;
+    that is not compressed. It has `model`, `messages`, `max_completion_tokens` and `temperature` as
+    D3 has them, and may have more. Of `response_format` it needs `type` and `json_schema.schema`,
+    and more fields may be there;
   - the text is taken from `choices[0].message.content` of an answer with the status 200 and a
     `finish_reason` of `stop`;
-  - a timeout of 200 ms, a refused connection and a status 500 each give an error within 30 s;
+  - `poll` does not wait: 1,400 frames, each with a `pump` and a step, take less than 30 s;
+  - a refused connection and a status 500 each give an error within 30 s, though `timeout_ms` is
+    60 s: there is no other try;
+  - with a `timeout_ms` of 200 a server that does not answer gives an error within 30 s, and not
+    before the 200 ms are over;
 - **the helper** `crates/narrator-http/tests/support/server.rs`, which is not the owner's: `Server`
   with `start`, `endpoint` and `next`; the fields and `answer` of what `next` gives; `completion`,
   `refusing` and `LIMIT`.
