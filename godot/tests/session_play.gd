@@ -43,10 +43,11 @@ var _pad := false
 
 func _initialize() -> void:
 	await _start()
-	_look_at_the_keys()
+	_look_at_the_controls()
 	_pad = true
 	await _play()
 	await _push_a_stick_halfway()
+	await _lose_the_focus()
 	_pad = false
 	_scene.start(_new_game())
 	_core = _scene.core
@@ -84,8 +85,9 @@ func _start() -> void:
 	_expect("the lines of the overlay, in their order", lines, LINES)
 
 
-## Each action has one key, and after it one control on a pad, both from any device.
-func _look_at_the_keys() -> void:
+## Each action has one key, and after it one control on a pad, both from any device. A pad plays
+## only while the window has the focus.
+func _look_at_the_controls() -> void:
 	var actions: Array[String] = []
 	for action: StringName in InputMap.get_actions():
 		if not action.begins_with("ui_"):
@@ -97,6 +99,7 @@ func _look_at_the_keys() -> void:
 	var wanted := KEYS.keys()
 	wanted.sort()
 	_expect("the actions", actions, wanted)
+	_expect("a pad is not heard without the focus", Input.ignore_joypad_on_unfocused_application, true)
 
 
 ## What an event is of, in the form of `PAD`, and its device.
@@ -259,6 +262,22 @@ func _push_a_stick_halfway() -> void:
 	await _steps(60)
 	_push("look_right", 0)
 	_expect_view("0.59 radians to the right at half", Vector3(sin(0.589), 0, -cos(0.589)))
+
+
+## With the left stick held when another program comes to the front. The events of a session go
+## in behind Godot's filter for the focus, so only the letting go shows here.
+func _lose_the_focus() -> void:
+	_scene.heading = 0.0
+	var start := _core.player_position()
+	_push("move_forward", 1)
+	await _steps(15)
+	_expect_way("a walk before the focus goes", _way(start), Vector2(0, 1))
+	start = _core.player_position()
+	notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	await _steps(15)
+	_expect("the player whose window lost the focus", _core.player_position(), start)
+	notification(NOTIFICATION_APPLICATION_FOCUS_IN)
+	_expect_way("a walk after the focus is back", await _hold("move_forward", 15), Vector2(0, 1))
 
 
 ## No key leads to a refusal here, so the session gives the scene one that the core gave.
