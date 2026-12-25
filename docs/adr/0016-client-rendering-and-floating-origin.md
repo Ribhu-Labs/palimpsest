@@ -536,6 +536,9 @@ packs, so that no `narrator.toml` but its own is beside them.
   drawn by a software renderer in a container. On a Mac it ran in a window and saved screenshots
   (2026-12-24, the owner's report), which does not say what they show or what drew them.
 - How long a frame takes with many entities near.
+- How the travel panel, the lines `News`, `Anomaly`, `Loaded` and `Narrator`, and the second realm
+  look: no frame of them was looked at for #41. Sessions read the texts of the lines, the size of the
+  panel and that no light and no disc is there. A resident and the line `Market` were seen in frames.
 - A piece from a pack on a Mac, with a graphics card, or in an exported client.
 - Whether Godot's parser reads outside its memory without a crash, for a file that the check lets
   through: no tool that watches memory was used.
