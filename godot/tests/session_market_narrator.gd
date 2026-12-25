@@ -33,7 +33,8 @@ func _initialize() -> void:
 	await _go_away()
 	await _load_beside_a_broken_file()
 	await _start_beside_a_broken_file()
-	await _show_all_lines()
+	await _show_all_lines("a wrong address", 'endpoint = "my-server:8000"')
+	await _show_all_lines("a long name", "a-name-that-nobody-knows-".repeat(40) + " = 1")
 	if _failed:
 		quit(1)
 		return
@@ -168,11 +169,14 @@ func _start_beside_a_broken_file() -> void:
 
 
 ## The lines of a game beside a broken file, with the longest text that the news can have and with the
-## lines that a game rarely has together.
-func _show_all_lines() -> void:
+## lines that a game rarely has together. `mistake` is what the second line of the file has.
+func _show_all_lines(when: String, mistake: String) -> void:
+	_write(BROKEN.get_base_dir().path_join("narrator.toml"), "# A narrator.\n%s\n" % mistake)
+	await _start(BROKEN)
 	_scene.set_process(false)
 	_scene.set_physics_process(false)
 	var texts: Dictionary[String, String] = {
+		"Carried": "patch-kit",
 		"News": "Gantry Nine Depot, from the narrator: " + "seven a".repeat(40),
 		"Refused": "the player already waits for news at " + MARKET,
 		"Saved": "0 d 01:00:00", "Loaded": "differences between this save and this world: 12",
@@ -180,16 +184,25 @@ func _show_all_lines() -> void:
 	}
 	for caption: String in texts:
 		_scene.overlay.show_readout(caption, texts[caption])
-	for caption: String in ["Time", "Body", "Gravity", "Position", "In reach", "Market", "News", "Anomaly", "Loaded", "Narrator"]:
-		_expect("a line for " + caption, _readout(caption) != "", true)
+	for caption: String in ["Time", "Body", "Gravity", "Position", "Carried", "In reach", "Market", "News", "Anomaly", "Refused", "Saved", "Loaded", "Narrator"]:
+		_expect("%s: a line for %s" % [when, caption], _readout(caption) != "", true)
 	for i: int in 3:
 		await process_frame
 	# The window of a headless Godot is 64 by 64, so this takes the one that the player gets.
 	var width: int = ProjectSettings.get_setting("display/window/size/viewport_width")
 	var height: int = ProjectSettings.get_setting("display/window/size/viewport_height")
 	var overlay := _scene.overlay.get_global_rect()
-	print("the overlay with these lines: %s" % overlay)
-	_expect("the overlay is in the window with these lines", Rect2(0, 0, width, height).encloses(overlay), true)
+	print("%s: the overlay with these lines: %s" % [when, overlay])
+	_expect(when + ": the overlay is in the window with these lines", Rect2(0, 0, width, height).encloses(overlay), true)
+
+	# An overlay that fits proves nothing if the line is cut to no height.
+	var line: Label = _scene.overlay.readouts["Narrator"]
+	print("%s: %d of %d rows in %s: %s" % [when, line.get_visible_line_count(), line.get_line_count(), line.size, line.text.left(60)])
+	_expect(when + ": the line starts with the place of the mistake", _readout("Narrator").begins_with("narrator.toml: line 2: "), true)
+	_expect(when + ": the rows of the line", line.get_visible_line_count(), 3)
+	_expect(when + ": the line has the height of its rows", line.size.y >= 3 * line.get_line_height(), true)
+	var number := line.get_character_bounds(line.text.find("line 2: ") + 5)
+	_expect(when + ": the number of the line is in what is drawn", number.has_area() and Rect2(Vector2.ZERO, line.size).encloses(number), true)
 
 
 func _look_at_the_news(when: String, source: String, text: String) -> void:

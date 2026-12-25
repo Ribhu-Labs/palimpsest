@@ -79,7 +79,9 @@ func start(game: Variant) -> void:
 
 ## Not a part of `start`, which a session calls with a game of its own: that game gets no narrator.
 func _read_narrator() -> void:
-	check_answer("Narrator", core.read_narrator(ProjectSettings.globalize_path(setting)))
+	var path := ProjectSettings.globalize_path(setting)
+	# The name of the file without its path, which can fill the rows of the line by itself.
+	check_answer("Narrator", core.read_narrator(path).trim_prefix(path.get_base_dir() + "/"))
 
 
 ## Shows why the core refused a command or a step, or that it did not. An empty answer means that
