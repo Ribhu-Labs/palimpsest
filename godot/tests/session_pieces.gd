@@ -476,7 +476,8 @@ func _refuse_values() -> void:
 	_expect("no line with 16 levels", _readout(), "")
 	_refuse("17 levels", _file(_changed(_good(), "nodes/0/name", [name])), "it is nested more than 16 deep")
 	var odd := "a\n\u001b[31m\u202e" + "x".repeat(300)
-	_refuse("a name with odd characters", _file(_changed(_good(), odd, [])), "it has `a??[31m?%s`" % "x".repeat(32))
+	var escaped := JSON.stringify(_changed(_good(), odd, [])).replace("\u202e", "\\u202e")
+	_refuse("a name with odd characters", _file_of(escaped.to_ascii_buffer()), "it has `a??[31m?%s`" % "x".repeat(32))
 	var part := _changed(_good(CORNERS.slice(0, 4)), MESH + "indices", GONE)
 	_refuse("4 corners without indices", _file(part), "a part of a triangle")
 
@@ -557,7 +558,14 @@ func _refuse_bytes() -> void:
 	_refuse("a text that is no JSON", _file_of(text.slice(1)), "its JSON is broken")
 	_refuse("a text after the JSON", _file_of(text + "x".to_utf8_buffer()), "its JSON is broken")
 	_refuse("a list in place of the object", _file_of("[]".to_utf8_buffer()), "its JSON is broken")
-	_refuse("a zero in the JSON", _file_of(text + PackedByteArray([0, 1, 2, 3])), "its JSON is broken")
+	_refuse("a zero in the JSON", _file_of(text + PackedByteArray([0, 1, 2, 3])), "its JSON has a zero")
+	# Godot would log a line for each of these but the whole letter, and the runner fails a session with one.
+	_refuse("a byte that is no UTF-8", _named([0xFF]), "its JSON is not plain ASCII")
+	_refuse("the start of a letter", _named([0xE2, 0x82]), "its JSON is not plain ASCII")
+	_refuse("a whole letter", _named([0xC3, 0xA4]), "its JSON is not plain ASCII")
+	_refuse("the escape of a zero", _named("\\u0000".to_ascii_buffer()), "its JSON has a zero")
+	_show({"first/pieces/building.glb": _named("\\u00e4".to_ascii_buffer())})
+	_expect("no line with the escape of a letter", _readout(), "")
 	while text.size() < 64 * 1024:
 		text.append(32)
 	_show({"first/pieces/building.glb": _file_of(text)})
@@ -770,6 +778,12 @@ func _file_of(text: PackedByteArray) -> PackedByteArray:
 		text.append(32)
 	var bytes := PackedInt32Array([0x46546C67, 2, 28 + text.size() + _data.size(), text.size(), 0x4E4F534A]).to_byte_array()
 	return bytes + text + PackedInt32Array([_data.size(), 0x004E4942]).to_byte_array() + _data
+
+
+## A file with these bytes in the name of a node.
+func _named(name: PackedByteArray) -> PackedByteArray:
+	var around := JSON.stringify(_changed(_good(), "nodes/0/name", "a?b")).split("?")
+	return _file_of(around[0].to_ascii_buffer() + name + around[1].to_ascii_buffer())
 
 
 ## The bytes with another number of 32 bits at a place.
