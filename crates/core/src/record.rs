@@ -7,6 +7,7 @@ use toml::Value;
 
 use crate::{
     generators::{BuildingKind, SiteKind},
+    narrator::{self, MOST_TEXT, PROMPT},
     path_id::{Layer, MOST_SEGMENT, PathId, is_segment},
 };
 
@@ -27,10 +28,12 @@ pub enum RecordType {
     ItemKind,
     /// Its ID is the name of a generator.
     GeneratorParams,
+    /// What the narrator is told, and what the fallback says. Its ID is the name of the use.
+    NarratorPrompt,
 }
 
 impl RecordType {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Realm,
         Self::System,
         Self::Body,
@@ -41,6 +44,7 @@ impl RecordType {
         Self::Player,
         Self::ItemKind,
         Self::GeneratorParams,
+        Self::NarratorPrompt,
     ];
 
     /// Its name in a pack file.
@@ -56,6 +60,7 @@ impl RecordType {
             Self::Player => "player",
             Self::ItemKind => "item_kind",
             Self::GeneratorParams => "generator_params",
+            Self::NarratorPrompt => "narrator_prompt",
         }
     }
 
@@ -64,6 +69,7 @@ impl RecordType {
         match self {
             Self::ItemKind => Kind::PlainName,
             Self::GeneratorParams => Kind::OneOf(|| vec!["region", "resident", "site", "terrain"]),
+            Self::NarratorPrompt => Kind::OneOf(|| vec![PROMPT]),
             _ => Kind::AuthoredId,
         }
     }
@@ -197,6 +203,18 @@ impl RecordType {
                 }
                 _ => &[],
             },
+            // What stands in braces is filled in: `narrator` says how.
+            Self::NarratorPrompt => {
+                const {
+                    &[
+                        required("system", Kind::Text),
+                        required("request", Kind::Text),
+                        required("fallback_more", Kind::Template),
+                        required("fallback_less", Kind::Template),
+                        required("fallback_same", Kind::Template),
+                    ]
+                }
+            }
         }
     }
 }
@@ -262,6 +280,8 @@ const ECCENTRICITY: Floats = ("a float from 0.0 to below 1.0", 0.0..=1.0f64.next
 /// The values that a field takes. A TOML integer is not a float.
 pub(crate) enum Kind {
     Text,
+    /// What the fallback says, which is as short as what the narrator says.
+    Template,
     PlainName,
     AuthoredId,
     OneOf(fn() -> Vec<&'static str>),
@@ -290,6 +310,13 @@ impl Kind {
         let text = value.as_str();
         let (fits, what) = match self {
             Self::Text => (text.is_some(), "a string".to_owned()),
+            Self::Template => (
+                text.is_some_and(narrator::is_template),
+                format!(
+                    "a string of 1 to {MOST_TEXT} characters, none of them a control character, \
+                     also with the longest good and percentage in it"
+                ),
+            ),
             Self::PlainName => (
                 text.is_some_and(is_segment),
                 format!("a plain name of at most {MOST_SEGMENT} bytes, such as hand-lamp"),
