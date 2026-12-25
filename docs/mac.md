@@ -22,6 +22,8 @@ First, once, and wait until its dialog is done:
 xcode-select --install
 ```
 
+If it says that the tools are installed already, go on.
+
 If there is no `rustup` yet:
 
 ```sh
@@ -62,6 +64,7 @@ Get the change with `git pull` and close Godot. Then build and open again:
 
 ```sh
 cargo build --locked --target aarch64-apple-darwin --target-dir target -p palimpsest-godot
+"$GODOT" --headless --path godot --import
 "$GODOT" --path godot
 ```
 
@@ -78,7 +81,8 @@ grep -E 'ERROR:|Error loading extension|leaked at exit' "$run/session.log"
 ```
 
 It passed if the exit is 0, the count is 1 and the last command prints nothing. Nothing limits
-its time. The `HOME` of its own keeps the player's saves out of it.
+its time. The `HOME` of its own keeps the player's saves out of it (read in Godot's source), so
+run the whole block each time.
 
 ## Check the core on this machine
 
@@ -137,8 +141,9 @@ sees stop nobody: nothing collides.
 | item | 0.3 | -0.05 to 0.6 | 500 |
 
 **A building stays open, with its floor no higher than 0.05 m.** What lies in it is an entity of
-its own, can lie anywhere up to 5.5 m from the middle, and has to be seen and reached. Every
-building has the same piece size whatever its record says.
+its own and has to be seen and reached. It can lie up to 5.5 m from the middle along x and along z,
+or wherever a pack or the player puts it, so also outside the piece. Every building has the same
+piece size whatever its record says.
 
 **Limits of a file.** 4 MiB, 64 nodes, 16 parts of meshes (primitives), 8 materials, 2 images of
 at most 1024 by 1024. All pieces of the repository together: 64 MiB. Every version stays in git's
@@ -210,6 +215,8 @@ a new Issue, with the commit (`git rev-parse HEAD`) and the output of `sw_vers` 
 - whether each block above ran as written, and if not, which line failed and what it printed;
 - whether the library loaded with no dialog from macOS;
 - whether the import ended without a crash;
+- whether `ls "$run/Library/Application Support/Godot/app_userdata"` lists `palimpsest` after the
+  session block;
 - whether the window draws, the keys work, and F5 and F9 save and load;
 - the two results of [Check the core on this machine](#check-the-core-on-this-machine).
 
