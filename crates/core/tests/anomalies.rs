@@ -20,6 +20,7 @@ const INNER: &str = "auth:/inner/lode/pebble/r0-3-3/anomaly";
 const OUTER: &str = "auth:/outer/vein/flint/r3-2-1/anomaly";
 const INNER_CAMP: &str = "auth:/inner/lode/pebble/r0-1-1/camp";
 const OUTER_CAMP: &str = "auth:/outer/vein/flint/r3-4-4/camp";
+const LAMP: &str = "auth:/inner/lode/pebble/r0-1-1/camp/lamp";
 const RECORDS: &str = include_str!("fixtures/realms/pack/records/world.toml");
 
 fn id(text: &str) -> PathId {
@@ -257,6 +258,64 @@ fn an_anomaly_that_leads_to_no_ground_is_refused() {
         refused += 1;
     }
     assert!(refused > 0);
+}
+
+/// A game in which the player took the lamp and dropped it at `to`, if they did, and is at the camp
+/// of the first realm.
+fn game_with_the_lamp(to: Option<&str>) -> Core {
+    let mut core = Core::new_game(world(RECORDS), 7).unwrap();
+    let lamp = place(&core, LAMP);
+    teleport(&mut core, &lamp);
+    let item = id(LAMP);
+    core.command(Command::Take { item: item.clone() }).unwrap();
+    if let Some(to) = to {
+        let to = place(&core, to);
+        teleport(&mut core, &to);
+        core.command(Command::Drop { item }).unwrap();
+    }
+    let camp = place(&core, INNER_CAMP);
+    teleport(&mut core, &camp);
+    core
+}
+
+/// Loads the save of a game with `edits` in it, the first of which gives the lamp the ID of the
+/// anomaly of the first realm. The anomaly is where the packs have it: away from it there is none,
+/// and at its place it works.
+#[track_caller]
+fn assert_the_anomaly_stays(game: &Core, edits: &[(&str, &str)]) {
+    let mut save = String::from_utf8(game.save().unwrap()).unwrap();
+    for (from, to) in edits {
+        assert!(save.contains(from), "{from}");
+        save = save.replace(from, to);
+    }
+    let loaded = Core::load(world(RECORDS), save.as_bytes());
+    let (mut core, _) = loaded.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(core.player().position, place(game, INNER_CAMP));
+    let away = core.command(Command::UseAnomaly);
+    teleport(&mut core, &place(game, INNER));
+    let there = core.command(Command::UseAnomaly);
+    let expected = (Err(CommandError::NoAnomaly), moved_to(game, OUTER));
+    assert_eq!((away, there), expected);
+}
+
+/// This and the next two: a save can come from anyone, and a load takes an item under the ID of an
+/// anomaly (the comment on issue 34 of 2026-12-25, 12:07).
+#[test]
+fn a_carried_item_with_the_id_of_an_anomaly_does_not_move_it() {
+    assert_the_anomaly_stays(&game_with_the_lamp(None), &[(LAMP, INNER)]);
+}
+
+#[test]
+fn an_item_at_the_camp_with_the_id_of_an_anomaly_does_not_move_it() {
+    let game = game_with_the_lamp(Some(INNER_CAMP));
+    assert_the_anomaly_stays(&game, &[(LAMP, INNER)]);
+}
+
+#[test]
+fn an_item_on_no_body_with_the_id_of_an_anomaly_does_not_move_it() {
+    let game = game_with_the_lamp(Some(OUTER_CAMP));
+    let no_body = ("auth:/outer/vein/flint", "auth:/outer/vein/gone");
+    assert_the_anomaly_stays(&game, &[(LAMP, INNER), no_body]);
 }
 
 /// D4 of issue 34.

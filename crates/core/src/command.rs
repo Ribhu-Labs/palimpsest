@@ -436,7 +436,9 @@ impl Core {
     fn other_anomaly(&self) -> Result<Position, CommandError> {
         let place = |id: &str| -> Result<Position, CommandError> {
             let checked = "checked when the setting loaded";
-            let site = self.entity(&id.parse().expect(checked))?;
+            // Not `Core::entity`: a save can have an item under the ID of an anomaly.
+            let site = self.world().entity(&id.parse().expect(checked), self.now());
+            let site = site.map_err(LookupError::from)?;
             Ok(site.expect(checked).position)
         };
         let here = &self.player().position;

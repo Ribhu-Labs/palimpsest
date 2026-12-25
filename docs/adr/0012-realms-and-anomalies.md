@@ -32,6 +32,10 @@ and "anomaly" are in [CONTEXT.md](../../CONTEXT.md), and the fields of the recor
   something needs to know.
   - 5 m is a first value.
   - The ID of the player does not change. An ID says where an entity was made, not where it is.
+  - Where an anomaly is comes from the packs, and no save can move it. A save can have an item under
+    the ID of an anomaly. A load does not refuse it, because what a load refuses does not depend on the
+    packs ([ADR 0006](0006-save-format.md), W4 and W6). So the command asks the world, without what is
+    saved.
 - **D4. The macro tick runs in every realm,** wherever the player is, because the realms share one
   timeline. It did so before ([ADR 0010](0010-macro-tick-and-market.md), D1).
 - **D5. The demo has a second realm, Ullendry,** in `packs/demo/records/ullendry.toml`. Its system has
