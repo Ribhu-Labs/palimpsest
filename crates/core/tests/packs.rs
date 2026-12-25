@@ -272,7 +272,7 @@ fn each_mistake_in_a_pack_is_reported_with_its_place() {
             "unknown-choice.toml",
             r#"site "auth:/rim/lode/anvil/r0-0-0/site-0""#,
             "kind",
-            "must be one of settlement, ruin, cave, wild",
+            "must be one of settlement, ruin, cave, wild, anomaly",
         ],
         [
             "unknown-field.toml",
@@ -704,9 +704,9 @@ fn every_field_takes_its_values_and_refuses_others() {
                 NAME,
                 (
                     "kind",
-                    &["'settlement'", "'ruin'", "'cave'", "'wild'"],
+                    &["'settlement'", "'ruin'", "'cave'", "'wild'", "'anomaly'"],
                     &["'house'", "1"],
-                    "must be one of settlement, ruin, cave, wild",
+                    "must be one of settlement, ruin, cave, wild, anomaly",
                 ),
                 (
                     "position",
@@ -721,6 +721,12 @@ fn every_field_takes_its_values_and_refuses_others() {
                         "0.5",
                     ],
                     "must be two of these in brackets: a float from 0.001 to 0.999",
+                ),
+                (
+                    "leads_to",
+                    &["'auth:/a/b/c/r0-0-0/d'"],
+                    &["'gen:/a/b/c/r0-0-0/d'", "'a/b'", "1"],
+                    "must be a path ID in the auth layer",
                 ),
             ],
         ),
@@ -892,6 +898,8 @@ fn the_field_paths_are_the_fields_that_the_loader_takes() {
         "orbit.mean_anomaly_at_epoch",
     ];
     assert_eq!(RecordType::Body.field_paths("auth:/a/b/c"), body);
+    let site = ["name", "kind", "position", "leads_to"];
+    assert_eq!(RecordType::Site.field_paths("auth:/a/b"), site);
     let terrain = ["params.amplitude", "params.wavelength", "params.octaves"];
     let params = RecordType::GeneratorParams;
     assert_eq!(params.field_paths("terrain"), terrain);
@@ -967,6 +975,18 @@ id = 'auth:/rim/lode/anvil/r0-0-0/camp'
 name = 'Camp' # required
 kind = 'ruin' # required
 position = [0.5, 0.5] # required
+[[site]]
+id = 'auth:/rim/lode/anvil/r0-0-0/anomaly'
+name = 'Near' # required
+kind = 'anomaly'
+position = [0.2, 0.2] # required
+leads_to = 'auth:/rim/lode/anvil/r0-0-1/anomaly' # together
+[[site]]
+id = 'auth:/rim/lode/anvil/r0-0-1/anomaly'
+name = 'Far' # required
+kind = 'anomaly'
+position = [0.2, 0.2] # required
+leads_to = 'auth:/rim/lode/anvil/r0-0-0/anomaly' # together
 [[building]]
 id = 'auth:/rim/lode/anvil/r0-0-0/camp/hut'
 kind = 'ruin' # required
@@ -1434,6 +1454,98 @@ fn a_market_that_cannot_be_is_reported() {
         fs::write(dir.join("pack/records/a.toml"), whole(from, to)).unwrap();
         Setting::load(&dir.join("setting.toml")).unwrap_or_else(|e| panic!("{e}"));
     }
+}
+
+/// Point 6 of the comment on issue 34 of 2026-12-24, 19:43.
+#[test]
+fn an_anomaly_that_leads_nowhere_is_reported() {
+    let dir = scratch("anomaly");
+    let [camp, near, far, gone] = [
+        "r0-0-0/camp",
+        "r0-0-0/anomaly",
+        "r0-0-1/anomaly",
+        "r0-0-2/gone",
+    ]
+    .map(|site| format!("auth:/rim/lode/anvil/{site}"));
+    let line = |to: &str| format!("leads_to = '{to}' # together\n");
+    let of_the_camp = "name = 'Camp' # required\n";
+    for (from, to, site, message) in [
+        (
+            &*line(&far),
+            String::new(),
+            &near,
+            "is missing, and an anomaly needs it".to_owned(),
+        ),
+        (
+            of_the_camp,
+            of_the_camp.to_owned() + &line(&near),
+            &camp,
+            "only a site of the kind anomaly has it".to_owned(),
+        ),
+        (
+            &line(&far),
+            line(&near),
+            &near,
+            "must be another anomaly".to_owned(),
+        ),
+        (
+            &line(&far),
+            line(&gone),
+            &near,
+            format!("no anomaly has the ID {gone}"),
+        ),
+        // A site, but of another kind.
+        (
+            &line(&far),
+            line(&camp),
+            &near,
+            format!("no anomaly has the ID {camp}"),
+        ),
+    ] {
+        assert_eq!(WHOLE.matches(from).count(), 1, "{from}");
+        let (place, found) = only_problem(load_records(&dir, &WHOLE.replace(from, &to)));
+        let record = format!("site {site:?}");
+        assert_eq!(place, ["pack", "records/a.toml", &record, "leads_to"]);
+        assert_eq!(found, message);
+    }
+}
+
+/// The way back is another record's, and a pack can leave it out.
+#[test]
+fn an_anomaly_can_lead_one_way() {
+    let dir = scratch("one-way");
+    let beyond = "[[site]]\nid = 'auth:/rim/lode/anvil/r0-0-2/anomaly'\nname = 'Beyond'\n\
+                  kind = 'anomaly'\nposition = [0.5, 0.5]\n\
+                  leads_to = 'auth:/rim/lode/anvil/r0-0-1/anomaly'\n";
+    load_records(&dir, &format!("{WHOLE}{beyond}")).unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// What an anomaly needs is asked for after the merge.
+#[test]
+fn a_later_pack_can_say_where_an_anomaly_leads() {
+    let dir = two_packs("later-leads-to");
+    let line = "leads_to = 'auth:/rim/lode/anvil/r0-0-1/anomaly' # together\n";
+    fs::write(dir.join("mods/addon/records/changes.toml"), "").unwrap();
+    assert!(load_records(&dir, &WHOLE.replace(line, "")).is_err());
+    let later = format!("[[site]]\nid = 'auth:/rim/lode/anvil/r0-0-0/anomaly'\n{line}");
+    fs::write(dir.join("mods/addon/records/changes.toml"), later).unwrap();
+    Setting::load(&dir.join("setting.toml")).unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// The merge has no way to take `leads_to` out.
+#[test]
+fn a_later_pack_cannot_make_an_anomaly_another_kind_of_site() {
+    let dir = two_packs("later-kind");
+    let near = "auth:/rim/lode/anvil/r0-0-0/anomaly";
+    let later = format!("[[site]]\nid = '{near}'\nkind = 'wild'\n");
+    fs::write(dir.join("mods/addon/records/changes.toml"), later).unwrap();
+    let problems = problems_of(&dir);
+    let of_it = problems
+        .iter()
+        .find(|problem| problem.record == Some(format!("site {near:?}")));
+    let problem = of_it.unwrap_or_else(|| panic!("{problems:?}"));
+    assert_eq!(problem.field.as_deref(), Some("leads_to"));
+    assert_eq!(problem.message, "only a site of the kind anomaly has it");
 }
 
 #[test]

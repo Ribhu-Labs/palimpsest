@@ -947,6 +947,7 @@ fn a_form_has_the_fields_of_the_record_as_the_pack_has_them() {
             ("name", "&quot;Gantry Nine Depot&quot;"),
             ("kind", ""),
             ("position", ""),
+            ("leads_to", ""),
         ],
     );
     // As the author wrote them: the merged record shows 1600.0.
@@ -993,7 +994,7 @@ fn what_the_core_refuses_is_shown_next_to_the_form() {
     ]);
     let problem = "pack `demo-addon`: file `records/changes.toml`: record `site \
                    &quot;auth:/corrowan/dassery/tannerow/r2-1100-960/site-0&quot;`: field \
-                   `kind`: must be one of settlement, ruin, cave, wild, not &quot;moon&quot;";
+                   `kind`: must be one of settlement, ruin, cave, wild, anomaly, not &quot;moon&quot;";
     assert_eq!(refusal(&answer, 422), problem);
     let fields = [
         "name",
@@ -1001,6 +1002,7 @@ fn what_the_core_refuses_is_shown_next_to_the_form() {
         "kind",
         "&quot;moon&quot;",
         "position",
+        "leads_to",
         "Save",
     ];
     assert_eq!(text(&answer)[4..], fields, "{answer}");

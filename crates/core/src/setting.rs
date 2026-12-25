@@ -444,6 +444,27 @@ impl Setting {
                     add("id", message);
                 }
             }
+            if record_type == RecordType::Site {
+                let anomaly = SiteKind::Anomaly.name();
+                let is_anomaly =
+                    |site: &Record| site.get("kind").and_then(Value::as_str) == Some(anomaly);
+                let leads_to = record.get("leads_to").and_then(Value::as_str);
+                let other = leads_to.and_then(|id| self.record(RecordType::Site, id));
+                let mut wrong = |message: String| add("leads_to", message);
+                match leads_to {
+                    None if is_anomaly(record) => {
+                        wrong("is missing, and an anomaly needs it".into())
+                    }
+                    Some(_) if !is_anomaly(record) => {
+                        wrong(format!("only a site of the kind {anomaly} has it"));
+                    }
+                    Some(other) if other == id => wrong("must be another anomaly".into()),
+                    Some(id) if !other.is_some_and(is_anomaly) => {
+                        wrong(format!("no anomaly has the ID {id}"));
+                    }
+                    _ => {}
+                }
+            }
             let named = match record_type {
                 RecordType::Body => Some(("parent", RecordType::Body)),
                 RecordType::Item => Some(("kind", RecordType::ItemKind)),
