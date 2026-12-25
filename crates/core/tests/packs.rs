@@ -571,10 +571,21 @@ fn every_field_takes_its_values_and_refuses_others() {
     let [full, too_full] =
         [214, 215].map(|length| quoted("{good}{percent}".to_owned() + &"x".repeat(length)));
     let templates: &[&str] = &["'x'", "'{good} by {percent}, {other}'", longest, full].map(|x| x);
-    let no_templates: &[&str] =
-        &["''", too_long, too_full, "\"a\\nb\"", "\"a\\u007Fb\"", "1"].map(|x| x);
+    let no_templates: &[&str] = &[
+        "''",
+        too_long,
+        too_full,
+        "\"a\\nb\"",
+        "\"a\\u007Fb\"",
+        "\"a\\u202Eb\"",
+        "' '",
+        "1",
+    ]
+    .map(|x| x);
     let template = |field| {
-        let what = "must be a string of 1 to 280 characters, none of them a control character,";
+        let what = "must be a string of 1 to 280 characters with a letter or a digit among them, \
+                    and no control, line break, direction or invisible character, also with the \
+                    longest good and percentage in it";
         (field, templates, no_templates, what)
     };
     // Metres, from the centre of the site.
@@ -2574,7 +2585,8 @@ fn any_record() -> impl Strategy<Value = (&'static str, Table)> {
         .prop_map(move |(id, a)| ("item_kind", table(vec![Some(("id".into(), id.into())), a])));
     let prompt = (
         field("system", any::<String>()),
-        field("fallback_same", "\\PC{1,280}"),
+        // A text that a shift can have: with a letter, and no line end of Unicode's own.
+        field("fallback_same", "[a-z][^\\pC\\x{2028}\\x{2029}]{0,279}"),
     )
         .prop_map(move |(a, b)| {
             let id = Some(("id".to_owned(), "market-news".into()));

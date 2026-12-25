@@ -967,6 +967,36 @@ fn a_consult_or_an_outcome_that_cannot_be_there_is_named() {
     for percent in [11, -11] {
         wrong(&[consulted(0), of_fallback(0, shift(MARKET, percent, "x"))]);
     }
+    // Rule 4 of D3 in ADR 0011: the first and the last of each group of characters, and those
+    // beside a group.
+    let between = |c: char| format!("a{c}b");
+    let refused = [
+        '\u{61c}',
+        '\u{200b}',
+        '\u{200e}',
+        '\u{200f}',
+        '\u{2028}',
+        '\u{202e}',
+        '\u{2060}',
+        '\u{206f}',
+        '\u{feff}',
+        '\u{e0000}',
+        '\u{e007f}',
+    ];
+    let taken = [
+        '\u{200c}', '\u{200d}', '\u{2027}', '\u{202f}', '\u{205f}', '\u{2070}',
+    ];
+    let nothing = [" ", "...", "\u{200d}"].map(str::to_owned);
+    for text in refused.map(between).into_iter().chain(nothing) {
+        let bad = shift(MARKET, 5, &text);
+        wrong(&[consulted(0), of_narrator(0, bad.clone())]);
+        wrong(&[consulted(0), of_fallback(0, bad)]);
+    }
+    for text in taken.map(between).into_iter().chain(["7".to_owned()]) {
+        let fine = shift(MARKET, 5, &text);
+        good(&[consulted(0), of_narrator(0, fine.clone())]);
+        good(&[consulted(0), of_fallback(0, fine)]);
+    }
     // One shift of the narrator on a standard day, and any number of the fallback.
     let day = |time| {
         let second = [waited(0, time), consulted(time)];
@@ -1230,7 +1260,11 @@ fn a_reason_says_what_is_wrong() {
             NoAnswer::Rejected(Rejection::Percent(21)),
             "from -20 to 20 percent, not 21",
         ),
-        (NoAnswer::Rejected(Rejection::Text), "1 to 280 characters"),
+        (
+            NoAnswer::Rejected(Rejection::Text),
+            "a text has 1 to 280 characters with a letter or a digit among them, and no control, \
+             line break, direction or invisible character",
+        ),
         (
             NoAnswer::Rejected(Rejection::SameDay),
             "on this standard day",

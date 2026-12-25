@@ -259,7 +259,8 @@ pub enum Rejection {
     OtherMarket(PathId),
     /// The percentage is more than [`MOST_PERCENT`], up or down.
     Percent(i32),
-    /// The text is empty, longer than [`MOST_TEXT`], or has a control character.
+    /// The text is longer than [`MOST_TEXT`], or has no letter or digit, or has a control, line
+    /// break, direction or invisible character.
     Text,
     /// The narrator has already changed this market on this standard day.
     SameDay,
@@ -287,7 +288,8 @@ impl fmt::Display for Rejection {
             ),
             Self::Text => write!(
                 f,
-                "a text has 1 to {MOST_TEXT} characters, none of them a control character"
+                "a text has 1 to {MOST_TEXT} characters with a letter or a digit among them, and no \
+                 control, line break, direction or invisible character"
             ),
             Self::SameDay => {
                 f.write_str("the narrator has already changed this market on this standard day")
@@ -380,9 +382,20 @@ impl Provider for FakeProvider {
     }
 }
 
-/// Whether a shift can have this text.
+/// Whether a shift can have this text: rule 4 of D3 in ADR 0011. That says why the characters are a
+/// list of numbers, and why U+200C and U+200D are not in it.
 fn is_text(text: &str) -> bool {
-    (1..=MOST_TEXT).contains(&text.chars().count()) && !text.chars().any(char::is_control)
+    let is_refused = |c: char| {
+        let listed = matches!(
+            c as u32,
+            0x61c | 0x200b | 0x200e..=0x200f | 0x2028..=0x202e | 0x2060..=0x206f | 0xfeff
+                | 0xe0000..=0xe007f
+        );
+        listed || c.is_control()
+    };
+    text.chars().count() <= MOST_TEXT
+        && text.contains(char::is_alphanumeric)
+        && !text.contains(is_refused)
 }
 
 /// Whether the text of a fallback made from `template` is always one that a shift can have.

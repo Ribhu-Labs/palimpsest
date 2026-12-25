@@ -313,8 +313,9 @@ impl Kind {
             Self::Template => (
                 text.is_some_and(narrator::is_template),
                 format!(
-                    "a string of 1 to {MOST_TEXT} characters, none of them a control character, \
-                     also with the longest good and percentage in it"
+                    "a string of 1 to {MOST_TEXT} characters with a letter or a digit among them, \
+                     and no control, line break, direction or invisible character, also with the \
+                     longest good and percentage in it"
                 ),
             ),
             Self::PlainName => (
