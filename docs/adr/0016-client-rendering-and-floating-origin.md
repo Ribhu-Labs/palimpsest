@@ -12,7 +12,8 @@ team read them before the PR and let them stand (#158, comment of 2026-12-24). "
 run by the implementer of #158 on 2026-12-24, on the aarch64 development host, "seen" means
 looked at in a frame of such a run, and "read" means read, not run. D1, K1 to K4 and the keys of
 D8 but for saving and loading came with #159, and D9 with #40. For each of these "run", "seen" and
-"read" are the implementer's of that Issue.
+"read" are the implementer's of that Issue. The pad of D8 came with #191, and its rule for the focus
+with #206, where "read" is the research team's.
 
 ## Decisions
 
@@ -126,7 +127,7 @@ D8 but for saving and loading came with #159, and D9 with #40. For each of these
     arrow keys look, Space jumps, E takes, Q drops, T waits one game hour, F5 saves and F9
     loads. There is no mouse look, and no key for a teleport.
   - Each action also has one control on a game controller, a pad, as an event after that of its key
-    (#191; "run" in this point and the next is by its implementer). `"device":-1` is every pad.
+    (#191; "run" in the next point is by its implementer). `"device":-1` is every pad.
     Where this document says what a key does, the control of the same action does it too. Godot
     names the buttons by their place, whatever is printed on them: A is the lower one, B the right
     one, X the left one and Y the upper one. No real pad was tried: a session makes the events.
@@ -150,6 +151,10 @@ D8 but for saving and loading came with #159, and D9 with #40. For each of these
     player walks 1.5 m in a second, at 0.6 2.0 m, and at 1.0 4.0 m, also between two ways. The view
     turns 0.59 radians a second at 0.5, and 1.57 at 1.0 (run).
     There is no curve, no setting for the speed and no inverted axis.
+  - A pad plays only while the window has the focus (#206):
+    `input_devices/joypads/ignore_joypad_on_unfocused_application` is on. Godot has it off, and
+    hears a pad also while another program is in front (read), so Start, pressed there, would write
+    over the save. When the focus goes, the client lets go of what is held.
   - Left for later: ship flight and all that comes with it gets its controls in milestone 2, with
     the axes that it needs, and nothing is reserved for it now. Also not made: a menu to change the
     controls, names of buttons on the screen, vibration, and a dead zone or a speed that the player
@@ -349,4 +354,7 @@ first save back.
 - That the scene gives no command that changes nothing, such as a wait of 0: the binding does not
   give the fact log, so no session sees one. The scripts give a command only for a key or
   its control on a pad (read).
+- A real pad: that Godot knows it and by which numbers, and that it does nothing while another
+  program has the focus. A session makes the events itself, and those do not pass the filter for
+  the focus.
 - How the keys, a pad, the walk and the stop at a move of the origin feel to a person (A15).
