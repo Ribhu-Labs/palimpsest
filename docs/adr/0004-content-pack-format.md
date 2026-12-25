@@ -25,6 +25,11 @@ settled while building it. "Run" and "read" mean what they mean in
   lowest `version` that will do.
   - Implementer: a pack without a `records` directory has no records. Other files
     are ignored.
+  - `pieces/` in a pack is the client's, and the core ignores it
+    ([ADR 0016](0016-client-rendering-and-floating-origin.md), "Pieces from a pack") (#190). The
+    client checks each file there before Godot reads it, and starts no script from it. That lowers
+    the risk and does not remove it: a fault in Godot's reader that we do not know could still be
+    used. So install a pack only from somebody you trust.
   - Implementer: a pack may come from anyone. Its `records` must be a directory, and
     its manifest and record files must be regular files. A link is refused, because it
     can lead out of the pack, and so is a FIFO, because opening one can wait for ever.
@@ -36,7 +41,7 @@ settled while building it. "Run" and "read" mean what they mean in
     and with the 2 MiB that Rust gives a thread, parsing it ended the process.
   - Implementer: a pack has at most 1 MiB of text, all its files together, and the
     setting's file has at most 1 MiB. `toml` can need more than 500 bytes of memory for a
-    byte of text: 1 MB of the worst text we tried took 566 MB. The demo pack has 3 KB. We
+    byte of text: 1 MB of the worst text we tried took 566 MB. The demo pack has a few KB. We
     start low, because a higher limit later refuses no pack that loads today. `Pack::parse`
     gets its text from its caller and has no such limit.
 - **D3. A record** is one `[[<type>]]` table with an `id`. Its key is the type and
@@ -114,6 +119,7 @@ settled while building it. "Run" and "read" mean what they mean in
 | `building` | under a site | `kind`: house, workshop, store, ruin or shelter; `position` in metres from the site's centre, as in ADR 0003; `footprint`: its size in metres along the two axes of `position`, whose directions are in [ADR 0005](0005-core-api-facts-and-state.md), "What a query gives"; each in the range of a `radius` ([ADR 0007](0007-frames-and-celestial-motion.md), D10) |
 | `item` | under a site or a building | `kind`: an item kind; `position` as for a building |
 | `market` | under a site | `good`: a plain name, which is compared with nothing in milestone 1; `stock` at the start, `target_stock` and `capacity`; `production_per_tick` and `consumption_per_tick`; `base_price`, `min_price` and `max_price`. All but `good` are integers from 0 to 4294967295, prices in the smallest unit of money. `stock` is not above `capacity`, and `min_price` not above `max_price`. What they mean is in [ADR 0010](0010-macro-tick-and-market.md) |
+| `narrator_prompt` | `market-news`, the one use of the narrator so far | `system` and `request`: any text; `fallback_more`, `fallback_less` and `fallback_same`: a text that a shift can have ([ADR 0011](0011-narrator-interface.md), D3, rule 4), also with the longest good and percentage filled in. What each is for, and what can stand in braces in them, is in [ADR 0011](0011-narrator-interface.md), D7 |
 | `player` | under a realm | `body`: a body with a `region_grid`; `position`: three floats, not all zero, in metres from the centre of the body, which turn with it. Where the player is when a game starts: [ADR 0005](0005-core-api-facts-and-state.md), D6 |
 | `item_kind` | a plain name | `name` |
 | `generator_params` | a generator's name | `params`*: a table with fields of the generator's parameters. For `region`: `settlement`, `ruin`, `cave` and `wild`. For `resident`: `residents`. For `site`: `building_chance`, `container_chance` and `item_chance`. For `terrain`: `amplitude`, `wavelength` and `octaves`. `residents` and `octaves` are integers, the others floats. What is left out keeps the generator's default, which is in [ADR 0003](0003-path-ids-generators-and-world-scale.md), First values. What each one means is in `crates/core/src/generators.rs` |

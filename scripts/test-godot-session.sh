@@ -67,6 +67,7 @@ expect "the session printed the line SESSION-OK 2 times, not once" "a session wi
 expect "the session logged an error" "a script error in a frame, and then the line" res://tests/judge/late_error.gd
 expect "the session logged an error" "an error that is not of a script, and then the line" res://tests/judge/plain_error.gd
 expect "the session logged an error" "an error that does not start its line, and then the line" res://tests/judge/error_in_line.gd
+expect "the session logged an error" "a text that is no UTF-8, and then the line" res://tests/judge/unicode_error.gd
 expect "the session exited with 3" "a session with the line that exits with 3" res://tests/judge/bad_exit.gd
 expect "the session exited with 60" "a session that exits with 60 because its frames are 1/60 s long" res://tests/judge/frame_rate.gd
 

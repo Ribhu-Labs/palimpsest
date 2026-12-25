@@ -17,6 +17,7 @@ pub mod generators;
 mod live;
 pub mod lookup;
 pub mod market;
+pub mod narrator;
 mod noise;
 pub mod pack;
 pub mod path_id;

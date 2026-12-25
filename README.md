@@ -9,13 +9,19 @@ a foundation on which other people build their own settings and mods. See
 
 - [CONTEXT.md](CONTEXT.md): the glossary, the words that the code and documents use.
 - [docs/adr/](docs/adr/): the decisions made so far, and why.
-- [docs/mac.md](docs/mac.md): how to build and open the client on a Mac, and how to make a
-  piece for it there and send it here.
+- [docs/mac.md](docs/mac.md): how to build and open the client on a Mac.
+- [docs/pieces.md](docs/pieces.md): how a piece, such as the look of a building, is ordered,
+  made, checked, sent, changed and removed.
+- `art/`: the scripts that make the pieces, `art/<pack>/<ID>.py`. It comes with the first of them.
 - [crates/core/](crates/core/): the core, a Rust library with no game engine in it.
 - [crates/core/src/command.rs](crates/core/src/command.rs): `Core`, which is one game.
   `Core::new_game` starts it, and `Core::command` and `Core::step` drive it.
   [ADR 0005](docs/adr/0005-core-api-facts-and-state.md) has the rules and the reasons, and
   [ADR 0008](docs/adr/0008-live-level-and-gravity.md) those of the live steps.
+  `Core::set_provider` gives the game a narrator, and `Core::pump` takes its answers.
+- [crates/core/src/narrator.rs](crates/core/src/narrator.rs): the interface to a narrator, what
+  the core takes of an answer, and the fallback without one.
+  [ADR 0011](docs/adr/0011-narrator-interface.md) has the rules and the reasons.
 - [crates/core/src/save.rs](crates/core/src/save.rs): the save of a game. `Core::save` gives
   it as bytes, and `Core::load` makes the same game from them and the setting.
   If a generator or a pack has changed since, it keeps what the player touched and the macro

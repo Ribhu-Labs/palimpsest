@@ -40,7 +40,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 
 | Word | Meaning |
 | --- | --- |
-| content pack | Authored data written by the GM. Read-only at play time. Applied in load order, merged field by field. |
+| content pack | Authored data written by the GM. Read-only at play time. Applied in load order: records merge field by field, and of pieces a whole file wins. |
 | load order | The order in which a setting's packs apply: each pack after its dependencies, and otherwise as the setting lists them. |
 | record | One entry of a content pack, with a type and an ID. Describes an entity or a definition, such as an item kind. Packs that have the same record are merged field by field. |
 | item kind | What an item is, such as a hand lamp. Defined by a record; its ID is a plain name. |
@@ -58,11 +58,11 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | fact | A stored record of a decision or its outcome, with its cause. |
 | cause | Who or what made a fact: the player, an NPC's path ID, the narrator, or a simulation rule. |
 | fact log | All facts in order: the universe's history. |
-| command | What a caller asks the core to do for the player, such as a teleport, a wait, a take or a drop. What is stored of a game changes only by commands and by the live steps that reach a whole game hour. A command works, and the fact log then holds what it did, or it fails and adds nothing of its own. Either way the commit of the live steps before it comes first. With no other fact between them, two waits are one fact, and a teleport can take an earlier teleport out of the log ([ADR 0005](docs/adr/0005-core-api-facts-and-state.md), D13). |
-| event | What the core says that a command or a live step made happen. Not stored. |
+| command | What a caller asks the core to do for the player, such as a teleport, a wait, a take, a drop or a consult. What is stored of a game changes only by commands, by the live steps that reach a whole game hour or the deadline of a consult, and by an answer of the narrator to a consult. A command works, and the fact log then holds what it did, or it fails and adds nothing of its own. Either way the commit of the live steps before it comes first. With no other fact between them, two waits are one fact, and a teleport can take an earlier teleport out of the log ([ADR 0005](docs/adr/0005-core-api-facts-and-state.md), D13). |
+| event | What the core says that a command, a live step or an answer of the narrator made happen. Not stored. |
 | replay | Applying a fact log to a new game with the same setting and seed, which gives the same state again. |
 | state hash | A hash of what a save of the game would store now, but for the fact log and what the header says of the format, the setting and the generators: the seed, the time and the stored state, with the live steps since the last commit. Tests and tools compare two games of one setting by it. |
-| save | What is stored of one game, as lines of JSON: a header, the state of the player, of each promoted entity and of each market that a macro tick has changed, and the fact log. Loading it gives the same game, with the player at rest: how fast they fall is not stored. If a generator or a pack has changed since, the load keeps the facts, the promoted entities and those markets, and its report says what differs ([ADR 0006](docs/adr/0006-save-format.md); [ADR 0008](docs/adr/0008-live-level-and-gravity.md), Consequences). |
+| save | What is stored of one game, as lines of JSON: a header, the state of the player, of each promoted entity and of each market that a macro tick has changed, the demand shifts, and the fact log. Loading it gives the same game, with the player at rest: how fast they fall is not stored. Of an open consult it has the fact alone. If a generator or a pack has changed since, the load keeps the facts, the promoted entities, those markets and the shifts, and its report says what differs ([ADR 0006](docs/adr/0006-save-format.md); [ADR 0008](docs/adr/0008-live-level-and-gravity.md), Consequences). |
 | load report | What a load says of the differences between a save and the world that it is loaded into: generators and packs that are not those in its header, and a player, a body under the player or a parent of a promoted item that this world does not have. No error, and not stored. The lines of the second kind come back at every load until the game or the world changes ([ADR 0006](docs/adr/0006-save-format.md)). |
 | carried | With the player, and not in a place of its own. An item is so from when the player takes it until they drop it. |
 | touch | A player fact that changes an individual entity's state. Looking is not a touch. Only the player touches. |
@@ -78,8 +78,8 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | time unit | The smallest step of game time. 60 are one game second. |
 | standard day | 86,400 game seconds, whatever the body. |
 | live | The simulation level of entities near the player: updated every frame. |
-| live step | One step of the player's motion: walking, jumping and falling for 1/60 s, in which 24 time units of game time pass. The client asks for one on every physics frame. The one in which the clock reaches a whole game hour also makes a commit, and then runs the macro tick. Not stored ([ADR 0008](docs/adr/0008-live-level-and-gravity.md)). |
-| commit | Making facts of the live steps since the last commit: a wait for the time that they took, and a move to where the player is now. The core does it before a command, and in the live step that reaches a whole game hour. A save has those facts too, and the running game does not change. Not the commit of git ([ADR 0008](docs/adr/0008-live-level-and-gravity.md), D9 to D11). |
+| live step | One step of the player's motion: walking, jumping and falling for 1/60 s, in which 24 time units of game time pass. The client asks for one on every physics frame. The one in which the clock reaches a whole game hour or the deadline of a consult also makes a commit, and then runs the macro tick or the fallback. Not stored ([ADR 0008](docs/adr/0008-live-level-and-gravity.md)). |
+| commit | Making facts of the live steps since the last commit: a wait for the time that they took, and a move to where the player is now. The core does it before a command, in the live step that reaches a whole game hour or the deadline of a consult, and in a `Core::pump` that finds the answer to the open one. A save has those facts too, and the running game does not change. Not the commit of git ([ADR 0008](docs/adr/0008-live-level-and-gravity.md), D9 to D11). |
 | macro tick | One step of the macro level: notable NPCs, traders, markets, factions, settlements and the transport network, at every whole game hour, in every realm of the setting. In milestone 1 it has one rule, for markets ([ADR 0010](docs/adr/0010-macro-tick-and-market.md)). |
 | lazy | The simulation level of everything else: computed directly from stored state, facts and elapsed game time. |
 | notable | An NPC that acts on its goals at each macro tick. |
@@ -88,6 +88,9 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | schedule | A notable's or resident's daily plan: where it is at each game time. A resident's shift has the way to work and back in it. |
 | local hour | The hour of the day at a site, from 0 to 24. It is 12 when the star, the one body of the system without a parent, is highest there. Where a body has no day of its own, it is that of the standard day ([ADR 0009](docs/adr/0009-lazy-resident-schedules.md)). |
 | proposal | A structured action the narrator suggests; becomes a fact only if the core accepts it. |
+| consult | The player asking the narrator for news at a market. A fact of the player, which is open until its outcome: the proposal that the core accepted, or the fallback. Its deadline is 10 game minutes later. One is open at a time ([ADR 0011](docs/adr/0011-narrator-interface.md)). |
+| demand shift | A percentage by which a market uses more or less than its record says, from the outcome of a consult on. In the code and in ADR 0011 also just "shift", which is not the shift that a resident works. The last one of a market holds ([ADR 0011](docs/adr/0011-narrator-interface.md)). |
+| transcript | What the recorded fake of the narrator plays in a test: a list of replies, each with the request that it was for, if it is a recording. A fixture, no golden data ([ADR 0011](docs/adr/0011-narrator-interface.md), D8). |
 | life | An NPC's home, household and family, job, education, time off, relationships and life events. Macro state. |
 | life event | A change in an NPC's life: birth, growing up, graduating, hiring, losing a job, moving, marriage, children, retirement, death. |
 | transport network | The lines, stations, vehicles, timetables, fares and capacity that everyone travels by. Macro state. |
@@ -98,8 +101,8 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | fallback | The rule- or template-based behavior used when the narrator is unavailable, late or rejected. |
 | hydrate | Make engine objects in the client from the core's state. |
 | dehydrate | Remove the client object of an entity that is no longer near the player, that the player carries, or that is no longer in the world. The core already has all of its state, so nothing is written back. |
-| piece | What the client shows for an entity: a list of boxes made in code. Its ID is the kind of entity that it is for, such as `building/house`, or the part before the slash, for every kind with that part. A kind without one is shown as a plain box ([ADR 0016](docs/adr/0016-client-rendering-and-floating-origin.md), D6). |
-| kit | All the pieces of the client, in `godot/kit.gd`. A pack cannot replace one yet. |
+| piece | What the client shows for an entity: a file `pieces/<ID>.glb` of a pack, or a list of boxes made in code. Its ID is the kind of entity that it is for, such as `building/house`, or the part before the slash, for every kind with that part. A kind without one is shown as a plain box ([ADR 0016](docs/adr/0016-client-rendering-and-floating-origin.md), D6 and "Pieces from a pack"). |
+| kit | The pieces that the client has of its own, made of boxes, in `godot/kit.gd`. A file of a pack goes before them. |
 | gate | `scripts/gate.sh`: the checks every PR passes before merge. A PR must also pass the base gate. |
 | base gate | `scripts/base-gate.sh`: main's check of every PR, run by CI after the PR's own gate. Compares the PR with main, and runs main's gate against the PR if `scripts/` or a `tests/acceptance/` directory differs from main's. |
 | acceptance test | A test in `tests/acceptance/` that proves one acceptance criterion of a milestone by driving a public surface the way a player or a modder would. Once on main, it changes only by the owner's decision. |

@@ -75,9 +75,9 @@ what #134 added, it means run by the implementer of #134.
     the lock after that, until it ends (seen).
   - No option, and no variable of its own, changes what it runs or how it judges.
 - **D5. The judge.** The import and the session each pass only if Godot exits with 0 in
-  time and the log has none of the texts `ERROR:`, `Error loading extension` and
-  `leaked at exit`, anywhere in a line. The log of the session must also have the line
-  `SESSION-OK` once. The exit code is not enough:
+  time and the log has none of the texts `ERROR:`, `Error loading extension`,
+  `leaked at exit` and `Unicode parsing error`, anywhere in a line. The log of the session must
+  also have the line `SESSION-OK` once. The exit code is not enough:
   - a script error in a function that a frame calls, and then `quit(0)`, exits with 0
     (seen). An error in `_initialize` itself, before its `quit`, aborted that function, and
     the session ran into the limit of 120 s (seen);
@@ -139,11 +139,11 @@ what #134 added, it means run by the implementer of #134.
     does log the last one: when a `ShaderMaterial` was given a shader with invalid code, it
     logged a line `SHADER ERROR: ...` and a line `ERROR: Shader compilation failed.` (seen by
     the implementer of #124);
-  - a session may not print one of the three texts itself, whatever it means by it.
+  - a session may not print one of these texts itself, whatever it means by it.
 
   `ERROR:` has three red sessions in `godot/tests/judge/`: at the start of a line, in
-  `SCRIPT ERROR:`, and after other text. `Error loading extension` and `leaked at exit` have
-  none.
+  `SCRIPT ERROR:`, and after other text. `Unicode parsing error` has no `ERROR:` before it (#223),
+  and has a red session of its own. `Error loading extension` and `leaked at exit` have none.
 
   A session ends by `quit`, never by `--quit-after`, which exits with 0 whatever happened
   (run).
@@ -333,11 +333,12 @@ what #134 added, it means run by the implementer of #134.
     the unsigned number with the same bits. A negative wait is refused. A time too large
     for an `int` reads as the largest `int`; at 60 time units a second that is some
     4.9 billion years. That was seen with a check that is not committed: it needs a wait
-    longer than #32 is to let the core take.
+    longer than the core takes ([ADR 0010](0010-macro-tick-and-market.md), D8).
 - **D9. Frames.** `.claude/skills/verify/SKILL.md` has the commands that write the frames
   of a session, in a container with a virtual display. `--headless --write-movie` crashed,
   with the main scene and with a session (both seen). For a Mac,
   `.claude/skills/mac-client/SKILL.md` has a script that saves pictures of the window.
+  `docs/mac.md`, "Run one session by hand", has a block that writes the frames of a session there.
 
 ## Licence
 

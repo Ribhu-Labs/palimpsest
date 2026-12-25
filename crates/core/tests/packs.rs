@@ -563,6 +563,31 @@ fn every_field_takes_its_values_and_refuses_others() {
         let what = "must be an integer from 0 to 4294967295";
         (field, INTEGER.0, INTEGER.1, what)
     };
+    let text = |field| (field, NAME.1, NAME.2, NAME.3);
+    // Of 280 characters, and with what stands for the longest good and percentage. A character
+    // can have more than one byte.
+    let quoted = |text: String| -> &str { format!("'{text}'").leak() };
+    let [longest, too_long] = [280, 281].map(|length| quoted("\u{e9}".repeat(length)));
+    let [full, too_full] =
+        [214, 215].map(|length| quoted("{good}{percent}".to_owned() + &"x".repeat(length)));
+    let templates: &[&str] = &["'x'", "'{good} by {percent}, {other}'", longest, full].map(|x| x);
+    let no_templates: &[&str] = &[
+        "''",
+        too_long,
+        too_full,
+        "\"a\\nb\"",
+        "\"a\\u007Fb\"",
+        "\"a\\u202Eb\"",
+        "' '",
+        "1",
+    ]
+    .map(|x| x);
+    let template = |field| {
+        let what = "must be a string of 1 to 280 characters with a letter or a digit among them, \
+                    and no control, line break, direction or invisible character, also with the \
+                    longest good and percentage in it";
+        (field, templates, no_templates, what)
+    };
     // Metres, from the centre of the site.
     let position = (
         "position",
@@ -797,6 +822,14 @@ fn every_field_takes_its_values_and_refuses_others() {
             "terrain",
             vec![finite("amplitude"), finite("wavelength"), count("octaves")],
         ),
+        (
+            "narrator_prompt",
+            "market-news",
+            [text("system"), text("request")]
+                .into_iter()
+                .chain(["fallback_more", "fallback_less", "fallback_same"].map(template))
+                .collect(),
+        ),
     ];
     for (record_type, id, fields) in fields {
         for (name, good, bad, message) in fields {
@@ -826,13 +859,14 @@ fn every_field_takes_its_values_and_refuses_others() {
 fn every_type_of_record_takes_only_its_ids() {
     let types = RecordType::ALL.map(RecordType::name);
     for record_type in types {
-        let takes: Vec<_> = ["auth:/a", "gen:/a", "a", "terrain"]
+        let takes: Vec<_> = ["auth:/a", "gen:/a", "a", "terrain", "market-news"]
             .into_iter()
             .filter(|id| parse_field(record_type, id, "").is_ok())
             .collect();
         let expected: &[_] = match record_type {
-            "item_kind" => &["a", "terrain"],
+            "item_kind" => &["a", "terrain", "market-news"],
             "generator_params" => &["terrain"],
+            "narrator_prompt" => &["market-news"],
             _ => &["auth:/a"],
         };
         assert_eq!(takes, expected, "{record_type}");
@@ -864,6 +898,17 @@ fn the_field_paths_are_the_fields_that_the_loader_takes() {
     assert!(params.field_paths("weather").is_empty());
     let market = [&["good"][..], &MARKET_NUMBERS].concat();
     assert_eq!(RecordType::Market.field_paths("auth:/a/b"), market);
+    let prompt = [
+        "system",
+        "request",
+        "fallback_more",
+        "fallback_less",
+        "fallback_same",
+    ];
+    assert_eq!(
+        RecordType::NarratorPrompt.field_paths("market-news"),
+        prompt
+    );
 
     let setting = demo();
     let report = setting.conflict_report();
@@ -972,6 +1017,13 @@ id = 'terrain'
 params.amplitude = 500.0 # optional
 params.wavelength = 90_000.0 # optional
 params.octaves = 6 # optional
+[[narrator_prompt]]
+id = 'market-news'
+system = 'Be brief.' # required
+request = 'What is new?' # required
+fallback_more = 'More.' # required
+fallback_less = 'Less.' # required
+fallback_same = 'The same.' # required
 ";
 
 #[test]
@@ -2403,6 +2455,7 @@ fn the_demo_setting_loads() {
     assert_eq!(count(RecordType::Body), 4);
     assert_eq!(count(RecordType::Site), 1);
     assert_eq!(count(RecordType::Player), 1);
+    assert_eq!(count(RecordType::NarratorPrompt), 1);
     let body = setting.body("auth:/corrowan/dassery/tannerow");
     let expected = Body {
         radius: 3_900_000.0,
@@ -2530,6 +2583,15 @@ fn any_record() -> impl Strategy<Value = (&'static str, Table)> {
         });
     let item_kind = (SEGMENT, field("name", any::<String>()))
         .prop_map(move |(id, a)| ("item_kind", table(vec![Some(("id".into(), id.into())), a])));
+    let prompt = (
+        field("system", any::<String>()),
+        // A text that a shift can have: with a letter, and no line end of Unicode's own.
+        field("fallback_same", "[a-z][^\\pC\\x{2028}\\x{2029}]{0,279}"),
+    )
+        .prop_map(move |(a, b)| {
+            let id = Some(("id".to_owned(), "market-news".into()));
+            ("narrator_prompt", table(vec![id, a, b]))
+        });
     let terrain = (
         field("amplitude", finite()),
         field("wavelength", finite()),
@@ -2543,7 +2605,7 @@ fn any_record() -> impl Strategy<Value = (&'static str, Table)> {
                 table(vec![Some(id), Some(("params".into(), params.into()))]),
             )
         });
-    prop_oneof![body, building, market, item_kind, terrain]
+    prop_oneof![body, building, market, item_kind, prompt, terrain]
 }
 
 proptest! {

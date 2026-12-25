@@ -13,11 +13,12 @@ use crate::{
     command::{CommandError, in_reach},
     fact::{
         Cause, ChangedMarket, Fact, FactKind, MacroFact, Place, PlayerFact, Position, State,
-        StoredItem, StoredMarket,
+        StoredDemand, StoredItem, StoredMarket,
     },
     generators::{GenerateError, GeneratorSet},
     lookup::{Parents, World},
     market::before_last_hour,
+    narrator::{self, ShiftDemand},
     pack::{Version, shown},
     path_id::{Layer, MOST_SEGMENT, PathId, is_segment},
     setting::Setting,
@@ -205,6 +206,7 @@ struct EntityLine<S> {
 }
 
 /// Lines with one ID are in the order of these.
+const DEMAND: &str = "demand";
 const ITEM: &str = "item";
 const MARKET: &str = "market";
 const PLAYER: &str = "player";
@@ -222,6 +224,7 @@ struct PlayerState {
 enum AnyState<'a> {
     Item(&'a StoredItem),
     Market(&'a StoredMarket),
+    Demand(&'a StoredDemand),
     Player(PlayerState),
 }
 
@@ -230,15 +233,16 @@ enum AnyState<'a> {
 struct FactLine<K> {
     seq: u64,
     time: GameTime,
-    cause: CauseLine,
+    cause: Cause,
     kind: K,
 }
 
-#[derive(Serialize, Deserialize)]
+/// The kind in a line with the cause `narrator`, as [`MacroFact`] writes it: a proposal, which has
+/// to pass the validator again.
+#[derive(Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum CauseLine {
-    Player,
-    Rule(String),
+enum NarratorKind {
+    NarratorShift(ShiftDemand),
 }
 
 fn header(setting: &Setting, generators: &GeneratorSet, seed: u64, time: GameTime) -> Header {
@@ -282,35 +286,27 @@ pub(crate) fn write(
     entities.extend(items.map(|(id, item)| (id, ITEM, AnyState::Item(item))));
     let markets = state.markets().iter();
     entities.extend(markets.map(|(id, market)| (id, MARKET, AnyState::Market(market))));
+    let demand = state.demand().iter();
+    entities.extend(demand.map(|(id, demand)| (id, DEMAND, AnyState::Demand(demand))));
     entities.sort_by_key(|(id, kind, _)| (*id, *kind));
     for (id, kind, state) in entities {
         let (id, kind) = (id.clone(), kind.to_owned());
         add(&mut save, &Line::Entity(EntityLine { id, kind, state }))?;
     }
     for fact in state.facts() {
-        let cause = match fact.cause() {
-            Cause::Player => CauseLine::Player,
-            Cause::Rule(rule) => CauseLine::Rule(rule.clone()),
-        };
         match fact.kind() {
-            FactKind::Player(kind) => add_fact(&mut save, fact, cause, kind)?,
-            FactKind::Macro(kind) => add_fact(&mut save, fact, cause, kind)?,
+            FactKind::Player(kind) => add_fact(&mut save, fact, kind)?,
+            FactKind::Macro(kind) => add_fact(&mut save, fact, kind)?,
         }
     }
     Ok(save)
 }
 
-fn add_fact(
-    save: &mut Vec<u8>,
-    fact: &Fact,
-    cause: CauseLine,
-    kind: impl Serialize,
-) -> Result<(), SaveError> {
-    let (seq, time) = (fact.seq(), fact.time());
+fn add_fact(save: &mut Vec<u8>, fact: &Fact, kind: impl Serialize) -> Result<(), SaveError> {
     let line = FactLine {
-        seq,
-        time,
-        cause,
+        seq: fact.seq(),
+        time: fact.time(),
+        cause: fact.cause().clone(),
         kind,
     };
     add(save, &Line::Fact(line))
@@ -370,6 +366,7 @@ pub(crate) fn read(
     let mut last: Option<(PathId, String)> = None;
     let mut items = BTreeMap::new();
     let mut markets = BTreeMap::new();
+    let mut demand = BTreeMap::new();
     // A tick of a rule can come next for the whole hours after the first of these and up to the
     // second.
     let mut hours: Option<(GameTime, GameTime)> = None;
@@ -387,8 +384,9 @@ pub(crate) fn read(
                 if seq > 0 {
                     return Err(wrong(line, "an entity comes after a fact"));
                 }
-                // An item can be where a market was before the packs changed.
-                let two = |last: &str| last == ITEM && kind == MARKET;
+                // An item can be where a market was before the packs changed, and a market has a
+                // line for its shift too.
+                let two = |last: &str| last < kind.as_str() && kind != PLAYER;
                 let in_order = |(last_id, last_kind): &(PathId, String)| {
                     *last_id < id || *last_id == id && two(last_kind)
                 };
@@ -428,6 +426,10 @@ pub(crate) fn read(
                         let market: StoredMarket = state_of(line, text)?;
                         markets.insert(id.clone(), market);
                     }
+                    DEMAND => {
+                        let shift: StoredDemand = state_of(line, text)?;
+                        demand.insert(id.clone(), shift);
+                    }
                     _ => {
                         let message = format!("there is no kind of entity {kind:?}");
                         return Err(wrong(line, message));
@@ -447,8 +449,18 @@ pub(crate) fn read(
             cause,
             ..
         } = fact;
+        // The clock has reached the deadline of this consult, so its outcome comes before anything
+        // later: behind the wait, or behind that and a move, if a step made them. Then nothing but
+        // the ticks up to the deadline can be between. `Core::replay` does the same.
+        let now = state.time();
+        let consult = state.consult().cloned();
+        let late = consult.as_ref().map(|consult| consult.deadline);
+        let late = late.filter(|deadline| *deadline <= now);
+        let cannot_follow = || wrong(line, CANNOT_FOLLOW);
+        // An outcome takes the time of the clock, or the deadline that this has passed.
+        let is_due = time == late.unwrap_or(now);
         let fact = match cause {
-            CauseLine::Player => {
+            Cause::Player => {
                 let kind: PlayerFact = kind_of(line, text)?;
                 let item_kind = match &kind {
                     PlayerFact::Took { item } => {
@@ -462,27 +474,49 @@ pub(crate) fn read(
                     state.facts().last().map(Fact::kind),
                     Some(FactKind::Player(PlayerFact::Waited { .. }))
                 );
+                let stepped = after_a_wait && matches!(kind, PlayerFact::Moved { .. });
+                if late.is_some() && !stepped {
+                    return Err(cannot_follow());
+                }
                 let done = state.act(kind.clone(), item_kind);
                 done.map_err(|error: CommandError| wrong(line, error.to_string()))?;
                 let now = state.time();
                 hours = match (&kind, hours) {
                     (PlayerFact::Waited { .. }, _) => Some((time, now)),
-                    (PlayerFact::Moved { .. }, Some((from, to))) if after_a_wait => {
-                        Some((from.max(before_last_hour(to)), to))
-                    }
+                    (_, Some((from, to))) if stepped => Some((from.max(before_last_hour(to)), to)),
                     _ => None,
                 };
                 Fact::by_player(saved_seq, time, kind)
             }
-            CauseLine::Rule(rule) => {
+            Cause::Narrator => {
+                let NarratorKind::NarratorShift(proposal) = kind_of(line, text)?;
+                let consult = consult.filter(|_| late.is_none() && is_due);
+                let consult = consult.ok_or_else(cannot_follow)?;
+                let accepted = narrator::validate(proposal, &consult, state, now);
+                let accepted = accepted.map_err(|error| wrong(line, error.to_string()))?;
+                hours = hours.map(|(from, to)| (from.max(time), to));
+                state.tick(time, MacroFact::NarratorShift(accepted.clone()));
+                Fact::by_narrator(saved_seq, time, accepted)
+            }
+            Cause::Rule(rule) => {
                 let kind: MacroFact = kind_of(line, text)?;
-                let whole = time.0 % GameTime::HOUR.0 == 0;
-                let in_wait = hours.filter(|(from, to)| whole && *from < time && time <= *to);
-                let (_, to) = in_wait.ok_or_else(|| wrong(line, CANNOT_FOLLOW))?;
-                if !changes(state, &kind) {
-                    return Err(wrong(line, CANNOT_FOLLOW));
+                let can_follow = match &kind {
+                    MacroFact::Markets(changed) => {
+                        let whole = time.0 % GameTime::HOUR.0 == 0;
+                        let in_wait = hours.is_some_and(|(from, to)| from < time && time <= to);
+                        let in_order = late.is_none_or(|deadline| time <= deadline);
+                        whole && in_wait && in_order && changes(state, changed)
+                    }
+                    MacroFact::FallbackShift(shift) => {
+                        let can_be = |consult| narrator::can_be_fallback(shift, consult);
+                        is_due && consult.as_ref().is_some_and(can_be)
+                    }
+                    MacroFact::NarratorShift(_) => false,
+                };
+                if !can_follow {
+                    return Err(cannot_follow());
                 }
-                hours = Some((time, to));
+                hours = hours.map(|(from, to)| (from.max(time), to));
                 state.tick(time, kind.clone());
                 Fact::by_rule(saved_seq, time, &rule, kind)
             }
@@ -497,14 +531,18 @@ pub(crate) fn read(
     let Some((position, state)) = start else {
         return Err(LoadError::NoPlayer);
     };
+    let consult = state.consult();
+    let is_late = consult.is_some_and(|consult| consult.deadline <= state.time());
     for (what, same) in [
         ("time", state.time() == saved_time),
+        ("outcome of the last consult", !is_late),
         (
             "place of the player",
             last_place.is_none_or(|place| place == position),
         ),
         ("items", *state.items() == items),
         ("markets", *state.markets() == markets),
+        ("demand", *state.demand() == demand),
     ] {
         if !same {
             return Err(LoadError::Facts { what });
@@ -653,6 +691,15 @@ fn follow(
             }
             return Ok(());
         }
+        PlayerFact::Consulted { market } => {
+            // A market is under a site. With the ID of the player its shift would have it too, and
+            // the next save two lines with one ID.
+            return if *market == state.player().id {
+                Err(CANNOT_FOLLOW.into())
+            } else {
+                Ok(())
+            };
+        }
         PlayerFact::Waited { .. } => return Ok(()),
     };
     check_centre(place)?;
@@ -662,8 +709,7 @@ fn follow(
 
 /// Whether a tick can have made this: it names a market at least, in the order of the IDs, and
 /// none that is as it was, as far as the log says that.
-fn changes(state: &State, kind: &MacroFact) -> bool {
-    let MacroFact::Markets(changed) = kind;
+fn changes(state: &State, changed: &[ChangedMarket]) -> bool {
     let is_new = |market: &ChangedMarket| {
         let ChangedMarket { id, stock, price } = market;
         let (stock, price) = (*stock, *price);
@@ -699,6 +745,53 @@ fn kind_of<'a, K: Deserialize<'a>>(line: usize, text: &'a [u8]) -> Result<K, Loa
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fact::LOOKS;
+    use std::path::Path;
+
+    /// The log need not name markets that a pack has, so a small save can have a shift for each of
+    /// very many on one day. What the game and the load ask of the log grows with its length only.
+    #[test]
+    fn no_shift_of_the_narrator_looks_back_over_the_log() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/saves/v1-narrator");
+        let setting = Setting::load(&root.join("setting.toml")).unwrap_or_else(|e| panic!("{e}"));
+        let generators = GeneratorSet::standard();
+        let position = Position {
+            body: "auth:/rim/lode/pebble".parse().unwrap(),
+            coordinates: [0.0, 0.0, 1500.0],
+        };
+        let mut state = State::new(7, "auth:/rim/player".parse().unwrap(), position);
+        let looks = LOOKS.get();
+        for n in 0..1000 {
+            let market: PathId = format!("auth:/rim/market-{n}").parse().unwrap();
+            let consulted = PlayerFact::Consulted {
+                market: market.clone(),
+            };
+            state.act(consulted, None).unwrap();
+            let text = "x".to_owned();
+            let proposal = ShiftDemand {
+                market,
+                percent: 5,
+                text,
+            };
+            let consult = state.consult().unwrap();
+            let accepted = narrator::validate(proposal, consult, &state, GameTime(0));
+            state.tick(GameTime(0), MacroFact::NarratorShift(accepted.unwrap()));
+        }
+        let made = LOOKS.get() - looks;
+        let save = write(&setting, &generators, &state).unwrap();
+        let looks = LOOKS.get();
+        let (loaded, _) = read(&setting, &generators, &save).unwrap_or_else(|e| panic!("{e}"));
+        let read = LOOKS.get() - looks;
+        assert_eq!(loaded.facts(), state.facts());
+        let facts = 2000;
+        assert_eq!(loaded.facts().len(), facts);
+        for looks in [made, read] {
+            assert!(
+                looks <= 5 * facts as u64,
+                "{made} and {read} looks at {facts} facts"
+            );
+        }
+    }
 
     #[test]
     fn a_coordinate_that_is_not_finite_is_not_written() {

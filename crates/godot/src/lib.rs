@@ -94,6 +94,18 @@ impl Core {
         }))
     }
 
+    /// The directories of the packs of the setting, in load order, as paths of the operating
+    /// system. The client looks for its pieces there: the core knows nothing of them.
+    #[func]
+    fn pack_directories(&self) -> PackedStringArray {
+        let setting = self.game.setting();
+        let ids = setting.packs().iter().map(|pack| &pack.manifest.id);
+        let directories = ids.filter_map(|id| setting.directory(id));
+        directories
+            .map(|path| GString::from(&*path.to_string_lossy()))
+            .collect()
+    }
+
     /// The game time in time units, or the largest `int` if it is past that.
     #[func]
     fn time(&self) -> i64 {
@@ -248,7 +260,8 @@ impl Core {
         said(self.game.step())
     }
 
-    /// Lets a number of time units pass.
+    /// Lets a number of time units pass, at most 30 standard days in one call. A longer wait is
+    /// refused, and the answer says why.
     #[func]
     fn wait(&mut self, units: i64) -> GString {
         let units = u64::try_from(units).map_err(|_| "a wait cannot be negative".to_owned());
