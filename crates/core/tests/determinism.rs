@@ -166,7 +166,6 @@ fn the_sample_save_has_the_recorded_state_hash() {
     let setting = setting.unwrap_or_else(|error| panic!("{error}"));
     let save = include_bytes!("../../../golden/saves/v1.jsonl");
     let (core, report) = Core::load(setting, save).unwrap_or_else(|error| panic!("{error}"));
-    // A wrong pack hash or generator version is no error, but a line here.
     assert_eq!(report.differences, []);
     assert_eq!(core.state_hash(), "e823d25be53480b7");
 }
