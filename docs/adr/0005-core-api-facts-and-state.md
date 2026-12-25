@@ -3,8 +3,8 @@
 The client, the editors and every acceptance test drive the core through one surface,
 and an acceptance test on `main` is the owner's contract (AGENTS.md, rule 10). A save
 will hold what this surface stores. So we put a game behind one type, change what is stored
-of it only by commands, make every such change a fact with a cause, and compute what is
-generated each time it is asked for.
+of it only by commands and by the live steps that reach a whole game hour, make every such
+change a fact with a cause, and compute what is generated each time it is asked for.
 
 The research team made decisions D1 to D12 on 2026-12-22 under AGENTS.md rule 12 (#26; D12 is
 R8 of its comment), and D13 on the same day (#84). The points marked "implementer" were left
@@ -17,8 +17,9 @@ D10, D13 and one of the considered options in line with the live steps and their
 2026-12-24; [ADR 0008](0008-live-level-and-gravity.md) says what they are. #152 added the
 queries `Core::setting`, `Core::ground` and `Core::gravity` to
 [What a query gives](#what-a-query-gives) on 2026-12-24. #31 added residents to the kinds of
-entity there on 2026-12-24. #32 brought D1, D3, D5, D10 and D13 in line with the macro tick and its
-market on 2026-12-24; [ADR 0010](0010-macro-tick-and-market.md) says what they are.
+entity there on 2026-12-24. #32 brought the opening, D1, D3, D5, D10 and D13 in line with the
+macro tick and its market on 2026-12-24; [ADR 0010](0010-macro-tick-and-market.md) says what
+they are.
 
 ## Decisions
 
