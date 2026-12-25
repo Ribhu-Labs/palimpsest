@@ -21,9 +21,10 @@ The words "consult", "outcome", "demand shift" and "transcript" are in
 
 - **D1. One trait, `Provider`,** with two calls that must not wait: `submit` takes a request, and
   `poll` gives a finished answer once, or nothing yet. A provider waits somewhere else and has a
-  time limit of its own. The core has no code for a network, a thread or a socket. A game has at
-  most one provider, which the caller sets with `Core::set_provider`. A new game and a loaded one
-  have none.
+  time limit of its own. In the core the narrator starts no thread, opens no socket and uses no
+  network. The core starts a thread only to parse a pack or a setting's file
+  ([ADR 0004](0004-content-pack-format.md), D2). A game has at most one provider, which the caller
+  sets with `Core::set_provider`. A new game and a loaded one have none.
 - **`Core::pump` asks for the answer.** The caller calls it in each frame. It polls once and gives
   events, as `Core::step` does. Without an answer it changes nothing and commits nothing. Only
   `pump` polls, and only a consult submits.
@@ -197,7 +198,7 @@ those.
 ## Considered options
 
 - **A call that waits, on a thread of the core (rejected).** Rule 9 forbids a narrator call on the
-  frame path, and #33 forbids a thread in the core.
+  frame path, and #33 forbids a thread for the narrator in the core.
 - **The shift as a field of the stored market (rejected).** That changes a line of a save, and so is a
   new format ([ADR 0006](0006-save-format.md), D7).
 - **A new door into the state for the narrator (rejected).** `State::tick` takes the cause from the
