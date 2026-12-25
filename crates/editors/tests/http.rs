@@ -2752,8 +2752,8 @@ fn a_file_longer_than_any_save_is_not_read_to_its_end() {
     let file = fs::File::create(saves.0.join("long")).unwrap();
     // It takes no room on the disk.
     file.set_len(1 << 40).unwrap();
-    // With 4 GiB of addresses, here in KiB, editors that read on run out of memory before the
-    // machine does. This page takes 0.8 GiB, and that of a save of 254 MiB took 2.2 GiB.
+    // Editors that read on cannot take more memory than this: 4 GiB of addresses, here in KiB.
+    // This page takes 0.8 GiB, and that of a save of 254 MiB took 2.2 GiB.
     let script = r#"ulimit -v 4194304 && exec "$0" "$@""#;
     let mut limited = Command::new("sh");
     limited.args(["-c", script, PROGRAM, "--setting"]);
