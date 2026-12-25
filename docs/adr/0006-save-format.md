@@ -15,7 +15,8 @@ The points marked "implementer" were left open there and settled while building 
 
 This adds to [ADR 0005](0005-core-api-facts-and-state.md). Its D7 has two commands, and there
 are now four. Its D9 still says that nothing generated is stored, but a promoted item is. Its
-"An entity is on the ground" holds for every entity but a promoted item.
+"An entity is on the ground" holds for every entity but a promoted item. Its D2 has one
+exception, which D8 here names: `LoadError::Differs` lost a field.
 
 ## Decisions
 
@@ -168,9 +169,11 @@ are now four. Its D9 still says that nothing generated is stored, but a promoted
   change. The content hash (D14) guards `pack/pack.toml` and `pack/records/world.toml`: with one
   changed byte in either, the sample still loads since #30, but its load report has a line for
   the pack, and `the_sample_save_loads_and_holds_the_session` asserts that the report is empty.
-  So does `the_sample_save_has_the_recorded_state_hash` in `crates/core/tests/determinism.rs`. A
-  PR that gives a generator a new version, or adds a generator, changes both expectations to the
-  lines that this gives, each with its reason in the PR, which is no weakening.
+  So does `the_sample_save_has_the_recorded_state_hash` in `crates/core/tests/determinism.rs`.
+  A PR that gives a generator a new version, or adds a generator, can change the expected load
+  report of any test that loads a sample save or an edited copy of one, these two among them. The
+  new expectation has the lines that this gives, each with its reason in the PR, which is no
+  weakening.
   The comment at the top of `world.toml` still says that the save no longer loads then; the file
   does not change, so the comment stays. `setting.toml` is in no hash: with a changed
   comment there, the sample loads and every test of the core passes.
@@ -256,7 +259,8 @@ Implementer:
   - that of an item, until the player takes it, or this world has again what it was dropped
     in. An item whose body no pack has cannot be taken (W6), and one on a body without regions
     only by a player who has it in reach already, because no step and no teleport leads there.
-    So for the first only the second holds, and for the other too unless it is in reach.
+    So the line of an item whose body no pack has goes only when the world has again what it was
+    dropped in, and so does that of an item on a body without regions, unless it is in reach.
 
   So a report that is not empty does not always say that the world has changed since the save.
 - **The report has no text of its own.** What the player is shown of it is the client's part
