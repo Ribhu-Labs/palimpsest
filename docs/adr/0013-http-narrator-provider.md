@@ -80,8 +80,8 @@ the tests of it are in `crates/narrator-http/tests/`. The names below are those 
   again while the first request is still open. The time of an older one is over by then, and a
   player could otherwise pile up requests of 20 s each
   (`of_the_requests_that_wait_only_the_newest_is_sent`).
-- **Dropping the provider does not wait for its thread, and a request that still waits is not sent.**
-  A new game or a load would else stand still for up to 20 s
+- **Dropping the provider does not wait for its thread, and a request that waits behind another is not
+  sent.** A new game or a load would else stand still for up to 20 s
   (`dropping_the_provider_does_not_wait_and_a_request_that_waits_is_not_sent`, and
   `tests/worker_thread.rs` for the end of the thread).
   - **The request under way runs to its end.** A drop during the question for the model is still
