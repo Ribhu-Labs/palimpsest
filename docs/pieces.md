@@ -279,14 +279,23 @@ view without the line `Pieces` does not mean that a file is good. If the client 
 the boxes as before, and the line says why.
 
 **What the session does not check.** Check in Blender that all faces point outward. Search the files,
-the script too, for your name, your account and paths of your machine. Read the text inside the `.glb`
-as well, because the mirror carries it:
+the script too, for your name, your account and paths of your machine. Then read the text that
+is anywhere in the `.glb`, because the mirror carries it:
 
 ```sh
-python3 -I -c 'import json,struct,sys; d=open(sys.argv[1],"rb").read(); print(json.dumps(json.loads(d[20:20+struct.unpack_from("<I",d,12)[0]]),indent=1))' <file>
+python3 -I -c 'import re, sys
+d = open(sys.argv[1], "rb").read().replace(b"\0", b"")
+d = re.sub(rb"\\u00([0-7][0-9a-fA-F])", lambda m: bytes([int(m[1], 16)]), d)
+runs = re.findall(rb"[ -~]{6,}", d)
+for part in dict.fromkeys(p for run in runs for p in re.split(rb"[][{},]+", run)):
+    print(part.decode())' <file>
 ```
 
-It prints the JSON of the file. After it come only the numbers of the shape.
+It prints every run of 6 or more printable ASCII characters in the whole file, cut at commas and
+brackets, and each part once. First come the keys and names of the JSON, then chance text out of the
+numbers of the shape. Read it to the end. It does not show a text of fewer than 6 characters that
+stands alone, a letter outside ASCII, or a text that is compressed, encoded or cut into pieces. So it
+finds what a tool wrote by itself. It is no proof against somebody who hides something.
 
 ### Send it
 
