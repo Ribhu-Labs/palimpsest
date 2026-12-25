@@ -2562,10 +2562,10 @@ fn the_demo_setting_loads() {
     assert_eq!(setting.id(), "demo");
     assert_eq!(load_order(&setting), ["demo", "demo-addon"]);
     let count = |record_type| setting.records(record_type).count();
-    assert_eq!(count(RecordType::Realm), 1);
-    assert_eq!(count(RecordType::System), 1);
-    assert_eq!(count(RecordType::Body), 4);
-    assert_eq!(count(RecordType::Site), 1);
+    assert_eq!(count(RecordType::Realm), 2);
+    assert_eq!(count(RecordType::System), 2);
+    assert_eq!(count(RecordType::Body), 5);
+    assert_eq!(count(RecordType::Site), 3);
     assert_eq!(count(RecordType::Player), 1);
     assert_eq!(count(RecordType::NarratorPrompt), 1);
     let body = setting.body("auth:/corrowan/dassery/tannerow");

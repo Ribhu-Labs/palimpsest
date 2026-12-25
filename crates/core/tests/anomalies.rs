@@ -10,6 +10,7 @@ use palimpsest_core::{
     narrator::{ANSWER_TIME, FakeProvider, NoAnswer, ShiftSource},
     path_id::PathId,
     setting::Setting,
+    sky,
 };
 
 const HOUR: u64 = GameTime::HOUR.0;
@@ -328,4 +329,33 @@ fallback_same = 'No news of {good}.'
     let last = core.facts().last().unwrap();
     assert_eq!(last.time(), ANSWER_TIME);
     assert_comes_back(&core);
+}
+
+/// D5 of issue 34, and points 1, 2 and 5 of the comment there of 2026-12-24, 19:43.
+#[test]
+fn the_anomalies_of_the_demo_lead_to_each_other() {
+    let tannerow = "auth:/corrowan/dassery/tannerow/r2-1088-951/anomaly";
+    let stennick = "auth:/ullendry/cawdry/stennick/r4-508-531/anomaly";
+    let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/demo/setting.toml");
+    let demo = Setting::load(&demo).unwrap_or_else(|error| panic!("{error}"));
+    let mut core = Core::new_game(demo, 7).unwrap();
+    let start = core.player().position.clone();
+    let anomaly = place(&core, tannerow);
+    // The client's sessions play at the start.
+    assert_eq!(anomaly.body, start.body);
+    assert!(distance(&anomaly, &start) > 30_000.0);
+    assert_ne!(core.region(&anomaly), core.region(&start));
+
+    teleport(&mut core, &anomaly);
+    for to in [stennick, tannerow] {
+        let expected = moved_to(&core, to);
+        assert_eq!(core.command(Command::UseAnomaly), expected);
+        let here = core.player().position.clone();
+        let ground = core.ground(&here).unwrap().unwrap();
+        assert!(distance(&here, &ground) < 1e-6, "{here:?} {ground:?}");
+        let sky = sky::sky(core.setting(), &here, core.time()).unwrap();
+        // The second realm has no other body, and that is no error.
+        assert_eq!(sky.is_empty(), to == stennick, "{sky:?}");
+        wait(&mut core, HOUR);
+    }
 }
