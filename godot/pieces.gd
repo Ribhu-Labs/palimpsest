@@ -13,8 +13,9 @@ const LISTS: Dictionary[String, int] = {
 	"buffers": 1,
 }
 const MOST_PRIMITIVES := 16
-## A good file needs 7. Godot logs an error when it makes a text, such as a name, of a value that is
-## nested more than 101 deep.
+## Levels, with the object of the file as the first and a plain value as the last. A good file needs 7.
+## Godot logs an error when it makes a text, such as a name, of a value that is nested more than 101
+## deep.
 const MOST_DEPTH := 16
 ## Of the entries of an accessor, of the corners of all parts together, and of all their indices: parts
 ## can share their bytes, so a small file could fill the memory.
