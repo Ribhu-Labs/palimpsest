@@ -1,0 +1,139 @@
+# The HTTP narrator provider
+
+`VISION.md` names the first provider: an OpenAI-compatible HTTP endpoint, the owner's vLLM instance
+on the machine that runs the game, with the endpoint and the model as configuration. A10 asks for
+the proof against a local test server. The interface, the validator and the fallback are in
+[ADR 0011](0011-narrator-interface.md).
+
+The research team made decisions D1 to D8 on 2026-12-22 under AGENTS.md rule 12 (#35), and added to
+them in comments there up to 2026-12-25. The points marked "implementer" were left open there and
+settled while building it. "Run" and "read" mean what they mean in
+[ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
+
+This file has what was decided and why. What the code does is in `crates/narrator-http/src/`, and
+the tests in `crates/narrator-http/tests/` hold it to that. The names below are those of tests in
+`provider.rs` there, where no other file is named.
+
+## Decisions
+
+- **D1. A crate of its own,** so that the core has no socket, no HTTP and no thread for the
+  narrator, and stays small in the run for x86_64.
+- **D2. `ureq` without TLS, on one thread.** The research team tried it (run): 10 crates against 71
+  for `reqwest` with `tokio`, and a time limit on the whole request that held. The provider is told
+  to use no proxy, because `ureq` would take one from the environment, and a request for this
+  machine would leave it (`a_proxy_of_the_environment_is_not_used`).
+- **D3. The request asks for the schema with `response_format`,** which is the portable form. vLLM
+  took its older `guided_json` out in 0.12.0 (read). The temperature is 0: the narrator is asked
+  for a proposal and not for variety. The whole request is in
+  `a_request_has_what_the_core_asks_and_the_configuration_and_no_more`.
+- **D4. The provider judges the envelope, and the core the text.** What is no complete answer is an
+  error, and then the core takes the fallback. An answer that was cut off is one of them, though it
+  has a text: half a proposal is none. The cases are in `what_is_no_answer_is_an_error`.
+  - **A redirect is an error too.** Else an endpoint could send the prompt on to another address,
+    against D7 (`a_redirect_is_not_followed`).
+  - **A body has a limit of 1 MiB,** `MOST_BODY`. The core parses an answer whole, in the frame, and
+    has no limit of its own, so this is the one that there is
+    (`the_body_of_an_answer_has_a_limit`).
+- **D5. The configuration is a file `narrator.toml` next to the setting's file.** The game is
+  complete without it: then the caller sets no provider.
+
+  | Field | Default | Why |
+  | :--- | :--- | :--- |
+  | `endpoint` | `http://127.0.0.1:8000/v1` | the owner's instance (`VISION.md`) |
+  | `model` | empty: the first one that the endpoint lists | the name of the one model there need not be known |
+  | `timeout_ms` | 20000 | less than the 25 s that a consult has in live play (ADR 0011, D5) |
+  | `max_completion_tokens` | 512 | a proposal is short |
+
+  - **No connection before the first request.** The client is to set the provider at its start, and
+    the demo ships the file. So each session of the gate would otherwise reach for port 8000, which
+    is a real model on one machine and nothing on another
+    (`there_is_no_connection_before_the_first_request`).
+  - **`timeout_ms` is for all that one request of the core causes,** the question for the model
+    included. Two limits of 20 s would pass the 25 s
+    (`the_time_limit_covers_all_that_a_request_causes`). Implementer: it counts from `submit`, also
+    for a request that has to wait, for the same reason
+    (`the_time_that_a_request_waits_counts_too`).
+  - Implementer: after a list that did not come or has no model, the next request asks again. A
+    server that starts after the game is then found.
+  - Implementer: a field that is not known is a mistake, and so is a 0 for a limit. The mistakes
+    are in `tests/config.rs`.
+- **D6. `http` only.** The first provider is on the same machine, and TLS would bring in a tree of
+  crates for cryptography. An `https` endpoint is refused when the file is read, so that nobody
+  takes it for a server that does not answer (`an_https_endpoint_is_refused_and_the_message_says_so` in
+  `tests/config.rs`).
+- **D7. The endpoint learns what the core asks, and nothing of the machine.** The test named at D3
+  compares the whole body and all headers.
+- **D8. Severity** medium, for the reasons in #35.
+- **Of the requests that wait, only the newest is sent.** A player can ask, wait an hour and ask
+  again while the first request is still open. The time of an older one is over by then, and a
+  player could otherwise pile up requests of 20 s each
+  (`of_the_requests_that_wait_only_the_newest_is_sent`).
+- **Dropping the provider does not wait for its thread.** A new game or a load would else stand
+  still for up to 20 s (`dropping_the_provider_does_not_wait_and_sends_nothing_more`, and
+  `tests/worker_thread.rs` for the end of the thread).
+- Implementer: each HTTP request has a connection of its own. Minutes pass between two consults, and
+  a server may have closed a connection that was kept.
+
+## What A10 relies on
+
+The test `crates/narrator-http/tests/acceptance/a10_http_provider.rs` is the owner's from the merge
+on. It proves the third sentence of A10. It needs all of this, and goes red without it:
+
+- **the world** of the sample save, `crates/core/tests/fixtures/saves/v1-narrator/setting.toml`,
+  with the market and the lamp at one site. ADR 0011, "What A10 relies on", has more of it;
+- **the recorded consult,** `crates/core/tests/fixtures/narrator/market-news.json`: the system text,
+  the prompt and the schema of the first consult after one teleport to the lamp, and an answer that
+  the validator takes. It can be recorded again when the request changes;
+- **of the core:**
+  - `Setting::load`, `Core::new_game`, `command`, `step`, `pump`, `set_provider`, `entity`, `time`
+    and `facts`, and the commands `Teleport` and `ConsultNarrator { market }`;
+  - `NarratorConsulted { market }` alone from a consult whose request was taken, and
+    `DemandShifted { shift, source }` alone from the `pump` that finds the outcome;
+  - `ShiftDemand`, also as the JSON of an answer; `ShiftSource::{Narrator, Fallback}`;
+    `NoAnswer::{Failed, Late}`; `MacroFact::{NarratorShift, FallbackShift}`; `AcceptedShift::shift`;
+    `Cause::Narrator`, and the rule `narrator-fallback`;
+  - `ANSWER_TIME` is more than 100 live steps, and the outcome at the deadline comes from the step
+    that reaches it;
+- **of the provider:**
+  - `HttpProvider::new`, which takes a `Config` and gives a `Result`, and a `Config` that `toml` can
+    read, with the four fields of D5 by these names. A field that the test leaves out has a default;
+  - with a model in the configuration, the request for the completion comes first: a `POST` to
+    `<endpoint>/chat/completions`, with the type `application/json`, a `Content-Length` and a body
+    that is not compressed. It has `model`, `messages`, `max_completion_tokens`, `temperature` and
+    `response_format` as D3 has them, and may have more;
+  - the text is taken from `choices[0].message.content` of an answer with the status 200 and a
+    `finish_reason` of `stop`;
+  - a timeout of 200 ms, a refused connection and a status 500 each give an error within 30 s;
+- **the helper** `crates/narrator-http/tests/support/server.rs`, which is not the owner's: `Server`
+  with `start`, `endpoint` and `next`; the fields and `answer` of what `next` gives; `completion`,
+  `refusing` and `LIMIT`.
+
+Not looked at: the question for the model, `https`, overlapping requests, the other errors of D4 and
+the file on disk. The tests beside the directory have those.
+
+## Considered options
+
+- **`reqwest` with `tokio` (rejected).** Seven times as many crates, for one request at a time.
+- **A list of requests that wait, sent in order (rejected).** Each but the newest would be answered
+  for a consult that is over, and the core drops such an answer.
+- **A longer limit for the second of two requests (rejected),** counted from when it is sent: its
+  consult runs since `submit`.
+- **Streaming, another try after an error, and a second provider (not in milestone 1).** The next
+  consult is another try.
+
+## Consequences
+
+- **Whoever writes `narrator.toml` decides where the prompts go,** and in plain text. It lies next
+  to a setting that somebody else may have made.
+- The message for a mistake in the file can quote its line. Whoever shows it minds that.
+- A model that the endpoint has named stays until the provider is dropped. If the server then
+  changes its model, consults can fail until another provider is set, or `model` is set.
+- No test and no gate step uses the default endpoint or makes a provider from the demo's file. A new
+  test keeps to that: port 8000 can be a real model.
+
+## Not verified
+
+- Any real model or server. Whether vLLM honours the schema for the owner's model was read in its
+  documentation (0.35.0) and not run.
+- Whether 512 tokens and 20 s are enough for a model that reasons before it answers.
+- The provider on x86_64, and on a Mac.

@@ -22,6 +22,10 @@ a foundation on which other people build their own settings and mods. See
 - [crates/core/src/narrator.rs](crates/core/src/narrator.rs): the interface to a narrator, what
   the core takes of an answer, and the fallback without one.
   [ADR 0011](docs/adr/0011-narrator-interface.md) has the rules and the reasons.
+- [crates/narrator-http/](crates/narrator-http/): the narrator behind an OpenAI-compatible endpoint.
+  Its address and model are set in [settings/demo/narrator.toml](settings/demo/narrator.toml), which
+  the client does not read yet. [ADR 0013](docs/adr/0013-http-narrator-provider.md) has the fields
+  and the reasons.
 - [crates/core/src/save.rs](crates/core/src/save.rs): the save of a game. `Core::save` gives
   it as bytes, and `Core::load` makes the same game from them and the setting.
   If a generator or a pack has changed since, it keeps what the player touched and the macro
