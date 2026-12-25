@@ -259,7 +259,8 @@ Implementer:
     So for the first only the second holds, and for the other too unless it is in reach.
 
   So a report that is not empty does not always say that the world has changed since the save.
-- **The report has no text of its own.** Nothing in milestone 1 shows it. Its names of packs and
+- **The report has no text of its own.** What the player is shown of it is the client's part
+  ([ADR 0016](0016-client-rendering-and-floating-origin.md), D9). Its names of packs and
   generators can be any text of the save, whole, so whoever shows them has to cut and escape
   them, as "Limits" says of an error.
 - **A generator can give an error** while a load looks for what an item is in. Then the save does
