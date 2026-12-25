@@ -7,6 +7,7 @@ extends SceneTree
 const Kit := preload("res://kit.gd")
 const Main := preload("res://main.gd")
 const Palette := preload("res://palette.gd")
+const Pieces := preload("res://pieces.gd")
 
 const SETTING := "res://../settings/demo/setting.toml"
 ## A pack that this session writes: its one body has no `gm` and does not turn. The number is how
@@ -28,6 +29,8 @@ const HOUR := 3600 * 60
 var _failed := false
 var _scene: Main
 var _core: Core
+## What the client is to show for each kind of the demo, a file of a pack or the boxes of the kit.
+var _pieces: Pieces
 ## What the session's own commands made of the game.
 var _time := 0
 var _body := PLANET
@@ -47,6 +50,7 @@ func _initialize() -> void:
 	_check_binding()
 	await _show(SETTING)
 	_core = _scene.core
+	_pieces = Pieces.new(_core.pack_directories())
 	_place = _new_game().player_position()
 	_look("the start")
 	for i: int in 33:
@@ -69,8 +73,9 @@ func _initialize() -> void:
 	_expect("a house is the piece of all buildings", _parts("building/house") > 1, true)
 	var pieces := []
 	for kind: String in ["site/settlement", "building/house", "container", "item/hand-lamp", "no-such-kind"]:
-		_expect("the piece of %s is like none before it" % kind, pieces.has(_piece(kind)), false)
-		pieces.append(_piece(kind))
+		var look := _freed_look_of(Kit.make(kind))
+		_expect("the boxes of %s are like none before them" % kind, pieces.has(look), false)
+		pieces.append(look)
 	if _failed:
 		quit(1)
 		return
@@ -167,15 +172,16 @@ func _look_at_the_entities(when: String) -> void:
 		_expect(when + ": the node is upright and as large as its piece: " + id, node.global_basis, Basis.IDENTITY)
 		_expect(when + ": the node is where the core has " + id, node.global_position, places.get(id))
 		_expect(when + ": the node is within 2,048 of Godot's origin", node.global_position.length() < 2048, true)
-		_expect(when + ": something shows " + id, node.get_child_count() > 0, true)
-		for part: MeshInstance3D in node.get_children():
+		var parts := node.find_children("*", "MeshInstance3D", true, false)
+		_expect(when + ": something shows " + id, parts.size() > 0, true)
+		for part: MeshInstance3D in parts:
 			_expect(when + ": the camera draws " + id, _is_drawn(part), true)
 	var entities: Array[Dictionary] = _core.nearby(250.0, _scene.origin)
 	for entity: Dictionary in entities:
 		var id: String = entity["id"]
 		var kind: String = entity["kind"]
 		if _scene.nodes.has(id):
-			_expect(when + ": the piece of " + id, _boxes(_scene.nodes[id]), _piece(kind))
+			_expect(when + ": the piece of " + id, _look_of(_scene.nodes[id]), _freed_look_of(_pieces.make(kind)))
 
 
 func _look_at_the_ground(when: String) -> void:
@@ -662,21 +668,26 @@ func _parts(kind: String) -> int:
 	return parts
 
 
-## The place, the size and the colour of each box of a piece.
-func _boxes(piece: Node3D) -> Array:
-	var boxes := []
-	for part: MeshInstance3D in piece.get_children():
-		var box: BoxMesh = part.mesh
-		var material: StandardMaterial3D = box.material
-		boxes.append([part.transform, box.size, material.albedo_color])
-	return boxes
+## Of each surface of a piece: where its corners are from the piece, and its colour.
+func _look_of(piece: Node3D) -> Array:
+	var look := []
+	for part: MeshInstance3D in piece.find_children("*", "MeshInstance3D", true, false):
+		var place := Transform3D.IDENTITY
+		var node: Node3D = part
+		while node != piece:
+			place = node.transform * place
+			node = node.get_parent()
+		for i: int in part.mesh.get_surface_count():
+			var corners: PackedVector3Array = part.mesh.surface_get_arrays(i)[Mesh.ARRAY_VERTEX]
+			var material: StandardMaterial3D = part.mesh.surface_get_material(i)
+			look.append([place * corners, material.albedo_color if material != null else null])
+	return look
 
 
-func _piece(kind: String) -> Array:
-	var piece := Kit.make(kind)
-	var boxes := _boxes(piece)
+func _freed_look_of(piece: Node3D) -> Array:
+	var look := _look_of(piece)
 	piece.free()
-	return boxes
+	return look
 
 
 ## The place of the core that is `way` from `origin` along Godot's axes.

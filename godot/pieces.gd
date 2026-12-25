@@ -1,0 +1,355 @@
+## Which piece shows an entity: the one that a pack has in a file, or else the boxes of the kit
+## (docs/adr/0016-client-rendering-and-floating-origin.md, "Pieces from a pack"). A pack can come
+## from anyone, and a small file can crash Godot's parser of glTF or keep it busy for ever. So
+## `_look_through` looks at the bytes first, and the parser gets only what that lets through.
+
+const Kit := preload("res://kit.gd")
+
+const MOST_BYTES := 4 * 1024 * 1024
+const MOST_JSON := 64 * 1024
+## The lists that a file can have, and how long each can be.
+const LISTS: Dictionary[String, int] = {
+	"scenes": 1, "nodes": 64, "meshes": 64, "materials": 8, "images": 2, "textures": 4, "samplers": 4,
+	"accessors": 512, "bufferViews": 512, "buffers": 1,
+}
+const MOST_PRIMITIVES := 16
+## Of the entries of an accessor.
+const MOST_COUNT := 65536
+## Of an image, in pixels.
+const MOST_SIDE := 1024
+## No object of a file can have these. They name other files, or need more of Godot's code.
+const BANNED: Array[String] = ["uri", "extensions", "sparse", "targets"]
+const TEXTURE := {"index": "textures"}
+## What Godot reads of the objects in a list without a check of its own that is enough. The name of a
+## list stands for an index into it, an array for a list of such, and a number for a list with so many
+## entries. A `!` marks what has to be there. There are no `cameras` and `skins`, so no index into one
+## is right.
+const READ: Dictionary[String, Dictionary] = {
+	"scenes": {"nodes!": ["nodes"]},
+	"nodes": {
+		"children": ["nodes"], "mesh": "meshes", "camera": "cameras", "skin": "skins",
+		"matrix": 16, "translation": 3, "rotation": 4, "scale": 3,
+	},
+	"meshes": {"primitives!": [{"attributes!": {"POSITION!": "accessors"}, "indices": "accessors", "material": "materials"}]},
+	"materials": {
+		"pbrMetallicRoughness": {"baseColorFactor": 4, "baseColorTexture": TEXTURE, "metallicRoughnessTexture": TEXTURE},
+		"normalTexture": TEXTURE, "occlusionTexture": TEXTURE, "emissiveTexture": TEXTURE, "emissiveFactor": 3,
+	},
+	"images": {"bufferView!": "bufferViews"},
+	"textures": {"source!": "images", "sampler": "samplers"},
+	"accessors": {"bufferView!": "bufferViews"},
+	"bufferViews": {"buffer!": "buffers"},
+}
+## What a corner can have, and of which types.
+const ATTRIBUTES: Dictionary[String, Array] = {
+	"POSITION": ["VEC3"], "NORMAL": ["VEC3"], "TANGENT": ["VEC4"], "TEXCOORD_0": ["VEC2"], "TEXCOORD_1": ["VEC2"],
+	"COLOR_0": ["VEC3", "VEC4"],
+}
+## How many numbers an entry of a type has, and how many bytes a number has, by its code.
+const NUMBERS: Dictionary = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+const WIDTHS: Dictionary = {5120.0: 1, 5121.0: 1, 5122.0: 2, 5123.0: 2, 5125.0: 4, 5126.0: 4}
+## How a PNG file starts, up to its width.
+const PNG := "89504e470d0a1a0a0000000d49484452"
+
+## The first file that was refused, and why, or empty.
+var refused := ""
+
+## The last pack in load order is the first here.
+var _directories: PackedStringArray
+## What each file gave, by its path: `null` if there is none or it was refused. So each is read once.
+var _pieces: Dictionary[String, PackedScene] = {}
+
+
+## Takes the directories of the packs in load order.
+func _init(directories: PackedStringArray) -> void:
+	_directories = directories.duplicate()
+	_directories.reverse()
+
+
+## A piece for the exact kind goes before one for the part before its `/`, whichever pack has it.
+func make(kind: String) -> Node3D:
+	var group := kind.get_slice("/", 0)
+	if Kit.PIECES.has(group):
+		for id: String in [kind, group]:
+			for directory: String in _directories:
+				var path := directory.path_join("pieces").path_join(id + ".glb")
+				if not _pieces.has(path):
+					_pieces[path] = _read(directory, "pieces/%s.glb" % id)
+				if _pieces[path] != null:
+					return _pieces[path].instantiate()
+	return Kit.make(kind)
+
+
+## The piece in a file of a pack, or `null` if there is none that can be shown.
+func _read(directory: String, file: String) -> PackedScene:
+	var found: Variant = _load(directory, file)
+	if found is PackedScene:
+		return found
+	var why: String = found if found is String else "the check of it failed"
+	if why != "" and refused == "":
+		refused = "%s/%s: %s" % [_plain(directory.simplify_path().get_file()), file, why]
+	return null
+
+
+## A `PackedScene`, or why there is none, which is empty if there is no file. GDScript ends a function
+## at an error and gives `null` for it, so nothing but a scene stands for a good file.
+static func _load(directory: String, file: String) -> Variant:
+	var pack := DirAccess.open(directory)
+	if pack == null:
+		return ""
+	var place := ""
+	for part: String in file.split("/"):
+		place = place.path_join(part)
+		# It can lead out of the pack.
+		if pack.is_link(place):
+			return "`%s` is a link" % place
+	if not pack.file_exists(file):
+		return ""
+	var opened := FileAccess.open(directory.path_join(file), FileAccess.READ)
+	if opened == null:
+		return "it cannot be read"
+	if opened.get_length() > MOST_BYTES:
+		return "it has more than 4 MiB"
+	var bytes := opened.get_buffer(opened.get_length())
+	var why := _look_through(bytes)
+	return _parse(bytes) if why == "ok" else why
+
+
+## What Godot makes of the bytes, in the form of `_load`.
+static func _parse(bytes: PackedByteArray) -> Variant:
+	var document := GLTFDocument.new()
+	var state := GLTFState.new()
+	# The path is empty, or the file could name others beside it, and a script in one of them would run.
+	if document.append_from_buffer(bytes, "", state, GLTFDocument.IMPORT_FLAG_FORCE_DISABLE_MESH_COMPRESSION) != OK:
+		return "Godot cannot read it"
+	for texture: ImageTexture in state.images:
+		if texture == null:
+			return "Godot cannot read its image"
+		var image := texture.get_image()
+		image.generate_mipmaps()
+		texture.set_image(image)
+	var piece := document.generate_scene(state)
+	if piece == null:
+		return "Godot makes no scene of it"
+	var scene := PackedScene.new()
+	scene.pack(piece)
+	var is_good := _is_good(piece, Transform3D.IDENTITY)
+	piece.free()
+	return scene if is_good else "it makes something that is no mesh, or not finite"
+
+
+static func _is_good(node: Node, above: Transform3D) -> bool:
+	if node.get_class() not in ["Node3D", "MeshInstance3D"]:
+		return false
+	var part: Node3D = node
+	var place := above * part.transform
+	if part is MeshInstance3D:
+		var shape: MeshInstance3D = part
+		if not (place * shape.mesh.get_aabb()).is_finite():
+			return false
+	return place.is_finite() and node.get_children().all(_is_good.bind(place))
+
+
+## `ok`, or why Godot's parser does not get these bytes. It asks the type of a value before anything
+## else of it, because GDScript ends a function at a wrong one.
+static func _look_through(bytes: PackedByteArray) -> String:
+	if bytes.size() < 28 or bytes.slice(0, 4) != "glTF".to_ascii_buffer() or bytes.decode_u32(4) != 2:
+		return "it is no binary glTF 2.0"
+	if bytes.decode_u32(8) != bytes.size():
+		return "it is not as long as it says"
+	var length := bytes.decode_u32(12)
+	if length > MOST_JSON:
+		return "its JSON has more than 64 KiB"
+	var start := 28 + length
+	# A slice past the end is short, so a chunk that ends there is refused too.
+	if bytes.slice(16, 20) != "JSON".to_ascii_buffer() \
+			or bytes.slice(start - 4, start) != PackedByteArray([0x42, 0x49, 0x4E, 0]) \
+			or start + bytes.decode_u32(start - 8) != bytes.size():
+		return "it is not one chunk of JSON and one of data"
+	var text := bytes.slice(20, 20 + length)
+	var json := JSON.new()
+	# A text of Godot ends at a zero, so what comes after one would not be looked at.
+	if text.has(0) or json.parse(text.get_string_from_utf8()) != OK or json.data is not Dictionary:
+		return "its JSON is broken"
+	var gltf: Dictionary = json.data
+	var data := bytes.slice(start)
+	for look: Callable in [_look_at_the_lists, _look_at_the_values, _look_at_the_tree, _look_at_the_data, _look_at_the_meshes]:
+		var why: String = look.call(gltf, data)
+		if why != "ok":
+			return why
+	return "ok"
+
+
+static func _look_at_the_lists(gltf: Dictionary, _data: PackedByteArray) -> String:
+	for key: String in gltf:
+		if key == "asset" or key == "scene":
+			continue
+		if not LISTS.has(key):
+			return "it has `%s`" % _plain(key)
+		var list: Array = gltf[key] if gltf[key] is Array else [null]
+		if not list.all(func(object: Variant) -> bool: return object is Dictionary):
+			return "`%s` is no list of objects" % key
+		if list.size() > LISTS[key]:
+			return "it has more than %d `%s`" % [LISTS[key], key]
+	var rest := [gltf]
+	while not rest.is_empty():
+		var value: Variant = rest.pop_back()
+		if value is Array:
+			var list: Array = value
+			rest.append_array(list)
+		elif value is Dictionary:
+			var object: Dictionary = value
+			for key: String in BANNED:
+				if object.has(key):
+					return "it has `%s`" % key
+			rest.append_array(object.values())
+	return "ok"
+
+
+static func _look_at_the_values(gltf: Dictionary, _data: PackedByteArray) -> String:
+	for list: String in READ:
+		for object: Dictionary in _objects(gltf, list):
+			for key: String in READ[list]:
+				if not _fits(object, {key: READ[list][key]}, gltf):
+					return "`%s` in `%s` is wrong" % [key.trim_suffix("!"), list]
+	return "ok"
+
+
+## Whether a value is what `READ` says.
+static func _fits(value: Variant, want: Variant, gltf: Dictionary) -> bool:
+	if want is String:
+		var objects: Array = gltf.get(want, [])
+		return _is_whole(value, 0, objects.size() - 1)
+	if want is Dictionary:
+		if value is not Dictionary:
+			return false
+		var object: Dictionary = value
+		var keys: Dictionary = want
+		for key: String in keys:
+			var name := key.trim_suffix("!")
+			if not (_fits(object[name], keys[key], gltf) if object.has(name) else name == key):
+				return false
+		return true
+	if value is not Array:
+		return false
+	var list: Array = value
+	if want is int:
+		return list.size() == want
+	return list.all(func(one: Variant) -> bool: return _fits(one, want[0], gltf))
+
+
+## The one scene has every node once, so no node is in itself.
+static func _look_at_the_tree(gltf: Dictionary, _data: PackedByteArray) -> String:
+	var asset: Dictionary = gltf["asset"] if gltf.get("asset") is Dictionary else {}
+	if str(asset.get("version")) != "2.0":
+		return "it is no glTF 2.0"
+	var scenes := _objects(gltf, "scenes")
+	if scenes.size() != 1 or not _is_whole(gltf.get("scene", 0.0), 0, 0):
+		return "it has no scene, or not its first one"
+	var nodes := _objects(gltf, "nodes")
+	var seen: Array[int] = []
+	var rest: Array = [] + scenes[0]["nodes"]
+	while not rest.is_empty():
+		var i: int = rest.pop_back()
+		if seen.has(i):
+			return "a node is in more than one place"
+		seen.append(i)
+		rest += nodes[i].get("children", [])
+	return "ok" if seen.size() == nodes.size() else "a node is not in the scene"
+
+
+static func _look_at_the_data(gltf: Dictionary, data: PackedByteArray) -> String:
+	var views := _objects(gltf, "bufferViews")
+	for view: Dictionary in views:
+		if not _is_whole(view.get("byteLength"), 1, data.size()):
+			return "a `byteLength` is wrong"
+		var length: int = view["byteLength"]
+		if not _is_whole(view.get("byteOffset", 0.0), 0, data.size() - length):
+			return "a `bufferView` is not in the data"
+		if not _is_whole(view.get("byteStride", 4.0), 4, 252):
+			return "a `byteStride` is wrong"
+		var stride: int = view.get("byteStride", 4)
+		if stride % 4 != 0:
+			return "a `byteStride` is wrong"
+	for accessor: Dictionary in _objects(gltf, "accessors"):
+		if not (accessor.get("type") is String and NUMBERS.has(accessor["type"])):
+			return "the `type` of an accessor is wrong"
+		if not WIDTHS.has(accessor.get("componentType")):
+			return "a `componentType` is wrong"
+		if not _is_whole(accessor.get("count"), 1, MOST_COUNT):
+			return "a `count` is not from 1 to %d" % MOST_COUNT
+		var view := views[accessor["bufferView"]]
+		var size: int = NUMBERS[accessor["type"]] * WIDTHS[accessor["componentType"]]
+		var stride: int = view.get("byteStride", size)
+		if stride < size:
+			return "a `byteStride` is wrong"
+		var length: int = view["byteLength"]
+		var count: int = accessor["count"]
+		if not _is_whole(accessor.get("byteOffset", 0.0), 0, length - size - stride * (count - 1)):
+			return "an accessor is not in its `bufferView`"
+	for image: Dictionary in _objects(gltf, "images"):
+		var at: int = views[image["bufferView"]].get("byteOffset", 0)
+		var head := data.slice(at, at + 24).hex_encode()
+		if image.get("mimeType") is not String or image["mimeType"] != "image/png" or not head.begins_with(PNG):
+			return "an image is no PNG"
+		for side: String in [head.substr(32, 8), head.substr(40, 8)]:
+			if side.hex_to_int() < 1 or side.hex_to_int() > MOST_SIDE:
+				return "a side of an image is not from 1 to %d" % MOST_SIDE
+	return "ok"
+
+
+static func _look_at_the_meshes(gltf: Dictionary, _data: PackedByteArray) -> String:
+	var accessors := _objects(gltf, "accessors")
+	var primitives: Array[Dictionary] = []
+	for mesh: Dictionary in _objects(gltf, "meshes"):
+		var parts := _objects(mesh, "primitives")
+		if parts.is_empty():
+			return "a mesh has no `primitives`"
+		primitives.append_array(parts)
+	if primitives.size() > MOST_PRIMITIVES:
+		return "it has more than %d `primitives`" % MOST_PRIMITIVES
+	for primitive: Dictionary in primitives:
+		if not _is_whole(primitive.get("mode", 4.0), 4, 4):
+			return "a mesh has something other than triangles"
+		var attributes: Dictionary = primitive["attributes"]
+		var corners: int = accessors[attributes["POSITION"]]["count"]
+		for name: String in attributes:
+			if not ATTRIBUTES.has(name):
+				return "a mesh has `%s`" % _plain(name)
+			if not _fits(attributes[name], "accessors", gltf):
+				return "`%s` is wrong" % name
+			var accessor := accessors[attributes[name]]
+			if accessor["type"] not in ATTRIBUTES[name] or accessor["count"] != corners:
+				return "`%s` does not fit its mesh" % name
+		if primitive.has("indices"):
+			var indices := accessors[primitive["indices"]]
+			if indices["type"] != "SCALAR":
+				return "the `indices` are no single numbers"
+			corners = indices["count"]
+		if corners % 3 != 0:
+			return "a mesh has a part of a triangle"
+	return "ok"
+
+
+## The objects in a list, which can be missing.
+static func _objects(of: Dictionary, name: String) -> Array[Dictionary]:
+	var objects: Array[Dictionary] = []
+	var list: Array = of.get(name, [])
+	objects.assign(list)
+	return objects
+
+
+## Every number of a JSON text is a `float`.
+static func _is_whole(value: Variant, least: int, most: int) -> bool:
+	if value is not float:
+		return false
+	var number: float = value
+	return number >= least and number <= most and number == floorf(number)
+
+
+## A name out of a pack, short and with no character that does something to a line of text.
+static func _plain(text: String) -> String:
+	var plain := ""
+	for i: int in mini(text.length(), 40):
+		plain += text[i] if text[i] >= " " and text[i] <= "~" else "?"
+	return plain

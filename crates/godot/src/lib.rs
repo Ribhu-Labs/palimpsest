@@ -94,6 +94,18 @@ impl Core {
         }))
     }
 
+    /// The directories of the packs of the setting, in load order, as paths of the operating
+    /// system. The client looks for its pieces there: the core knows nothing of them.
+    #[func]
+    fn pack_directories(&self) -> PackedStringArray {
+        let setting = self.game.setting();
+        let ids = setting.packs().iter().map(|pack| &pack.manifest.id);
+        let directories = ids.filter_map(|id| setting.directory(id));
+        directories
+            .map(|path| GString::from(&*path.to_string_lossy()))
+            .collect()
+    }
+
     /// The game time in time units, or the largest `int` if it is past that.
     #[func]
     fn time(&self) -> i64 {
