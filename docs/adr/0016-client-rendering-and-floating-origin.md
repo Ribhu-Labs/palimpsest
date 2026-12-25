@@ -348,8 +348,9 @@ first save back.
 
 ## Not verified
 
-- The client with a graphics card, and on a machine with a display: every frame was drawn by a
-  software renderer in a container.
+- The client with a graphics card, and on a machine with a display: every frame that we looked at was
+  drawn by a software renderer in a container. On a Mac it ran in a window and saved screenshots
+  (2026-12-24, the owner's report), which does not say what they show or what drew them.
 - How long a frame takes with many entities near.
 - That the scene gives no command that changes nothing, such as a wait of 0: the binding does not
   give the fact log, so no session sees one. The scripts give a command only for a key or
