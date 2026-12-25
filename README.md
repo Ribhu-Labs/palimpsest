@@ -18,8 +18,8 @@ a foundation on which other people build their own settings and mods. See
   [ADR 0008](docs/adr/0008-live-level-and-gravity.md) those of the live steps.
 - [crates/core/src/save.rs](crates/core/src/save.rs): the save of a game. `Core::save` gives
   it as bytes, and `Core::load` makes the same game from them and the setting.
-  If a generator or a pack has changed since, it keeps what the player touched and reports
-  what differs.
+  If a generator or a pack has changed since, it keeps what the player touched and the macro
+  state that has changed, and reports what differs.
   [ADR 0006](docs/adr/0006-save-format.md) has the format.
 - [crates/editors/](crates/editors/): the editors, a local web app on the core. They
   show packs, merged records, and the mistakes in a setting that does not load, and change
