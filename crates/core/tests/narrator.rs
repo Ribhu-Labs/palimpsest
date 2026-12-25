@@ -1,6 +1,6 @@
 //! The narrator interface (`docs/adr/0011-narrator-interface.md`): when a consult has its outcome,
-//! in a game, in its replay and in its load. The acceptance test of A10 in this crate has the
-//! rules of a proposal.
+//! in a game, in its replay and in its load. The acceptance test of A10 has the rules of a
+//! proposal.
 
 use std::{path::Path, sync::LazyLock};
 
