@@ -23,7 +23,8 @@ a foundation on which other people build their own settings and mods. See
   [ADR 0006](docs/adr/0006-save-format.md) has the format.
 - [crates/editors/](crates/editors/): the editors, a local web app on the core. They
   show packs, merged records, and the mistakes in a setting that does not load, and change
-  the fields of a record in a pack.
+  the fields of a record in a pack. They also preview what a generator makes from a seed, and
+  show what is in a save.
 - [packs/](packs/): the demo content packs, as examples for your own. `demo` has the
   world; `demo-addon` depends on it, renames its site and adds an item kind.
 - [settings/demo/setting.toml](settings/demo/setting.toml): the demo setting, which
@@ -45,7 +46,7 @@ the demo setting this way.
 Both scripts work on aarch64 Linux only. On a Mac use [docs/mac.md](docs/mac.md) instead.
 
 1. Run `./scripts/ci-install.sh` once. It installs the pinned Rust toolchain,
-   the crates, the files for the x86_64 tests, the browser for the editors' test and
+   the crates, the files for the x86_64 tests, the browser for the editors' tests and
    Godot under your home directory. It needs the network, `curl`, `sha256sum`, `dpkg-deb`,
    `cc`, `flock` and `unzip`, but not root. The browser also needs system libraries:
    if any is missing, the script stops and names them. As root on Debian 12 it
@@ -85,6 +86,19 @@ cargo run -p palimpsest-editors -- --setting "$copy/settings/demo/setting.toml"
 
 Or undo what you saved with `git restore packs`. It also undoes every other unstaged change
 to the tracked files there.
+
+"Generators", at the top of every page, leads to a form for each generator. It shows what the
+generator makes from a seed.
+
+To look into saves, name their directory with `--saves`:
+
+```sh
+cargo run -p palimpsest-editors -- --setting settings/demo/setting.toml --saves <directory>
+```
+
+"Saves" then lists the files there. The page of a save has its facts with their causes, and can
+run the macro ticks of the next hours to show what they would change. The editors never write to
+a save.
 
 ## Open the client
 
