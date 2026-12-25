@@ -157,11 +157,17 @@ pub(crate) fn can_be_fallback(shift: &ShiftDemand, consult: &Consult) -> bool {
 /// Whoever answers for the narrator: an HTTP endpoint, or [`FakeProvider`]. Neither call may
 /// wait, because the game does. A provider does its waiting somewhere else, and has a time limit
 /// of its own for it.
+///
+/// Requests can overlap: when the time for an answer is over, the player can ask again while the
+/// provider still works on the first request. The core drops an answer that comes too late, by its
+/// number, also if another consult is open then.
 pub trait Provider: Send {
-    /// Takes a request, or says why it cannot.
+    /// Takes a request, or says why it cannot. With an error the fallback runs at once, and an
+    /// answer to this request would be dropped.
     fn submit(&mut self, request: Request) -> Result<(), String>;
 
-    /// The next finished answer, once. `None` if there is none yet.
+    /// The next finished answer, once, whichever request it is for. `None` if there is none yet.
+    /// Each [`Core::pump`](crate::command::Core::pump) asks once.
     fn poll(&mut self) -> Option<Answer>;
 }
 

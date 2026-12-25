@@ -67,7 +67,7 @@ pub enum Command {
     ConsultNarrator { market: PathId },
 }
 
-/// What a command or a live step made happen.
+/// What a command, a live step or a [`Core::pump`] made happen.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Event {
@@ -85,6 +85,7 @@ pub enum Event {
     },
     /// The player, who was in the air, is on the ground.
     Landed,
+    /// The player asked for news at this market. The outcome comes behind it at once, or later.
     NarratorConsulted {
         market: PathId,
     },
@@ -295,8 +296,8 @@ impl Core {
             }
             at += 1;
 
-            // A step that reached an hour or a deadline made this wait and the move behind it,
-            // and then what was due.
+            // A step that reached an hour or a deadline made this wait and the move behind it, and
+            // then what was due. Or a `pump` with an answer made them, and then the outcome.
             let next = [facts.get(at), facts.get(at + 1)].map(|fact| fact.map(Fact::kind));
             let stepped = matches!(
                 (fact.kind(), next),
