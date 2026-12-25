@@ -214,6 +214,8 @@ fn without_a_model_the_first_one_listed_is_used_and_asked_for_once() {
         assert_eq!(exchange.method, "GET");
         assert_eq!(exchange.path, "/v1/models");
         assert_eq!(exchange.body, "");
+        let names: Vec<_> = exchange.headers.keys().collect();
+        assert_eq!(names, ["accept", "host", "user-agent"]);
         exchange.answer(
             200,
             r#"{"object": "list", "data": [{"id": "one"}, {"id": "two"}]}"#,

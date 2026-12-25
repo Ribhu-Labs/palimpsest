@@ -11,7 +11,7 @@ settled while building it. "Run" and "read" mean what they mean in
 [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
 This file has what was decided and why. What the code does is in `crates/narrator-http/src/`, and
-the tests in `crates/narrator-http/tests/` hold it to that. The names below are those of tests in
+the tests of it are in `crates/narrator-http/tests/`. The names below are those of tests in
 `provider.rs` there, where no other file is named.
 
 ## Decisions
@@ -59,10 +59,12 @@ the tests in `crates/narrator-http/tests/` hold it to that. The names below are 
     are in `tests/config.rs`.
 - **D6. `http` only.** The first provider is on the same machine, and TLS would bring in a tree of
   crates for cryptography. An `https` endpoint is refused when the file is read, so that nobody
-  takes it for a server that does not answer (`an_https_endpoint_is_refused_and_the_message_says_so` in
-  `tests/config.rs`).
+  takes it for a server that does not answer
+  (`an_https_endpoint_is_refused_and_the_message_says_so` in `tests/config.rs`).
 - **D7. The endpoint learns what the core asks, and nothing of the machine.** The test named at D3
-  compares the whole body and all headers.
+  compares the whole body and all headers, and
+  `without_a_model_the_first_one_listed_is_used_and_asked_for_once` does so for the question for the
+  model.
 - **D8. Severity** medium, for the reasons in #35.
 - **Of the requests that wait, only the newest is sent.** A player can ask, wait an hour and ask
   again while the first request is still open. The time of an older one is over by then, and a
@@ -71,13 +73,13 @@ the tests in `crates/narrator-http/tests/` hold it to that. The names below are 
 - **Dropping the provider does not wait for its thread.** A new game or a load would else stand
   still for up to 20 s (`dropping_the_provider_does_not_wait_and_sends_nothing_more`, and
   `tests/worker_thread.rs` for the end of the thread).
-- Implementer: each HTTP request has a connection of its own. Minutes pass between two consults, and
-  a server may have closed a connection that was kept.
+- Implementer: each HTTP request has a connection of its own. A server may have closed
+  one that was kept since the last consult.
 
 ## What A10 relies on
 
 The test `crates/narrator-http/tests/acceptance/a10_http_provider.rs` is the owner's from the merge
-on. It proves the third sentence of A10. It needs all of this, and goes red without it:
+on. It proves the third sentence of A10. It needs all of this:
 
 - **the world** of the sample save, `crates/core/tests/fixtures/saves/v1-narrator/setting.toml`,
   with the market and the lamp at one site. ADR 0011, "What A10 relies on", has more of it;
@@ -128,8 +130,8 @@ the file on disk. The tests beside the directory have those.
 - The message for a mistake in the file can quote its line. Whoever shows it minds that.
 - A model that the endpoint has named stays until the provider is dropped. If the server then
   changes its model, consults can fail until another provider is set, or `model` is set.
-- No test and no gate step uses the default endpoint or makes a provider from the demo's file. A new
-  test keeps to that: port 8000 can be a real model.
+- No test makes a provider from the demo's file or with the default endpoint. A new test keeps to
+  that: port 8000 can be a real model.
 
 ## Not verified
 
