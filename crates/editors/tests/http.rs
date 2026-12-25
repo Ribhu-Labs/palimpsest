@@ -3,10 +3,14 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
+    ffi::OsStr,
     fs,
     io::{ErrorKind, Read, Write},
     net::{Shutdown, TcpStream},
-    os::unix::fs::{PermissionsExt, symlink},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{PermissionsExt, symlink},
+    },
     path::{Path, PathBuf},
     process::{self, Command},
     time::Duration,
@@ -1884,8 +1888,8 @@ fn a_preview_shows_what_the_core_makes_of_the_values_of_the_setting() {
     let setting = Setting::load(&demo()).unwrap();
     let ours = setting.generator_params();
     let body = setting.body(PLANET).unwrap();
-    // The last one is more than JavaScript counts to.
-    for seed in [7, u64::MAX] {
+    // A float cannot hold the second one, and a cast to a float and back gives the last one again.
+    for seed in [7, (1 << 53) + 1, u64::MAX] {
         let typed = &seed.to_string();
         let show = |generator: &str, more: &[(&str, &str)]| {
             page(
@@ -2452,6 +2456,9 @@ fn the_saves_are_the_files_of_their_directory() {
     fs::create_dir(saves.saves.join("c.jsonl")).unwrap();
     symlink("a.jsonl", saves.saves.join("d.jsonl")).unwrap();
     pipe(&saves.saves.join("e.jsonl"));
+    // Nor can a request have this name.
+    let name = OsStr::from_bytes(b"f\xff.jsonl");
+    fs::write(saves.saves.join(name), "").unwrap();
 
     let (_, html) = list();
     let shown = text(&html);

@@ -105,7 +105,8 @@ fn the_editors_change_a_pack_preview_a_generator_and_show_the_facts_of_a_save() 
     browser.click_link("Generators");
     browser.click_link("terrain");
     let mut hashes = BTreeSet::new();
-    for seed in [7, u64::MAX] {
+    // A float cannot hold the second one.
+    for seed in [7, (1 << 53) + 1] {
         let set = GeneratorSet::standard();
         let content = set.generate(seed, &parent.parse().unwrap(), &params);
         let hash = content.unwrap().hash().unwrap();
@@ -137,7 +138,9 @@ fn the_editors_change_a_pack_preview_a_generator_and_show_the_facts_of_a_save() 
             _ => "",
         };
         let row = format!("//tr[th='{}']", fact.seq());
-        let time = format!("[contains(td[1], '{}')]", fact.time().0);
+        // The number as a word: another one that contains its digits is another time.
+        let words = "concat(' ', normalize-space(td[1]), ' ')";
+        let time = format!("[contains({words}, ' {} ')]", fact.time().0);
         let rest = format!("[contains(td[2], '{cause}')][contains(td[3], '{kind}')]");
         browser.find(&format!("{row}{time}{rest}"));
     }

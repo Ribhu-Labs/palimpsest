@@ -408,8 +408,9 @@ decision once it is on `main`. This is what it needs. A change of any of it can 
 - **The preview.** In `main`, an element whose whole text is `Content::hash`, and the picture with
   the role `img`.
 - **The fact log.** Every fact is on the page to which the link of the save leads. Each row has the
-  seq alone in the `th`, then cells that contain the time, the cause (`player`, or the rule's own
-  name) and the kind (`waited` and `markets`). New columns go at the end.
+  seq alone in the `th`, then a cell with the time as a word of its own, and cells that contain the
+  cause (`player`, or the rule's own name) and the kind (`waited` and `markets`). New columns go at
+  the end.
 - **A save made before a pack changed** still opens and shows its log.
 - **The core's API** that the test calls, with `Params::Terrain` made of exactly `body` and
   `params`.
