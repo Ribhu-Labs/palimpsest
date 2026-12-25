@@ -16,12 +16,14 @@ const LIMITS: Dictionary[String, Array] = {
 	"building": [Vector3(-4.5, -0.5, -4.5), Vector3(4.5, 6, 4.5), 5000],
 	"container": [Vector3(-0.7, -0.1, -0.7), Vector3(0.7, 1.2, 0.7), 1000],
 	"item": [Vector3(-0.3, -0.05, -0.3), Vector3(0.3, 0.6, 0.3), 500],
+	"resident": [Vector3(-0.5, -0.05, -0.5), Vector3(0.5, 1.9, 0.5), 2000],
 }
 ## The same numbers for the cases at the limits, typed from the table in `docs/pieces.md` and in its
 ## order, so that a change of `LIMITS` alone is seen.
 const TABLE: Dictionary[String, Array] = {
 	"site": [2, -0.5, 0.1, 2000], "building": [4.5, -0.5, 6, 5000],
 	"container": [0.7, -0.1, 1.2, 1000], "item": [0.3, -0.05, 0.6, 500],
+	"resident": [0.5, -0.05, 1.9, 2000],
 }
 ## How far outside of its box a corner can be, in metres: a number is rounded when a node moves it.
 const SLACK := 0.001

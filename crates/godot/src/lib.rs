@@ -411,6 +411,7 @@ fn kind(kind: &EntityKind) -> String {
         EntityKind::Building(kind) => format!("building/{}", kind.name()),
         EntityKind::Container => "container".to_owned(),
         EntityKind::Item(kind) => format!("item/{kind}"),
+        EntityKind::Resident => "resident".to_owned(),
         // A kind that the core gains later is shown too, as a plain box (`godot/kit.gd`).
         _ => "other".to_owned(),
     }
