@@ -20,6 +20,8 @@ pub enum RecordType {
     Site,
     Building,
     Item,
+    /// Its stock and price change in each macro tick.
+    Market,
     /// Where the player is when a game starts.
     Player,
     ItemKind,
@@ -28,13 +30,14 @@ pub enum RecordType {
 }
 
 impl RecordType {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Realm,
         Self::System,
         Self::Body,
         Self::Site,
         Self::Building,
         Self::Item,
+        Self::Market,
         Self::Player,
         Self::ItemKind,
         Self::GeneratorParams,
@@ -49,6 +52,7 @@ impl RecordType {
             Self::Site => "site",
             Self::Building => "building",
             Self::Item => "item",
+            Self::Market => "market",
             Self::Player => "player",
             Self::ItemKind => "item_kind",
             Self::GeneratorParams => "generator_params",
@@ -130,6 +134,22 @@ impl RecordType {
                     &[
                         required("kind", Kind::PlainName),
                         required("position", Kind::Pair(FINITE)),
+                    ]
+                }
+            }
+            // Stocks are in units of the good, and prices in the smallest unit of money.
+            Self::Market => {
+                const {
+                    &[
+                        required("good", Kind::PlainName),
+                        required("stock", Kind::Integer(0)),
+                        required("target_stock", Kind::Integer(0)),
+                        required("capacity", Kind::Integer(0)),
+                        required("production_per_tick", Kind::Integer(0)),
+                        required("consumption_per_tick", Kind::Integer(0)),
+                        required("base_price", Kind::Integer(0)),
+                        required("min_price", Kind::Integer(0)),
+                        required("max_price", Kind::Integer(0)),
                     ]
                 }
             }

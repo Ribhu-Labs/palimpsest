@@ -13,8 +13,8 @@ use std::{
 
 use palimpsest_core::{
     clock::GameTime,
-    command::{Command, CommandError, Core, Event, NewGameError, ReplayError},
-    fact::{Cause, Fact, FactKind, PlayerFact, Position},
+    command::{Command, CommandError, Core, Event, MOST_WAIT, NewGameError, ReplayError},
+    fact::{Cause, ChangedMarket, Fact, FactKind, MacroFact, PlayerFact, Position},
     frame::Frame,
     generators::{
         Building, BuildingKind, Content, GenerateError, Generator, GeneratorSet, Item, Params,
@@ -38,6 +38,49 @@ const AUTHORED: &str = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0";
 static DEMO: LazyLock<Setting> = LazyLock::new(|| {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     Setting::load(&root.join("settings/demo/setting.toml")).unwrap_or_else(|e| panic!("{e}"))
+});
+
+/// The market of the demo.
+const MARKET: &str = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/market";
+const HOUR: u64 = 3_600 * GameTime::SECOND.0;
+
+/// The demo with this text for its file with the market.
+fn demo_with(market: &str) -> Setting {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let path = root.join("settings/demo/setting.toml");
+    let setting = Setting::load_with_text(&path, "demo", "records/market.toml", market);
+    setting.unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// The demo without its market, for tests of what the player leaves in the log.
+static QUIET: LazyLock<Setting> = LazyLock::new(|| demo_with(""));
+
+/// A market in the authored site of the demo. The numbers are its stock, target stock, capacity,
+/// production and consumption, and its base, least and largest price.
+fn market_text(id: &str, numbers: [u32; 8]) -> String {
+    let [stock, target, capacity, made, used, base, min, max] = numbers;
+    format!(
+        "[[market]]
+        id = '{id}'
+        good = 'ration-pack'
+        stock = {stock}
+        target_stock = {target}
+        capacity = {capacity}
+        production_per_tick = {made}
+        consumption_per_tick = {used}
+        base_price = {base}
+        min_price = {min}
+        max_price = {max}
+"
+    )
+}
+
+/// The demo with a market that no tick changes.
+static AT_REST: LazyLock<Setting> = LazyLock::new(|| {
+    demo_with(&market_text(
+        MARKET,
+        [4_000, 5_000, 10_000, 9, 9, 1_200, 300, 10_000],
+    ))
 });
 
 /// A moon so small that a site can lie in two regions, and every slot has a site.
@@ -482,7 +525,7 @@ fn a_game_does_not_start_on_ground_that_no_number_reaches() {
 
 #[test]
 fn after_a_command_the_log_holds_what_it_did_as_a_fact_of_the_player() {
-    let mut core = new_game(&DEMO, 7);
+    let mut core = new_game(&QUIET, 7);
     let (there, moon) = (
         at(PLANET, [0.0, 0.0, 4.0e6]),
         at("auth:/corrowan/dassery/pellerby", [1.2e6, -5.0, 0.5]),
@@ -583,9 +626,33 @@ fn a_command_that_fails_changes_nothing() {
         assert_eq!(core.command(command.clone()), Err(error), "{command:?}");
         assert_eq!(state(&core), before, "{command:?}");
     }
-    // The last time that there is.
-    wait(&mut core, u64::MAX - 1);
-    assert_eq!(core.time(), GameTime(u64::MAX));
+    // The longest wait, and one that is longer by a unit.
+    let month = 30 * 86_400 * 60;
+    assert_eq!(MOST_WAIT, GameTime(month));
+    let longer = Command::Wait {
+        duration: GameTime(month + 1),
+    };
+    assert_eq!(core.command(longer), Err(CommandError::WaitTooLong));
+    assert_eq!(state(&core), before);
+    assert_eq!((core.macro_ticks(), core.market_visits()), (0, 0));
+    wait(&mut core, month);
+    assert_eq!(core.time(), GameTime(month + 1));
+    assert_eq!((core.macro_ticks(), core.market_visits()), (720, 720));
+}
+
+/// P5 of issue 32.
+#[test]
+fn a_wait_past_the_end_of_time_is_refused_as_that_and_not_as_too_long() {
+    let mut core = new_game(&DEMO, 7);
+    let forever = Command::Wait {
+        duration: GameTime(u64::MAX),
+    };
+    // From the start it ends exactly at the end of time.
+    let error = Err(CommandError::WaitTooLong);
+    assert_eq!(core.command(forever.clone()), error);
+    wait(&mut core, 1);
+    assert_eq!(core.command(forever), Err(CommandError::EndOfTime));
+    assert_log(&core, &[(0, waited(1))]);
 }
 
 #[test]
@@ -594,6 +661,7 @@ fn an_error_says_what_is_wrong() {
         CommandError::NoSuchBody(id(PLANET)).to_string(),
         CommandError::NoSuchPlace.to_string(),
         CommandError::EndOfTime.to_string(),
+        CommandError::WaitTooLong.to_string(),
         NewGameError::NoPlayer.to_string(),
         NewGameError::NoGround.to_string(),
         ReplayError::NewGame(NewGameError::NoPlayer).to_string(),
@@ -604,6 +672,7 @@ fn an_error_says_what_is_wrong() {
         "no body with regions has the ID auth:/corrowan/dassery/tannerow",
         "a position has three finite coordinates that are not all zero",
         "the clock cannot count so far",
+        "a wait is at most 30 standard days",
         "no pack of the setting has a player",
         "the player cannot stand on the ground of its body",
         "no pack of the setting has a player",
@@ -650,8 +719,8 @@ fn the_state_hash_covers_all_state() {
 
 // -- replay ---------------------------------------------------------------------
 
-fn replay(seed: u64, facts: &[Fact]) -> Result<Core, ReplayError> {
-    Core::replay(DEMO.clone(), seed, facts)
+fn replay(setting: &Setting, seed: u64, facts: &[Fact]) -> Result<Core, ReplayError> {
+    Core::replay(setting.clone(), seed, facts)
 }
 
 #[test]
@@ -660,7 +729,7 @@ fn a_log_that_no_game_can_have_is_not_replayed() {
     let moved =
         |seq, time, body, x| Fact::by_player(seq, GameTime(time), moved(&at(body, [x, 0.0, 0.0])));
     let good = [waited(0, 0, 5), moved(1, 5, PLANET, 4.0e6), waited(2, 5, 1)];
-    let core = replay(7, &good).unwrap_or_else(|error| panic!("{error}"));
+    let core = replay(&DEMO, 7, &good).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!((core.facts(), core.time()), (&good[..], GameTime(6)));
 
     let after = |before: usize, fact| [&good[..before], &[fact]].concat();
@@ -701,8 +770,21 @@ fn a_log_that_no_game_can_have_is_not_replayed() {
         (after(1, moved(1, 5, PLANET, f64::NAN)), 1),
         (after(2, waited(2, 5, u64::MAX)), 2),
     ] {
-        let error = replay(7, &facts).err();
+        let error = replay(&DEMO, 7, &facts).err();
         assert_eq!(error, Some(ReplayError::Fact { seq }), "{facts:?}");
+    }
+}
+
+/// D9 of issue 32: the limit is one of the command, and not of the fact.
+#[test]
+fn waits_that_are_one_fact_longer_than_the_limit_are_replayed() {
+    for setting in [&QUIET, &AT_REST] {
+        let core = game_from(setting, 100 * GameTime::DAY.0);
+        assert_log(&core, &[(0, waited(100 * GameTime::DAY.0))]);
+        assert_eq!(core.macro_ticks(), 2_400);
+        let again = replay(setting, 7, core.facts()).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(state(&again), state(&core));
+        assert_eq!(again.macro_ticks(), 2_400);
     }
 }
 
@@ -761,14 +843,14 @@ proptest! {
         seed: u64,
         commands in vec(any_command(), 0..=200),
     ) {
-        let mut core = new_game(&DEMO, seed);
+        let mut core = new_game(&QUIET, seed);
         for command in commands {
             let before = state(&core);
             if core.command(command).is_err() {
                 prop_assert_eq!(state(&core), before);
             }
         }
-        let again = replay(seed, core.facts());
+        let again = replay(&QUIET, seed, core.facts());
         let again = again.unwrap_or_else(|error| panic!("{error}"));
         prop_assert_eq!(state(&again), state(&core));
         prop_assert_eq!(again.player(), core.player());
@@ -781,7 +863,7 @@ proptest! {
         seed: u64,
         commands in vec(any_command(), 0..=200),
     ) {
-        let mut core = new_game(&DEMO, seed);
+        let mut core = new_game(&QUIET, seed);
         let mut last_move = None;
         for command in commands {
             let done = core.command(command.clone());
@@ -795,7 +877,10 @@ proptest! {
 
     /// "Split waits" of `docs/verification.md`.
     #[test]
-    fn two_waits_are_as_long_as_one(seed: u64, a in 0..u64::MAX / 2, b in 0..u64::MAX / 2) {
+    fn two_waits_are_as_long_as_one(
+        seed: u64,
+        (a, b) in (0..=MOST_WAIT.0).prop_flat_map(|all| (0..=all).prop_map(move |a| (a, all - a))),
+    ) {
         let (mut split, mut whole) = (new_game(&DEMO, seed), new_game(&DEMO, seed));
         wait(&mut split, a);
         wait(&mut split, b);
@@ -803,6 +888,7 @@ proptest! {
         prop_assert_eq!(split.time(), GameTime(a + b));
         prop_assert_eq!(split.time(), whole.time());
         prop_assert_eq!(split.state_hash(), whole.state_hash());
+        prop_assert_eq!(market(&split), market(&whole));
     }
 }
 
@@ -1659,7 +1745,7 @@ fn a_command_after_steps_first_logs_the_time_and_the_way() {
     let all = walked + d + m * STEP;
     assert_log(&core, &[(0, waited(all)), (all, moved(&q))]);
 
-    let again = replay(7, core.facts()).unwrap_or_else(|error| panic!("{error}"));
+    let again = replay(&DEMO, 7, core.facts()).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(state(&again), state(&core));
 }
 
@@ -1689,7 +1775,7 @@ fn a_command_that_fails_after_steps_leaves_only_their_facts() {
 /// A3 of issue 29, and the time of R4.
 #[test]
 fn ten_thousand_steps_leave_two_facts_in_a_save() {
-    let mut core = new_game(&DEMO, 7);
+    let mut core = new_game(&QUIET, 7);
     let lines = |core: &Core| {
         String::from_utf8(core.save().unwrap())
             .unwrap()
@@ -1698,15 +1784,21 @@ fn ten_thousand_steps_leave_two_facts_in_a_save() {
     };
     assert_eq!(lines(&core), 2);
     core.set_move_input([0.0, 1.0], 0.3);
+    let mut at_the_hour = None;
     for _ in 0..10_000 {
         core.step().unwrap();
+        if core.time() == GameTime(HOUR) {
+            at_the_hour = Some(core.player().position.clone());
+        }
     }
-    assert_eq!(core.facts(), []);
+    // The step that reached the whole hour made facts, and the steps after it did not yet.
+    let log = [(0, waited(HOUR)), (HOUR, moved(&at_the_hour.unwrap()))];
+    assert_log(&core, &log);
     assert_eq!(lines(&core), 4);
-    assert_eq!(core.facts(), []);
+    assert_log(&core, &log);
 
     // As if the player had waited, and gone there.
-    let mut same = new_game(&DEMO, 7);
+    let mut same = new_game(&QUIET, 7);
     wait(&mut same, 10_000 * STEP);
     assert_eq!(core.time(), same.time());
     teleport(&mut same, &core.player().position);
@@ -1933,13 +2025,13 @@ proptest! {
         acts in vec(any_act(), 0..=40),
         last in any_command(),
     ) {
-        let (mut core, mut without) = (new_game(&DEMO, seed), new_game(&DEMO, seed));
+        let (mut core, mut without) = (new_game(&QUIET, seed), new_game(&QUIET, seed));
         for next in acts.into_iter().chain([Act::Command(last)]) {
             if let Act::Save = next {
                 let before = state(&core);
                 let saved = core.save().unwrap();
                 prop_assert_eq!(&state(&core), &before);
-                let (loaded, _) = Core::load(DEMO.clone(), &saved).unwrap();
+                let (loaded, _) = Core::load(QUIET.clone(), &saved).unwrap();
                 prop_assert_eq!(queries(&loaded), queries(&core));
                 prop_assert_eq!(loaded.save().unwrap(), saved);
             } else {
@@ -1957,7 +2049,7 @@ proptest! {
         seed: u64,
         acts in vec(any_act(), 0..=40),
     ) {
-        let mut core = new_game(&DEMO, seed);
+        let mut core = new_game(&QUIET, seed);
         let mut last_move = None;
         let mut logged = GameTime(0);
         for next in acts {
@@ -1978,10 +2070,508 @@ proptest! {
             }
 
             tail_rule(&core, &last_move)?;
-            let again = replay(seed, core.facts());
+            let again = replay(&QUIET, seed, core.facts());
             let again = again.unwrap_or_else(|error| panic!("{error}"));
             prop_assert_eq!(state(&again), state(&core));
         }
+    }
+}
+
+// -- the macro tick (docs/adr/0010-macro-tick-and-market.md) -----------------------------
+
+/// The stock and the price of the market of the demo.
+fn market(core: &Core) -> Option<(u32, u32)> {
+    core.market(&id(MARKET)).map(|m| (m.stock, m.price))
+}
+
+/// The stock and the price of the market of the demo after each of `ticks` ticks, from its
+/// record on. The numbers are small, so nothing here can be too large for a number, and the
+/// stock never ends.
+fn expected(setting: &Setting, ticks: u64) -> Vec<(u32, u32)> {
+    let record = setting.record(RecordType::Market, MARKET).unwrap();
+    let number = |field| record.get(field).and_then(Value::as_integer).unwrap();
+    let mut stock = number("stock");
+    let mut sequence = Vec::new();
+    for _ in 0..ticks {
+        stock += number("production_per_tick") - number("consumption_per_tick");
+        stock = stock.min(number("capacity"));
+        let price = number("base_price") * number("target_stock") / stock;
+        let price = price.clamp(number("min_price"), number("max_price"));
+        sequence.push((stock as u32, price as u32));
+    }
+    sequence
+}
+
+/// The fact of the tick at an hour from the start.
+fn ticked(seq: u64, hour: u64, (stock, price): (u32, u32)) -> Fact {
+    let id = id(MARKET);
+    let changed = vec![ChangedMarket { id, stock, price }];
+    Fact::by_rule(
+        seq,
+        GameTime(hour * HOUR),
+        "market",
+        MacroFact::Markets(changed),
+    )
+}
+
+fn by_player(seq: u64, time: u64, kind: PlayerFact) -> Fact {
+    Fact::by_player(seq, GameTime(time), kind)
+}
+
+/// P1, P2 and P9 of issue 32.
+#[test]
+fn a_wait_ticks_at_each_whole_hour_that_it_reaches() {
+    let mut core = new_game(&DEMO, 7);
+    let has_market = |core: &Core| {
+        let save = String::from_utf8(core.save().unwrap()).unwrap();
+        save.contains("\"kind\":\"market\"")
+    };
+    assert_eq!(market(&core), Some((4_000, 1_500)));
+    assert!(!has_market(&core));
+    let sequence = expected(&DEMO, 4);
+    let mut log = vec![];
+
+    // One unit before the hour, on it, and after it.
+    wait(&mut core, HOUR - 1);
+    log.push(by_player(0, 0, waited(HOUR - 1)));
+    assert_eq!(core.facts(), log);
+    assert_eq!((core.macro_ticks(), core.market_visits()), (0, 0));
+    assert_eq!(market(&core), Some((4_000, 1_500)));
+    assert!(!has_market(&core));
+    wait(&mut core, 1);
+    log = vec![by_player(0, 0, waited(HOUR)), ticked(1, 1, sequence[0])];
+    assert_eq!(core.facts(), log);
+    assert_eq!(market(&core), Some((3_997, 1_501)));
+    assert!(has_market(&core));
+    // Not once more at the hour that it starts at.
+    wait(&mut core, 10);
+    log.push(by_player(2, HOUR, waited(10)));
+    assert_eq!(core.facts(), log);
+    assert_eq!((core.macro_ticks(), core.market_visits()), (1, 1));
+
+    // From a time that is no hour, over three of them.
+    wait(&mut core, 3 * HOUR);
+    log[2] = by_player(2, HOUR, waited(3 * HOUR + 10));
+    log.extend((2..5).map(|hour| ticked(hour + 1, hour, sequence[hour as usize - 1])));
+    assert_eq!(core.facts(), log);
+    assert_eq!(market(&core), Some(sequence[3]));
+    assert_eq!((core.macro_ticks(), core.market_visits()), (4, 4));
+
+    // A replay counts them too, and a load starts at 0.
+    let again = replay(&DEMO, 7, core.facts()).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!((again.macro_ticks(), again.market_visits()), (4, 4));
+    let (loaded, _) = Core::load(DEMO.clone(), &core.save().unwrap()).unwrap();
+    assert_eq!((loaded.macro_ticks(), loaded.market_visits()), (0, 0));
+    assert_eq!(market(&loaded), market(&core));
+}
+
+/// P3 and P6 of issue 32, and "steps and waits give the same market" of its R4.
+#[test]
+fn a_step_that_reaches_a_whole_hour_makes_facts_and_then_ticks() {
+    // With the second start the step that crosses the hour ends 10 units after it.
+    for start in [0, 10] {
+        let mut core = new_game(&DEMO, 7);
+        wait(&mut core, start);
+        core.set_move_input([0.0, 1.0], 0.3);
+        let mut there = None;
+        for _ in 0..10_000 {
+            core.step().unwrap();
+            if core.time() == GameTime(HOUR + start) {
+                there = Some(core.player().position.clone());
+            }
+        }
+        let sequence = expected(&DEMO, 3);
+        let log = vec![
+            by_player(0, 0, waited(HOUR + start)),
+            by_player(1, HOUR + start, moved(&there.unwrap())),
+            ticked(2, 1, sequence[0]),
+        ];
+        assert_eq!(core.facts(), log);
+        assert_eq!(market(&core), Some(sequence[0]));
+        let saved = core.save().unwrap();
+        // The header, the player, the market, and two facts more than the log has.
+        assert_eq!(saved.iter().filter(|byte| **byte == b'\n').count(), 3 + 5);
+        assert_eq!(core.facts(), log);
+
+        while core.time().0 < 3 * HOUR {
+            core.step().unwrap();
+        }
+        assert_eq!((core.macro_ticks(), core.market_visits()), (3, 3));
+        let mut same = new_game(&DEMO, 7);
+        wait(&mut same, core.time().0);
+        teleport(&mut same, &core.player().position);
+        assert_eq!(market(&core), Some(sequence[2]));
+        assert_eq!(market(&same), market(&core));
+        assert_eq!(same.state_hash(), core.state_hash());
+        assert_ne!(same.facts(), core.facts());
+        for core in [&core, &same] {
+            let again = replay(&DEMO, 7, core.facts()).unwrap_or_else(|error| panic!("{error}"));
+            assert_eq!(state(&again), state(core));
+        }
+    }
+}
+
+/// P3 of issue 32: when facts are made does not depend on what a tick changes.
+#[test]
+fn a_step_that_reaches_a_whole_hour_makes_facts_if_the_tick_changes_nothing() {
+    let mut core = new_game(&AT_REST, 7);
+    wait(&mut core, HOUR - 2 * STEP);
+    quiet_steps(&mut core, 1);
+    assert_eq!(core.facts().len(), 1);
+    quiet_steps(&mut core, 2);
+    let log = [(0, waited(HOUR)), (HOUR, moved(&core.player().position))];
+    assert_log(&core, &log);
+    assert_eq!((core.macro_ticks(), core.market_visits()), (1, 1));
+    assert_eq!(market(&core), Some((4_000, 1_500)));
+    let save = String::from_utf8(core.save().unwrap()).unwrap();
+    assert!(!save.contains("\"kind\":\"market\""));
+}
+
+/// P11 of issue 32.
+#[test]
+fn a_market_is_no_entity_and_has_a_query_of_its_own() {
+    let mut core = new_game(&DEMO, 7);
+    let ids: Vec<_> = core.setting().records(RecordType::Market).collect();
+    let [(found, _)] = ids[..] else {
+        panic!("{ids:?}");
+    };
+    assert_eq!(found, MARKET);
+    let sold = core.market(&id(MARKET)).unwrap();
+    assert_eq!(
+        (sold.good.as_str(), sold.stock, sold.price),
+        ("ration-pack", 4_000, 1_500)
+    );
+    let kit = format!("{AUTHORED}/dropped-kit");
+    let gone = format!("{MARKET}-2");
+    for other in [AUTHORED, PLANET, &kit, &gone] {
+        assert_eq!(core.market(&id(other)), None, "{other}");
+    }
+
+    for hours in [0, 1] {
+        wait(&mut core, hours * HOUR);
+        assert_eq!(entity(&core, &id(MARKET)), None);
+        assert_eq!(core.contents(&id(MARKET)).unwrap(), []);
+        for found in [core.nearby(100.0), core.contents(&id(AUTHORED))] {
+            let found = found.unwrap();
+            assert!(!found.is_empty());
+            assert!(found.iter().all(|entity| entity.id != id(MARKET)));
+        }
+        let take = core.command(Command::Take { item: id(MARKET) });
+        assert_eq!(take, Err(CommandError::NoSuchItem(id(MARKET))));
+    }
+}
+
+/// D2 and D4 of issue 32.
+#[test]
+fn a_tick_visits_every_market_and_names_those_that_it_changed_in_the_order_of_their_ids() {
+    let at_rest = [1_000, 5_000, 10_000, 9, 9, 1_200, 300, 10_000];
+    let grows = [1_000, 5_000, 10_000, 9, 8, 1_200, 300, 10_000];
+    let of = |slot: &str, numbers| market_text(&format!("{AUTHORED}/{slot}"), numbers);
+    // The records are in another order.
+    let text = of("c", grows) + &of("b", at_rest) + &of("a", grows);
+    let setting = demo_with(&text);
+    let mut core = new_game(&setting, 7);
+    wait(&mut core, HOUR);
+    assert_eq!((core.macro_ticks(), core.market_visits()), (1, 3));
+    // 1200 * 5000 / 1001 is 5994.0.
+    let changed = ["a", "c"].map(|slot| ChangedMarket {
+        id: id(&format!("{AUTHORED}/{slot}")),
+        stock: 1_001,
+        price: 5_994,
+    });
+    let kind = MacroFact::Markets(changed.to_vec());
+    let fact = Fact::by_rule(1, GameTime(HOUR), "market", kind);
+    assert_eq!(core.facts(), [by_player(0, 0, waited(HOUR)), fact]);
+    let (loaded, _) = Core::load(setting.clone(), &core.save().unwrap()).unwrap();
+    assert_eq!(state(&loaded), state(&core));
+}
+
+/// P12 of issue 32.
+#[test]
+fn the_state_hash_covers_the_markets_that_a_tick_has_changed() {
+    let after = |setting: &Setting, hours| game_from(setting, hours * HOUR).state_hash();
+    // Until then a market is what its record gives.
+    assert_eq!(after(&DEMO, 0), after(&QUIET, 0));
+    assert_eq!(after(&AT_REST, 1), after(&QUIET, 1));
+
+    let with = |id: &str, numbers| after(&demo_with(&market_text(id, numbers)), 1);
+    let numbers = [4_000, 5_000, 10_000, 12, 15, 1_200, 700, 700];
+    let hashes = [
+        after(&QUIET, 1),
+        with(MARKET, numbers),
+        // Another stock with the same price, another price with the same stock, and another ID.
+        with(MARKET, [4_000, 5_000, 10_000, 13, 15, 1_200, 700, 700]),
+        with(MARKET, [4_000, 5_000, 10_000, 12, 15, 1_200, 701, 701]),
+        with(&format!("{MARKET}-2"), numbers),
+    ];
+    assert_eq!(with(MARKET, numbers), hashes[1]);
+    assert_eq!(BTreeSet::from(hashes).len(), 5);
+}
+
+/// The comment of 2026-12-24 16:15 on issue 32, point 2. The save is a real one: the core made it
+/// at commit 7ffb94a, which had no market. `docs/adr/0010-macro-tick-and-market.md` says how.
+#[test]
+fn a_save_from_before_the_market_starts_it_from_its_record() {
+    let save = include_bytes!("fixtures/saves/v1-market/before-the-market.jsonl");
+    let (mut core, _) = Core::load(DEMO.clone(), save).unwrap_or_else(|e| panic!("{e}"));
+    // Its waits cover six whole hours, and no tick ran in them.
+    let time = core.time().0;
+    assert_eq!(time, 6 * HOUR + 2_400);
+    let (stock, price) = market(&core).unwrap();
+    let record = DEMO.record(RecordType::Market, MARKET).unwrap();
+    assert_eq!(record.get("stock"), Some(&Value::Integer(stock.into())));
+    let facts = core.facts().to_vec();
+
+    wait(&mut core, 7 * HOUR - time - 1);
+    assert_eq!(market(&core), Some((stock, price)));
+    wait(&mut core, 1);
+    let next = expected(&DEMO, 1)[0];
+    assert_ne!(next, (stock, price));
+    assert_eq!(market(&core), Some(next));
+    assert_eq!((core.macro_ticks(), core.market_visits()), (1, 1));
+    // The last fact of the save was a wait, which is now longer.
+    assert_eq!(core.facts().len(), facts.len() + 1);
+    assert_eq!(core.facts()[..facts.len() - 1], facts[..facts.len() - 1]);
+    let hour = ticked(facts.len() as u64, 7, next);
+    assert_eq!(core.facts().last(), Some(&hour));
+
+    let (again, _) = Core::load(DEMO.clone(), &core.save().unwrap()).unwrap();
+    assert_eq!(state(&again), state(&core));
+    assert_eq!(market(&again), Some(next));
+}
+
+/// The ruling of 2026-12-24 16:48 on issue 32, with the save of the test above. The steps make
+/// one wait with the old one, which reaches earlier hours that have no fact.
+#[test]
+fn a_game_from_before_the_market_can_be_stepped_over_an_hour() {
+    let save = include_bytes!("fixtures/saves/v1-market/before-the-market.jsonl");
+    let (mut core, _) = Core::load(DEMO.clone(), save).unwrap_or_else(|e| panic!("{e}"));
+    let time = core.time().0;
+    wait(&mut core, 7 * HOUR - time - 38);
+    quiet_steps(&mut core, 2);
+    let end = 7 * HOUR + 10;
+    let first = core.facts()[2].clone();
+    assert_eq!(first, by_player(2, 5 * HOUR, waited(2 * HOUR + 10)));
+    let last = [
+        by_player(3, end, moved(&core.player().position)),
+        ticked(4, 7, expected(&DEMO, 1)[0]),
+    ];
+    assert_eq!(core.facts()[3..], last);
+
+    let saved = core.save().unwrap();
+    let (again, _) = Core::load(DEMO.clone(), &saved).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(state(&again), state(&core));
+    assert_eq!(market(&again), market(&core));
+    assert_eq!(again.save().unwrap(), saved);
+    // A new game of the demo would have ticked in the first wait.
+    let error = replay(&DEMO, 7, core.facts()).err();
+    assert_eq!(error, Some(ReplayError::Fact { seq: 1 }));
+}
+
+/// P4 of issue 32: the replay makes the facts of the rule itself, and says where the log has
+/// another one.
+#[test]
+fn a_log_with_other_facts_of_a_rule_is_not_replayed() {
+    let sequence = expected(&DEMO, 3);
+    let start = new_game(&DEMO, 7).player().position.clone();
+    let tick = |seq, hour: u64| ticked(seq, hour, sequence[hour as usize - 1]);
+    let wait = by_player(0, 0, waited(3 * HOUR));
+    let good = [wait.clone(), tick(1, 1), tick(2, 2), tick(3, 3)];
+    // By a step, whose end is 10 units after the hour.
+    let end = HOUR + 10;
+    let stepped = [
+        by_player(0, 0, waited(end)),
+        by_player(1, end, moved(&start)),
+        tick(2, 1),
+        by_player(3, end, waited(1)),
+    ];
+    // The player waited, and went there.
+    let waited_first = [
+        by_player(0, 0, waited(end)),
+        tick(1, 1),
+        by_player(2, end, moved(&start)),
+        by_player(3, end, waited(1)),
+    ];
+    // A step makes the first of these only if its end is less than a step after the hour. This
+    // one is a good log all the same (ADR 0010, P4).
+    let late = HOUR + 180_000;
+    let long_ago = [
+        by_player(0, 0, waited(late)),
+        by_player(1, late, moved(&start)),
+        tick(2, 1),
+    ];
+    for facts in [&good[..], &stepped, &waited_first, &long_ago] {
+        let core = replay(&DEMO, 7, facts).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(core.facts(), facts);
+    }
+
+    let with = |facts: &[Fact; 4], seq: usize, fact| {
+        let mut facts = facts.to_vec();
+        facts[seq] = fact;
+        facts
+    };
+    let (stock, price) = sequence[1];
+    for (facts, seq) in [
+        // One is missing: in the middle, at the end, and all of them.
+        (vec![wait.clone(), tick(1, 1), tick(2, 3)], 2),
+        (good[..3].to_vec(), 3),
+        (good[..1].to_vec(), 1),
+        (
+            vec![
+                stepped[0].clone(),
+                stepped[1].clone(),
+                by_player(2, end, waited(1)),
+            ],
+            1,
+        ),
+        (stepped[..2].to_vec(), 1),
+        // One too many: at the end, twice, before any wait and in a wait that reaches no hour.
+        ([&good[..], &[ticked(4, 4, (3_988, 1_504))]].concat(), 4),
+        ([&good[..], &[tick(4, 3)]].concat(), 4),
+        (vec![tick(0, 1)], 0),
+        (vec![by_player(0, 0, waited(HOUR - 1)), tick(1, 1)], 1),
+        // Another stock, price, hour, number, market or rule.
+        (with(&good, 2, ticked(2, 2, (stock + 1, price))), 2),
+        (with(&good, 2, ticked(2, 2, (stock, price + 1))), 2),
+        (with(&good, 2, ticked(2, 3, sequence[1])), 2),
+        (with(&good, 2, tick(3, 2)), 2),
+        (
+            with(
+                &good,
+                1,
+                Fact::by_rule(1, GameTime(HOUR), "market", MacroFact::Markets(vec![])),
+            ),
+            1,
+        ),
+        (
+            with(&good, 1, {
+                let FactKind::Macro(kind) = good[1].kind().clone() else {
+                    panic!("{good:?}");
+                };
+                Fact::by_rule(1, GameTime(HOUR), "trade", kind)
+            }),
+            1,
+        ),
+        // Behind the move, though the wait reached a later hour.
+        (
+            vec![
+                by_player(0, 0, waited(2 * HOUR)),
+                by_player(1, 2 * HOUR, moved(&start)),
+                tick(2, 1),
+                tick(3, 2),
+            ],
+            1,
+        ),
+    ] {
+        let error = replay(&DEMO, 7, &facts).err();
+        assert_eq!(error, Some(ReplayError::Fact { seq }), "{facts:?}");
+    }
+}
+
+/// What a player does around whole hours and with the items of the authored site.
+#[derive(Clone, Debug)]
+enum Around {
+    Act(Act),
+    /// Waits until a few steps before the next whole hour.
+    ToTheHour(u64),
+}
+
+fn any_around() -> impl Strategy<Value = Around> {
+    let slots = [
+        "dropped-kit",
+        "bunkhouse/flask",
+        "bunkhouse/lamp",
+        "crane-shed/spool",
+    ];
+    let item = prop::sample::select(slots.to_vec());
+    let item = (item, any::<bool>()).prop_map(|(slot, takes)| {
+        let item = id(&format!("{AUTHORED}/{slot}"));
+        Act::Command(match takes {
+            true => Command::Take { item },
+            false => Command::Drop { item },
+        })
+    });
+    let wait = (0..3 * HOUR).prop_map(|units| {
+        let duration = GameTime(units);
+        Act::Command(Command::Wait { duration })
+    });
+    prop_oneof![
+        3 => item.prop_map(Around::Act),
+        2 => wait.prop_map(Around::Act),
+        3 => any_act().prop_map(Around::Act),
+        3 => (0..20 * STEP).prop_map(Around::ToTheHour),
+    ]
+}
+
+fn around(core: &mut Core, next: Around) {
+    match next {
+        Around::Act(next) => _ = act(core, next),
+        Around::ToTheHour(before) => {
+            let left = HOUR - core.time().0 % HOUR;
+            wait(core, left.saturating_sub(before));
+        }
+    }
+}
+
+proptest! {
+    /// P4 of issue 32: `replaying_the_log_gives_the_same_state` with a market.
+    #[test]
+    fn replaying_the_log_gives_the_same_market(
+        seed: u64,
+        acts in vec(any_around(), 0..=40),
+        last in any_command(),
+    ) {
+        let mut core = new_game(&DEMO, seed);
+        for next in acts.into_iter().chain([Around::Act(Act::Command(last))]) {
+            around(&mut core, next);
+        }
+        let again = replay(&DEMO, seed, core.facts());
+        let again = again.unwrap_or_else(|error| panic!("{error}"));
+        prop_assert_eq!(state(&again), state(&core));
+        prop_assert_eq!(again.player(), core.player());
+        prop_assert_eq!(market(&again), market(&core));
+        prop_assert_eq!(again.macro_ticks(), core.macro_ticks());
+        prop_assert_eq!(core.macro_ticks(), core.time().0 / HOUR);
+
+        // "Round trip" of `docs/verification.md`.
+        let saved = core.save().unwrap();
+        let (loaded, _) = Core::load(DEMO.clone(), &saved).unwrap();
+        prop_assert_eq!(state(&loaded), state(&core));
+        prop_assert_eq!(market(&loaded), market(&core));
+        prop_assert_eq!(loaded.save().unwrap(), saved);
+    }
+
+    /// P3 of issue 32: a commit falls anywhere between steps, and the log is the same.
+    #[test]
+    fn commits_around_a_whole_hour_give_one_log(
+        seed: u64,
+        before in 1..20 * STEP,
+        parts in vec((0..20u64, any::<bool>()), 0..=6),
+    ) {
+        let play = |commits: bool| {
+            let mut core = new_game(&DEMO, seed);
+            wait(&mut core, HOUR - before);
+            core.set_move_input([0.0, 1.0], 1.0);
+            core.jump();
+            for (steps, saves) in &parts {
+                for _ in 0..*steps {
+                    core.step().unwrap();
+                }
+                if commits && *saves {
+                    let (loaded, _) = Core::load(DEMO.clone(), &core.save().unwrap()).unwrap();
+                    assert_eq!(queries(&loaded), queries(&core));
+                    assert_eq!(market(&loaded), market(&core));
+                } else if commits {
+                    assert!(core.command(refused()).is_err());
+                }
+            }
+            // The last steps are logged in both.
+            assert!(core.command(refused()).is_err());
+            core
+        };
+        let (with, without) = (play(true), play(false));
+        prop_assert_eq!(state(&with), state(&without));
+        prop_assert_eq!(market(&with), market(&without));
     }
 }
 
@@ -1990,7 +2580,6 @@ proptest! {
 const PEBBLE: &str = "auth:/rim/lode/pebble";
 /// It has no rotation in any setting here.
 const PEBBLE_2: &str = "auth:/rim/lode/pebble-2";
-const HOUR: u64 = 3_600 * GameTime::SECOND.0;
 
 /// A generated settlement of a body, and who lives there.
 struct Settlement {
@@ -2034,10 +2623,13 @@ fn settlement(setting: &Setting, seed: u64, body: &str) -> Settlement {
     settlements(setting, seed, body).next().unwrap()
 }
 
-/// A new game of seed 7 at a game time.
+/// A new game of seed 7 at a game time, which can be later than one wait leads to.
 fn game_from(setting: &Setting, time: u64) -> Core {
     let mut core = new_game(setting, 7);
-    wait(&mut core, time);
+    while core.time().0 < time {
+        let left = time - core.time().0;
+        wait(&mut core, left.min(MOST_WAIT.0));
+    }
     core
 }
 
@@ -2189,10 +2781,10 @@ fn a_shift_is_at_the_same_height_of_the_star_all_year() {
             site,
             residents,
             ..
-        } = settlement(&DEMO, 7, body);
+        } = settlement(&QUIET, 7, body);
         let year = 1.9e7;
         for from in [0.0, 0.25 * year, 0.5 * year, year] {
-            let noon = |from| next_noon(&DEMO, &body, site.direction, from, period);
+            let noon = |from| next_noon(&QUIET, &body, site.direction, from, period);
             let before = noon(from + period);
             let noon = noon(before + period / 2.0);
             let hour = (noon - before) / 24.0;
@@ -2205,7 +2797,7 @@ fn a_shift_is_at_the_same_height_of_the_star_all_year() {
                     (end - off, false),
                     (end + off, true),
                 ] {
-                    let core = game_from(&DEMO, (time * 60.0) as u64);
+                    let core = game_from(&QUIET, (time * 60.0) as u64);
                     let parent = entity(&core, &resident.id).unwrap().parent;
                     let id = &resident.id;
                     assert_eq!(parent == resident.home, at_home, "{id} {from} {time}");
@@ -2648,7 +3240,7 @@ fn a_game_counts_the_schedules_that_it_evaluates() {
 
     // Nothing but a query evaluates one.
     teleport(&mut core, &there);
-    wait(&mut core, 1_000 * GameTime::DAY.0);
+    wait(&mut core, 30 * GameTime::DAY.0);
     quiet_steps(&mut core, 100);
     core.save().unwrap();
     core.state_hash();

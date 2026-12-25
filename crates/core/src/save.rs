@@ -11,9 +11,13 @@ use serde::{Deserialize, Serialize, de::IgnoredAny};
 use crate::{
     clock::GameTime,
     command::{CommandError, in_reach},
-    fact::{Fact, FactKind, Place, PlayerFact, Position, State, StoredItem},
+    fact::{
+        Cause, ChangedMarket, Fact, FactKind, MacroFact, Place, PlayerFact, Position, State,
+        StoredItem, StoredMarket,
+    },
     generators::{GenerateError, GeneratorSet},
     lookup::{Parents, World},
+    market::before_last_hour,
     pack::{Version, shown},
     path_id::{Layer, MOST_SEGMENT, PathId, is_segment},
     setting::Setting,
@@ -183,12 +187,13 @@ struct AnyHeader {
     format: u32,
 }
 
-/// Every other line. The kind of an entity says what its state `S` is.
+/// Every other line. The kind of an entity says what its state is, and the cause of a fact what
+/// its kind is: `T` is one of these.
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Line<S> {
-    Entity(EntityLine<S>),
-    Fact(FactLine),
+enum Line<T> {
+    Entity(EntityLine<T>),
+    Fact(FactLine<T>),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -199,8 +204,10 @@ struct EntityLine<S> {
     state: S,
 }
 
-const PLAYER: &str = "player";
+/// Lines with one ID are in the order of these.
 const ITEM: &str = "item";
+const MARKET: &str = "market";
+const PLAYER: &str = "player";
 
 /// What the player carries is in the lines of the items.
 #[derive(Serialize, Deserialize)]
@@ -209,19 +216,29 @@ struct PlayerState {
     position: Position,
 }
 
+/// The state of any entity, to write it.
+#[derive(Serialize)]
+#[serde(untagged)]
+enum AnyState<'a> {
+    Item(&'a StoredItem),
+    Market(&'a StoredMarket),
+    Player(PlayerState),
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct FactLine {
+struct FactLine<K> {
     seq: u64,
     time: GameTime,
     cause: CauseLine,
-    kind: PlayerFact,
+    kind: K,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum CauseLine {
     Player,
+    Rule(String),
 }
 
 fn header(setting: &Setting, generators: &GeneratorSet, seed: u64, time: GameTime) -> Header {
@@ -255,37 +272,48 @@ pub(crate) fn write(
         &header(setting, generators, state.seed(), state.time()),
     )?;
     let player = state.player();
-    let item = |save: &mut _, (id, item): (&PathId, &StoredItem)| {
-        let (id, kind) = (id.clone(), ITEM.to_owned());
-        let state = item;
-        add(save, &Line::Entity(EntityLine { id, kind, state }))
-    };
-    let mut before = state.items().range(..&player.id);
-    before.try_for_each(|entry| item(&mut save, entry))?;
-    let line = EntityLine {
-        id: player.id.clone(),
-        kind: PLAYER.to_owned(),
-        state: PlayerState {
-            position: player.position.clone(),
-        },
-    };
-    add(&mut save, &Line::Entity(line))?;
-    let mut after = state.items().range(&player.id..);
-    after.try_for_each(|entry| item(&mut save, entry))?;
+    let position = player.position.clone();
+    let mut entities = vec![(
+        &player.id,
+        PLAYER,
+        AnyState::Player(PlayerState { position }),
+    )];
+    let items = state.items().iter();
+    entities.extend(items.map(|(id, item)| (id, ITEM, AnyState::Item(item))));
+    let markets = state.markets().iter();
+    entities.extend(markets.map(|(id, market)| (id, MARKET, AnyState::Market(market))));
+    entities.sort_by_key(|(id, kind, _)| (*id, *kind));
+    for (id, kind, state) in entities {
+        let (id, kind) = (id.clone(), kind.to_owned());
+        add(&mut save, &Line::Entity(EntityLine { id, kind, state }))?;
+    }
     for fact in state.facts() {
-        let kind = match fact.kind() {
-            FactKind::Player(kind) => kind.clone(),
-            FactKind::Macro(kind) => match *kind {},
+        let cause = match fact.cause() {
+            Cause::Player => CauseLine::Player,
+            Cause::Rule(rule) => CauseLine::Rule(rule.clone()),
         };
-        let line = FactLine {
-            seq: fact.seq(),
-            time: fact.time(),
-            cause: CauseLine::Player,
-            kind,
-        };
-        add(&mut save, &Line::<()>::Fact(line))?;
+        match fact.kind() {
+            FactKind::Player(kind) => add_fact(&mut save, fact, cause, kind)?,
+            FactKind::Macro(kind) => add_fact(&mut save, fact, cause, kind)?,
+        }
     }
     Ok(save)
+}
+
+fn add_fact(
+    save: &mut Vec<u8>,
+    fact: &Fact,
+    cause: CauseLine,
+    kind: impl Serialize,
+) -> Result<(), SaveError> {
+    let (seq, time) = (fact.seq(), fact.time());
+    let line = FactLine {
+        seq,
+        time,
+        cause,
+        kind,
+    };
+    add(save, &Line::Fact(line))
 }
 
 /// Adds a line, if the save can still be loaded with it.
@@ -339,8 +367,12 @@ pub(crate) fn read(
 
     let (line, text) = lines.next().expect("a split gives at least one part")?;
     let (seed, saved_time, mut differences) = read_header(setting, generators, line, text)?;
-    let mut last_id = None;
+    let mut last: Option<(PathId, String)> = None;
     let mut items = BTreeMap::new();
+    let mut markets = BTreeMap::new();
+    // A tick of a rule can come next for the whole hours after the first of these and up to the
+    // second.
+    let mut hours: Option<(GameTime, GameTime)> = None;
     // The state starts with the line of the player, and the facts change it. The player's
     // place is that of the save from the start, until a fact says where they were, which
     // is `last_place`.
@@ -355,7 +387,12 @@ pub(crate) fn read(
                 if seq > 0 {
                     return Err(wrong(line, "an entity comes after a fact"));
                 }
-                if last_id.as_ref().is_some_and(|last| *last >= id) {
+                // An item can be where a market was before the packs changed.
+                let two = |last: &str| last == ITEM && kind == MARKET;
+                let in_order = |(last_id, last_kind): &(PathId, String)| {
+                    *last_id < id || *last_id == id && two(last_kind)
+                };
+                if !last.as_ref().is_none_or(in_order) {
                     return Err(wrong(
                         line,
                         "the entities are not in the order of their IDs",
@@ -387,12 +424,16 @@ pub(crate) fn read(
                         }
                         items.insert(id.clone(), item);
                     }
+                    MARKET => {
+                        let market: StoredMarket = state_of(line, text)?;
+                        markets.insert(id.clone(), market);
+                    }
                     _ => {
                         let message = format!("there is no kind of entity {kind:?}");
                         return Err(wrong(line, message));
                     }
                 }
-                last_id = Some(id);
+                last = Some((id, kind));
                 continue;
             }
         };
@@ -403,19 +444,50 @@ pub(crate) fn read(
         let FactLine {
             seq: saved_seq,
             time,
-            cause: CauseLine::Player,
-            kind,
+            cause,
+            ..
         } = fact;
-        let item_kind = match &kind {
-            PlayerFact::Took { item } => items.get(item).map(|item| item.item_kind.as_str()),
-            _ => None,
+        let fact = match cause {
+            CauseLine::Player => {
+                let kind: PlayerFact = kind_of(line, text)?;
+                let item_kind = match &kind {
+                    PlayerFact::Took { item } => {
+                        items.get(item).map(|item| item.item_kind.as_str())
+                    }
+                    _ => None,
+                };
+                let can_follow = follow(&mut last_place, state, &kind);
+                can_follow.map_err(|message| wrong(line, message))?;
+                let after_a_wait = matches!(
+                    state.facts().last().map(Fact::kind),
+                    Some(FactKind::Player(PlayerFact::Waited { .. }))
+                );
+                let done = state.act(kind.clone(), item_kind);
+                done.map_err(|error: CommandError| wrong(line, error.to_string()))?;
+                let now = state.time();
+                hours = match (&kind, hours) {
+                    (PlayerFact::Waited { .. }, _) => Some((time, now)),
+                    (PlayerFact::Moved { .. }, Some((from, to))) if after_a_wait => {
+                        Some((from.max(before_last_hour(to)), to))
+                    }
+                    _ => None,
+                };
+                Fact::by_player(saved_seq, time, kind)
+            }
+            CauseLine::Rule(rule) => {
+                let kind: MacroFact = kind_of(line, text)?;
+                let whole = time.0 % GameTime::HOUR.0 == 0;
+                let in_wait = hours.filter(|(from, to)| whole && *from < time && time <= *to);
+                let (_, to) = in_wait.ok_or_else(|| wrong(line, CANNOT_FOLLOW))?;
+                if !changes(state, &kind) {
+                    return Err(wrong(line, CANNOT_FOLLOW));
+                }
+                hours = Some((time, to));
+                state.tick(time, kind.clone());
+                Fact::by_rule(saved_seq, time, &rule, kind)
+            }
         };
-        let can_follow = follow(&mut last_place, state, &kind);
-        can_follow.map_err(|message| wrong(line, message))?;
-        let done = state.act(kind.clone(), item_kind);
-        done.map_err(|error: CommandError| wrong(line, error.to_string()))?;
         // As in a replay: the fact that this made, at the end of the log.
-        let fact = Fact::by_player(saved_seq, time, kind);
         if state.facts().last() != Some(&fact) || saved_seq != seq {
             return Err(wrong(line, CANNOT_FOLLOW));
         }
@@ -432,6 +504,7 @@ pub(crate) fn read(
             last_place.is_none_or(|place| place == position),
         ),
         ("items", *state.items() == items),
+        ("markets", *state.markets() == markets),
     ] {
         if !same {
             return Err(LoadError::Facts { what });
@@ -587,6 +660,18 @@ fn follow(
     Ok(())
 }
 
+/// Whether a tick can have made this: it names a market at least, in the order of the IDs, and
+/// none that is as it was, as far as the log says that.
+fn changes(state: &State, kind: &MacroFact) -> bool {
+    let MacroFact::Markets(changed) = kind;
+    let is_new = |market: &ChangedMarket| {
+        let ChangedMarket { id, stock, price } = market;
+        let (stock, price) = (*stock, *price);
+        state.markets().get(id) != Some(&StoredMarket { stock, price })
+    };
+    !changed.is_empty() && changed.is_sorted_by(|a, b| a.id < b.id) && changed.iter().all(is_new)
+}
+
 /// Refuses the centre of a body, which is no place in any world.
 fn check_centre(place: &Position) -> Result<(), String> {
     if place.coordinates == [0.0; 3] {
@@ -600,6 +685,14 @@ fn state_of<'a, S: Deserialize<'a>>(line: usize, text: &'a [u8]) -> Result<S, Lo
     match parse(line, text)? {
         Line::Entity(EntityLine { state, .. }) => Ok(state),
         Line::Fact(_) => unreachable!("it was the line of an entity"),
+    }
+}
+
+/// The kind in the line of a fact whose cause is known.
+fn kind_of<'a, K: Deserialize<'a>>(line: usize, text: &'a [u8]) -> Result<K, LoadError> {
+    match parse(line, text)? {
+        Line::Fact(FactLine { kind, .. }) => Ok(kind),
+        Line::Entity(_) => unreachable!("it was the line of a fact"),
     }
 }
 

@@ -17,25 +17,29 @@ D10, D13 and one of the considered options in line with the live steps and their
 2026-12-24; [ADR 0008](0008-live-level-and-gravity.md) says what they are. #152 added the
 queries `Core::setting`, `Core::ground` and `Core::gravity` to
 [What a query gives](#what-a-query-gives) on 2026-12-24. #31 added residents to the kinds of
-entity there on 2026-12-24.
+entity there on 2026-12-24. #32 brought D1, D3, D5, D10 and D13 in line with the macro tick and its
+market on 2026-12-24; [ADR 0010](0010-macro-tick-and-market.md) says what they are.
 
 ## Decisions
 
 - **D1. One type, `Core`.** `Core::new_game(setting, seed)` starts a game. State changes
-  only through `Core::command(Command)`, which returns the events that it caused, or an
+  through `Core::command(Command)`, which returns the events that it caused, or an
   error, and then it has changed nothing, but for the commit of the live steps before it
-  ([ADR 0008](0008-live-level-and-gravity.md), D10). Reads are `&self` methods. The core does
-  no file I/O apart from the loader reading packs.
+  ([ADR 0008](0008-live-level-and-gravity.md), D10). It also changes in a live step that reaches a
+  whole game hour, by a commit and a macro tick ([ADR 0010](0010-macro-tick-and-market.md), P3), and
+  in no other call. Reads are `&self` methods. The core does no file I/O apart from the loader
+  reading packs.
 - **D2. The API only grows.** `Command`, `Event`, the kinds of fact, the causes and the
   error types are `#[non_exhaustive]`, and so are `Player`, `Entity` and `EntityKind`. A
   later Issue adds a variant, a field or a method. It changes and removes none.
 - **D3. Game time** is `GameTime`, a `u64` count of time units, for a time and for a
   duration. 60 units are one game second, and a standard day has 86,400 game seconds. Only a
-  command moves the stored clock, by a wait or by the commit of the live steps before it
-  ([ADR 0008](0008-live-level-and-gravity.md), D8 to D10). Implementer: a wait
+  wait and the commit of live steps move the stored clock
+  ([ADR 0008](0008-live-level-and-gravity.md), D8 to D10). One wait passes at most 30 standard days
+  ([ADR 0010](0010-macro-tick-and-market.md), D8). Implementer: a wait
   that would pass the largest `u64` is an error, `EndOfTime`. A wait of 0 is allowed, and goes
-  into the log like any other: right after a wait it changes nothing there, and else it is a
-  fact (D13).
+  into the log like any other: if the last fact is a `Waited` it changes nothing there, and else it
+  is a fact (D13).
 - **D4. A fact** is `{ seq, time, cause, kind }`. The causes are the player, and a
   simulation rule by its name. Implementer: `seq` is the fact's place in the log, from 0.
   `time` is when it happened, and for a wait when the wait began. Its fields are private,
@@ -62,8 +66,9 @@ entity there on 2026-12-24.
 
   The gate runs the same example, as a documentation test of `Fact`, beside a copy with a
   `MacroFact` that does compile. Implementer:
-  - `MacroFact` has no variant yet, because there is no macro state, so no fact of a rule
-    can be made. The macro tick (#32) adds the first one.
+  - `MacroFact` has one variant, `Markets`, for the rule `market`
+    ([ADR 0010](0010-macro-tick-and-market.md), D4). `State::tick` in `fact.rs` makes the change of
+    such a fact, as `State::act` does for one of the player, and takes its cause from its kind.
   - What the types do not stop, as far as is known. Nobody has shown that this list is
     whole: whoever finds another case adds it here and to the row. Review reads for these
     cases, by the row for rule 8 in
@@ -78,6 +83,9 @@ entity there on 2026-12-24.
       ([ADR 0008](0008-live-level-and-gravity.md), D9) and no load of a save. If a rule does
       that, the log names the player as the cause (run, with a `Took` from a method of `Core`
       that is no command).
+    - Code in the core outside `fact.rs` can call `State::tick` with a `MacroFact` where no macro
+      tick runs and no save is loaded. If a command does that, the log names a rule as the cause
+      (read).
     - Code in `fact.rs` itself can change the state without a fact, or change an individual
       entity for a `MacroFact` (run: both compile).
   - Not a case of rule 8 (the research team, #142): the setting and the generator set of a
@@ -125,13 +133,16 @@ entity there on 2026-12-24.
   next commit, a replay of `Core::facts()` reaches the state of the last commit, which has
   another hash (run). Implementer:
   - The hash covers the seed, the time, the player's ID, body and coordinates, and the ID,
-    item kind and place of each promoted item ([ADR 0006](0006-save-format.md)). It leaves
+    item kind and place of each promoted item ([ADR 0006](0006-save-format.md)), and the ID, stock
+    and price of each stored market ([ADR 0010](0010-macro-tick-and-market.md), P12). It leaves
     out the fact log, and what the header of a save says of the format, the setting and the
     generators. The log is stored too, but it says how the state came about: a move and then
     a wait end at the same hash as the wait and then the move, and their logs differ. #26
-    asks that two waits end at the same hash as one that is as long, and since D13 their logs
-    are the same too.
-  - A replay checks each fact as a command would, and compares it with the one that it made.
+    asks that two waits end at the same hash as one that is as long. Since D13 their logs are the
+    same too, if no fact of a rule comes between the two.
+  - A replay checks each fact of the player as a command would, but for the limit of a wait, and
+    compares it with the one that it made. It runs the macro ticks itself, and compares the facts of
+    rules that these make with those in the log ([ADR 0010](0010-macro-tick-and-market.md), P4).
     A fact that is missing, has another time or `seq`, or goes to a place that the setting
     does not have is an error with its place in the log. So is a fact that D13 would have
     replaced or joined to another.
@@ -174,9 +185,9 @@ entity there on 2026-12-24.
     (run).
   - **Commands and events are the same as before** (D2). Only what `Core::facts` holds after
     them is not.
-  - **With the macro tick (#32)** the facts of a rule will end the tail. The log then grows with
-    game time and with what the player touches, by at most three moves and waits between two
-    other facts, and not with the number of places visited. Nothing is built for that now.
+  - **The facts of a rule end the tail** (#32). So the log grows with game time and with what the
+    player touches, by at most three moves and waits between two other facts, and not with the
+    number of places visited.
   - **Rejected:**
     - *Accept the growth.* A3 would then hold only for a player who never lets time pass between
       two places.
@@ -191,8 +202,9 @@ entity there on 2026-12-24.
 
 - **Five kinds of entity:** sites, buildings, containers, items and residents, each with its
   ID, kind and position. For any other ID `entity` gives `None`, also for that of a body, a
-  region or the player, which exist. The player has a query of its own, and `sky::position`
-  says where a body is ([ADR 0007](0007-frames-and-celestial-motion.md), D4). Where a
+  region, a market or the player, which exist. The player and a market have queries of their own
+  (`Core::player`, and `Core::market` of [ADR 0010](0010-macro-tick-and-market.md), P11), and
+  `sky::position` says where a body is ([ADR 0007](0007-frames-and-celestial-motion.md), D4). Where a
   resident is follows from the game time ([ADR 0009](0009-lazy-resident-schedules.md)).
 - **An entity is on the ground.** Generators and packs give a place in a site in metres from
   its centre, on a plane without a height (ADR 0003, Consequences). The core puts that plane

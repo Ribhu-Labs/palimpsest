@@ -94,7 +94,7 @@ impl Record {
         floats?.try_into().ok()
     }
 
-    fn integer(&self, path: &str) -> Option<u32> {
+    pub(crate) fn integer(&self, path: &str) -> Option<u32> {
         self.get(path)?.as_integer()?.try_into().ok()
     }
 }
@@ -407,7 +407,7 @@ impl Setting {
             let parents: &[_] = match record_type {
                 RecordType::System | RecordType::Player => &[RecordType::Realm],
                 RecordType::Body => &[RecordType::System],
-                RecordType::Building => &[RecordType::Site],
+                RecordType::Building | RecordType::Market => &[RecordType::Site],
                 RecordType::Item => &[RecordType::Site, RecordType::Building],
                 // A site is under a region, which has no record: see `unusable`.
                 RecordType::Realm
@@ -427,8 +427,12 @@ impl Setting {
                 );
                 add("id", message);
             }
-            if record_type == RecordType::Item && self.record(RecordType::Building, id).is_some() {
+            let in_a_site = matches!(record_type, RecordType::Item | RecordType::Market);
+            if in_a_site && self.record(RecordType::Building, id).is_some() {
                 add("id", "a building has this ID".to_owned());
+            }
+            if record_type == RecordType::Market && self.record(RecordType::Item, id).is_some() {
+                add("id", "an item has this ID".to_owned());
             }
             if record_type == RecordType::Player {
                 if self.record(RecordType::System, id).is_some() {
@@ -513,8 +517,9 @@ impl Setting {
 
     /// Complete records that cannot be used: a parent that a body cannot have, an axis of an
     /// orbit that is too large for the `gm` it goes with, a site or the start of the player
-    /// outside every region, and parameters that a standard generator refuses. The generators
-    /// know their own limits, and so does the motion, so this runs each of them once.
+    /// outside every region, a market whose numbers contradict each other, and parameters that a
+    /// standard generator refuses. The generators know their own limits, and so does the motion,
+    /// so this runs each of them once.
     fn unusable(&self) -> Problems {
         let mut problems = Problems::default();
         for (id, body) in self.records(RecordType::Body) {
@@ -544,6 +549,18 @@ impl Setting {
                 let key = (RecordType::Site, id.to_owned());
                 let message = "must be directly under a region of a body with a region_grid";
                 problems.push(self.problem(&key, "id", message));
+            }
+        }
+
+        for (id, record) in self.records(RecordType::Market) {
+            let key = (RecordType::Market, id.to_owned());
+            for (field, most) in [("stock", "capacity"), ("min_price", "max_price")] {
+                if let (Some(value), Some(bound)) = (record.integer(field), record.integer(most))
+                    && value > bound
+                {
+                    let message = format!("must not be above the {most}, {bound}");
+                    problems.push(self.problem(&key, field, message));
+                }
             }
         }
 

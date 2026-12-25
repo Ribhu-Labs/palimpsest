@@ -5,7 +5,7 @@ use std::path::Path;
 
 use palimpsest_core::{
     clock::GameTime,
-    command::Core,
+    command::{Command, Core},
     determinism::{ContentHasher, Rng, SplitMix64, child_seed, siphash24},
     fact::Position,
     path_id::PathId,
@@ -168,4 +168,28 @@ fn the_sample_save_has_the_recorded_state_hash() {
     let (core, report) = Core::load(setting, save).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(report.differences, []);
     assert_eq!(core.state_hash(), "e823d25be53480b7");
+}
+
+/// D6 of issue 32. The setting is that of a sample save, and not the demo, whose log changes with
+/// the game. The pack says why its market changes in every tick.
+#[test]
+fn a_month_of_macro_ticks_gives_the_recorded_facts() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-market/setting.toml"));
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let duration = GameTime(30 * GameTime::DAY.0);
+    core.command(Command::Wait { duration }).unwrap();
+    let save = String::from_utf8(core.save().unwrap()).unwrap();
+    let mut hasher = ContentHasher::default();
+    let facts: Vec<_> = save
+        .lines()
+        .filter(|line| line.starts_with(r#"{"fact":"#))
+        .collect();
+    // The wait, and one for each tick.
+    assert_eq!(facts.len(), 721);
+    for fact in facts {
+        hasher.str(fact);
+    }
+    assert_eq!(hasher.finish(), "de3875c4d02bae86");
 }

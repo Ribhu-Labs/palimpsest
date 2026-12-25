@@ -528,6 +528,18 @@ fn parse_field(record_type: &str, id: &str, field: &str) -> Result<Pack, Problem
     Pack::parse("pack", &files)
 }
 
+/// The fields of a market but its good.
+const MARKET_NUMBERS: [&str; 8] = [
+    "stock",
+    "target_stock",
+    "capacity",
+    "production_per_tick",
+    "consumption_per_tick",
+    "base_price",
+    "min_price",
+    "max_price",
+];
+
 #[test]
 fn every_field_takes_its_values_and_refuses_others() {
     const NAME: (&str, &[&str], &[&str], &str) =
@@ -730,6 +742,19 @@ fn every_field_takes_its_values_and_refuses_others() {
             ],
         ),
         (
+            "market",
+            "auth:/a",
+            [(
+                "good",
+                &["'hand-lamp'"][..],
+                &["'Hand lamp'", "''", "1"][..],
+                "must be a plain name",
+            )]
+            .into_iter()
+            .chain(MARKET_NUMBERS.map(count))
+            .collect(),
+        ),
+        (
             "player",
             "auth:/a",
             vec![
@@ -837,6 +862,8 @@ fn the_field_paths_are_the_fields_that_the_loader_takes() {
     let params = RecordType::GeneratorParams;
     assert_eq!(params.field_paths("terrain"), terrain);
     assert!(params.field_paths("weather").is_empty());
+    let market = [&["good"][..], &MARKET_NUMBERS].concat();
+    assert_eq!(RecordType::Market.field_paths("auth:/a/b"), market);
 
     let setting = demo();
     let report = setting.conflict_report();
@@ -908,6 +935,17 @@ position = [0.0, 0.0] # required
 id = 'auth:/rim/lode/anvil/r0-0-0/camp/coil'
 kind = 'wire' # required
 position = [0.0, 0.0] # required
+[[market]]
+id = 'auth:/rim/lode/anvil/r0-0-0/camp/market'
+good = 'wire' # required
+stock = 400 # required
+target_stock = 500 # required
+capacity = 1000 # required
+production_per_tick = 5 # required
+consumption_per_tick = 7 # required
+base_price = 90 # required
+min_price = 30 # required
+max_price = 800 # required
 [[player]]
 id = 'auth:/rim/player'
 body = 'auth:/rim/lode/anvil' # required
@@ -1277,6 +1315,72 @@ fn a_player_that_cannot_start_is_reported() {
         let place = [&problems[0].record, &problems[0].field].map(|part| part.as_deref());
         assert_eq!(place, [Some(&*format!("player {id:?}")), Some(field)]);
         assert_eq!(problems[0].message, message);
+    }
+}
+
+/// P8 of issue 32. What a tick cannot work with is refused before a game starts, after the merge.
+#[test]
+fn a_market_that_cannot_be_is_reported() {
+    let dir = scratch("market");
+    let camp = "auth:/rim/lode/anvil/r0-0-0/camp";
+    let under_a_site = "must be directly under a site that a pack has";
+    let whole = |from: &str, to: &str| {
+        assert_eq!(WHOLE.matches(from).count(), 1, "{from}");
+        WHOLE.replace(from, to)
+    };
+    let with_id = |id: &str| whole(&format!("id = '{camp}/market'"), &format!("id = '{id}'"));
+    for (records, id, field, message) in [
+        (
+            whole("min_price = 30 ", "min_price = 801 "),
+            format!("{camp}/market"),
+            "min_price",
+            "must not be above the max_price, 800",
+        ),
+        (
+            whole("stock = 400 ", "stock = 1001 "),
+            format!("{camp}/market"),
+            "stock",
+            "must not be above the capacity, 1000",
+        ),
+        (
+            with_id(&format!("{camp}/hut/market")),
+            format!("{camp}/hut/market"),
+            "id",
+            under_a_site,
+        ),
+        (
+            with_id("auth:/rim/lode/anvil/r0-0-0/gone/market"),
+            "auth:/rim/lode/anvil/r0-0-0/gone/market".to_owned(),
+            "id",
+            under_a_site,
+        ),
+        (
+            with_id(&format!("{camp}/hut")),
+            format!("{camp}/hut"),
+            "id",
+            "a building has this ID",
+        ),
+        (
+            with_id(&format!("{camp}/coil")),
+            format!("{camp}/coil"),
+            "id",
+            "an item has this ID",
+        ),
+    ] {
+        fs::write(dir.join("pack/records/a.toml"), records).unwrap();
+        let problems = problems_of(&dir);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        let place = [&problems[0].record, &problems[0].field].map(|part| part.as_deref());
+        assert_eq!(place, [Some(&*format!("market {id:?}")), Some(field)]);
+        assert_eq!(problems[0].message, message);
+    }
+    // At the bound itself both load.
+    for (from, to) in [
+        ("min_price = 30 ", "min_price = 800 "),
+        ("stock = 400 ", "stock = 1000 "),
+    ] {
+        fs::write(dir.join("pack/records/a.toml"), whole(from, to)).unwrap();
+        Setting::load(&dir.join("setting.toml")).unwrap_or_else(|e| panic!("{e}"));
     }
 }
 
@@ -2413,6 +2517,17 @@ fn any_record() -> impl Strategy<Value = (&'static str, Table)> {
                 table(vec![Some(("id".into(), id.into())), a, b]),
             )
         });
+    let market = (
+        AUTHORED,
+        field("good", SEGMENT),
+        field("stock", 0..=u32::MAX),
+        field("min_price", 0..=u32::MAX),
+        field("max_price", 0..=u32::MAX),
+    )
+        .prop_map(move |(id, a, b, c, d)| {
+            let id = Some(("id".into(), id.into()));
+            ("market", table(vec![id, a, b, c, d]))
+        });
     let item_kind = (SEGMENT, field("name", any::<String>()))
         .prop_map(move |(id, a)| ("item_kind", table(vec![Some(("id".into(), id.into())), a])));
     let terrain = (
@@ -2428,7 +2543,7 @@ fn any_record() -> impl Strategy<Value = (&'static str, Table)> {
                 table(vec![Some(id), Some(("params".into(), params.into()))]),
             )
         });
-    prop_oneof![body, building, item_kind, terrain]
+    prop_oneof![body, building, market, item_kind, terrain]
 }
 
 proptest! {
