@@ -394,7 +394,7 @@ fallback_same = 'No news of {good}.'
 #[test]
 fn the_anomalies_of_the_demo_lead_to_each_other() {
     let tannerow = "auth:/corrowan/dassery/tannerow/r2-1088-951/anomaly";
-    let stennick = "auth:/ullendry/cawdry/stennick/r4-508-531/anomaly";
+    let stennick = "auth:/ullendry/cawdry/stennick/r2-508-531/anomaly";
     let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/demo/setting.toml");
     let demo = Setting::load(&demo).unwrap_or_else(|error| panic!("{error}"));
     let mut core = Core::new_game(demo, 7).unwrap();

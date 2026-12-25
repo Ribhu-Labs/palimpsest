@@ -2605,6 +2605,16 @@ fn the_demo_setting_loads() {
     assert!(items.contains(&"seal-gauge".to_owned()), "{items:?}");
 }
 
+/// D5 of ADR 0012: the poles are in the middle of the faces 4 and 5.
+#[test]
+fn every_site_of_the_demo_is_on_a_face_without_a_pole() {
+    for (id, _) in demo().records(RecordType::Site) {
+        let region = id.split('/').nth(4).unwrap();
+        let face = region.split('-').next().unwrap();
+        assert!(["r0", "r1", "r2", "r3"].contains(&face), "{id}");
+    }
+}
+
 #[test]
 fn a_setting_gives_the_directory_that_each_pack_came_from() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

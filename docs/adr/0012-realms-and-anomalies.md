@@ -42,6 +42,10 @@ and "anomaly" are in [CONTEXT.md](../../CONTEXT.md), and the fields of the recor
   a single body, without a sun. The acceptance test of A7 counts the bodies of the demo that go round
   another, and such a test changes only by the owner's decision. So the world has no body to go round.
   The first realm's anomaly is far from the start, so that what is there stays as it was.
+  - An authored site of the demo is on one of the faces 0 to 3, so its region starts with `r0` to `r3`.
+    The poles are in the middle of the faces 4 and 5. Near a pole the pieces turn by more than elsewhere
+    when the origin goes to another region
+    ([ADR 0016](0016-client-rendering-and-floating-origin.md), Consequences).
 
 ## Where it is tested
 
@@ -50,4 +54,4 @@ and "anomaly" are in [CONTEXT.md](../../CONTEXT.md), and the fields of the recor
   on `main`.
 - `crates/core/tests/anomalies.rs` has the rules of the command, and the demo's own pair of
   anomalies.
-- `crates/core/tests/packs.rs` has what the loader refuses.
+- `crates/core/tests/packs.rs` has what the loader refuses, and the rule on the faces.

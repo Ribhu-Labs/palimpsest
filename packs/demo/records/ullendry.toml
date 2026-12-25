@@ -28,10 +28,10 @@ id = "auth:/corrowan/dassery/tannerow/r2-1088-951/anomaly"
 name = "The Margin"
 kind = "anomaly"
 position = [0.5, 0.5]
-leads_to = "auth:/ullendry/cawdry/stennick/r4-508-531/anomaly"
+leads_to = "auth:/ullendry/cawdry/stennick/r2-508-531/anomaly"
 
 [[site]]
-id = "auth:/ullendry/cawdry/stennick/r4-508-531/anomaly"
+id = "auth:/ullendry/cawdry/stennick/r2-508-531/anomaly"
 name = "The Far Margin"
 kind = "anomaly"
 position = [0.5, 0.5]
