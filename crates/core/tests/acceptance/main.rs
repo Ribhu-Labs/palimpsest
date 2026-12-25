@@ -1,6 +1,7 @@
 //! The acceptance tests of `VISION.md`, one module per criterion.
 
 mod a10_narrator_boundary;
+mod a11_realms;
 mod a1_deterministic_generation;
 mod a2_persistence;
 mod a3_bounded_saves;

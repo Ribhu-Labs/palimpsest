@@ -22,6 +22,9 @@ use crate::{
 /// How far the player reaches to take an item, in metres.
 pub const REACH: f64 = 3.0;
 
+/// How near the player has to be to the centre of an anomaly to use it, in metres.
+pub const ANOMALY_REACH: f64 = 5.0;
+
 /// The longest [`Command::Wait`]: 30 standard days. A longer wait is several commands. Why it is
 /// this long is in `docs/adr/0010-macro-tick-and-market.md`, D8.
 pub const MOST_WAIT: GameTime = GameTime(30 * GameTime::DAY.0);
@@ -65,6 +68,10 @@ pub enum Command {
     /// or if it does not take the request, the outcome comes at once. One consult is open at a
     /// time.
     ConsultNarrator { market: PathId },
+    /// Takes the player, who is at most [`ANOMALY_REACH`] from an anomaly, to the ground at the
+    /// centre of the one that it leads to, as a teleport there does. Of several in reach it is the
+    /// one whose ID comes first.
+    UseAnomaly,
 }
 
 /// What a command, a live step or a [`Core::pump`] made happen.
@@ -124,6 +131,8 @@ pub enum CommandError {
     NoPrompt,
     /// The consult about this market has no outcome yet.
     ConsultOpen(PathId),
+    /// The player is farther than [`ANOMALY_REACH`] from every anomaly.
+    NoAnomaly,
     /// What the item of a take is, what is at the place of a drop or a consult, or the ground
     /// under a live step, cannot be told.
     Lookup(LookupError),
@@ -175,6 +184,7 @@ impl fmt::Display for CommandError {
             Self::NotAtMarket(id) => write!(f, "the player is not at the site of {id}"),
             Self::NoPrompt => f.write_str("no pack has the texts for the narrator"),
             Self::ConsultOpen(id) => write!(f, "the player already waits for news at {id}"),
+            Self::NoAnomaly => write!(f, "no anomaly is within {ANOMALY_REACH} m"),
             Self::Lookup(error) => error.fmt(f),
             Self::Lacks { body, field } => write!(f, "{body} has no {field}"),
         }
@@ -413,9 +423,31 @@ impl Core {
                 let consulted = Event::NarratorConsulted { market };
                 return Ok([consulted].into_iter().chain(self.ask(request)).collect());
             }
+            Command::UseAnomaly => {
+                let to = self.other_anomaly()?;
+                return self.command(Command::Teleport { to });
+            }
         };
         self.live.player = self.state.player().clone();
         Ok(outcome.into_iter().chain([event]).collect())
+    }
+
+    /// Where the anomaly that the player is at leads to.
+    fn other_anomaly(&self) -> Result<Position, CommandError> {
+        let place = |id: &str| -> Result<Position, CommandError> {
+            let checked = "checked when the setting loaded";
+            let site = self.entity(&id.parse().expect(checked))?;
+            Ok(site.expect(checked).position)
+        };
+        let here = &self.player().position;
+        for (id, site) in self.setting.records(RecordType::Site) {
+            if let Some(other) = site.get("leads_to").and_then(|id| id.as_str())
+                && within(&place(id)?, here, ANOMALY_REACH)
+            {
+                return place(other);
+            }
+        }
+        Err(CommandError::NoAnomaly)
     }
 
     /// Opens a consult about a market, if the player can ask there. Gives its request.

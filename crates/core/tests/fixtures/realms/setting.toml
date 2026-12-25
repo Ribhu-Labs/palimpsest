@@ -1,0 +1,4 @@
+# The world of the acceptance test of A11, a11_realms.rs. Another test that needs another world
+# changes the text of the records in the test, and not these files.
+id = "realms"
+packs = ["pack"]
