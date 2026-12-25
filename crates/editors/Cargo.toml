@@ -7,8 +7,8 @@ publish.workspace = true
 [dependencies]
 form_urlencoded.workspace = true
 palimpsest-core = { path = "../core" }
+serde_json.workspace = true
 toml_edit.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
 ureq.workspace = true
