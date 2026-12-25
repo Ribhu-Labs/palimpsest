@@ -162,7 +162,7 @@ fn a_proposal_that_breaks_a_rule_is_rejected() {
     let no_proposal: Rule = |rejection| matches!(rejection, Rejection::NoProposal(_));
     let more = json!({"market": MARKET, "percent": 5, "text": TEXT, "price": 1});
     let wrong_type = json!({"market": MARKET, "percent": "5", "text": TEXT});
-    let cases: [(&str, String, Rule); 11] = [
+    let cases: [(&str, String, Rule); 13] = [
         ("no JSON", TEXT.to_owned(), no_proposal),
         ("an unknown field", more.to_string(), no_proposal),
         ("a wrong type", wrong_type.to_string(), no_proposal),
@@ -198,6 +198,16 @@ fn a_proposal_that_breaks_a_rule_is_rejected() {
         ("a line end", proposal(MARKET, 5, "a\nb"), |rejection| {
             *rejection == Rejection::Text
         }),
+        (
+            "another direction",
+            proposal(MARKET, 5, "a\u{202e}b"),
+            |rejection| *rejection == Rejection::Text,
+        ),
+        (
+            "no letter or digit",
+            proposal(MARKET, 5, " "),
+            |rejection| *rejection == Rejection::Text,
+        ),
     ];
     let mut fallbacks = Vec::new();
     for (name, text, rule) in cases {
