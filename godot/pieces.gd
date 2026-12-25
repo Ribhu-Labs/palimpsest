@@ -9,21 +9,19 @@ const MOST_BYTES := 4 * 1024 * 1024
 const MOST_JSON := 64 * 1024
 ## The lists that a file can have, and how long each can be.
 const LISTS: Dictionary[String, int] = {
-	"scenes": 1, "nodes": 64, "meshes": 64, "materials": 8, "images": 2, "textures": 4, "samplers": 4,
-	"accessors": 512, "bufferViews": 512, "buffers": 1,
+	"scenes": 1, "nodes": 64, "meshes": 64, "materials": 8, "accessors": 512, "bufferViews": 512,
+	"buffers": 1,
 }
 const MOST_PRIMITIVES := 16
 ## Of the entries of an accessor.
 const MOST_COUNT := 65536
-## Of an image, in pixels.
-const MOST_SIDE := 1024
 ## No object of a file can have these. They name other files, or need more of Godot's code.
 const BANNED: Array[String] = ["uri", "extensions", "sparse", "targets"]
 const TEXTURE := {"index": "textures"}
 ## What Godot reads of the objects in a list without a check of its own that is enough. The name of a
 ## list stands for an index into it, an array for a list of such, and a number for a list with so many
-## entries. A `!` marks what has to be there. There are no `cameras` and `skins`, so no index into one
-## is right.
+## entries. A `!` marks what has to be there. There are no `cameras`, `skins` and `textures`, so no
+## index into one is right.
 const READ: Dictionary[String, Dictionary] = {
 	"scenes": {"nodes!": ["nodes"]},
 	"nodes": {
@@ -35,8 +33,6 @@ const READ: Dictionary[String, Dictionary] = {
 		"pbrMetallicRoughness": {"baseColorFactor": 4, "baseColorTexture": TEXTURE, "metallicRoughnessTexture": TEXTURE},
 		"normalTexture": TEXTURE, "occlusionTexture": TEXTURE, "emissiveTexture": TEXTURE, "emissiveFactor": 3,
 	},
-	"images": {"bufferView!": "bufferViews"},
-	"textures": {"source!": "images", "sampler": "samplers"},
 	"accessors": {"bufferView!": "bufferViews"},
 	"bufferViews": {"buffer!": "buffers"},
 }
@@ -48,8 +44,6 @@ const ATTRIBUTES: Dictionary[String, Array] = {
 ## How many numbers an entry of a type has, and how many bytes a number has, by its code.
 const NUMBERS: Dictionary = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
 const WIDTHS: Dictionary = {5120.0: 1, 5121.0: 1, 5122.0: 2, 5123.0: 2, 5125.0: 4, 5126.0: 4}
-## How a PNG file starts, up to its width.
-const PNG := "89504e470d0a1a0a0000000d49484452"
 
 ## The first file that was refused, and why, or empty.
 var refused := ""
@@ -85,18 +79,18 @@ func _read(directory: String, file: String) -> PackedScene:
 	var found: Variant = _load(directory, file)
 	if found is PackedScene:
 		return found
-	var why: String = found if found is String else "the check of it failed"
-	if why != "" and refused == "":
+	var why: String = found if found is String and found != "" else "the check of it failed"
+	if found is not bool and refused == "":
 		refused = "%s/%s: %s" % [_plain(directory.simplify_path().get_file()), file, why]
 	return null
 
 
-## A `PackedScene`, or why there is none, which is empty if there is no file. GDScript ends a function
-## at an error and gives `null` for it, so nothing but a scene stands for a good file.
+## A `PackedScene`, `false` if there is no file, or why it is refused. GDScript ends a function at an
+## error and gives `null` or an empty text for it, so neither stands for a good file or for none.
 static func _load(directory: String, file: String) -> Variant:
 	var pack := DirAccess.open(directory)
 	if pack == null:
-		return ""
+		return false
 	var place := ""
 	for part: String in file.split("/"):
 		place = place.path_join(part)
@@ -104,7 +98,7 @@ static func _load(directory: String, file: String) -> Variant:
 		if pack.is_link(place):
 			return "`%s` is a link" % place
 	if not pack.file_exists(file):
-		return ""
+		return false
 	var opened := FileAccess.open(directory.path_join(file), FileAccess.READ)
 	if opened == null:
 		return "it cannot be read"
@@ -122,12 +116,6 @@ static func _parse(bytes: PackedByteArray) -> Variant:
 	# The path is empty, or the file could name others beside it, and a script in one of them would run.
 	if document.append_from_buffer(bytes, "", state, GLTFDocument.IMPORT_FLAG_FORCE_DISABLE_MESH_COMPRESSION) != OK:
 		return "Godot cannot read it"
-	for texture: ImageTexture in state.images:
-		if texture == null:
-			return "Godot cannot read its image"
-		var image := texture.get_image()
-		image.generate_mipmaps()
-		texture.set_image(image)
 	var piece := document.generate_scene(state)
 	if piece == null:
 		return "Godot makes no scene of it"
@@ -287,18 +275,10 @@ static func _look_at_the_data(gltf: Dictionary, data: PackedByteArray) -> String
 		var count: int = accessor["count"]
 		if not _is_whole(accessor.get("byteOffset", 0.0), 0, length - size - stride * (count - 1)):
 			return "an accessor is not in its `bufferView`"
-	for image: Dictionary in _objects(gltf, "images"):
-		var at: int = views[image["bufferView"]].get("byteOffset", 0)
-		var head := data.slice(at, at + 24).hex_encode()
-		if image.get("mimeType") is not String or image["mimeType"] != "image/png" or not head.begins_with(PNG):
-			return "an image is no PNG"
-		for side: String in [head.substr(32, 8), head.substr(40, 8)]:
-			if side.hex_to_int() < 1 or side.hex_to_int() > MOST_SIDE:
-				return "a side of an image is not from 1 to %d" % MOST_SIDE
 	return "ok"
 
 
-static func _look_at_the_meshes(gltf: Dictionary, _data: PackedByteArray) -> String:
+static func _look_at_the_meshes(gltf: Dictionary, data: PackedByteArray) -> String:
 	var accessors := _objects(gltf, "accessors")
 	var primitives: Array[Dictionary] = []
 	for mesh: Dictionary in _objects(gltf, "meshes"):
@@ -323,8 +303,17 @@ static func _look_at_the_meshes(gltf: Dictionary, _data: PackedByteArray) -> Str
 				return "`%s` does not fit its mesh" % name
 		if primitive.has("indices"):
 			var indices := accessors[primitive["indices"]]
-			if indices["type"] != "SCALAR":
-				return "the `indices` are no single numbers"
+			if indices["type"] != "SCALAR" or indices["componentType"] not in [5121.0, 5123.0, 5125.0]:
+				return "the `indices` are no single whole numbers"
+			var view := _objects(gltf, "bufferViews")[indices["bufferView"]]
+			var width: int = WIDTHS[indices["componentType"]]
+			var stride: int = view.get("byteStride", width)
+			var at: int = view.get("byteOffset", 0) + indices.get("byteOffset", 0)
+			for i: int in indices["count"]:
+				var index := data[at] if width == 1 else data.decode_u16(at) if width == 2 else data.decode_u32(at)
+				if index >= corners:
+					return "an index is past the last corner"
+				at += stride
 			corners = indices["count"]
 		if corners % 3 != 0:
 			return "a mesh has a part of a triangle"

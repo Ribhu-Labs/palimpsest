@@ -16,7 +16,7 @@ const LIMITS: Dictionary[String, Array] = {
 	"container": [Vector3(-0.7, -0.1, -0.7), Vector3(0.7, 1.2, 0.7), 1000],
 	"item": [Vector3(-0.3, -0.05, -0.3), Vector3(0.3, 0.6, 0.3), 500],
 }
-## How far outside of its box a corner can be, in metres: a file holds rounded numbers.
+## How far outside of its box a corner can be, in metres: a number is rounded when a node moves it.
 const SLACK := 0.001
 const MOST_BYTES := 64 * 1024 * 1024
 const TEXTS: Array[String] = ["inputs", "made", "terms", "tool"]
@@ -61,17 +61,20 @@ const COLOURS: Dictionary[Color, Array] = {
 ## In a change of a made file: there is no such key.
 const GONE := "gone"
 const MESH := "meshes/0/primitives/0/"
-## Changes of one value in the JSON of a good file. Each is refused by one rule alone, and the last
-## text is in the reason.
+## Changes of one value in the JSON of a good file. Each breaks a rule, and the last text is in the
+## reason, which tells that rule from another one that would refuse the file too.
 const BAD_VALUES: Array[Array] = [
 	["animations", [], "it has `animations`"],
-	["images/0/uri", "beside.png", "it has `uri`"],
+	["images", [], "it has `images`"],
+	["textures", [], "it has `textures`"],
+	["samplers", [], "it has `samplers`"],
+	["buffers/0/uri", "beside.bin", "it has `uri`"],
 	["materials/0/extensions", {"KHR_materials_unlit": {}}, "it has `extensions`"],
 	["accessors/0/sparse", {}, "it has `sparse`"],
 	[MESH + "targets", [], "it has `targets`"],
 	["nodes/0/extras", {"a": [[{"uri": 1}]]}, "it has `uri`"],
-	["samplers", {}, "`samplers` is no list of objects"],
-	["samplers/1", 1, "`samplers` is no list of objects"],
+	["materials", {}, "`materials` is no list of objects"],
+	["materials/1", 1, "`materials` is no list of objects"],
 
 	["asset", GONE, "no glTF 2.0"],
 	["asset/version", "1.0", "no glTF 2.0"],
@@ -107,22 +110,18 @@ const BAD_VALUES: Array[Array] = [
 	[MESH + "attributes/COLOR_0", 99, "`COLOR_0` is wrong"],
 	[MESH + "attributes/TANGENT", 4, "`TANGENT` does not fit"],
 	[MESH + "attributes/TEXCOORD_0", 1, "`TEXCOORD_0` does not fit"],
-	[MESH + "indices", 3, "the `indices` are no single numbers"],
+	[MESH + "indices", 3, "the `indices` are no single whole numbers"],
+	["accessors/2", {"bufferView": 5, "componentType": 5123, "count": 6, "type": "VEC2"}, "the `indices` are no single whole numbers"],
+	["accessors/2/componentType", 5122, "the `indices` are no single whole numbers"],
 	["accessors/2/count", 5, "a part of a triangle"],
 
 	["materials/0/emissiveFactor", [1], "`emissiveFactor` in `materials` is wrong"],
-	["materials/0/normalTexture", {"index": 9}, "`normalTexture` in `materials` is wrong"],
-	["materials/0/occlusionTexture", {"index": 9}, "`occlusionTexture` in `materials` is wrong"],
-	["materials/0/emissiveTexture", {"index": 9}, "`emissiveTexture` in `materials` is wrong"],
+	["materials/0/normalTexture", {"index": 0}, "`normalTexture` in `materials` is wrong"],
+	["materials/0/occlusionTexture", {"index": 0}, "`occlusionTexture` in `materials` is wrong"],
+	["materials/0/emissiveTexture", {"index": 0}, "`emissiveTexture` in `materials` is wrong"],
 	["materials/0/pbrMetallicRoughness/baseColorFactor", [1, 1, 1], "`pbrMetallicRoughness` in `materials` is wrong"],
-	["materials/0/pbrMetallicRoughness/baseColorTexture", {"index": 9}, "`pbrMetallicRoughness` in `materials` is wrong"],
-	["materials/0/pbrMetallicRoughness/metallicRoughnessTexture", {"index": 9}, "`pbrMetallicRoughness` in `materials` is wrong"],
-	["textures/0/source", GONE, "`source` in `textures` is wrong"],
-	["textures/0/source", 9, "`source` in `textures` is wrong"],
-	["textures/0/sampler", 9, "`sampler` in `textures` is wrong"],
-	["images/0/bufferView", 99, "`bufferView` in `images` is wrong"],
-	["images/0/bufferView", 1, "an image is no PNG"],
-	["images/0/mimeType", "image/jpeg", "an image is no PNG"],
+	["materials/0/pbrMetallicRoughness/baseColorTexture", {"index": 0}, "`pbrMetallicRoughness` in `materials` is wrong"],
+	["materials/0/pbrMetallicRoughness/metallicRoughnessTexture", {"index": 0}, "`pbrMetallicRoughness` in `materials` is wrong"],
 
 	["accessors/0/bufferView", GONE, "`bufferView` in `accessors` is wrong"],
 	["accessors/0/bufferView", 99, "`bufferView` in `accessors` is wrong"],
@@ -142,8 +141,8 @@ const BAD_VALUES: Array[Array] = [
 ]
 ## How long each list of a file can be.
 const MOST: Dictionary[String, int] = {
-	"scenes": 1, "buffers": 1, "nodes": 64, "meshes": 64, "materials": 8, "images": 2, "textures": 4,
-	"samplers": 4, "accessors": 512, "bufferViews": 512, "meshes/0/primitives": 16,
+	"scenes": 1, "buffers": 1, "nodes": 64, "meshes": 64, "materials": 8, "accessors": 512,
+	"bufferViews": 512, "meshes/0/primitives": 16,
 }
 
 var _failed := false
@@ -164,7 +163,7 @@ func _initialize() -> void:
 	_refuse_values()
 	_refuse_lists()
 	_refuse_bytes()
-	_refuse_images()
+	_look_at_the_indices()
 	_refuse_links()
 	_go_on_after_a_refusal()
 	_scene.free()
@@ -251,6 +250,8 @@ func _fault_of_a_size(piece: Node3D, limits: Array) -> String:
 			if corner.clamp(low, high) != corner:
 				return "a corner is outside its box, at %s" % corner
 		triangles += part[1]
+	if triangles == 0:
+		return "it has no triangle"
 	return "ok" if triangles <= limits[2] else "it has %d triangles, more than %d" % [triangles, limits[2]]
 
 
@@ -301,6 +302,8 @@ func _find_faults() -> void:
 
 	var no_number: Array[Vector3] = [Vector3(NAN, 0, 0), Vector3.UP * 0.3, Vector3.ZERO]
 	_expect_fault("a corner that is no number", good, {"container.glb": _file(_good(no_number))}, "container.glb: a corner is outside its box")
+	var empty := _file(_changed(_good(), "nodes/1/mesh", GONE))
+	_expect_fault("a piece without a mesh", good, {"container.glb": empty}, "container.glb: it has no triangle")
 	for kind: String in LIMITS:
 		var low: Vector3 = LIMITS[kind][0]
 		var high: Vector3 = LIMITS[kind][1]
@@ -386,9 +389,6 @@ func _show_pieces() -> void:
 	for kind: String in ["site/settlement", "building/house", "building/workshop", "item/lamp"]:
 		_expect("the piece of a file in place of the boxes: " + kind, _seen(kind), [[corners, 2, Palette.SAFETY_ORANGE.to_html()]])
 	_expect("no line with good files", _readout(), "")
-	for part: MeshInstance3D in _node("building/house").find_children("*", "MeshInstance3D", true, false):
-		var material: StandardMaterial3D = part.mesh.surface_get_material(0)
-		_expect("the image of a file has mipmaps", material.albedo_texture != null and material.albedo_texture.get_image().has_mipmaps(), true)
 	_show({"first/pieces/other.glb": bytes})
 	var directory := ProjectSettings.globalize_path("user://yard/first")
 	var other := Pieces.new([directory]).make("other")
@@ -496,8 +496,8 @@ func _refuse_bytes() -> void:
 	_refuse("more than 4 MiB", _file(gltf), "it has more than 4 MiB")
 
 	gltf = _good()
-	_changed(gltf, "accessors/6", {"bufferView": 7, "componentType": 5121, "count": 65_538, "type": "SCALAR"})
-	_changed(gltf, "bufferViews/7", {"buffer": 0, "byteOffset": _data.size(), "byteLength": 65_538})
+	_changed(gltf, "accessors/6", {"bufferView": 6, "componentType": 5121, "count": 65_538, "type": "SCALAR"})
+	_changed(gltf, "bufferViews/6", {"buffer": 0, "byteOffset": _data.size(), "byteLength": 65_538})
 	_data.resize(_data.size() + 65_540)
 	_refuse("65,538 indices", _file(_changed(gltf, MESH + "indices", 6)), "a `count` is not from 1 to 65536")
 	var endless := CORNERS.duplicate()
@@ -505,14 +505,26 @@ func _refuse_bytes() -> void:
 	_refuse("a corner that is not finite", _file(_good(endless)), "not finite")
 
 
-func _refuse_images() -> void:
-	for sides: Vector2i in [Vector2i(1024, 1), Vector2i(1, 1024)]:
-		_show({"first/pieces/building.glb": _file(_good(CORNERS, _png(sides)))})
-		_expect("no line with an image of %s" % sides, _readout(), "")
-	for sides: Vector2i in [Vector2i(1025, 1), Vector2i(1, 1025)]:
-		_refuse("an image of %s" % sides, _file(_good(CORNERS, _png(sides))), "a side of an image is not from 1 to 1024")
-	for at: int in [16, 20]:
-		_refuse("an image with a side of 0", _file(_good(CORNERS, _patched(_png(Vector2i.ONE), at, 0))), "a side of an image is not from 1 to 1024")
+## The indices of each type, with numbers between them that are none, so that whoever reads them has to
+## follow the `byteOffset` and the `byteStride`. The wrong one is the first that is none, or, where an
+## index has more bytes, one that looks right in the lower half of them.
+func _look_at_the_indices() -> void:
+	var wrong: Dictionary[int, int] = {5121: CORNERS.size(), 5123: 0x100, 5125: 0x1_0000}
+	for type: int in wrong:
+		for last: int in [CORNERS.size() - 1, wrong[type]]:
+			var gltf := _good()
+			var width: int = {5121: 1, 5123: 2, 5125: 4}[type]
+			var start := _data.size()
+			for index: int in [0, 1, 2, 3, 4, last]:
+				var entry := PackedInt32Array([index, -1]).to_byte_array()
+				_data.append_array(PackedByteArray([255, 255, 255, 255]) + entry.slice(0, width) + entry.slice(4, 8 - width))
+			_changed(gltf, "bufferViews/6", {"buffer": 0, "byteOffset": start, "byteLength": _data.size() - start, "byteStride": 8})
+			_changed(gltf, "accessors/2", {"bufferView": 6, "byteOffset": 4, "componentType": type, "count": 6, "type": "SCALAR"})
+			if last == wrong[type]:
+				_refuse("an index past the last corner, of type %d" % type, _file(gltf), "an index is past the last corner")
+				continue
+			_show({"first/pieces/building.glb": _file(gltf)})
+			_expect("no line with indices of type %d" % type, _readout(), "")
 
 
 func _refuse_links() -> void:
@@ -613,7 +625,7 @@ func _readout() -> String:
 
 ## The JSON of a file with one mesh of these corners. Its data goes to `_data`. The accessors 3 and 4
 ## are for changes only.
-func _good(corners: Array[Vector3] = CORNERS, png: PackedByteArray = _png(Vector2i(4, 4))) -> Dictionary:
+func _good(corners: Array[Vector3] = CORNERS) -> Dictionary:
 	_data = PackedByteArray()
 	var normals := PackedVector3Array()
 	var places := PackedVector2Array()
@@ -626,7 +638,7 @@ func _good(corners: Array[Vector3] = CORNERS, png: PackedByteArray = _png(Vector
 	for bytes: PackedByteArray in [
 		PackedVector3Array(corners).to_byte_array(), normals.to_byte_array(), indices,
 		PackedVector3Array([Vector3.UP, Vector3.UP, Vector3.UP]).to_byte_array(),
-		PackedFloat32Array([1, 0, 0, 1]).to_byte_array(), places.to_byte_array(), png,
+		PackedFloat32Array([1, 0, 0, 1]).to_byte_array(), places.to_byte_array(),
 	]:
 		views.append({"buffer": 0, "byteOffset": _data.size(), "byteLength": bytes.size(), "target": 34962})
 		_data.append_array(bytes)
@@ -639,20 +651,13 @@ func _good(corners: Array[Vector3] = CORNERS, png: PackedByteArray = _png(Vector
 		"asset": {"version": "2.0", "generator": "session_pieces.gd"}, "scene": 0, "scenes": [{"name": "Scene", "nodes": [0]}],
 		"nodes": [{"translation": [SHIFT.x, SHIFT.y, SHIFT.z], "children": [1]}, {"name": "shape", "mesh": 0}],
 		"meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 5}, "indices": 2, "material": 0}]}],
-		"materials": [{"name": "orange", "doubleSided": true, "pbrMetallicRoughness": {"baseColorFactor": orange, "baseColorTexture": {"index": 0}, "metallicFactor": 0, "roughnessFactor": 0.7}}],
-		"textures": [{"source": 0, "sampler": 0}], "samplers": [{}], "images": [{"mimeType": "image/png", "bufferView": 6}],
+		"materials": [{"name": "orange", "doubleSided": true, "pbrMetallicRoughness": {"baseColorFactor": orange, "metallicFactor": 0, "roughnessFactor": 0.7}}],
 		"accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": _data.size()}],
 	}
 
 
 func _coloured(numbers: Array) -> Dictionary:
 	return _changed(_good(), "materials/0/pbrMetallicRoughness/baseColorFactor", numbers + [1])
-
-
-func _png(sides: Vector2i) -> PackedByteArray:
-	var image := Image.create(sides.x, sides.y, false, Image.FORMAT_RGB8)
-	image.fill(Color.WHITE)
-	return image.save_png_to_buffer()
 
 
 func _changed(gltf: Dictionary, path: String, value: Variant) -> Dictionary:
