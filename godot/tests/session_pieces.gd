@@ -701,6 +701,7 @@ func _look_at_the_row(what: String, lines: PackedStringArray, packs: PackedStrin
 			_expect(what + "what the client shows for " + id, _look_of(thing), _look_of(made))
 			made.free()
 		_expect(what + "visible is " + id, thing.is_visible_in_tree(), true)
+		# The check of the ground below does not see a row that is moved up together with its ground.
 		_expect(what + "on the ground is " + id, thing.position.y, 0.0)
 		var under: Array[float] = []
 		# These four of its eight corners are the bottom.
