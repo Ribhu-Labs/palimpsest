@@ -80,9 +80,21 @@ func _look_through_the_panel() -> void:
 	await _press("take")
 	var carried := _carried()
 	_expect("the player carries something", carried.size(), 1)
-	var place := core.player_position()
-	await _press("travel")
+	# The player walks when the panel opens, and stands from then on.
+	_push(JOY_AXIS_LEFT_Y, -1.0)
+	for i: int in 5:
+		await physics_frame
+	_press_down("travel")
+	await physics_frame
+	await physics_frame
 	_expect("the panel is open", _scene.travel.visible, true)
+	var place := core.player_position()
+	for i: int in 5:
+		await physics_frame
+	_expect("the player who walked stands with the panel open", core.player_position(), place)
+	_push(JOY_AXIS_LEFT_Y, 0.0)
+	_release("travel")
+	await physics_frame
 	_expect("the first place is chosen", _chosen(), FIRST_REALM[0])
 	_look("with the panel open")
 	var time := core.time()
@@ -208,14 +220,26 @@ func _show_the_second_realm() -> void:
 	await _press("use_anomaly")
 	_expect("the player is there again", _scene.core.player_body(), FAR)
 	var place := _scene.core.player_position()
-	_push(JOY_AXIS_LEFT_Y, 1.0)
-	for i: int in 60:
-		await physics_frame
-	_push(JOY_AXIS_LEFT_Y, 0.0)
-	_expect("4 m away from the anomaly", absf(_distance(_scene.core.player_position(), place) - 4) < 0.2, true)
+	await _walk_back(68)
+	_expect("4.5 m away from the anomaly", absf(_distance(_scene.core.player_position(), place) - 4.5) < 0.2, true)
+	_expect("the line is still there", _readout("Anomaly"), "The Far Margin")
+	await _walk_back(15)
+	_expect("5.5 m away from the anomaly", absf(_distance(_scene.core.player_position(), place) - 5.5) < 0.2, true)
+	_expect("the line goes where the core refuses", _readout("Anomaly"), "")
+	await _press("use_anomaly")
+	_expect("the core refuses there", _readout("Refused").contains("no anomaly is within"), true)
 	_scene.pitch = -0.3
 	for i: int in 10:
 		await process_frame
+
+
+func _walk_back(steps: int) -> void:
+	_push(JOY_AXIS_LEFT_Y, 1.0)
+	for i: int in steps:
+		await physics_frame
+	_push(JOY_AXIS_LEFT_Y, 0.0)
+	await physics_frame
+	_scene._process(0)
 
 
 ## Opens the panel, goes down to a place and chooses it.
