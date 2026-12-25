@@ -135,10 +135,10 @@ targets, and:
 - fails the PR if a file under any `golden/` directory was deleted, or lost
   or changed a line: golden data is append-only by line, and lines can be
   added anywhere;
-- fails the PR if it commits a file named `.env`, in any directory, or if one is at
-  the root of the tree when the base gate runs: it can hold credentials. Another
+- fails the PR if its last commit has a file named `.env`, in any directory, or if one
+  is at the root of the tree when the base gate runs: it can hold credentials. Another
   name, such as `.env.local`, is left to review: a list of such names has no end;
-- fails the PR if it commits a symlink anywhere: a symlink can make the base
+- fails the PR if its last commit has a symlink anywhere: a symlink can make the base
   gate compare main with itself;
 - fails the PR if the crate or project that holds acceptance tests on main is
   gone;
@@ -166,6 +166,9 @@ The base gate does not catch:
 - **an edit to the inputs of the generator hashes**, in
   `crates/core/tests/support/golden_inputs.rs`. It can hide a changed output, so
   review reads it like an edit to a golden line (ADR 0003, D10).
+- **a `.env` that a later commit of the same PR takes out.** CI's checkout has only the
+  last commit of the PR. A merge brings all of them to `main`, and Forgejo pushes them to
+  GitHub. Review looks for it (see [Review](#review)).
 - **what the PR's own code does to the tree or the machine.** The PR's
   `scripts/ci-install.sh`, gate, build scripts and tests run first, in the
   same job. They can rewrite a file or git's index, make a symlink that was
@@ -203,6 +206,8 @@ git fetch origin main && d="$(mktemp -d)" && git clone -q . "$d" &&
 ```
 
 It exits with the base gate's own code: 0 is a pass. The copy stays in `$d`.
+The copy has only what is committed, so a `.env` that a step of the change's own run
+made is not in it.
 
 **Credentials stay out of logs.** What a check prints can end up in a PR. So
 `scripts/gate.sh` and `scripts/godot-session.sh` first cut the environment to a short
@@ -408,6 +413,19 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
     `tests/acceptance/` directory that `main` has;
   - any `.env`, any other file that can hold credentials, such as `.env.local` (the
     base gate refuses only the name `.env`), and any symlink: none may be committed.
+  - the commits of the PR, for a `.env` that a later commit took out. After
+    `git fetch origin main`, at the head of the PR, this prints each commit that adds or
+    changes a file whose name starts with `.env`, and its path, and nothing if there is none.
+    It does not look for other names, such as `credentials.json`:
+
+    ```sh
+    git log --full-history -m --diff-filter=d --format=%h --name-only origin/main..HEAD -- ':(top,glob)**/.env*'
+    ```
+
+    A `.env` there is a `blocker`, and no later commit mends it: the PR is not merged, its
+    change goes to a new branch without that commit, and any credential in the file is
+    replaced, because it counts as leaked. Report the commit and the path. Do not open the
+    file or quote what is in it.
 - Read for what no check covers yet, by rule: 2 (game state held in Godot
   nodes), 4 and 8 (what their rows [above](#keep-the-checks-honest) leave to
   review), 9 (a narrator call on the frame path or during load) and 13

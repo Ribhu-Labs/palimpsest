@@ -37,13 +37,12 @@ fi
 
 # git writes a path in quotes when it escapes a byte of it.
 envs="$(grep -E $'(\t|/)\\.env"?$' <<<"$index")"
-if [ -f .env ] || [ -n "$envs" ]; then
-    if [ -n "$envs" ]; then
-        echo "base-gate: the change commits a .env, which can hold credentials; take it out of git with \"git rm --cached <path>\":" >&2
-        echo "$envs" >&2
-    else
-        echo "base-gate: a .env that is not committed is at the root of the tree, so a step of the change's own run made it; it can hold credentials and the change must not make one" >&2
-    fi
+if [ -n "$envs" ]; then
+    echo "base-gate: the change commits a .env, which can hold credentials. A later commit that removes it leaves it in the history that a merge brings to main. So make a new branch without that commit and open a new PR from it, and replace any credential that the file held, because it counts as leaked. In git's index:" >&2
+    echo "$envs" >&2
+    fail=1
+elif [ -f .env ]; then
+    echo "base-gate: a .env that is not committed is at the root of the tree, so a step of the change's own run made it; it can hold credentials and the change must not make one" >&2
     fail=1
 fi
 
