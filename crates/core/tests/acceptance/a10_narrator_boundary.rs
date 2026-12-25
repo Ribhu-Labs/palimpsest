@@ -1,8 +1,10 @@
 //! A10, its first two sentences: a proposal that breaks a rule is rejected, a valid one becomes a
 //! fact with the narrator as its cause, and without an answer the fallback runs and play goes on.
-//! The provider is the recorded fake. The world is that of a sample save, so nothing here depends
-//! on the demo. Not looked at: the third sentence, a real server, which has a test of its own; the
-//! words of the fallback; and a consult that the core refuses.
+//! The provider is the recorded fake. The world is that of a sample save, and one more market, so
+//! nothing here depends on the demo. One case compares the whole request with a recorded one. In the
+//! others the fake takes any, because they are about what becomes of an answer. Not looked at: the
+//! third sentence, a real server, which has a test of its own; the words of the fallback; a consult
+//! that the core refuses; and the save and the replay of an accepted proposal.
 
 use std::path::Path;
 
@@ -10,7 +12,7 @@ use palimpsest_core::{
     clock::GameTime,
     command::{Command, Core, Event},
     fact::{Cause, Fact, FactKind, MacroFact},
-    narrator::{Calls, FakeProvider, NoAnswer, Rejection, ShiftDemand, ShiftSource},
+    narrator::{ANSWER_TIME, Calls, FakeProvider, NoAnswer, Rejection, ShiftDemand, ShiftSource},
     path_id::PathId,
     setting::Setting,
 };
@@ -21,10 +23,24 @@ const MINUTE: u64 = 60 * GameTime::SECOND.0;
 const HOUR: u64 = 60 * MINUTE;
 const DAY: u64 = 24 * HOUR;
 /// How long the narrator has for an answer.
-const TIME_LIMIT: u64 = 10 * MINUTE;
+const TIME_LIMIT: u64 = ANSWER_TIME.0;
 
 const MARKET: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/market";
-const OTHER_MARKET: &str = "auth:/rim/lode/pebble/r0-3-3/site-2/market";
+/// At the same site. Without a shift no tick changes it.
+const OTHER_MARKET: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/stall";
+const OTHER_RECORD: &str = r#"
+[[market]]
+id = "auth:/rim/lode/pebble/r0-3-3/site-1/stall"
+good = "soap"
+stock = 500
+target_stock = 500
+capacity = 1000
+production_per_tick = 100
+consumption_per_tick = 100
+base_price = 10
+min_price = 1
+max_price = 100
+"#;
 const LAMP: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/lamp";
 /// What the record of the market gives.
 const PRODUCTION: i32 = 150;
@@ -42,7 +58,9 @@ fn id(text: &str) -> PathId {
 
 fn setting() -> Setting {
     let world = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/saves/v1-narrator");
-    let setting = Setting::load(&world.join("setting.toml"));
+    let file = "records/news.toml";
+    let text = std::fs::read_to_string(world.join("pack").join(file)).unwrap() + OTHER_RECORD;
+    let setting = Setting::load_with_text(&world.join("setting.toml"), "news", file, &text);
     setting.unwrap_or_else(|error| panic!("{error}"))
 }
 
@@ -54,17 +72,10 @@ fn game() -> Core {
     core
 }
 
-/// Gives the game a fake that has this reply to a consult now.
+/// Gives the game a fake that has this reply to the next consult, whatever it asks.
 fn set_fake(core: &mut Core, reply: Value) -> Calls {
-    let mut transcript: Value = serde_json::from_str(TRANSCRIPT).unwrap();
-    let request = &mut transcript[0]["request"];
-    let market = core.market(&id(MARKET)).unwrap();
-    let numbers = format!("{} in stock, {} each", market.stock, market.price);
-    let prompt = request["prompt"].as_str().unwrap();
-    request["prompt"] = prompt.replace("5000 in stock, 450 each", &numbers).into();
-    request["consult"] = core.facts().len().into();
-    transcript[0]["reply"] = reply;
-    let fake = FakeProvider::from_transcript(&transcript.to_string()).unwrap();
+    let transcript = json!([{"reply": reply}]).to_string();
+    let fake = FakeProvider::from_transcript(&transcript).unwrap_or_else(|error| panic!("{error}"));
     let calls = fake.calls();
     core.set_provider(Some(Box::new(fake)));
     calls
@@ -80,7 +91,11 @@ fn answer(text: impl Into<String>) -> Value {
 
 /// The player asks for news. Gives what happens at once besides.
 fn consult(core: &mut Core) -> Vec<Event> {
-    let market = id(MARKET);
+    consult_at(core, MARKET)
+}
+
+fn consult_at(core: &mut Core, market: &str) -> Vec<Event> {
+    let market = id(market);
     let command = Command::ConsultNarrator {
         market: market.clone(),
     };
@@ -108,17 +123,17 @@ fn shifts(facts: &[Fact]) -> Vec<(GameTime, &Cause, &ShiftDemand)> {
     shifts.collect()
 }
 
-/// The last fact is that of the fallback at `time`, and so is the event. Gives its percentage and
-/// the reason.
+/// The last outcome in the log is that of the fallback at `time`, and so is the event. Gives its
+/// percentage and the reason.
 fn fallback(core: &Core, events: &[Event], time: u64) -> (i32, NoAnswer) {
-    let facts = core.facts();
-    let [(at, cause, shift)] = shifts(&facts[facts.len() - 1..])[..] else {
-        panic!("the last fact is no outcome: {:?}", facts.last());
+    let [.., (at, cause, shift)] = shifts(core.facts())[..] else {
+        panic!("there is no outcome");
     };
     assert_eq!(at, GameTime(time));
     assert_eq!(*cause, Cause::Rule("narrator-fallback".to_owned()));
     assert_eq!(shift.market, id(MARKET));
     assert!((-10..=10).contains(&shift.percent), "{}", shift.percent);
+    assert!(!shift.text.is_empty());
     let reason = events.iter().find_map(|event| match event {
         Event::DemandShifted {
             shift: said,
@@ -184,6 +199,7 @@ fn a_proposal_that_breaks_a_rule_is_rejected() {
             *rejection == Rejection::Text
         }),
     ];
+    let mut fallbacks = Vec::new();
     for (name, text, rule) in cases {
         let mut core = game();
         set_fake(&mut core, answer(text));
@@ -197,34 +213,55 @@ fn a_proposal_that_breaks_a_rule_is_rejected() {
         assert!(rule(&rejection), "{name}: {rejection:?}");
         let causes = core.facts().iter().map(Fact::cause);
         assert_eq!(causes.filter(|cause| **cause == Cause::Narrator).count(), 0);
+        fallbacks.push((name, shifts(core.facts())[0].2.clone()));
         uses_more(&mut core, percent);
+    }
+    // Nothing of a rejected proposal is in the fallback.
+    for (name, shift) in &fallbacks {
+        assert_eq!(*shift, fallbacks[0].1, "{name}");
     }
 }
 
 #[test]
 fn a_second_shift_on_one_day_is_rejected() {
     let mut core = game();
-    let ask = |core: &mut Core, percent| {
-        set_fake(core, answer(proposal(MARKET, percent, TEXT)));
-        assert_eq!(consult(core), []);
+    let ask = |core: &mut Core, market, percent| {
+        set_fake(core, answer(proposal(market, percent, TEXT)));
+        assert_eq!(consult_at(core, market), []);
         core.pump()
     };
-    ask(&mut core, 20);
-    assert_eq!(shifts(core.facts()).len(), 1);
-    assert_eq!(*core.facts().last().unwrap().cause(), Cause::Narrator);
+    let accepted = |core: &Core, market, percent| {
+        let [.., (_, cause, shift)] = shifts(core.facts())[..] else {
+            panic!("there is no outcome");
+        };
+        assert_eq!(*cause, Cause::Narrator);
+        assert_eq!((&shift.market, shift.percent), (&id(market), percent));
+    };
 
-    // The last moment of the day of the first shift.
-    wait(&mut core, DAY - 1);
-    let events = ask(&mut core, 15);
+    // A fallback does not count.
+    let noon = DAY / 2;
+    wait(&mut core, noon);
+    let events = ask(&mut core, MARKET, 21);
+    let (_, reason) = fallback(&core, &events, noon);
+    assert_eq!(reason, NoAnswer::Rejected(Rejection::Percent(21)));
+    ask(&mut core, MARKET, 20);
+    accepted(&core, MARKET, 20);
+
+    // The last moment of that day.
+    wait(&mut core, DAY - noon - 1);
+    let events = ask(&mut core, MARKET, 15);
     let (percent, reason) = fallback(&core, &events, DAY - 1);
     assert_eq!(reason, NoAnswer::Rejected(Rejection::SameDay));
 
-    // The next day starts, with a tick.
-    wait(&mut core, 1);
+    // Over midnight: another day, though less than 24 hours after the first shift.
     uses_more(&mut core, percent);
-    ask(&mut core, 15);
-    assert_eq!(*core.facts().last().unwrap().cause(), Cause::Narrator);
+    ask(&mut core, MARKET, 15);
+    accepted(&core, MARKET, 15);
     uses_more(&mut core, 15);
+
+    // The other market has had none on this day.
+    ask(&mut core, OTHER_MARKET, 5);
+    accepted(&core, OTHER_MARKET, 5);
 }
 
 #[test]
@@ -239,7 +276,7 @@ fn a_valid_proposal_becomes_a_fact_of_the_narrator() {
     for (percent, text) in cases {
         let mut core = game();
         if percent == PERCENT {
-            // As the file has it.
+            // As the file has it, with the whole request.
             let fake = FakeProvider::from_transcript(TRANSCRIPT).unwrap();
             core.set_provider(Some(Box::new(fake)));
         } else {
@@ -300,6 +337,19 @@ fn without_a_narrator_the_fallback_runs_at_once() {
 }
 
 #[test]
+fn an_answer_after_the_time_limit_changes_nothing() {
+    let mut core = game();
+    set_fake(&mut core, answer(proposal(MARKET, 20, TEXT)));
+    assert_eq!(consult(&mut core), []);
+    let events = wait(&mut core, TIME_LIMIT);
+    let (percent, reason) = fallback(&core, &events, TIME_LIMIT);
+    assert_eq!(reason, NoAnswer::Late);
+    assert_eq!(core.pump(), []);
+    assert_eq!(shifts(core.facts()).len(), 1);
+    uses_more(&mut core, percent);
+}
+
+#[test]
 fn play_goes_on_while_the_narrator_does_not_answer() {
     for by_steps in [true, false] {
         let mut core = game();
@@ -314,11 +364,13 @@ fn play_goes_on_while_the_narrator_does_not_answer() {
         }
         assert_eq!(calls.polls(), 60);
         core.command(Command::Take { item: id(LAMP) }).unwrap();
-        wait(&mut core, MINUTE);
+        // One unit more, so that no step ends at the time limit.
+        wait(&mut core, MINUTE + 1);
         core.command(Command::Drop { item: id(LAMP) }).unwrap();
         // Away from the market.
         let mut to = core.player().position.clone();
         to.coordinates = to.coordinates.map(|x| -x);
+        let to = core.ground(&to).unwrap().unwrap();
         core.command(Command::Teleport { to }).unwrap();
         assert_eq!(shifts(core.facts()), []);
 
@@ -329,7 +381,7 @@ fn play_goes_on_while_the_narrator_does_not_answer() {
                 assert!(core.time() < GameTime(ends), "the time limit passed");
                 assert_eq!(core.pump(), []);
                 events = core.step().unwrap();
-                events.retain(|event| *event != Event::Landed);
+                events.retain(|event| matches!(event, Event::DemandShifted { .. }));
             }
             events
         } else {
