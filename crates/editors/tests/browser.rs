@@ -171,3 +171,11 @@ fn a_save_from_other_packs_shows_its_load_report() {
     let added = format!("pack `demo-addon`: none in the save, version {version} here");
     browser.see("//li", &added);
 }
+
+/// Of the helper itself: XPath has no escape for a quote in a text.
+#[test]
+fn a_text_with_both_kinds_of_quotes_is_seen() {
+    let browser = Browser::start();
+    browser.open("data:text/html,<p>\"Kell's \"</p>");
+    browser.see("//p", "\"Kell's \"");
+}

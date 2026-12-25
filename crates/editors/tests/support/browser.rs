@@ -114,7 +114,12 @@ impl Browser {
 
     /// Waits until the element at `xpath` has exactly this text.
     pub fn see(&self, xpath: &str, text: &str) {
-        self.find(&format!("{xpath}[normalize-space()='{text}']"));
+        // XPath has no escape in a text, so one with an apostrophe is put together.
+        let text = match text.contains('\'') {
+            false => format!("'{text}'"),
+            true => format!("concat('{}')", text.replace('\'', "', \"'\", '")),
+        };
+        self.find(&format!("{xpath}[normalize-space()={text}]"));
     }
 
     /// The driver's ID of the first element at `xpath`. Fails with `xpath` if there is
