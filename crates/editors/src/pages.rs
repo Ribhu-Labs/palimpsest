@@ -13,7 +13,7 @@ use toml_edit::Value;
 use crate::{
     edit::{self, Key},
     http::Answer,
-    preview,
+    inspector, preview,
 };
 
 /// The part of a URL after the `?`, or a form.
@@ -26,8 +26,9 @@ pub fn takes_form(url: &str) -> bool {
     url.split('?').next() == Some(EDIT)
 }
 
-/// The answer to a GET of `url`, or to a post of `form` to a page that takes one.
-pub fn answer(path: &Path, url: &str, form: Option<&[u8]>) -> Answer {
+/// The answer to a GET of `url`, or to a post of `form` to a page that takes one. `path` is that
+/// of the setting, and `saves` that of the directory of the saves.
+pub fn answer(path: &Path, saves: Option<&Path>, url: &str, form: Option<&[u8]>) -> Answer {
     let (page, query) = url.split_once('?').unwrap_or((url, ""));
     let query: Query = form_urlencoded::parse(query.as_bytes()).collect();
     let setting = match Setting::load(path) {
@@ -47,6 +48,8 @@ pub fn answer(path: &Path, url: &str, form: Option<&[u8]>) -> Answer {
         (EDIT, None) => edit(&setting, &query),
         (EDIT, Some(form)) => save(path, &setting, &query, form),
         ("/preview", None) => preview::answer(&setting, &query),
+        ("/saves", None) => Some(inspector::saves(saves)),
+        ("/save", None) => inspector::save(setting, saves, &query),
         _ => None,
     };
     answer.unwrap_or_else(|| {
@@ -336,7 +339,8 @@ pub fn page_with(title: &str, nav: &str, body: &str) -> String {
     format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<title>{title}</title>\n\
          <style>\n{style}</style>\n</head>\n<body>\n\
-         <nav><a href=\"/\">All packs</a><a href=\"/preview\">Generators</a>{nav}</nav>\n\
+         <nav><a href=\"/\">All packs</a><a href=\"/preview\">Generators</a>\
+         <a href=\"/saves\">Saves</a>{nav}</nav>\n\
          <main>\n<h1>{title}</h1>\n{body}\n</main>\n</body>\n</html>\n"
     )
 }

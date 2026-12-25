@@ -119,7 +119,7 @@ impl Browser {
 
     /// The driver's ID of the first element at `xpath`. Fails with `xpath` if there is
     /// none in time, so no test can see in this way that something is absent.
-    fn find(&self, xpath: &str) -> String {
+    pub fn find(&self, xpath: &str) -> String {
         let found = self.post("/element", json!({ "using": "xpath", "value": xpath }));
         let id = found.as_object().and_then(|found| found.values().next());
         id.and_then(Value::as_str)

@@ -13,6 +13,8 @@ use std::{
 };
 
 use palimpsest_core::{
+    clock::GameTime,
+    command::{Command as GameCommand, Core},
     determinism::SplitMix64,
     generators::{
         Body, Content, GeneratorSet, Params, RegionParams, ResidentParams, SiteKind, SiteParams,
@@ -21,8 +23,10 @@ use palimpsest_core::{
     path_id::PathId,
     record::RecordType,
     region::Region,
+    save::MOST_BYTES,
     setting::Setting,
 };
+use serde_json::Value;
 
 #[path = "support/directory.rs"]
 mod directory;
@@ -2209,5 +2213,466 @@ fn what_a_generator_cannot_take_is_refused_with_its_reason() {
         let typed = value.replace('&', "&amp;").replace('<', "&lt;");
         let typed = typed.replace('>', "&gt;").replace('"', "&quot;");
         assert_eq!(held(&html, field), typed);
+    }
+}
+
+// -- the saves ----------------------------------------------------------------
+
+/// The authored site of the demo.
+const DEPOT: &str = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0";
+const HOUR: u64 = GameTime::HOUR.0;
+
+/// The editors on the demo and a directory of saves.
+struct Saves {
+    editors: Editors,
+    saves: PathBuf,
+    copy: Directory,
+}
+
+impl Saves {
+    fn start(test: &str) -> Self {
+        let copy = Directory::new(test);
+        let saves = copy.0.join("saves");
+        fs::create_dir(&saves).unwrap();
+        let demo = demo();
+        let arguments = ["--setting".as_ref(), demo.as_ref(), "--saves".as_ref()];
+        let editors = Editors::launch(&[&arguments[..], &[saves.as_ref()]].concat());
+        Self {
+            editors: editors.expect("the editors start"),
+            saves,
+            copy,
+        }
+    }
+
+    /// The page of a save with these bytes.
+    #[track_caller]
+    fn page_of(&self, save: impl AsRef<[u8]>) -> String {
+        fs::write(self.saves.join("one"), save).unwrap();
+        page(&self.editors, "/save?name=one")
+    }
+}
+
+fn new_game() -> Core {
+    Core::new_game(Setting::load(&demo()).unwrap(), 7).unwrap()
+}
+
+fn wait(game: &mut Core, hours: u64) {
+    let duration = GameTime(hours * HOUR);
+    game.command(GameCommand::Wait { duration }).unwrap();
+}
+
+/// A game in which each kind of fact happened, and that has each kind of entity.
+fn a_game() -> Core {
+    let mut game = new_game();
+    let item: PathId = format!("{DEPOT}/dropped-kit").parse().unwrap();
+    wait(&mut game, 2);
+    let take = GameCommand::Take { item: item.clone() };
+    game.command(take).unwrap();
+    let to = game.player().position.clone();
+    game.command(GameCommand::Teleport { to }).unwrap();
+    game.command(GameCommand::Drop { item }).unwrap();
+    wait(&mut game, 1);
+    game
+}
+
+fn text_of(save: Vec<u8>) -> String {
+    String::from_utf8(save).unwrap()
+}
+
+/// The part of a page below this heading, up to the next one.
+#[track_caller]
+fn section<'a>(html: &'a str, heading: &str) -> &'a str {
+    let (_, rest) = html
+        .split_once(&format!("<h2>{heading}</h2>"))
+        .unwrap_or_else(|| panic!("no {heading}: {html}"));
+    rest.split("<h2>").next().unwrap()
+}
+
+fn plain(html: &str) -> String {
+    let html = html.replace("&quot;", "\"").replace("&lt;", "<");
+    html.replace("&gt;", ">")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+}
+
+fn links(html: &str) -> Vec<String> {
+    let (_, main) = html.split_once("<main>").unwrap();
+    let links = main.split("href=\"").skip(1);
+    links
+        .map(|link| plain(link.split('"').next().unwrap()))
+        .collect()
+}
+
+/// Nothing ever writes into it, so who opens it to read waits for good.
+fn pipe(path: &Path) {
+    assert!(Command::new("mkfifo").arg(path).status().unwrap().success());
+}
+
+#[test]
+fn the_saves_are_the_files_of_their_directory() {
+    let saves = Saves::start("saves-list");
+    let list = || get(&saves.editors, "/saves");
+    let (status, html) = list();
+    assert_eq!(status, 200, "{html}");
+    assert!(text(&html).contains(&"There is no file in it."), "{html}");
+
+    let odd = "<i>&\"'%2F.jsonl";
+    for name in ["b.jsonl", "a.jsonl", odd] {
+        fs::write(saves.saves.join(name), new_game().save().unwrap()).unwrap();
+    }
+    // None of these is a file of this directory.
+    fs::create_dir(saves.saves.join("c.jsonl")).unwrap();
+    symlink("a.jsonl", saves.saves.join("d.jsonl")).unwrap();
+    pipe(&saves.saves.join("e.jsonl"));
+
+    let (_, html) = list();
+    let shown = text(&html);
+    let names: Vec<_> = shown[shown.len() - 3..]
+        .iter()
+        .map(|name| plain(name))
+        .collect();
+    assert_eq!(names, [odd, "a.jsonl", "b.jsonl"]);
+    assert!(!html.contains("<i>") && !html.contains("d.jsonl"), "{html}");
+    let links = links(&html);
+    assert_eq!(links.len(), 3);
+    for (link, name) in links.iter().zip(names) {
+        let title = format!("Save {name}");
+        assert_eq!(plain(text(&page(&saves.editors, link))[0]), title);
+    }
+
+    fs::remove_dir_all(&saves.saves).unwrap();
+    for path in ["/saves", "/save?name=a.jsonl"] {
+        let (status, html) = get(&saves.editors, path);
+        assert_eq!(status, 500, "{html}");
+        assert!(html.contains("No such file"), "{html}");
+    }
+}
+
+#[test]
+fn without_a_directory_the_page_of_the_saves_says_how_to_give_one() {
+    let editors = Editors::start(&demo());
+    let html = page(&editors, "/saves");
+    assert!(html.contains("--saves &lt;directory&gt;"), "{html}");
+    assert_eq!(get(&editors, "/save?name=a.jsonl").0, 404);
+}
+
+/// #118: a name from a request never becomes a part of a path.
+#[test]
+fn only_a_file_in_the_directory_of_the_saves_is_opened() {
+    let saves = Saves::start("saves-outside");
+    let outside = saves.copy.0.join("outside.jsonl");
+    // Whoever opens it gives no answer.
+    pipe(&outside);
+    pipe(&saves.saves.join("pipe"));
+    fs::create_dir(saves.saves.join("directory")).unwrap();
+    symlink("../outside.jsonl", saves.saves.join("link")).unwrap();
+    fs::write(saves.saves.join("in.jsonl"), new_game().save().unwrap()).unwrap();
+    page(&saves.editors, "/save?name=in.jsonl");
+
+    let nowhere = get(&saves.editors, "/save?name=nowhere");
+    assert_eq!(nowhere.0, 404);
+    let absolute = outside.to_str().unwrap();
+    let inside = saves.saves.join("in.jsonl");
+    for name in [
+        "..%2Foutside.jsonl",
+        "../outside.jsonl",
+        "%2e%2e%2foutside.jsonl",
+        "..%252Foutside.jsonl",
+        ".%2F..%2Foutside.jsonl",
+        "directory%2F..%2F..%2Foutside.jsonl",
+        absolute,
+        &absolute.replace('/', "%2F"),
+        // Not even another way to write a name that is there.
+        ".%2Fin.jsonl",
+        "directory%2F..%2Fin.jsonl",
+        "in.jsonl%2F",
+        "in.jsonl%00",
+        inside.to_str().unwrap(),
+        "directory",
+        "link",
+        "pipe",
+        ".",
+        "..",
+        "",
+    ] {
+        let answer = get(&saves.editors, &format!("/save?name={name}"));
+        assert_eq!(answer, nowhere, "{name}");
+    }
+    assert_eq!(get(&saves.editors, "/save"), nowhere);
+}
+
+#[test]
+fn the_page_of_a_save_has_its_lines_and_its_markets() {
+    let saves = Saves::start("save-lines");
+    let game = a_game();
+    let save = text_of(game.save().unwrap());
+    let html = saves.page_of(&save);
+    let lines: Vec<Value> = save
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let shown = |heading: &str| {
+        let mut rows = cells(section(&html, heading));
+        rows.iter_mut()
+            .flatten()
+            .for_each(|cell| *cell = plain(cell));
+        rows
+    };
+
+    let header = lines[0].as_object().unwrap();
+    for name in ["setting", "seed", "time", "generators", "packs"] {
+        let value = &header[name];
+        let value = value
+            .as_str()
+            .map_or_else(|| value.to_string(), str::to_owned);
+        assert!(
+            shown("Header").contains(&vec![name.to_owned(), value]),
+            "{name}"
+        );
+    }
+    assert_eq!(shown("Header").len(), header.len());
+    assert_eq!(text(&html)[0], "Save one");
+    assert!(
+        section(&html, "Load report").contains("No difference"),
+        "{html}"
+    );
+
+    // A name with one value to it reads `rule: market`.
+    let entities = shown("Stored entities");
+    let stored: Vec<_> = lines.iter().filter_map(|line| line.get("entity")).collect();
+    assert_eq!(entities.len(), stored.len());
+    for (row, entity) in entities.iter().zip(stored) {
+        assert_eq!(
+            row[..2],
+            [&entity["id"], &entity["kind"]].map(|text| text.as_str().unwrap())
+        );
+    }
+    let kinds: BTreeSet<_> = entities.iter().map(|row| &row[1][..]).collect();
+    assert_eq!(kinds, BTreeSet::from(["item", "market", "player"]));
+    let player = entities.iter().find(|row| row[1] == "player").unwrap();
+    let place = game.player().position.coordinates[0];
+    assert!(player[2].starts_with("position: {"), "{player:?}");
+    assert!(player[2].contains(&place.to_string()), "{player:?}");
+
+    let facts = shown("Fact log");
+    assert_eq!(facts.len(), game.facts().len());
+    let starts = [
+        ("player", "waited: duration: 432000"),
+        ("rule: market", "markets: [{\"id\":\""),
+        ("rule: market", "markets: [{\"id\":\""),
+        ("player", &format!("took: item: {DEPOT}/dropped-kit")),
+        ("player", "moved: to: {"),
+        ("player", "dropped: {"),
+        ("player", "waited: duration: 216000"),
+        ("rule: market", "markets: [{\"id\":\""),
+    ];
+    assert_eq!(facts.len(), starts.len());
+    for (at, (row, (cause, kind))) in facts.iter().zip(starts).enumerate() {
+        let time = game.facts()[at].time().0;
+        assert_eq!(row[..3], [&at.to_string(), &time.to_string(), cause]);
+        assert!(row[3].starts_with(kind), "{row:?}");
+    }
+
+    let ids = game.setting().records(RecordType::Market);
+    let markets = ids.map(|(id, _)| {
+        let market = game.market(&id.parse().unwrap()).unwrap();
+        let (stock, price) = (market.stock.to_string(), market.price.to_string());
+        vec![id.to_owned(), market.good, stock, price]
+    });
+    let markets: Vec<_> = markets.collect();
+    assert!(!markets.is_empty());
+    assert_eq!(shown("Macro state"), markets);
+}
+
+#[test]
+fn a_save_that_does_not_load_says_why_and_shows_none_of_its_lines() {
+    let saves = Saves::start("save-broken");
+    let save = text_of(new_game().save().unwrap());
+    let other = save.replacen("\"setting\":\"demo\"", "\"setting\":\"<b>other</b>\"", 1);
+    let cut = save.trim_end();
+    let fact = "{\"fact\":{\"seq\":0,\"time\":0,\"cause\":\"player\",\"kind\":{\"sung\":{}}}}\n";
+    for (save, why) in [
+        ("", "does not end with the end of a line"),
+        ("no save\n", "line 1: "),
+        (cut, "does not end with the end of a line"),
+        (
+            &other,
+            "the save has the setting \"<b>other</b>\", and here it is \"demo\"",
+        ),
+        (&format!("{save}{fact}"), "unknown variant `sung`"),
+    ] {
+        let html = saves.page_of(save);
+        let shown = text(&html);
+        assert_eq!(shown[..2], ["Save one", "The save does not load"], "{html}");
+        assert_eq!(shown.len(), 3, "{html}");
+        assert!(plain(shown[2]).contains(why), "{html}");
+        assert!(!html.contains("<b>"), "{html}");
+    }
+}
+
+/// A web page can ask for any save whose name it knows, so the size of the file is no bound.
+#[test]
+fn a_file_longer_than_any_save_is_not_read_to_its_end() {
+    let saves = Saves::start("save-long");
+    let file = fs::File::create(saves.saves.join("long")).unwrap();
+    // It takes no room on the disk.
+    file.set_len(1 << 40).unwrap();
+    let html = page(&saves.editors, "/save?name=long");
+    let why = format!("the save has more than {} MiB", MOST_BYTES >> 20);
+    assert_eq!(text(&html)[1..], ["The save does not load", &why]);
+}
+
+#[test]
+fn the_load_report_has_a_line_for_each_difference() {
+    let saves = Saves::start("save-report");
+    let game = a_game();
+    let item = format!("{DEPOT}/dropped-kit");
+    let save = text_of(game.save().unwrap());
+    let report = |change: &dyn Fn(&mut Value), texts: &[(&str, &str)]| {
+        let (header, rest) = save.split_once('\n').unwrap();
+        let mut header: Value = serde_json::from_str(header).unwrap();
+        change(&mut header);
+        let mut save = format!("{header}\n{rest}");
+        for (old, new) in texts {
+            assert!(save.contains(old), "{old}");
+            save = save.replace(old, new);
+        }
+        let html = saves.page_of(&save);
+        let report = format!("<main>{}", section(&html, "Load report"));
+        plain(&text(&report).join("\n"))
+    };
+    let changed = report(
+        &|header| {
+            header["generators"]["terrain"] = 9.into();
+            header["generators"]["<i>rivers</i>"] = 2.into();
+            header["generators"].as_object_mut().unwrap().remove("site");
+        },
+        &[],
+    );
+    let ours = |name: &str| {
+        let set = GeneratorSet::standard();
+        set.iter().find(|g| g.name() == name).unwrap().version()
+    };
+    let expected = [
+        "generator `<i>rivers</i>`: version 2 in the save, none here".to_owned(),
+        format!(
+            "generator `site`: none in the save, version {} here",
+            ours("site")
+        ),
+        format!(
+            "generator `terrain`: version 9 in the save, version {} here",
+            ours("terrain")
+        ),
+    ];
+    assert_eq!(changed, expected.join("\n"));
+
+    let versions = [0, 1].map(|at| game.setting().packs()[at].manifest.version);
+    let changed = report(
+        &|header| {
+            header["packs"][0]["hash"] = "0123456789abcdef".into();
+            header["packs"][1]["version"] = "0.0.1".into();
+            let mut gone = header["packs"][0].clone();
+            gone["id"] = format!("<b>\u{202e}{}", "x".repeat(5_000)).into();
+            header["packs"].as_array_mut().unwrap().insert(0, gone);
+        },
+        &[],
+    );
+    let lines: Vec<_> = changed.lines().collect();
+    // A name has any length and any character, so it is cut, and its control characters show.
+    assert!(
+        lines[0].starts_with("pack `<b>\\u{202e}xxx"),
+        "{}",
+        lines[0]
+    );
+    let end = format!(
+        "xxx... [cut]`: version {} in the save, none here",
+        versions[0]
+    );
+    assert!(lines[0].ends_with(&end), "{}", lines[0]);
+    assert!(lines[0].len() < 400, "{}", lines[0].len());
+    let expected = [
+        format!(
+            "pack `demo`: version {} in both, with other files",
+            versions[0]
+        ),
+        format!(
+            "pack `demo-addon`: version 0.0.1 in the save, version {} here",
+            versions[1]
+        ),
+    ];
+    assert_eq!(lines[1..], expected);
+
+    let changed = report(
+        &|header| _ = header["packs"].as_array_mut().unwrap().pop(),
+        &[],
+    );
+    let expected = format!(
+        "pack `demo-addon`: none in the save, version {} here",
+        versions[1]
+    );
+    assert_eq!(changed, expected);
+    let changed = report(
+        &|header| header["packs"].as_array_mut().unwrap().reverse(),
+        &[],
+    );
+    let expected =
+        "the order of the packs: `demo-addon`, `demo` in the save, `demo`, `demo-addon` here";
+    assert_eq!(changed, expected);
+
+    let (player, other) = ("auth:/corrowan/player", "auth:/corrowan/somebody");
+    let changed = report(&|_| (), &[(player, other)]);
+    let expected =
+        format!("the player: {other} in the save, {player} here. The game keeps {other}");
+    assert_eq!(changed, expected);
+    let (shed, gone) = (format!("\"parent\":\"{DEPOT}\""), format!("{DEPOT}/gone"));
+    let changed = report(&|_| (), &[(&shed, &format!("\"parent\":\"{gone}\""))]);
+    let expected =
+        format!("item {item}: dropped in {gone}, which is not here. It is now in {DEPOT}");
+    assert_eq!(changed, expected);
+    let lost = "auth:/corrowan/dassery/lost";
+    let bodies = (
+        format!("\"body\":\"{PLANET}\""),
+        format!("\"body\":\"{lost}\""),
+    );
+    let changed = report(&|_| (), &[(&bodies.0, &bodies.1)]);
+    let expected = [
+        format!("the player is on {lost}, which is no body with regions here"),
+        format!(
+            "item {item}: dropped in {DEPOT}, on a body that is not here. It is only in the save"
+        ),
+    ];
+    assert_eq!(changed, expected.join("\n"));
+}
+
+#[test]
+fn the_pages_of_the_tools_are_for_no_frame_and_take_no_post() {
+    let saves = Saves::start("tools-server");
+    fs::write(saves.saves.join("one"), new_game().save().unwrap()).unwrap();
+    let host = host(&saves.editors);
+    let (to, origin) = (format!("Host: {host}"), format!("Origin: http://{host}"));
+    for path in [
+        "/preview",
+        "/preview?generator=terrain&seed=7",
+        "/saves",
+        "/save?name=one",
+    ] {
+        let answer = send(&saves.editors, &[&format!("GET {path} HTTP/1.1"), &to]);
+        assert_status(&answer, 200);
+        let policy = "\r\nContent-Security-Policy: frame-ancestors 'none'\r\n";
+        assert!(answer.contains(policy), "{answer}");
+        let post = format!("POST {path} HTTP/1.1");
+        let post = [&post, &to[..], &origin, "Content-Length: 0"];
+        assert_status(&send(&saves.editors, &post), 405);
+    }
+}
+
+#[test]
+fn a_wrong_directory_of_saves_on_the_command_line_is_refused() {
+    let demo = demo();
+    let demo = demo.to_str().unwrap();
+    for arguments in [&["--setting", demo, "--saves"][..], &["--saves", demo]] {
+        let arguments: Vec<_> = arguments.iter().map(|text| text.as_ref()).collect();
+        let started = Editors::launch(&arguments);
+        assert_eq!(started.err(), Some(Some(2)), "{arguments:?}");
     }
 }
