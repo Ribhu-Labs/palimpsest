@@ -1,5 +1,5 @@
 //! The universe inspector: the files in a directory of saves, and what is in one of them. The
-//! core decides whether a file is a save of the setting. Then a page shows its lines as they are.
+//! core decides whether a file is a save of the setting. Then a page shows what its lines hold.
 //! Nothing here writes a file.
 
 use std::{

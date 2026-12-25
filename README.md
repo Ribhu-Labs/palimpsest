@@ -90,15 +90,19 @@ to the tracked files there.
 "Generators", at the top of every page, leads to a form for each generator. It shows what the
 generator makes from a seed.
 
-To look into saves, name their directory with `--saves`:
+To look into saves, name their directory with `--saves`. This is the one in which the client
+keeps its save on Linux, unless you have set `XDG_DATA_HOME`. For a Mac it is in
+[docs/mac.md](docs/mac.md):
 
 ```sh
-cargo run -p palimpsest-editors -- --setting settings/demo/setting.toml --saves <directory>
+cargo run -p palimpsest-editors -- --setting settings/demo/setting.toml \
+  --saves ~/.local/share/godot/app_userdata/palimpsest/saves
 ```
 
-"Saves" then lists the files there. The page of a save has its facts with their causes, and can
-run the macro ticks of the next hours to show what they would change. The editors never write to
-a save.
+A save opens only with the setting that it was made in, by the setting's `id`, and the client plays
+the demo setting. "Saves" lists the files in the directory. The page of a save has its facts with
+their causes, and can run the macro ticks of the next hours to show what they would change. The
+editors never write to a save.
 
 ## Open the client
 

@@ -272,6 +272,9 @@ the same way (read).
 | A file system that refuses the read or the write | 500 |
 | A valid change | 303 |
 
+A GET of `/edit` gets 404 for a pack or a record that is not there, and 500 if the record's file
+cannot be read. A setting that does not load has its mistakes on every page, with a 200.
+
 **The property test** of D1, `a_save_changes_only_the_field_or_nothing` in `tests/http.rs`,
 does not use `proptest`. That is an exception to item 2 of "Which test proves what" in
 [docs/verification.md](../verification.md) and to ADR 0002, D11. #37 allowed no new crate but
@@ -340,10 +343,11 @@ otherwise. "Save" is again the word of [CONTEXT.md](../../CONTEXT.md).
   - The longest one that we tried, a terrain with the 32 octaves that the core allows, took 0.3 s
     in a debug build (seen).
 - **D2, D4. The page of a save.** `Core::load` decides whether a file is a save of this setting,
-  and gives the load report. Only then does the page show the lines of the save, as they are in
-  the file. They are read as plain JSON with no list of the kinds, so a new kind of fact or
-  entity shows without a change here. The macro state is `Core::market` for each `market` record
-  of the setting. An error of the load is shown with its `Display`.
+  and gives the load report. Only then does the page show what the lines of the save hold. They are
+  read as plain JSON with no list of the kinds, so a new kind of fact or entity shows without a
+  change here. The page writes the values anew: the fields of an object are in the order of their
+  names, and a name with one value to it reads `rule: market`. The macro state is `Core::market`
+  for each `market` record of the setting. An error of the load is shown with its `Display`.
   - Implementer: each save has one page with all its parts. They come from one load, and a reader
     who looks for the cause of a change needs several of them together.
   - The whole fact log is shown. Paging can wait until a save is large enough to need it (#38).
