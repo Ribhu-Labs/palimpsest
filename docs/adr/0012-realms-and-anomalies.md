@@ -46,6 +46,12 @@ and "anomaly" are in [CONTEXT.md](../../CONTEXT.md), and the fields of the recor
   a single body, without a sun. The acceptance test of A7 counts the bodies of the demo that go round
   another, and such a test changes only by the owner's decision. So the world has no body to go round.
   The first realm's anomaly is far from the start, so that what is there stays as it was.
+  - **The name of the second realm sorts after `corrowan`.** The acceptance test of A3,
+    `crates/core/tests/acceptance/a3_bounded_saves.rs`, goes to the first two bodies with regions, in
+    the order of the IDs. So it goes to Pellerby and Tannerow, as it did before. With the realm named
+    `aullendry` it went to Stennick and Pellerby, and passed (run).
+  - In the ADRs before this one and in ADR 0016, "the demo's planet" is Tannerow, and "its moon" is
+    Pellerby.
   - An authored site of the demo is on one of the faces 0 to 3, so its region starts with `r0` to `r3`.
     The poles are in the middle of the faces 4 and 5. Near a pole the pieces turn by more than elsewhere
     when the origin goes to another region
