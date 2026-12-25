@@ -427,7 +427,7 @@ impl Core {
 
     /// Sets the narrator of `narrator.toml`, if that file is beside the setting. Without it the
     /// narrator stays as it is: none after `new_game` and `load`, and then the fallback answers. It
-    /// answers as a command does, but it is none. No session calls it (ADR 0016, M6).
+    /// answers as a command does, but it is none. No session script calls it (ADR 0016, M6).
     #[func]
     fn read_narrator(&mut self, setting: GString) -> GString {
         let file = Path::new(&setting.to_string()).with_file_name("narrator.toml");
