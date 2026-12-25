@@ -139,7 +139,7 @@ what #134 added, it means run by the implementer of #134.
     does log the last one: when a `ShaderMaterial` was given a shader with invalid code, it
     logged a line `SHADER ERROR: ...` and a line `ERROR: Shader compilation failed.` (seen by
     the implementer of #124);
-  - a session may not print one of the four texts itself, whatever it means by it.
+  - a session may not print one of these texts itself, whatever it means by it.
 
   `ERROR:` has three red sessions in `godot/tests/judge/`: at the start of a line, in
   `SCRIPT ERROR:`, and after other text. `Unicode parsing error` has no `ERROR:` before it (#223),
