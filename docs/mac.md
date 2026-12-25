@@ -1,4 +1,4 @@
-# The client on a Mac, and pieces for it
+# The client on a Mac
 
 **Nobody has run the commands of this document on a Mac as they stand.** Whoever does first reports
 what happened: see [The first run](#the-first-run). Steps like them did run on 2026-12-24, on an M4
@@ -9,13 +9,14 @@ a Mac" below means that report.
 ## What it is for
 
 With it a person or an agent on a Mac can build the binding, open the client, run the core's
-acceptance and determinism tests, make a piece and send it here.
+acceptance and determinism tests, and check a piece ([pieces.md](pieces.md) has how to make one and
+send it here).
 
-It needs a Mac with Apple silicon and macOS 13 or later, the network, and a clone of this
-repository from the Forgejo forge (see [Send it](#send-it)). Keep the clone outside a folder that a
-service syncs, such as iCloud Drive: `target/` grows to gigabytes (seen on a Mac). If yours is in
-one, make a second clone outside it and work there. Do not make `target` a link: git does not ignore
-a link of that name, and CI fails a PR that commits one.
+It needs a Mac with Apple silicon and macOS 13 or later, the network, and a clone of this repository
+from the Forgejo forge (see [pieces.md](pieces.md#send-it), "Send it"). Keep the clone outside a
+folder that a service syncs, such as iCloud Drive: `target/` grows to gigabytes (seen on a Mac). If
+yours is in one, make a second clone outside it and work there. Do not make `target` a link: git
+does not ignore a link of that name, and CI fails a PR that commits one.
 
 An agent that is to play the client or use the Godot editor follows the skill
 [mac-client](../.claude/skills/mac-client/SKILL.md).
@@ -56,13 +57,10 @@ GODOT="$(command -v godot)"
 "$GODOT" --version
 ```
 
-If that starts with `4.8.stable.official`, leave out the archive below and the three lines that
-unpack and name it. If not, use the archive, because Homebrew moves on to newer versions.
-
-In the clone:
+If that does not start with `4.8.stable.official`, because Homebrew moves on to newer versions, or if
+you have no Homebrew, use the archive:
 
 ```sh
-rustup toolchain install
 curl -fL -o /tmp/godot.zip https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_macos.arm64.zip
 echo "dfeed8673bc0795672fd895cec7ec0b0a7fe11185b1bff75cfe9883af6f1868a  /tmp/godot.zip" | shasum -a 256 -c -
 ```
@@ -73,6 +71,12 @@ Only if that said OK:
 mkdir -p "$HOME/Applications/godot-4.8"
 unzip -q /tmp/godot.zip -d "$HOME/Applications/godot-4.8"
 GODOT="$HOME/Applications/godot-4.8/Godot.app/Contents/MacOS/Godot"
+```
+
+Then, with either Godot, in the clone:
+
+```sh
+rustup toolchain install
 cargo build --locked --target aarch64-apple-darwin --target-dir target -p palimpsest-godot
 mkdir -p godot/.godot
 echo res://palimpsest.gdextension > godot/.godot/extension_list.cfg
@@ -80,12 +84,15 @@ echo res://palimpsest.gdextension > godot/.godot/extension_list.cfg
 "$GODOT" --path godot
 ```
 
+The skill [mac-client](../.claude/skills/mac-client/SKILL.md) has the same build and import commands
+for its copy. Change both together, and the block under [After a change](#after-a-change).
+
 The line with `extension_list.cfg` is not optional: without it the first import can crash
 (read: Godot issue 111645, reported on macOS too).
 
 The last line opens the client. [README.md](../README.md), "Open the client", has the keys and the
 pad's controls. On an Apple keyboard F5 and F9 may need Fn held down (not tried). The commands below
-use `GODOT` too: in a new terminal, set it again with its line above.
+use `GODOT` too: in a new terminal, set it again with the one of the two lines above that you used.
 
 This is the debug library, which this Godot loads. The same `cargo build` with `--release` makes the
 one for an exported game, and nothing here exports one yet (not run on a Mac).
@@ -116,6 +123,18 @@ It passed if the exit is 0, the count is 1 and the last command prints nothing. 
 its time. The `HOME` of its own keeps the player's saves out of it (read in Godot's source), so
 run the whole block each time.
 
+With `res://tests/session_pieces.gd` in place of `session_smoke.gd` it checks the pieces, and
+`cat "$run/session.log"` shows which kinds have one ([pieces.md](pieces.md) says how to read that).
+For a picture of all pieces side by side, run that session in a window (not run on a Mac):
+
+```sh
+run="$(mktemp -d)"
+HOME="$run" "$GODOT" --path godot --fixed-fps 60 --write-movie "$run/row.png" --script res://tests/session_pieces.gd > "$run/session.log" 2>&1; echo "exit $?"
+ls "$run"/row*.png | tail -n 1
+```
+
+Godot writes a numbered picture of each frame. The last one, which the last line names, shows the row.
+
 ## Check the core on this machine
 
 ```sh
@@ -138,136 +157,11 @@ this commit, and is no gate. Report a failure in an Issue, with the output, and 
 under `golden/`. A test of the target `determinism` that fails is a bug under rule 4 of
 [AGENTS.md](../AGENTS.md). One that fails only in `acceptance` can be about something else.
 
-## Make a piece
+## Pieces
 
-**Where and which name.** `packs/demo/pieces/<ID>.glb`. The ID is the kind of an entity:
-`pieces/building/house.glb` is for houses, `pieces/building.glb` for every building that has none
-of its own. Small letters, digits and single hyphens, exactly as in this list:
-
-| ID | Shown for |
-| --- | --- |
-| `site`, or `site/settlement`, `site/ruin`, `site/cave`, `site/wild` | the marker in the middle of a site |
-| `building`, or `building/house`, `building/workshop`, `building/store`, `building/ruin`, `building/shelter` | a building |
-| `container` | a locker in a building |
-| `item`, or `item/cable-spool`, `item/hand-lamp`, `item/patch-kit`, `item/ration-pack`, `item/seal-gauge`, `item/water-flask` | an item |
-
-An item kind is a record of a pack, so a new pack can have more. Residents, the market and ships
-have no piece yet: do not make one before this list has it.
-
-Nothing else lies in `pieces/`, no hidden file and no link: look for a `.DS_Store` before you
-commit. A wrong name after the slash passes the check, and the piece is then never shown.
-
-**Format.** One binary glTF 2.0 file (`.glb`) with everything in it. Not `.gltf`, `.blend`,
-`.fbx`, `.tscn`, `.tres` or any other: some of them can hold a script or start a program. No
-extension of glTF (no compression, and materials left at plain colour, metallic and roughness),
-no animation, skin, morph target, camera or light. No images: a piece has plain colours only.
-
-**Units and axes.** Metres, +Y up. The front is +Z, as glTF has it. The game turns no piece: the
-core reports no direction, so +X is east and +Z is south.
-
-**Origin.** (0, 0, 0) is the entity's place on the ground: the middle of the base. The ground is
-not flat, so a building may go down to 0.5 m below it.
-
-**Size.** Inside this box, in metres, transforms of the nodes included. The walls that a player
-sees stop nobody: nothing collides.
-
-| Kind | x and z, each from the middle | y | Triangles |
-| --- | --- | --- | --- |
-| site | 2 | -0.5 to 0.1 | 2,000 |
-| building | 4.5 | -0.5 to 6 | 5,000 |
-| container | 0.7 | -0.1 to 1.2 | 1,000 |
-| item | 0.3 | -0.05 to 0.6 | 500 |
-
-A corner may lie exactly on a limit. The check allows 1 mm more on each side, because a number is
-rounded when a node moves it. Do not build into that millimetre.
-
-**A building stays open, with its floor no higher than 0.05 m.** What lies in it is an entity of
-its own and has to be seen and reached. It can lie up to 5.5 m from the middle along x and along z,
-or wherever a pack or the player puts it, so also outside the piece. Every building has the same
-piece size whatever its record says.
-
-**Limits of a file.** 4 MiB, 64 nodes, 16 parts of meshes (primitives), 8 materials. The client
-also refuses a file with more than one scene or a node outside of it, more than 64 KiB of JSON, an
-accessor with more than 65,536 entries, more than 65,536 corners or `indices` in all, or anything
-called `extras`, which Blender writes for custom properties. A mesh is a plain list of whole
-triangles: no lines, points, strips or fans, and at least one triangle in a piece. A corner has only
-`POSITION`, `NORMAL`, `TANGENT`, `TEXCOORD_0`, `TEXCOORD_1` and `COLOR_0`. Name objects and
-materials in plain ASCII.
-
-All pieces of the repository together: 64 MiB. Every version stays in git's history for ever and
-goes to the GitHub mirror, so send a piece when it is done, not each try. The numbers are our
-judgment, not measured.
-
-**Colours.** The palette of [godot/palette.gd](../godot/palette.gd). glTF wants linear numbers:
-
-| Colour | sRGB | `baseColorFactor` |
-| --- | --- | --- |
-| warm white | `#F2EFE6` | 0.8879, 0.8632, 0.7913 |
-| light grey | `#C9CCCF` | 0.5841, 0.6038, 0.6240 |
-| graphite | `#2E3033` | 0.0273, 0.0296, 0.0331 |
-| bare metal | `#8A8D91` | 0.2542, 0.2664, 0.2831 |
-| safety orange | `#F26A1B` | 0.8879, 0.1441, 0.0110 |
-| signal yellow | `#F5C400` | 0.9131, 0.5520, 0.0000 |
-| deep blue | `#123A6B` | 0.0060, 0.0423, 0.1470 |
-| space black | `#050608` | 0.0015, 0.0018, 0.0024 |
-
-Hulls are white and grey; orange and yellow are accents.
-
-**Original work.** No name, shape, logo or texture from any game, film or product, and none as a
-prompt for a tool. No model, texture or font from a library or a shop, also a free one: the vision
-wants original work, and it would bring a licence.
-
-**Where it comes from.** Beside each `.glb` a text file of the same name, such as `house.json`,
-because no diff shows what is in a `.glb`:
-
-```json
-{
-  "made": "2026-12-28",
-  "tool": "<program and version, and the model that drove it or made the shape>",
-  "inputs": "none, or what went in and who made it",
-  "terms": "<under which terms the tool gives its output, with a link; they have to let this repository hold and publish it>"
-}
-```
-
-The file has just these four texts, and none is empty.
-
-No name, account or path of a person in it or in the `.glb`: the mirror carries both. The file
-that the piece was made from, such as a `.blend`, stays on the Mac.
-
-**See and check it.** Start the client to see it. If the client refuses the file, it shows the boxes
-as before, and the line `Pieces` over the view says why. Then run the session block above with
-`res://tests/session_pieces.gd`, which is the check that CI runs too.
-
-**Audio.** Agents may make it, but nothing in the game plays a sound before the audio hooks of
-milestone 4, so it has no place, name or format yet. Keep it on the Mac.
-
-## Send it
-
-1. Clone from the Forgejo forge, with the owner's own login.
-   [.claude/teamflow.json](../.claude/teamflow.json) has the address of the server, `forgejo_url`;
-   the page of this repository there shows the address to clone. Never clone from or push to the
-   GitHub mirror. No token goes into a file of the repository. An agent pushes its own branch only,
-   never `main`, and merges nothing.
-
-   The mirror also carries the author and the committer of each commit. Before the first one, set in
-   the clone what may be public: `git config user.name "<name>"` and
-   `git config user.email "<address>"`. Without them git can make both up from the account and the
-   name of the computer.
-2. Make one branch, `art/<short-name>`, from up-to-date `main`. It adds or changes files under
-   `packs/demo/pieces/` and nothing else: no code, no `pack.toml` and no record. Pieces are no
-   part of a pack's version. The type `art/` is for pieces only. A commit is named
-   `feat(packs): <what it adds>`, with a last line `Refs: #<n>` if there is an Issue. Finder can
-   leave a `.DS_Store` beside the pieces, which is no part of the PR:
-   `find packs -name .DS_Store -delete` removes it.
-3. Open a PR on Forgejo to `main`, with the
-   [PR template](../.github/pull_request_template.md) filled in: which pieces, with what they were
-   made, the session and the pictures that were looked at on the Mac, and under "Not verified"
-   that the gate ran in CI only. If there is no Issue, write "No Issue: a piece under docs/mac.md"
-   in place of the line `Closes`. Under "Red/green" write that a piece has no test of its own.
-4. The owner then tells the run "review PR #N". The review team reviews it as a PR that the
-   implementation team did not open, and merges it. Requests for changes come back to the owner.
-   A person sets the goal. Nobody has to approve each piece before its PR (the research team's
-   reading of the owner's words, #189).
+How a piece is ordered, made, checked, sent, changed and removed is in [pieces.md](pieces.md). Its part
+[Send it](pieces.md#send-it) also has the rules on the clone, the login and the name and address of
+your commits.
 
 ## The first run
 
@@ -286,6 +180,8 @@ Only somebody on the Mac can see these. Report them in a new Issue on the forge,
   then, with another program in front, press Start there and look whether the line `Saved` has
   changed;
 - whether the skill `mac-client` ran as written;
+- whether the last picture of `session_pieces.gd` shows the post and every piece side by side, on the
+  ground, in light and with nothing hidden;
 - the two results of [Check the core on this machine](#check-the-core-on-this-machine).
 
 ## Troubles known from reading

@@ -25,10 +25,10 @@ too.
 
 ## Set up and build
 
-Install `rustup` and Godot and set `GODOT` as [docs/mac.md](../../../docs/mac.md), "Build and open
-the client", says. Do not build, import or open the client with the commands there: they do not
-change directory, so they could build in the checkout. This block does it in the copy, the first time
-and after new commits:
+Install the command line tools of Xcode, `rustup` and Godot and set `GODOT` as
+[docs/mac.md](../../../docs/mac.md), "Build and open the client", says. Do not build, import or open
+the client with the commands there: they do not change directory, so they could build in the checkout.
+This block does it in the copy, the first time and after new commits:
 
 ```sh
 cd "${work:?}/repo" && rustup toolchain install &&
@@ -38,20 +38,28 @@ cd "${work:?}/repo" && rustup toolchain install &&
   HOME="$work/home" "$GODOT" --headless --path godot --import; echo "exit $?"
 ```
 
+`docs/mac.md` has the same build and import commands for a clone. Change both together.
+
 Never `export` that `HOME`: cargo and rustup look for their files under it.
 
-**New commits.** Close Godot. The copy pulls from the forge, with the login that the checkout uses,
-and the checkout stays as it is:
+**New commits.** Close Godot. Do this also right after you made the copy, which starts at the branch
+and commit of the checkout, unless you want just that state. The copy pulls from the forge, and the
+checkout stays as it is:
 
 ```sh
-cd "${work:?}/repo" && git restore godot/main.tscn godot/project.godot && git pull --ff-only; echo "exit $?"
+branch=main
+cd "${work:?}/repo" && git restore godot/main.tscn godot/project.godot && git fetch origin &&
+  git switch "$branch" && git pull --ff-only && git --no-pager log -1 --oneline --decorate; echo "exit $?"
 ```
 
+For a branch that is not merged, change the first line, and change it back to return to `main`. The
+last line but one names the branch and the commit that you are on.
+
 This throws away what the editor changed in these two files, so first copy a scene that you want to
-keep. For a branch that is not merged, put `git fetch origin && git switch <branch> &&` in front of
-`git pull`, each time: a switch alone can leave you on an old commit with exit 0. If the exit is not
-0, you still have the old version: do not play it as the new one. Then run the build block again and,
-for the editor, the block that switches the plugin on.
+keep. If the exit is not 0, you do not have the new version: do not play it as the new one. The login
+for the forge is the one of your account on this Mac. One that is set only in the checkout's
+`.git/config` does not come along. Then run the build block again and, for the editor, the block that
+switches the plugin on.
 
 ## Play
 
@@ -160,8 +168,8 @@ To keep a change, copy that one file to a branch of the checkout, `feat/<n>-<sho
 `fix/<n>-<short-name>` with the number of its Issue, never the copy's `project.godot` or the plugin.
 If there is no Issue, ask the owner for one. The commit is named `feat(client): <what it adds>` or
 `fix(client): <what it corrects>`, with a last line `Refs: #<n>`. It goes through a PR like any
-other, and is original work (`AGENTS.md`, rule 13). [docs/mac.md](../../../docs/mac.md), "Send it",
-has the rules on the clone, the identity and the push, but the branch type `art/` there is for
+other, and is original work (`AGENTS.md`, rule 13). [docs/pieces.md](../../../docs/pieces.md), "Send
+it", has the rules on the clone, the identity and the push, but the branch type `art/` there is for
 pieces only, so do not use it for a scene.
 
 ## Pitfalls
