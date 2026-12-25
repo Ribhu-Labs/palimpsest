@@ -54,7 +54,7 @@ pub fn answer(path: &Path, saves: Option<&Path>, url: &str, form: Option<&[u8]>)
         _ => None,
     };
     answer.unwrap_or_else(|| {
-        let html = message("Not found", "The setting has no such page.");
+        let html = message("Not found", "The editors have no such page.");
         Answer::new(404, html)
     })
 }

@@ -325,8 +325,7 @@ otherwise. "Save" is again the word of [CONTEXT.md](../../CONTEXT.md).
   - Implementer: what a pack puts in the place of something generated is not shown, and the page
     says so. A preview is what the generator makes, and not the world of the game.
   - Implementer: an input that the form or the generator does not take gets a 422 with the reason
-    and with what was typed, as a refused edit does. Nothing runs, but for the buildings of
-    `resident`.
+    and with what was typed, as a refused edit does, and no output.
   - The longest one that we tried, a terrain with the 32 octaves that the core allows, took 0.3 s
     in a debug build (seen).
 - **D2, D4. The page of a save.** `Core::load` decides whether a file is a save of this setting,
