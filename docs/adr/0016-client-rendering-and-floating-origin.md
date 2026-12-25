@@ -198,7 +198,7 @@ D8 but for saving and loading came with #159, and D9 with #40. For each of these
     player is in no region. The player can still wait, save and load (run, for both). At 1.7e308
     the line `Position` has 939 characters, and pushes `Near`, `Ground` and `Sky` out of the
     window (run).
-- **P1.** The scene gives a command only for a key (K2).
+- **P1.** The scene gives a command only for a key or its control on a pad (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
   takes no step either.
@@ -329,7 +329,8 @@ first save back.
 - `VISION.md` says that the client dehydrates objects back into the core when they leave. Here
   nothing is written back, because a node holds nothing that the core does not have. The research
   team reads the two as one (#158): by the same section of `VISION.md` the client changes game
-  state only by commands, so what goes back into the core is nothing new.
+  state only through the core, by commands and live steps, so what goes back into the core is
+  nothing new.
 - A pack cannot replace a piece yet: the kit is in the client's code.
 - The camera moves 60 times a second, also on a display that draws more often.
 - A piece stands along the axes of the origin's region, because the core reports no direction for
@@ -346,5 +347,6 @@ first save back.
   software renderer in a container.
 - How long a frame takes with many entities near.
 - That the scene gives no command that changes nothing, such as a wait of 0: the binding does not
-  give the fact log, so no session sees one. The scripts give a command only for a key (read).
-- How the keys, the walk and the stop at a move of the origin feel to a person (A15).
+  give the fact log, so no session sees one. The scripts give a command only for a key or
+  its control on a pad (read).
+- How the keys, a pad, the walk and the stop at a move of the origin feel to a person (A15).
