@@ -103,6 +103,8 @@ the class `Core` yet. After it, this opens the client, on a machine with a displ
 
 The keys go by their place on a QWERTY keyboard. W, A, S and D walk, the arrow keys look around,
 Space jumps, E takes the nearest item in reach, Q drops one, and T waits one game hour. F5 saves,
-in place of the last save, and F9 loads that save. Neither asks first.
+in place of the last save, and F9 loads that save. Neither asks first. The client starts a new
+game each time it opens. To go on from your save, press F9 before you press F5, which puts the
+new game in its place.
 
 Copyright (c) 2026 Ashish Kansara
