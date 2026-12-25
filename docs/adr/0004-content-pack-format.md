@@ -115,7 +115,7 @@ settled while building it. "Run" and "read" mean what they mean in
 | `realm` | one segment | `name` |
 | `system` | under a realm | `name` |
 | `body` | under a system, also for a moon | `name`; `kind`: star, planet or moon; `parent`*: the body it goes round; `radius` in metres; `region_grid`*: an integer from 1 to 4294967295 (a body without it has no regions); `gm`*; `rotation_period`* and `axial_tilt`*, together; `orbit`*: a table with `semi_major_axis`, `eccentricity`, `inclination`, `ascending_node`, `argument_of_periapsis` and `mean_anomaly_at_epoch`, together, and with a `parent` that has a `gm`. What they mean, their units and their ranges are in [ADR 0007](0007-frames-and-celestial-motion.md), D2 and D10 |
-| `site` | under a region of a body | `name`; `kind`: settlement, ruin, cave or wild; `position` (D6) |
+| `site` | under a region of a body | `name`; `kind`: settlement, ruin, cave, wild or anomaly; `position` (D6); `leads_to`*: another site of the kind anomaly, which some pack of the setting has. An anomaly needs it, and a site of another kind cannot have it; both are checked after the merge ([ADR 0012](0012-realms-and-anomalies.md)) |
 | `building` | under a site | `kind`: house, workshop, store, ruin or shelter; `position` in metres from the site's centre, as in ADR 0003; `footprint`: its size in metres along the two axes of `position`, whose directions are in [ADR 0005](0005-core-api-facts-and-state.md), "What a query gives"; each in the range of a `radius` ([ADR 0007](0007-frames-and-celestial-motion.md), D10) |
 | `item` | under a site or a building | `kind`: an item kind; `position` as for a building |
 | `market` | under a site | `good`: a plain name, which is compared with nothing in milestone 1; `stock` at the start, `target_stock` and `capacity`; `production_per_tick` and `consumption_per_tick`; `base_price`, `min_price` and `max_price`. All but `good` are integers from 0 to 4294967295, prices in the smallest unit of money. `stock` is not above `capacity`, and `min_price` not above `max_price`. What they mean is in [ADR 0010](0010-macro-tick-and-market.md) |
@@ -126,7 +126,8 @@ settled while building it. "Run" and "read" mean what they mean in
 
 "Under" means directly under it, and some pack of the setting must have that record; a
 region has no record, so for a site it is the body. This is checked after the merge, and
-so is that `parent`, an item's `kind` and a player's `body` name a record.
+so are the fields that name another record, such as `parent` and `leads_to`: see
+`Setting::incomplete` in `crates/core/src/setting.rs`.
 
 ## What the implementer added
 

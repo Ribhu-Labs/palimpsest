@@ -2276,6 +2276,8 @@ fn a_player_can_be_where_the_world_has_no_regions() {
         ] {
             assert_eq!(take(&mut core, &item), Err(error));
         }
+        let error = core.command(Command::UseAnomaly);
+        assert_eq!(error, Err(CommandError::NoAnomaly));
         wait(&mut core, 5);
         assert_eq!(core.time(), GameTime(5));
         // The next save loads in the same world, with the same player.

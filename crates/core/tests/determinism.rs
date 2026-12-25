@@ -120,19 +120,35 @@ fn libm_gives_the_recorded_results() {
     assert_eq!(hasher.finish(), "0acf1a8c01cba4d1");
 }
 
-/// Where the bodies of the demo are, how they are turned, and the sky over a place on the
-/// planet. A change here means that a game shows another sky than before, and other values in
+/// Where the bodies of a realm of the demo are, how they are turned, and the sky over a place on
+/// one of them. A change here means that a game shows another sky than before, and other values in
 /// the demo pack change it too.
 #[test]
 fn the_bodies_of_the_demo_are_at_the_recorded_places() {
+    let tannerow = "auth:/corrowan/dassery/tannerow";
+    let hash = hash_of_bodies("corrowan", tannerow, [-189_247.0, 3_888_720.0, 228_133.0]);
+    assert_eq!(hash, "fb26f6767b89aabd");
+}
+
+/// The same of the second realm. Each has a hash of its own, so that a change of one realm does not
+/// hide one of the other.
+#[test]
+fn the_bodies_of_the_second_realm_are_at_the_recorded_places() {
+    let stennick = "auth:/ullendry/cawdry/stennick";
+    let hash = hash_of_bodies("ullendry", stennick, [0.0, 2_400_000.0, 0.0]);
+    assert_eq!(hash, "8313d861481471f0");
+}
+
+fn hash_of_bodies(realm: &str, body: &str, coordinates: [f64; 3]) -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let setting = Setting::load(&root.join("settings/demo/setting.toml"));
     let setting = setting.unwrap_or_else(|error| panic!("{error}"));
     let bodies = setting.records(RecordType::Body);
+    let bodies = bodies.filter(|(id, _)| id.starts_with(&format!("auth:/{realm}/")));
     let bodies: Vec<PathId> = bodies.map(|(id, _)| id.parse().unwrap()).collect();
     let here = Position {
-        body: "auth:/corrowan/dassery/tannerow".parse().unwrap(),
-        coordinates: [-189_247.0, 3_888_720.0, 228_133.0],
+        body: body.parse().unwrap(),
+        coordinates,
     };
     let mut hasher = ContentHasher::default();
     // The last one is 10,000 years of 365.25 standard days.
@@ -154,7 +170,7 @@ fn the_bodies_of_the_demo_are_at_the_recorded_places() {
             }
         }
     }
-    assert_eq!(hasher.finish(), "fb26f6767b89aabd");
+    hasher.finish()
 }
 
 /// `saves.rs` checks what the sample save holds. This also checks that its load report is

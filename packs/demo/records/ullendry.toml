@@ -1,0 +1,38 @@
+# The second realm: a universe of its own, on the same clock and in the same save. The two
+# anomalies below are the way there and back. Why it is as it is:
+# docs/adr/0012-realms-and-anomalies.md.
+
+[[realm]]
+id = "auth:/ullendry"
+name = "Ullendry"
+
+[[system]]
+id = "auth:/ullendry/cawdry"
+name = "Cawdry"
+
+# A world without a sun, and the one body of its system. A body that goes round another here would
+# turn the acceptance test of A7 red, which counts them.
+[[body]]
+id = "auth:/ullendry/cawdry/stennick"
+name = "Stennick"
+kind = "planet"
+radius = 2_400_000.0
+region_grid = 1024
+gm = 2.2e13
+rotation_period = 71_000.0
+axial_tilt = 0.17
+
+# In slots of their own, so that they take the place of no generated site.
+[[site]]
+id = "auth:/corrowan/dassery/tannerow/r2-1088-951/anomaly"
+name = "The Margin"
+kind = "anomaly"
+position = [0.5, 0.5]
+leads_to = "auth:/ullendry/cawdry/stennick/r2-508-531/anomaly"
+
+[[site]]
+id = "auth:/ullendry/cawdry/stennick/r2-508-531/anomaly"
+name = "The Far Margin"
+kind = "anomaly"
+position = [0.5, 0.5]
+leads_to = "auth:/corrowan/dassery/tannerow/r2-1088-951/anomaly"

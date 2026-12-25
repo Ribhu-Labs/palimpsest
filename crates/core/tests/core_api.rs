@@ -55,7 +55,7 @@ fn demo_with(market: &str) -> Setting {
 /// The demo without its market, for tests of what the player leaves in the log.
 static QUIET: LazyLock<Setting> = LazyLock::new(|| demo_with(""));
 
-/// A market in the authored site of the demo. The numbers are its stock, target stock, capacity,
+/// The record of a market with this ID. The numbers are its stock, target stock, capacity,
 /// production and consumption, and its base, least and largest price.
 fn market_text(id: &str, numbers: [u32; 8]) -> String {
     let [stock, target, capacity, made, used, base, min, max] = numbers;
@@ -1678,7 +1678,7 @@ fn a_step_puts_a_player_below_the_ground_on_it() {
 }
 
 #[test]
-fn a_teleport_ends_a_fall_and_no_other_command_does() {
+fn a_teleport_ends_a_fall_and_a_wait_or_a_refused_command_does_not() {
     let high = above(&ground(7, PLANET, [1.0, 2.0, 3.0]), 10.0);
     let alone = fall(&mut game_at(&high));
 
