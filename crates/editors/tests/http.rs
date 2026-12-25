@@ -12,7 +12,17 @@ use std::{
     time::Duration,
 };
 
-use palimpsest_core::{determinism::SplitMix64, record::RecordType, setting::Setting};
+use palimpsest_core::{
+    determinism::SplitMix64,
+    generators::{
+        Body, Content, GeneratorSet, Params, RegionParams, ResidentParams, SiteKind, SiteParams,
+        TerrainParams,
+    },
+    path_id::PathId,
+    record::RecordType,
+    region::Region,
+    setting::Setting,
+};
 
 #[path = "support/directory.rs"]
 mod directory;
@@ -1765,4 +1775,439 @@ fn a_save_changes_only_the_field_or_nothing() {
     println!("{count:?}");
     // Each of the changes was made, and each was refused.
     assert_eq!(count.len(), 6, "{count:?}");
+}
+
+// -- the preview of a generator -----------------------------------------------
+
+const PLANET: &str = "auth:/corrowan/dassery/tannerow";
+
+/// What a field of a form holds.
+#[track_caller]
+fn held(html: &str, field: &str) -> String {
+    let (_, rest) = html
+        .split_once(&format!("name=\"{field}\" value=\""))
+        .unwrap_or_else(|| panic!("no field {field}: {html}"));
+    rest.split('"').next().unwrap().to_owned()
+}
+
+fn preview(generator: &str, fields: &[(&str, &str)]) -> String {
+    let fields = [&[("generator", generator)], fields].concat();
+    format!("/preview?{}", form(&fields))
+}
+
+/// What the core makes, and its hash.
+fn made(seed: u64, parent: &str, params: Params) -> (Content, String) {
+    let parent = parent.parse().unwrap();
+    let content = GeneratorSet::standard().generate(seed, &parent, &params);
+    let content = content.unwrap();
+    let hash = content.hash().unwrap();
+    (content, hash)
+}
+
+/// The page has this hash, and no other.
+#[track_caller]
+fn assert_hash(html: &str, hash: &str) {
+    let shown = text(html);
+    let at = shown.iter().position(|text| *text == "Hash");
+    let at = at.unwrap_or_else(|| panic!("no hash: {html}"));
+    assert_eq!(shown[at + 1], hash);
+}
+
+/// The table of a page: its cells, row by row, without the head.
+fn cells(html: &str) -> Vec<Vec<String>> {
+    let body = html.split_once("<tbody>").map_or("", |(_, rest)| rest);
+    let body = body.split("</tbody>").next().unwrap();
+    let rows = body.split("<tr>").skip(1);
+    let cell = |cell: &str| cell.split_once('>').unwrap().1.trim().to_owned();
+    rows.map(|row| {
+        let cells = row.split("</t").map(|part| part.rsplit_once("<t"));
+        cells.flatten().map(|(_, text)| cell(text)).collect()
+    })
+    .collect()
+}
+
+fn debug(values: &[f64]) -> String {
+    let values: Vec<_> = values.iter().map(|value| format!("{value:?}")).collect();
+    values.join(", ")
+}
+
+#[test]
+fn every_generator_has_a_form_with_the_values_of_the_setting() {
+    let set = GeneratorSet::standard();
+    let editors = Editors::start(&fixture("three-packs"));
+    let expected: Vec<_> = set
+        .iter()
+        .flat_map(|g| [g.name().to_owned(), g.version().to_string()])
+        .collect();
+    let list = page(&editors, "/preview");
+    assert_eq!(
+        text(&list),
+        [
+            &["Generators", "Generator", "Version"].map(str::to_owned)[..],
+            &expected
+        ]
+        .concat()
+    );
+    for generator in set.iter() {
+        let name = generator.name();
+        assert!(
+            list.contains(&format!("href=\"/preview?generator={name}\"")),
+            "{list}"
+        );
+        let form = page(&editors, &preview(name, &[]));
+        // So a parameter that a generator gets later is not forgotten here.
+        for path in RecordType::GeneratorParams.field_paths(name) {
+            held(&form, path);
+        }
+        assert_eq!(held(&form, "generator"), name);
+        held(&form, "seed");
+        held(&form, "parent");
+        // Nothing runs before the form is sent.
+        assert!(!text(&form).contains(&"Hash"), "{form}");
+    }
+
+    // Two that packs set, and the generator's own default.
+    let terrain = page(&editors, &preview("terrain", &[]));
+    assert_eq!(held(&terrain, "params.amplitude"), "200.0");
+    assert_eq!(held(&terrain, "params.octaves"), "4");
+    let default = TerrainParams::default().wavelength;
+    assert_eq!(held(&terrain, "params.wavelength"), format!("{default:?}"));
+    assert_eq!(get(&editors, &preview("no-such", &[])).0, 404);
+}
+
+#[test]
+fn a_preview_shows_what_the_core_makes_of_the_values_of_the_setting() {
+    let editors = Editors::start(&demo());
+    let setting = Setting::load(&demo()).unwrap();
+    let ours = setting.generator_params();
+    let body = setting.body(PLANET).unwrap();
+    // The last one is more than JavaScript counts to.
+    for seed in [7, u64::MAX] {
+        let typed = &seed.to_string();
+        let show = |generator: &str, more: &[(&str, &str)]| {
+            page(
+                &editors,
+                &preview(generator, &[&[("seed", &typed[..])], more].concat()),
+            )
+        };
+
+        let region = "gen:/corrowan/dassery/tannerow/r2-1100-960";
+        let params = Params::Region {
+            body,
+            params: ours.region.clone(),
+        };
+        let (content, hash) = made(seed, region, params);
+        let html = show("region", &[("parent", region)]);
+        assert_hash(&html, &hash);
+        let Content::Region(sites) = content else {
+            panic!("{content:?}")
+        };
+        let rows = sites.iter().map(|site| {
+            let kind = site.kind.name().to_owned();
+            vec![site.id.slot().to_owned(), kind, debug(&site.direction)]
+        });
+        assert!(!sites.is_empty());
+        assert_eq!(cells(&html), rows.collect::<Vec<_>>());
+
+        let site = "gen:/corrowan/dassery/tannerow/r2-1100-960/site-3";
+        let settlement = Params::Site {
+            kind: SiteKind::Settlement,
+            params: ours.site.clone(),
+        };
+        let (content, hash) = made(seed, site, settlement);
+        let html = show("site", &[("parent", site), ("kind", "settlement")]);
+        assert_hash(&html, &hash);
+        let Content::Site(buildings) = content else {
+            panic!("{content:?}")
+        };
+        let mut rows = Vec::new();
+        let mut add = |id: &PathId, kind: &str, position: &[f64], size: &[f64]| {
+            let slot = id.as_str().strip_prefix(&format!("{site}/")).unwrap();
+            rows.push(
+                [slot, kind, &debug(position), &debug(size)]
+                    .map(str::to_owned)
+                    .to_vec(),
+            );
+        };
+        for building in &buildings {
+            add(
+                &building.id,
+                building.kind.name(),
+                &building.position,
+                &building.footprint,
+            );
+            for item in &building.items {
+                add(&item.id, &item.kind, &item.position, &[]);
+            }
+            for container in &building.containers {
+                add(&container.id, "container", &container.position, &[]);
+                for item in &container.items {
+                    add(&item.id, &item.kind, &item.position, &[]);
+                }
+            }
+        }
+        // It has each of the kinds of row.
+        assert!(
+            buildings
+                .iter()
+                .any(|b| b.containers.iter().any(|c| !c.items.is_empty()))
+        );
+        assert_eq!(cells(&html), rows);
+
+        let buildings = buildings.iter().map(|b| (b.id.clone(), b.kind)).collect();
+        let params = Params::Resident {
+            buildings,
+            params: ours.resident.clone(),
+        };
+        let (content, hash) = made(seed, site, params);
+        let html = show("resident", &[("parent", site)]);
+        assert_hash(&html, &hash);
+        let Content::Resident(residents) = content else {
+            panic!("{content:?}")
+        };
+        let rows = residents.iter().map(|r| {
+            let [slot, home, work] = [&r.id, &r.home, &r.work].map(|id| id.slot().to_owned());
+            vec![
+                slot,
+                home,
+                work,
+                r.shift_start.to_string(),
+                r.shift_length.to_string(),
+            ]
+        });
+        assert!(!residents.is_empty());
+        assert_eq!(cells(&html), rows.collect::<Vec<_>>());
+
+        let params = Params::Terrain {
+            body,
+            params: ours.terrain.clone(),
+        };
+        let html = show("terrain", &[("parent", PLANET)]);
+        assert_hash(&html, &made(seed, PLANET, params).1);
+    }
+}
+
+/// A map of one region, whose lightest cell is the highest one.
+#[test]
+fn a_terrain_is_shown_as_the_heights_of_one_region() {
+    let editors = Editors::start(&demo());
+    let setting = Setting::load(&demo()).unwrap();
+    let body = setting.body(PLANET).unwrap();
+    let params = Params::Terrain {
+        body,
+        params: setting.generator_params().terrain.clone(),
+    };
+    let (Content::Terrain(terrain), _) = made(7, PLANET, params) else {
+        panic!("no terrain")
+    };
+    let slot = "r2-1100-960";
+    let region = Region::from_slot(slot, body.region_grid).unwrap();
+    // West to east, and in each column from the bottom, as the grid of a region counts.
+    let heights: Vec<_> = (0..64 * 64)
+        .map(|k| {
+            let part = [k / 64, k % 64].map(|cell| (f64::from(cell) + 0.5) / 64.0);
+            terrain.height(region.direction(body.region_grid, part))
+        })
+        .collect();
+    let by_height = |a: &&f64, b: &&f64| a.total_cmp(b);
+    let low = *heights.iter().min_by(by_height).unwrap();
+    let high = *heights.iter().max_by(by_height).unwrap();
+
+    let fields = [("seed", "7"), ("parent", PLANET), ("region", slot)];
+    let html = page(&editors, &preview("terrain", &fields));
+    let range = format!("from {low:.1} m to {high:.1} m");
+    assert!(
+        text(&html)
+            .iter()
+            .any(|text| text.contains(slot) && text.contains(&range)),
+        "{range}"
+    );
+
+    let part = |rect: &str, name: &str| {
+        let (_, rest) = rect.split_once(&format!("{name}=\"")).unwrap();
+        rest.split('"').next().unwrap().to_owned()
+    };
+    let (_, svg) = html.split_once("<svg ").expect("a map");
+    let rects: Vec<_> = svg.split("<rect ").skip(1).collect();
+    assert_eq!(rects.len(), heights.len());
+    let mut shades = BTreeMap::new();
+    for rect in rects {
+        let [x, y]: [usize; 2] = ["x", "y"].map(|name| part(rect, name).parse().unwrap());
+        // The top row of a picture is its row 0.
+        let height = heights[x * 64 + 63 - y];
+        shades.insert((x, y), (height, part(rect, "fill")));
+    }
+    assert_eq!(shades.len(), heights.len());
+    let mut shades: Vec<_> = shades.into_values().collect();
+    shades.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // Grey, such as `#828282`, so the order of the texts is that of the shades.
+    assert!(shades.is_sorted_by_key(|(_, shade)| shade.clone()));
+    assert_ne!(shades[0].1, shades[shades.len() - 1].1);
+}
+
+#[test]
+fn what_is_typed_into_the_form_reaches_the_generator() {
+    let editors = Editors::start(&demo());
+    let setting = Setting::load(&demo()).unwrap();
+    let body: Body = setting.body(PLANET).unwrap();
+    let site = "gen:/corrowan/dassery/tannerow/r0-3-4/site-1";
+    let item_kinds = setting.generator_params().site.item_kinds.clone();
+    let site_params = |a, b, c| SiteParams {
+        item_kinds: item_kinds.clone(),
+        building_chance: a,
+        container_chance: b,
+        item_chance: c,
+    };
+    for (generator, parent, fields, params) in [
+        (
+            "terrain",
+            PLANET,
+            &[
+                ("params.amplitude", "900.5"),
+                ("params.wavelength", "7e4"),
+                ("params.octaves", "3"),
+            ][..],
+            Params::Terrain {
+                body,
+                params: TerrainParams {
+                    amplitude: 900.5,
+                    wavelength: 7e4,
+                    octaves: 3,
+                },
+            },
+        ),
+        (
+            "region",
+            "gen:/corrowan/dassery/tannerow/r0-3-4",
+            &[
+                ("params.settlement", "0.4"),
+                ("params.ruin", "0.3"),
+                ("params.cave", "0.2"),
+                ("params.wild", "0.05"),
+            ],
+            Params::Region {
+                body,
+                params: RegionParams {
+                    settlement: 0.4,
+                    ruin: 0.3,
+                    cave: 0.2,
+                    wild: 0.05,
+                },
+            },
+        ),
+        (
+            "site",
+            site,
+            &[
+                ("kind", "ruin"),
+                ("params.building_chance", "0.95"),
+                ("params.container_chance", "0.9"),
+                ("params.item_chance", "0.8"),
+            ],
+            Params::Site {
+                kind: SiteKind::Ruin,
+                params: site_params(0.95, 0.9, 0.8),
+            },
+        ),
+        (
+            "resident",
+            site,
+            &[("params.residents", "3")],
+            Params::Resident {
+                buildings: {
+                    let ours = setting.generator_params().site.clone();
+                    let params = Params::Site {
+                        kind: SiteKind::Settlement,
+                        params: ours,
+                    };
+                    let (Content::Site(made), _) = made(11, site, params) else {
+                        panic!()
+                    };
+                    made.into_iter().map(|b| (b.id, b.kind)).collect()
+                },
+                params: ResidentParams { residents: 3 },
+            },
+        ),
+    ] {
+        let all = [&[("seed", "11"), ("parent", parent)], fields].concat();
+        let html = page(&editors, &preview(generator, &all));
+        assert_hash(&html, &made(11, parent, params).1);
+        // The form keeps what was typed.
+        for (field, value) in all {
+            assert_eq!(held(&html, field), value);
+        }
+    }
+    // Nothing is in the wilds.
+    let html = page(
+        &editors,
+        &preview("site", &[("seed", "1"), ("kind", "wild")]),
+    );
+    assert!(
+        text(&html).contains(&"The generator makes nothing there."),
+        "{html}"
+    );
+}
+
+#[test]
+fn what_a_generator_cannot_take_is_refused_with_its_reason() {
+    let editors = Editors::start(&demo());
+    let outer = "auth:/corrowan/dassery/outer-planet";
+    let long = &format!("gen:/{}/{}", ["a"; 215].join("/"), "b".repeat(60));
+    for (generator, field, value, why) in [
+        ("terrain", "seed", "", "a whole number from 0"),
+        ("terrain", "seed", "-1", "a whole number from 0"),
+        (
+            "terrain",
+            "seed",
+            "18446744073709551616",
+            "a whole number from 0",
+        ),
+        ("terrain", "parent", "nowhere", "the path ID of a body"),
+        ("terrain", "parent", outer, "a body with regions"),
+        ("terrain", "region", "r9-0-0", "a region of the body"),
+        ("terrain", "params.amplitude", "high", "a finite number"),
+        ("terrain", "params.wavelength", "inf", "a finite number"),
+        ("terrain", "params.amplitude", "-1.0", "no terrain can have"),
+        ("terrain", "params.octaves", "1.5", "a whole number from 0"),
+        ("terrain", "params.octaves", "33", "no terrain can have"),
+        ("region", "parent", PLANET, "a body with regions"),
+        (
+            "region",
+            "parent",
+            "gen:/corrowan/dassery/tannerow/r9-0-0",
+            "is not a region of its body",
+        ),
+        ("region", "params.wild", "0.9", "add up to more than 1"),
+        ("site", "kind", "castle", "settlement, ruin, cave or wild"),
+        (
+            "site",
+            "params.item_chance",
+            "2.0",
+            "a chance is from 0 to 1",
+        ),
+        ("site", "params.item_chance", "<b>\"&", "a finite number"),
+        (
+            "resident",
+            "params.residents",
+            "1001",
+            "at most 1000 residents",
+        ),
+        ("resident", "parent", long, "path ID"),
+    ] {
+        let mut fields = vec![("seed", "7")];
+        fields.retain(|(name, _)| *name != field);
+        fields.push((field, value));
+        if field == "seed" && value.is_empty() {
+            fields.push(("parent", PLANET));
+        }
+        let (status, html) = get(&editors, &preview(generator, &fields));
+        assert_eq!(status, 422, "{field}={value}: {html}");
+        let shown = text(&html);
+        assert_eq!(shown[1], "Not run", "{html}");
+        assert!(shown[2].contains(why), "{field}={value}: {}", shown[2]);
+        assert!(!shown.contains(&"Hash"), "{html}");
+        let typed = value.replace('&', "&amp;").replace('<', "&lt;");
+        let typed = typed.replace('>', "&gt;").replace('"', "&quot;");
+        assert_eq!(held(&html, field), typed);
+    }
 }

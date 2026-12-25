@@ -5,6 +5,7 @@
 mod edit;
 mod http;
 mod pages;
+mod preview;
 
 use std::{
     env,

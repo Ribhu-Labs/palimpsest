@@ -13,10 +13,11 @@ use toml_edit::Value;
 use crate::{
     edit::{self, Key},
     http::Answer,
+    preview,
 };
 
 /// The part of a URL after the `?`, or a form.
-type Query<'a> = BTreeMap<Cow<'a, str>, Cow<'a, str>>;
+pub type Query<'a> = BTreeMap<Cow<'a, str>, Cow<'a, str>>;
 
 const EDIT: &str = "/edit";
 
@@ -45,6 +46,7 @@ pub fn answer(path: &Path, url: &str, form: Option<&[u8]>) -> Answer {
         ("/record", None) => record(&setting, &query).map(shown),
         (EDIT, None) => edit(&setting, &query),
         (EDIT, Some(form)) => save(path, &setting, &query, form),
+        ("/preview", None) => preview::answer(&setting, &query),
         _ => None,
     };
     answer.unwrap_or_else(|| {
@@ -58,7 +60,7 @@ pub fn message(title: &str, text: &str) -> String {
     page_with(title, "", &format!("<p>{}</p>", escape(text)))
 }
 
-fn list(problems: impl IntoIterator<Item = impl Display>) -> String {
+pub fn list(problems: impl IntoIterator<Item = impl Display>) -> String {
     let problems = problems.into_iter();
     let list: String = problems
         .map(|problem| format!("<li><pre>{}</pre></li>\n", escape(problem)))
@@ -85,7 +87,7 @@ fn packs(setting: &Setting) -> String {
     let body = format!(
         "<p>The packs in load order: a later one changes the records of those before it.</p>\n\
          {}",
-        table(["Pack", "Version", "Needs"], &rows)
+        table(&["Pack", "Version", "Needs"], &rows)
     );
     page_with(&format!("Setting {}", setting.id()), "", &body)
 }
@@ -125,7 +127,7 @@ fn record(setting: &Setting, query: &Query) -> Option<String> {
             overrode.join(", ")
         );
     }
-    let body = table(["Field", "Value", "Set by", "Overrode"], &rows);
+    let body = table(&["Field", "Value", "Set by", "Overrode"], &rows);
     let has_it = |pack: &&Pack| pack.records.contains_key(&(record_type, id.to_owned()));
     let packs = setting.packs().iter().filter(has_it);
     let edits: String = packs
@@ -304,31 +306,43 @@ fn url(path: &str, query: &[(&str, &str)]) -> String {
     format!("{path}?{query}")
 }
 
-fn link(path: &str, query: &[(&str, &str)], text: &str) -> String {
+pub fn link(path: &str, query: &[(&str, &str)], text: &str) -> String {
     let url = url(path, query);
     format!("<a href=\"{}\">{}</a>", escape(url), escape(text))
 }
 
-fn table<const N: usize>(head: [&str; N], rows: &str) -> String {
-    let head = head.map(|name| format!("<th scope=\"col\">{name}</th>"));
-    let head = head.concat();
+/// A row of a table, from its texts. The first one is what the row is about.
+pub fn row(cells: &[String]) -> String {
+    let cells = cells.iter().map(escape).enumerate();
+    let cells = cells.map(|(at, text)| match at {
+        0 => format!("<th scope=\"row\">{text}</th>"),
+        _ => format!("<td>{text}</td>"),
+    });
+    format!("<tr>{}</tr>\n", cells.collect::<String>())
+}
+
+pub fn table(head: &[&str], rows: &str) -> String {
+    let head = head
+        .iter()
+        .map(|name| format!("<th scope=\"col\">{name}</th>"));
+    let head: String = head.collect();
     format!("<table>\n<thead><tr>{head}</tr></thead>\n<tbody>\n{rows}</tbody>\n</table>")
 }
 
 /// A whole page. `title` is text, and `body` and the links in `nav` are HTML.
-fn page_with(title: &str, nav: &str, body: &str) -> String {
+pub fn page_with(title: &str, nav: &str, body: &str) -> String {
     let title = escape(title);
     let style = include_str!("style.css");
     format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<title>{title}</title>\n\
          <style>\n{style}</style>\n</head>\n<body>\n\
-         <nav><a href=\"/\">All packs</a>{nav}</nav>\n\
+         <nav><a href=\"/\">All packs</a><a href=\"/preview\">Generators</a>{nav}</nav>\n\
          <main>\n<h1>{title}</h1>\n{body}\n</main>\n</body>\n</html>\n"
     )
 }
 
 /// `text` as HTML. A pack may come from anyone, so all text of one goes through here.
-fn escape(text: impl Display) -> String {
+pub fn escape(text: impl Display) -> String {
     let mut escaped = String::new();
     for c in text.to_string().chars() {
         match c {
