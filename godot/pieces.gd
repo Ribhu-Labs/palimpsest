@@ -13,8 +13,9 @@ const LISTS: Dictionary[String, int] = {
 	"buffers": 1,
 }
 const MOST_PRIMITIVES := 16
-## A good file needs 7. Godot logs an error when it makes a text, such as a name, of a value that is
-## nested more than 101 deep.
+## Levels, with the object of the file as the first and a plain value as the last. A good file needs 7.
+## Godot logs an error when it makes a text, such as a name, of a value that is nested more than 101
+## deep.
 const MOST_DEPTH := 16
 ## Of the entries of an accessor, of the corners of all parts together, and of all their indices: parts
 ## can share their bytes, so a small file could fill the memory.
@@ -157,9 +158,17 @@ static func _look_through(bytes: PackedByteArray) -> String:
 	if start == bytes.size():
 		return "its data is empty"
 	var text := bytes.slice(20, 20 + length)
+	# Godot logs a line for a byte that it cannot decode, so this comes before anything decodes the text.
+	for byte: int in text:
+		if byte > 0x7F:
+			return "its JSON is not plain ASCII"
+	# A text of Godot ends at a zero, so what comes after one would not be looked at. And Godot logs a
+	# line when it makes a text of the escape. An escaped backslash before `u0000` is no zero and is
+	# refused too, which does no harm.
+	if text.has(0) or text.get_string_from_utf8().contains("\\u0000"):
+		return "its JSON has a zero"
 	var json := JSON.new()
-	# A text of Godot ends at a zero, so what comes after one would not be looked at.
-	if text.has(0) or json.parse(text.get_string_from_utf8()) != OK or json.data is not Dictionary:
+	if json.parse(text.get_string_from_utf8()) != OK or json.data is not Dictionary:
 		return "its JSON is broken"
 	var gltf: Dictionary = json.data
 	var data := bytes.slice(start)

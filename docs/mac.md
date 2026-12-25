@@ -109,7 +109,7 @@ Close Godot before you build: on macOS it can fail to load a rebuilt library whi
 run="$(mktemp -d)"
 HOME="$run" "$GODOT" --headless --path godot --fixed-fps 60 --script res://tests/session_smoke.gd > "$run/session.log" 2>&1; echo "exit $?"
 grep -cx SESSION-OK "$run/session.log"
-grep -E 'ERROR:|Error loading extension|leaked at exit' "$run/session.log"
+grep -E 'ERROR:|Error loading extension|leaked at exit|Unicode parsing error' "$run/session.log"
 ```
 
 It passed if the exit is 0, the count is 1 and the last command prints nothing. Nothing limits
@@ -191,7 +191,8 @@ also refuses a file with more than one scene or a node outside of it, more than 
 accessor with more than 65,536 entries, more than 65,536 corners or `indices` in all, or anything
 called `extras`, which Blender writes for custom properties. A mesh is a plain list of whole
 triangles: no lines, points, strips or fans, and at least one triangle in a piece. A corner has only
-`POSITION`, `NORMAL`, `TANGENT`, `TEXCOORD_0`, `TEXCOORD_1` and `COLOR_0`.
+`POSITION`, `NORMAL`, `TANGENT`, `TEXCOORD_0`, `TEXCOORD_1` and `COLOR_0`. Name objects and
+materials in plain ASCII.
 
 All pieces of the repository together: 64 MiB. Every version stays in git's history for ever and
 goes to the GitHub mirror, so send a piece when it is done, not each try. The numbers are our
