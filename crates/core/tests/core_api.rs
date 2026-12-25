@@ -2430,6 +2430,17 @@ fn a_log_with_other_facts_of_a_rule_is_not_replayed() {
         ([&good[..], &[tick(4, 3)]].concat(), 4),
         (vec![tick(0, 1)], 0),
         (vec![by_player(0, 0, waited(HOUR - 1)), tick(1, 1)], 1),
+        // The hour has ticked. A short wait and a move do not bring it back.
+        (
+            vec![
+                by_player(0, 0, waited(HOUR)),
+                tick(1, 1),
+                by_player(2, HOUR, waited(10)),
+                by_player(3, end, moved(&start)),
+                ticked(4, 1, sequence[1]),
+            ],
+            4,
+        ),
         // Another stock, price, hour, number, market or rule.
         (with(&good, 2, ticked(2, 2, (stock + 1, price))), 2),
         (with(&good, 2, ticked(2, 2, (stock, price + 1))), 2),

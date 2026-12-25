@@ -1226,6 +1226,20 @@ fn a_fact_of_a_rule_that_cannot_be_there_is_named() {
         13,
         follow,
     );
+    // An hour that has ticked does not tick again behind a short wait and a move.
+    let again = [
+        line(5).replace("216010", "216000"),
+        line(7).replace(r#""seq":2"#, r#""seq":1"#),
+        line(10)
+            .replace(r#""seq":5,"time":216010"#, r#""seq":2,"time":216000"#)
+            .replace("432000", "10"),
+        moved(3, HOUR + 10),
+        line(11)
+            .replace(r#""seq":6"#, r#""seq":4"#)
+            .replace(&hour(2), &hour(1)),
+    ];
+    let again = again.each_ref().map(String::as_str);
+    assert_wrong(with_line(MARKET_GOLDEN, 5, &again), 9, follow);
     // It is there for the last whole hour of the wait only, however long ago that is: here the
     // first wait ends 50 minutes after it.
     let far = MARKET_GOLDEN
