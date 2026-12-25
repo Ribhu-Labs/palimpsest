@@ -339,8 +339,8 @@ and its output has the line `SESSION-OK` once, so a runner that ran nothing fail
 On your own machine start a session only with that runner, because Godot alone gives it your own
 `user://`. Three other ways give it one of its own too: the container of the verify skill and, on a
 Mac, where the runner does not work, the block in [mac.md](mac.md), "Run one session by hand", and
-the skill `mac-client`, which both set `HOME`. The two sessions that save stop if `user://saves` is
-there. Whoever moves the saves changes that check too, and in the A12 session only by the owner's
+the skill `mac-client`, which both set `HOME`. A session that writes to `user://saves` stops if that
+directory is there. Whoever moves the saves changes that check too, and in the A12 session only by the owner's
 decision.
 The step `acceptance session of the client` does the same with one session by name,
 `godot/tests/acceptance/a12_client_session.gd`. `scripts/test-gate-tests.sh` proves both

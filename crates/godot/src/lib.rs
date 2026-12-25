@@ -306,7 +306,7 @@ impl Core {
     /// Where the player can go in the realm that they are in, an `Array[Dictionary]`: first the bodies
     /// that have regions, then the authored sites, both in the order of the IDs. Each has the `name`
     /// and what `teleport` takes, `body` and `position`. A body has no place of its own, so this is
-    /// one on its ground at the equator, far from the poles (ADR 0016, D11).
+    /// one on its ground at the equator, far from the poles (ADR 0016, M4).
     #[func]
     fn destinations(&self) -> Variant {
         let places = self.places().map_err(|error| error.to_string());
@@ -427,7 +427,7 @@ impl Core {
 
     /// Sets the narrator of `narrator.toml`, if that file is beside the setting. Without it the
     /// narrator stays as it is: none after `new_game` and `load`, and then the fallback answers. It
-    /// answers as a command does, but it is none. No session calls it (ADR 0015).
+    /// answers as a command does, but it is none. No session calls it (ADR 0016, M6).
     #[func]
     fn read_narrator(&mut self, setting: GString) -> GString {
         let file = Path::new(&setting.to_string()).with_file_name("narrator.toml");

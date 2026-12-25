@@ -1,6 +1,6 @@
 ## Reads the market and asks it for news in the main scene, with the key of the client. It plays in
 ## settings of its own, with copies of the demo's packs. They have no `narrator.toml`, or a broken one:
-## a session consults only with no provider or with the recorded fake (ADR 0015).
+## a session consults only with no provider or with the recorded fake (ADR 0016, M6).
 extends SceneTree
 
 const Main := preload("res://main.gd")

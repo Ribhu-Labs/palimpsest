@@ -10,6 +10,8 @@ a foundation on which other people build their own settings and mods. See
 - [CONTEXT.md](CONTEXT.md): the glossary, the words that the code and documents use.
 - [docs/adr/](docs/adr/): the decisions made so far, and why.
 - [docs/mac.md](docs/mac.md): how to build and open the client on a Mac.
+- [docs/milestone-1-playtest.md](docs/milestone-1-playtest.md): how a person checks milestone 1 in
+  the client and the editors.
 - [docs/pieces.md](docs/pieces.md): how a piece, such as the look of a building, is ordered,
   made, checked, sent, changed and removed.
 - `art/`: the scripts that make the pieces, `art/<pack>/<ID>.py`. It comes with the first of them.
@@ -24,8 +26,8 @@ a foundation on which other people build their own settings and mods. See
   [ADR 0011](docs/adr/0011-narrator-interface.md) has the rules and the reasons.
 - [crates/narrator-http/](crates/narrator-http/): the narrator behind an OpenAI-compatible endpoint.
   Its address and model are set in [settings/demo/narrator.toml](settings/demo/narrator.toml), which
-  the client does not read yet. [ADR 0013](docs/adr/0013-http-narrator-provider.md) has the fields
-  and the reasons.
+  the client reads when it starts and after a load.
+  [ADR 0013](docs/adr/0013-http-narrator-provider.md) has the fields and the reasons.
 - [crates/core/src/save.rs](crates/core/src/save.rs): the save of a game. `Core::save` gives
   it as bytes, and `Core::load` makes the same game from them and the setting.
   If a generator or a pack has changed since, it keeps what the player touched and the macro
@@ -36,13 +38,13 @@ a foundation on which other people build their own settings and mods. See
   the fields of a record in a pack. They also preview what a generator makes from a seed, and
   show what is in a save.
 - [packs/](packs/): the demo content packs, as examples for your own. `demo` has the
-  world; `demo-addon` depends on it, renames its site and adds an item kind.
+  world; `demo-addon` depends on it, renames one of its sites and adds an item kind.
 - [settings/demo/setting.toml](settings/demo/setting.toml): the demo setting, which
   lists both packs.
 - [crates/godot/](crates/godot/): the binding, which gives the core to Godot as one class.
 - [godot/](godot/): the client, a Godot project. It starts a game in the demo setting and
   shows the world around the player, who can walk, jump, look around, take and drop items,
-  wait, save and load.
+  wait, ask for news at a market, travel, use an anomaly, save and load.
 - [ADR 0004](docs/adr/0004-content-pack-format.md): the reference for the format of
   packs and settings.
 
@@ -114,6 +116,11 @@ the demo setting. "Saves" lists the files in the directory. The page of a save h
 their causes, and can run the next hours to show what would change by itself: the markets at each
 macro tick, and the outcome of a consult that is still open. The editors never write to a save.
 
+## Run the demo
+
+[docs/milestone-1-playtest.md](docs/milestone-1-playtest.md) leads through everything that
+milestone 1 has, in the client and in the editors, and says what to press and what to see.
+
 ## Open the client
 
 On a Mac use [docs/mac.md](docs/mac.md) instead of the commands below.
@@ -134,10 +141,12 @@ the class `Core` yet. After it, this opens the client, on a machine with a displ
 ```
 
 The keys go by their place on a QWERTY keyboard. W, A, S and D walk, the arrow keys look around,
-Space jumps, E takes the nearest item in reach, Q drops one, and T waits one game hour. F5 saves,
-in place of the last save, and F9 loads that save. Neither asks first. The client starts a new
-game each time it opens. To go on from your save, press F9 before you press F5, which puts the
-new game in its place.
+Space jumps, E takes the nearest item in reach, Q drops one, and T waits one game hour. N asks for
+news at the market that is shown, U uses the anomaly in reach, and M opens the travel panel. There
+the up and down arrow keys move the mark, Enter goes to the marked place, and Escape or M closes the
+panel. While it is open no other key plays. F5 saves, in place of the last save, and F9 loads that
+save. Neither asks first. The client starts a new game each time it opens. To go on from your save,
+press F9 before you press F5, which puts the new game in its place.
 
 Each action has a control on a game controller too, beside its key. Nobody has tried it with a real
 controller yet. The buttons go by their place, whatever is printed on them:
@@ -152,5 +161,11 @@ controller yet. The buttons go by their place, whatever is printed on them:
 | Y, the upper button | waits one game hour |
 | Start (Menu, Options) | saves |
 | Back (View, Share) | loads |
+| Left shoulder button | asks for news at the market that is shown |
+| Right stick, pressed | uses the anomaly in reach |
+| Right shoulder button | opens the travel panel, and closes it |
+| In the panel: D-pad or left stick, up and down | moves the mark |
+| In the panel: A | goes to the marked place |
+| In the panel: B | closes the panel |
 
 Copyright (c) 2026 Ashish Kansara

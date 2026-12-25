@@ -1,5 +1,5 @@
 ## The panel of the places that the player can go to. Milestone 1 has no ships, so this stands in for
-## travel (docs/adr/0016-client-rendering-and-floating-origin.md, D11). It takes no input itself:
+## travel (docs/adr/0016-client-rendering-and-floating-origin.md, M4). It takes no input itself:
 ## `main.gd` moves its mark, opens and closes it and does what is chosen, so that a press does one thing.
 extends PanelContainer
 
