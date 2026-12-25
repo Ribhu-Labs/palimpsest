@@ -17,14 +17,15 @@ work="$(mktemp -d)" && git clone . "$work/repo" && mkdir "$work/home" && echo "$
 
 The copy has only what is committed. It has to be outside the checkout and every folder that a
 service syncs. Keep it while you work, so that `target/` is built once; `rm -rf "$work"` ends it.
-Every block below runs in `$work/repo`. Set `work` and `GODOT` again in each new shell.
+Every block below goes to `$work/repo` itself, and changes nothing if `work` is not set. Set `work`
+and `GODOT` again in each new shell.
 
 ## Set up and build
 
-Follow [docs/mac.md](../../../docs/mac.md), "Build and open the client", in the copy, but put
-`HOME="$work/home"` in front of each `"$GODOT"`, and leave out the line that opens the client. Never
-`export` that `HOME`: cargo and rustup look for their files under it. After new commits, `git pull`
-in the copy and follow "After a change" there in the same way.
+Follow [docs/mac.md](../../../docs/mac.md), "Build and open the client", in `$work/repo`, but
+put `HOME="$work/home"` in front of each `"$GODOT"`, and leave out the line that opens the client.
+Never `export` that `HOME`: cargo and rustup look for their files under it. After new commits,
+`git pull` in the copy and follow "After a change" there in the same way.
 
 ## Play
 
@@ -37,7 +38,7 @@ extends SceneTree
 var _scene: Node
 
 func _initialize() -> void:
-	# An error in this script would leave the window open for ever.
+	# After a runtime error the window would stay open for ever. For longer play, raise the 60 s.
 	create_timer(60).timeout.connect(quit.bind(1))
 	var main_scene: PackedScene = load("res://main.tscn")
 	_scene = main_scene.instantiate()
@@ -73,7 +74,7 @@ func _look(what: String) -> void:
 ```
 
 ```sh
-HOME="$work/home" "$GODOT" --path godot --script res://play.gd; echo "exit $?"
+cd "${work:?}/repo" && HOME="$work/home" "$GODOT" --path godot --script res://play.gd; echo "exit $?"
 ```
 
 - It worked if the exit is 0 and the lines say what you expect. Then open the pictures and look.
@@ -83,6 +84,14 @@ HOME="$work/home" "$GODOT" --path godot --script res://play.gd; echo "exit $?"
 
 ## Use the editor
 
+Once, and after the import, make a plugin and switch it on. It then runs each time the editor starts:
+
+```sh
+cd "${work:?}/repo" && mkdir -p godot/addons/edit &&
+  printf '[plugin]\nscript="edit.gd"\n' > godot/addons/edit/plugin.cfg &&
+  printf '\n[editor_plugins]\nenabled=PackedStringArray("res://addons/edit/plugin.cfg")\n' >> godot/project.godot
+```
+
 Save this as `godot/addons/edit/edit.gd` in the copy, with your own change in the middle:
 
 ```gdscript
@@ -91,7 +100,7 @@ extends EditorPlugin
 
 func _ready() -> void:
 	var tree := get_tree()
-	# An error in this script would leave the editor open for ever.
+	# After a runtime error the editor would stay open for ever.
 	tree.create_timer(60).timeout.connect(tree.quit.bind(1))
 	while EditorInterface.get_resource_filesystem().is_scanning():
 		await tree.process_frame
@@ -105,29 +114,31 @@ func _ready() -> void:
 	tree.quit(EditorInterface.save_scene())
 ```
 
-Switch it on, once and after the import. The plugin then runs each time the editor starts:
+Check the script, because with a parse error the editor would stay open for ever, and only then open
+the editor:
 
 ```sh
-printf '[plugin]\nname="edit"\ndescription=""\nauthor=""\nversion=""\nscript="edit.gd"\n' > godot/addons/edit/plugin.cfg
-printf '\n[editor_plugins]\nenabled=PackedStringArray("res://addons/edit/plugin.cfg")\n' >> godot/project.godot
-```
-
-```sh
-HOME="$work/home" "$GODOT" --path godot --editor; echo "exit $?"
-git diff godot/main.tscn
+cd "${work:?}/repo" &&
+  HOME="$work/home" "$GODOT" --headless --path godot --check-only --script res://addons/edit/edit.gd &&
+  HOME="$work/home" "$GODOT" --path godot --editor; echo "exit $?"
+git -C "${work:?}/repo" diff godot/main.tscn
 ```
 
 It worked if the exit is 0 and the diff has your node. The editor also writes IDs into the other
 lines of the scene, and logs errors for scripts in `godot/tests/judge/`, which are wrong on purpose.
+Each run adds the node again, so run `git restore godot/main.tscn` in the copy before the next one.
 
 To keep a change, copy that one file to a branch of the checkout, never the copy's `project.godot`
 or the plugin. It goes through a PR like any other, and is original work (`AGENTS.md`, rule 13).
+[docs/mac.md](../../../docs/mac.md), "Send it", has the rules on the clone, the identity and the
+push, but the branch type `art/` there is for pieces only, so do not use it for a scene.
 
 ## Pitfalls
 
 - Untyped GDScript is an error: `load("res://main.tscn").instantiate()` does not load. Assign to a
   `PackedScene` first, as above.
-- A picture needs the window: with `--headless` there is none.
+- A picture needs the window: with `--headless` there is none. On a Mac the window has to be visible
+  and uncovered (read in Godot's source, not seen on a Mac).
 - Do not run `scripts/godot-session.sh` or `scripts/gate.sh`: they are for aarch64 Linux.
 - Do not make `target` a symlink: `.gitignore` does not match one, and CI fails a PR that commits it.
 
