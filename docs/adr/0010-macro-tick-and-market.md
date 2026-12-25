@@ -131,10 +131,27 @@ load checks (P13 to P15).
   - The market of this rule comes to rest: with fixed rates the stock reaches 0 or the capacity, or
     never moves. From then on no tick makes a fact. That of the demo has no stock left after 1,334
     ticks, which is 56 standard days (run).
-- **P17. A setting can have too many markets to be saved.** One fact names every market that
-  changed, and a line of a save has at most 1 MiB. In the demo a market takes 93 bytes of it, so
-  about 11,000 would fit. With the longest IDs and numbers it is 303 bytes, and about 3,400
-  (worked out). With more, the game cannot be saved (`TooLong`). Milestone 1 has one market.
+- **P17. A setting can have too many markets to be saved.** The fact of a tick names every market
+  that it changed. So what the markets add to a save grows with their number times the ticks in
+  which they change. Past a limit the game cannot be saved (`SaveError::TooLong`). Milestone 1 has
+  one market.
+  - For a game that is played on, the first limit is that of the whole save, 256 MiB
+    (`MOST_BYTES`). Measured with waits of 30 standard days in the demo, and a save after each of
+    up to 13 (run):
+
+    | Markets | With the demo's numbers, at rest after 1,334 ticks | With a stock that falls for good |
+    | ---: | :--- | :--- |
+    | 500 | saved each time, 65 MB at rest | refused after wait 8 |
+    | 1,000 | saved each time, 131 MB at rest | refused after wait 4 |
+    | 2,000 | saved each time, 262 MB at rest | refused after wait 2 |
+    | 4,000 | refused after wait 1 | refused after wait 1 |
+
+    A market took 98 bytes in a fact there, and 103 in the last column. So a save holds about 2.6
+    million changes of a market (worked out).
+  - One line has at most 1 MiB (`MOST_LINE`), and one tick can pass that. It is the first limit only
+    with many more markets, soon after the start: a market of the demo takes 93 bytes, so about
+    11,000 fit in one fact. With the longest IDs and numbers it is 303 bytes, and about 3,400
+    (worked out).
 
 ## The budget
 
@@ -193,4 +210,4 @@ of the player hold do not matter to it.
 
 - Ticks on x86_64 beyond the test of D6.
 - How long the ticks take on the CI machine, beyond the limit in A9.
-- A setting with many markets: the sizes of P17 are worked out.
+- The limit of a line in P17 is worked out: no game had that many markets.
