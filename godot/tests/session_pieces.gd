@@ -700,7 +700,8 @@ func _look_at_the_row(what: String, lines: PackedStringArray, packs: PackedStrin
 			var made := Pieces.new(packs).make(id)
 			_expect(what + "what the client shows for " + id, _look_of(thing), _look_of(made))
 			made.free()
-		_expect(what + "on the ground is " + id, Vector2(thing.position.y, thing.position.z), Vector2.ZERO)
+		_expect(what + "on the ground is " + id, thing.position.y, 0.0)
+		_expect(what + "with its front in line is " + id, thing.position.z + box.end.z, 0.0)
 		_expect(what + "right of the one before it is " + id, thing.position.x + box.position.x > end, true)
 		end = thing.position.x + box.end.x
 		var corners := range(8).map(func(corner: int) -> Vector3: return thing.position + box.get_endpoint(corner))
@@ -758,7 +759,8 @@ func _line_up(packs: PackedStringArray) -> PackedStringArray:
 	var corners: Array[Vector3] = []
 	for thing: Node3D in row:
 		var box := _box_of(thing)
-		thing.position.x = end - box.position.x
+		# The fronts are in one line, or a large piece would hide what stands beside it from the camera.
+		thing.position = Vector3(end - box.position.x, 0, -box.end.z)
 		end += box.size.x + 1
 		entities.add_child(thing)
 		for corner: int in 8:
