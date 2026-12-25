@@ -12,20 +12,46 @@ An agent that plays is no check of A15, which is a human's (`VISION.md`).
 All of it happens in a copy that you throw away. From the root of the checkout:
 
 ```sh
-work="$(mktemp -d)" && git clone . "$work/repo" && mkdir "$work/home" && echo "$work"
+work="$(mktemp -d)" && git clone . "$work/repo" &&
+  git -C "$work/repo" remote set-url origin "$(git remote get-url origin)" &&
+  mkdir "$work/home" && echo "$work"
 ```
 
 The copy has only what is committed. It has to be outside the checkout and every folder that a
 service syncs. Keep it while you work, so that `target/` is built once; `rm -rf "$work"` ends it.
-Every block below goes to `$work/repo` itself, and changes nothing if `work` is not set. Set `work`
-and `GODOT` again in each new shell.
+Every block below goes to `$work/repo` itself, and changes nothing if `work` is not set. In each new
+shell set `work` and `GODOT` again, and with Homebrew's `rustup` the `PATH` line of `docs/mac.md`
+too.
 
 ## Set up and build
 
-Follow [docs/mac.md](../../../docs/mac.md), "Build and open the client", in `$work/repo`, but
-put `HOME="$work/home"` in front of each `"$GODOT"`, and leave out the line that opens the client.
-Never `export` that `HOME`: cargo and rustup look for their files under it. After new commits,
-`git pull` in the copy and follow "After a change" there in the same way.
+Install `rustup` and Godot and set `GODOT` as [docs/mac.md](../../../docs/mac.md), "Build and open
+the client", says. Do not build, import or open the client with the commands there: they do not
+change directory, so they could build in the checkout. This block does it in the copy, the first time
+and after new commits:
+
+```sh
+cd "${work:?}/repo" && rustup toolchain install &&
+  cargo build --locked --target aarch64-apple-darwin --target-dir target -p palimpsest-godot &&
+  mkdir -p godot/.godot &&
+  echo res://palimpsest.gdextension > godot/.godot/extension_list.cfg &&
+  HOME="$work/home" "$GODOT" --headless --path godot --import; echo "exit $?"
+```
+
+Never `export` that `HOME`: cargo and rustup look for their files under it.
+
+**New commits.** Close Godot. The copy pulls from the forge, with the login that the checkout uses,
+and the checkout stays as it is:
+
+```sh
+cd "${work:?}/repo" && git restore godot/main.tscn godot/project.godot && git pull --ff-only; echo "exit $?"
+```
+
+This throws away what the editor changed in these two files, so first copy a scene that you want to
+keep. For a branch that is not merged, put `git fetch origin && git switch <branch> &&` in front of
+`git pull`, each time: a switch alone can leave you on an old commit with exit 0. If the exit is not
+0, you still have the old version: do not play it as the new one. Then run the build block again and,
+for the editor, the block that switches the plugin on.
 
 ## Play
 
@@ -77,7 +103,8 @@ func _look(what: String) -> void:
 cd "${work:?}/repo" && HOME="$work/home" "$GODOT" --path godot --script res://play.gd; echo "exit $?"
 ```
 
-- It worked if the exit is 0 and the lines say what you expect. Then open the pictures and look.
+- It worked if the exit is 0, no line says `no picture`, and the lines say what you expect. Then open
+  the pictures and look.
 - Before you send F5, which overwrites the save, check that the printed paths are under
   `$work/home`. If they are not, that `HOME` does not keep the player's saves out.
 - Change the game with keys only. From `Core`, only read (`AGENTS.md`, rule 2).
@@ -128,10 +155,13 @@ It worked if the exit is 0 and the diff has your node. The editor also writes ID
 lines of the scene, and logs errors for scripts in `godot/tests/judge/`, which are wrong on purpose.
 Each run adds the node again, so run `git restore godot/main.tscn` in the copy before the next one.
 
-To keep a change, copy that one file to a branch of the checkout, never the copy's `project.godot`
-or the plugin. It goes through a PR like any other, and is original work (`AGENTS.md`, rule 13).
-[docs/mac.md](../../../docs/mac.md), "Send it", has the rules on the clone, the identity and the
-push, but the branch type `art/` there is for pieces only, so do not use it for a scene.
+To keep a change, copy that one file to a branch of the checkout, `feat/<n>-<short-name>` or
+`fix/<n>-<short-name>` with the number of its Issue, never the copy's `project.godot` or the plugin.
+If there is no Issue, ask the owner for one. The commit is named `feat(client): <what it adds>` or
+`fix(client): <what it corrects>`, with a last line `Refs: #<n>`. It goes through a PR like any
+other, and is original work (`AGENTS.md`, rule 13). [docs/mac.md](../../../docs/mac.md), "Send it",
+has the rules on the clone, the identity and the push, but the branch type `art/` there is for
+pieces only, so do not use it for a scene.
 
 ## Pitfalls
 
