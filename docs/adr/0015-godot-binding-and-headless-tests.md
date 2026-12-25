@@ -338,6 +338,7 @@ what #134 added, it means run by the implementer of #134.
   of a session, in a container with a virtual display. `--headless --write-movie` crashed,
   with the main scene and with a session (both seen). For a Mac,
   `.claude/skills/mac-client/SKILL.md` has a script that saves pictures of the window.
+  `docs/mac.md`, "Run one session by hand", has a block that writes the frames of a session there.
 
 ## Licence
 

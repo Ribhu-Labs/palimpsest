@@ -13,7 +13,7 @@ means the report of whoever made the first piece, a locker, on 2026-12-24 (PR #2
 
 ## What there is and what is missing
 
-Nobody keeps a list. The game wants a piece for each kind that [godot/kit.gd](../godot/kit.gd) has
+Nobody keeps a list. The game wants a file for each kind that [godot/kit.gd](../godot/kit.gd) has
 boxes for, and what there is lies under `packs/<pack>/pieces/`. A client session prints both after its
 checks. On Linux, after the setup of [README.md](../README.md):
 
@@ -21,9 +21,10 @@ checks. On Linux, after the setup of [README.md](../README.md):
 ./scripts/godot-session.sh res://tests/session_pieces.gd
 ```
 
-On a Mac it is the block of [mac.md](mac.md#run-one-session-by-hand), "Run one session by hand". The
-lines stand above `SESSION-OK`. They come only if every check held; otherwise the session says what is
-wrong. With one trial piece, for houses, they were:
+On a Mac, after "Build and open the client" of [mac.md](mac.md#build-and-open-the-client), it is the
+first block of [Run one session by hand](mac.md#run-one-session-by-hand), with this session in place of
+the one that it names. The lines stand above `SESSION-OK`. They come only if every check held;
+otherwise the session says what is wrong. With one trial piece, for houses, they were:
 
 ```text
 building: boxes
@@ -36,7 +37,9 @@ site: boxes
 `boxes` means that no pack has a file for that ID, so the client shows the boxes of its kit. A more
 exact ID has a line only if it has a file. If more than one pack has the file, the line names the one
 that the client shows. A pack that the demo setting does not list counts too, and for the same ID a
-file of the demo's packs goes before its file. The demo itself does not show such a pack.
+file of the demo's packs goes before its file. The demo itself does not show such a pack. A line means
+that the file is good, not that an entity has that kind: compare the ID with the table
+[below](#the-rules-of-a-piece).
 
 The last frames of the same session show all of these side by side, in the order of the lines, next to
 a post of 1.8 m and in light like the client's by day. On Linux the skill
@@ -74,9 +77,10 @@ Rules, steps, check and sending: docs/pieces.md.
 
 ## The rules of a piece
 
-**Where and which name.** `packs/demo/pieces/<ID>.glb`. The ID is the kind of an entity:
-`pieces/building/house.glb` is for houses, `pieces/building.glb` for every building that has none
-of its own. Small letters, digits and single hyphens, exactly as in this list:
+**Where and which name.** `packs/<pack>/pieces/<ID>.glb`. The pack is the one that the order names, or
+else `demo`. The ID is the kind of an entity: `pieces/building/house.glb` is for houses,
+`pieces/building.glb` for every building that has none of its own. Small letters, digits and single
+hyphens, exactly as in this list:
 
 | ID | Shown for |
 | --- | --- |
@@ -231,9 +235,9 @@ gives the same file, and say so in the PR.
    refused.
 5. Join everything into one object, apply location, rotation and scale, check that the normals point
    outward, and select only that object.
-6. Export, with the path of the `.glb` in `out`. `export_animations`, `export_skins`, `export_morph`
-   and `export_texcoords` are on by default, so they have to be turned off. If your version does not
-   know one of the names, leave that one out and say so:
+6. Export. `out` is where the `.glb` goes (see [The script](#the-script)). `export_animations`,
+   `export_skins`, `export_morph` and `export_texcoords` are on by default, so they have to be turned
+   off. If your version does not know one of the names, leave that one out and say so:
 
    ```python
    bpy.ops.export_scene.gltf(
@@ -252,12 +256,16 @@ what it is. The research team then decides about the rule.
 ## The script
 
 The script that makes the piece is its source, and is kept in the repository as `art/<pack>/<ID>.py`,
-for example `art/demo/container.py`. It is one file, with no name, account or path in it, it downloads
-nothing, and this runs it:
+for example `art/demo/container.py`. It is one file, with no name or account in it and no path of your
+machine. It downloads nothing, and this runs it:
 
 ```sh
 blender --background --factory-startup --python <file>
 ```
+
+Let it write into the folder in which you run that command, for example with
+`out = os.path.abspath("container.glb")` (from knowledge of Python and Blender, not seen on the Mac).
+Then copy the `.glb` into the clone.
 
 With it the piece can still be changed if the Mac is lost, and a reviewer can read it, which nobody can
 do with a `.glb`. It lies outside `packs/`, so it goes to no player. The script of the locker made the
@@ -271,12 +279,12 @@ backup.
 
 ## Check it and send it
 
-**See and check it.** Run the session block of [mac.md](mac.md), "Run one session by hand", with
-`res://tests/session_pieces.gd`. CI runs the same check, and only it says whether a file is good. Its
-row shows every piece. Then start the client to see the piece in its place. The client reads a file
-only when an entity of its kind is within 200 m, and no locker stands at the start of the demo. So a
-view without the line `Pieces` does not mean that a file is good. If the client refuses one, it shows
-the boxes as before, and the line says why.
+**See and check it.** Run the first block of [Run one session by hand](mac.md#run-one-session-by-hand)
+with `res://tests/session_pieces.gd`. CI runs the same check, and only it says whether a file is good.
+The second block there writes the picture of the row, which has every piece. Then start the client to
+see the piece in its place. The client reads a file only when an entity of its kind is within 200 m,
+and no locker stands at the start of the demo. So a view without the line `Pieces` does not mean that a
+file is good. If the client refuses one, it shows the boxes as before, and the line says why.
 
 **What the session does not check.** Check in Blender that all faces point outward. Search the files,
 the script too, for your name, your account and paths of your machine. Then read the text that
@@ -299,7 +307,7 @@ finds what a tool wrote by itself. It is no proof against somebody who hides som
 
 ### Send it
 
-A PR has the `.glb`, the `.json` and the script of each piece, and nothing else.
+A PR has the `.glb` and the `.json` of each piece, and its script if it has one, and nothing else.
 
 1. Clone from the Forgejo forge, with the owner's own login.
    [.claude/teamflow.json](../.claude/teamflow.json) has the address of the server, `forgejo_url`;
@@ -312,12 +320,12 @@ A PR has the `.glb`, the `.json` and the script of each piece, and nothing else.
    `git config user.email "<address>"`. Without them git can make both up from the account and the
    name of the computer.
 2. Make one branch, `art/<short-name>`, from up-to-date `main`. It adds or changes files under
-   `packs/demo/pieces/` and, for the script, `art/demo/`, and nothing else: no other code, no
+   `packs/<pack>/pieces/` and, for the script, `art/<pack>/`, and nothing else: no other code, no
    `pack.toml` and no record. Pieces are no part of a pack's version. The type `art/` is for pieces
    only. A commit is named
    `feat(packs): <what it adds>`, with a last line `Refs: #<n>` if there is an Issue. Finder can
-   leave a `.DS_Store` beside the pieces, which is no part of the PR:
-   `find packs -name .DS_Store -delete` removes it.
+   leave a `.DS_Store` in any folder, which is no part of the PR: `find . -name .DS_Store -delete`, in
+   the root of the clone, removes them.
 3. Open a PR on Forgejo to `main`, with the
    [PR template](../.github/pull_request_template.md) filled in: which pieces, with what they were
    made, the session and the pictures that were looked at on the Mac, and under "Not verified"
