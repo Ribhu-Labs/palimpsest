@@ -333,7 +333,7 @@ what #134 added, it means run by the implementer of #134.
     the unsigned number with the same bits. A negative wait is refused. A time too large
     for an `int` reads as the largest `int`; at 60 time units a second that is some
     4.9 billion years. That was seen with a check that is not committed: it needs a wait
-    longer than #32 is to let the core take.
+    longer than the core takes ([ADR 0010](0010-macro-tick-and-market.md), D8).
 - **D9. Frames.** `.claude/skills/verify/SKILL.md` has the commands that write the frames
   of a session, in a container with a virtual display. `--headless --write-movie` crashed,
   with the main scene and with a session (both seen). For a Mac,

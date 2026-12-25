@@ -5,7 +5,7 @@ const Palette := preload("res://palette.gd")
 
 const CAPTIONS: Array[String] = [
 	"No game", "Time", "Body", "Gravity", "Position", "Carried", "In reach", "Step", "Refused",
-	"Saved", "Near", "Ground", "Sky",
+	"Saved", "Near", "Ground", "Sky", "Pieces",
 ]
 
 var readouts: Dictionary[String, Label] = {}

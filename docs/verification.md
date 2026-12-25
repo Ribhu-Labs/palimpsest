@@ -438,6 +438,11 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
   nodes), 4 and 8 (what their rows [above](#keep-the-checks-honest) leave to
   review), 9 (a narrator call on the frame path or during load) and 13
   (original work).
+- A PR that adds pieces changes only files under `packs/<pack>/pieces/`. No diff shows a `.glb`, so
+  look at frames, written with the skill `verify` or, by whoever sends the piece, on the Mac with
+  the skill `mac-client`, for rule 13 and for what stands open in a building, and read the `.json`.
+  A model, scene, resource or image file under `godot/` is a `major` finding unless its Issue names
+  it: Godot's importer would open it in CI before any session runs.
 - Read every script under `godot/` that a PR adds or changes for what ADR 0015, D8, leaves to
   review: the list above that starts "A script calls the binding". No check finds these
   forms.

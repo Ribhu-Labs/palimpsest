@@ -25,6 +25,11 @@ settled while building it. "Run" and "read" mean what they mean in
   lowest `version` that will do.
   - Implementer: a pack without a `records` directory has no records. Other files
     are ignored.
+  - `pieces/` in a pack is the client's, and the core ignores it
+    ([ADR 0016](0016-client-rendering-and-floating-origin.md), "Pieces from a pack") (#190). The
+    client checks each file there before Godot reads it, and starts no script from it. That lowers
+    the risk and does not remove it: a fault in Godot's reader that we do not know could still be
+    used. So install a pack only from somebody you trust.
   - Implementer: a pack may come from anyone. Its `records` must be a directory, and
     its manifest and record files must be regular files. A link is refused, because it
     can lead out of the pack, and so is a FIFO, because opening one can wait for ever.
