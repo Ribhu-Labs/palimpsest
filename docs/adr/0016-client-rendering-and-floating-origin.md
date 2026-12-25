@@ -174,8 +174,9 @@ with #206, where "read" is the research team's. [Pieces from a pack](#pieces-fro
   Neither is a command (`CONTEXT.md`): a save changes nothing in the game, and a load puts
   another game in its place.
   - The file is `user://saves/demo.jsonl` (`save_file` in `godot/main.gd`). It has a directory of
-    its own, because the editors are to list a directory of saves (#38). `VISION.md` gives each
-    setting its own saves, and the client opens one setting. Whoever adds a choice of setting
+    its own, because the editors list a directory of saves
+    ([ADR 0014](0014-editors-front-end-and-browser-test.md), Previews and saves). `VISION.md` gives
+    each setting its own saves, and the client opens one setting. Whoever adds a choice of setting
     makes the file go with it. There is one save, and it is overwritten without a question.
   - `Core.save` makes the directory if it is missing, writes the bytes to `<path>.new`, syncs that
     file, and renames it over `path`. So a write that fails keeps the old save (run, with a
