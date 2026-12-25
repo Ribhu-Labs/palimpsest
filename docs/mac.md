@@ -187,8 +187,9 @@ or wherever a pack or the player puts it, so also outside the piece. Every build
 piece size whatever its record says.
 
 **Limits of a file.** 4 MiB, 64 nodes, 16 parts of meshes (primitives), 8 materials. The client
-also refuses a file with more than one scene or a node outside of it, more than 64 meshes, more
-than 64 KiB of JSON, or an accessor with more than 65,536 entries. A mesh is a plain list of whole
+also refuses a file with more than one scene or a node outside of it, more than 64 KiB of JSON, an
+accessor with more than 65,536 entries, more than 65,536 corners or `indices` in all, or anything
+called `extras`, which Blender writes for custom properties. A mesh is a plain list of whole
 triangles: no lines, points, strips or fans, and at least one triangle in a piece. A corner has only
 `POSITION`, `NORMAL`, `TANGENT`, `TEXCOORD_0`, `TEXCOORD_1` and `COLOR_0`.
 
