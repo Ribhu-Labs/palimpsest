@@ -62,6 +62,13 @@ the tests of it are in `crates/narrator-http/tests/`. The names below are those 
   crates for cryptography. An `https` endpoint is refused when the file is read, so that nobody
   takes it for a server that does not answer
   (`an_https_endpoint_is_refused_and_the_message_says_so` in `tests/config.rs`).
+  - **An endpoint that could lead elsewhere is refused then too.** A typing error in the port must not
+    send the prompt to a service that nobody named. A query or a fragment is refused because a path is
+    added at the end. The cases are in `an_endpoint_that_could_lead_elsewhere_is_refused` and
+    `an_endpoint_has_a_host_and_can_have_a_port_and_a_path`, in `tests/config.rs`.
+  - **No API key in milestone 1, and no user or password in the endpoint.** The first provider is on
+    the same machine, and plain `http` would show the key. So `api_key` is a field that is not known
+    (`a_mistake_names_the_file_and_the_field` there).
 - **D7. The endpoint learns what the core asks, and nothing of the machine.** The test named at D3
   compares the whole body and all headers, and
   `without_a_model_the_first_one_listed_is_used_and_asked_for_once` does so for the question for the
@@ -133,7 +140,10 @@ the file on disk. The tests beside the directory have those.
 
 - **Whoever writes `narrator.toml` decides where the prompts go,** and in plain text. It lies next
   to a setting that somebody else may have made.
-- The message for a mistake in the file can quote its line. Whoever shows it minds that.
+- **An error for the file quotes none of its lines,** and no value of `endpoint`, of `model` or of a
+  field that is not known, because a secret can be there
+  (`an_error_quotes_neither_a_line_nor_an_address_nor_a_model` in `tests/config.rs`). What was given to
+  one of the two limits can be in it (run).
 - A model that the endpoint has named stays until the provider is dropped. If the server then
   changes its model, consults can fail until another provider is set, or `model` is set.
 - No test makes a provider from the demo's file or with the default endpoint. A new test keeps to
