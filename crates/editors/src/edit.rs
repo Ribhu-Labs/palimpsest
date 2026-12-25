@@ -162,7 +162,9 @@ fn end_like(old: &str, text: &mut String) {
     }
 }
 
-/// Makes the file at `path`, where nothing may be yet. Its mode is never wider than 0600.
+/// Makes the file at `path`, where nothing may be yet. Only its owner can open it then
+/// (mode 0600, less the umask): `write` gives it the mode of the old file afterwards, which
+/// can be wider, and nobody else may open it before that.
 fn create_private(path: &Path) -> io::Result<File> {
     let mut options = OpenOptions::new();
     options.write(true).create_new(true).mode(0o600).open(path)
@@ -214,7 +216,7 @@ pub fn write(directory: &Path, file: &str, old: &str, new: &str) -> Result<(), (
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use std::{
         os::unix::fs::{PermissionsExt, symlink},
         path::PathBuf,
@@ -233,7 +235,7 @@ mod tests {
     }
 
     /// A pack with one record file, in a new directory that only this test has.
-    fn with_pack(work: impl FnOnce(&Path)) {
+    pub fn with_pack(work: impl FnOnce(&Path)) {
         let made = Command::new("mktemp").arg("-d").output().unwrap().stdout;
         let made = PathBuf::from(String::from_utf8(made).unwrap().trim_end());
         assert!(made.is_dir(), "mktemp made no directory");

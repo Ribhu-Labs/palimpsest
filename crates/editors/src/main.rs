@@ -4,14 +4,16 @@
 
 mod edit;
 mod http;
+mod inspector;
 mod pages;
+mod preview;
 
 use std::{
     env,
     ffi::OsString,
     io::{self, BufReader},
     net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream},
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::ExitCode,
     sync::Arc,
     thread,
@@ -20,7 +22,8 @@ use std::{
 
 use http::{Answer, Refusal, Request};
 
-const USAGE: &str = "usage: palimpsest-editors --setting <setting.toml> [--port <n>]";
+const USAGE: &str =
+    "usage: palimpsest-editors --setting <setting.toml> [--saves <directory>] [--port <n>]";
 
 /// The longest body of a request, in bytes.
 const MOST_BODY: u64 = 1 << 20;
@@ -31,7 +34,7 @@ const MOST_BODY: u64 = 1 << 20;
 const STACK: usize = 128 << 20;
 
 fn main() -> ExitCode {
-    let Some((setting, port)) = arguments(env::args_os().skip(1)) else {
+    let Some((places, port)) = arguments(env::args_os().skip(1)) else {
         eprintln!("{USAGE}");
         return ExitCode::from(2);
     };
@@ -47,7 +50,7 @@ fn main() -> ExitCode {
     };
     println!("http://{host}/");
 
-    let shared = Arc::new((setting, host));
+    let shared = Arc::new((places, host));
     loop {
         let shared = shared.clone();
         // In a thread, a client that stops halfway holds up only itself.
@@ -70,22 +73,32 @@ fn host(address: SocketAddr) -> String {
     host.strip_suffix(":80").unwrap_or(&host).to_owned()
 }
 
-/// The setting's file and the port. Port 0 takes a free one.
-fn arguments(mut arguments: impl Iterator<Item = OsString>) -> Option<(PathBuf, u16)> {
-    let (mut setting, mut port) = (None, 0);
+/// What the command line names on the disk.
+struct Places {
+    /// The setting's file.
+    setting: PathBuf,
+    /// The directory of the saves.
+    saves: Option<PathBuf>,
+}
+
+/// The places and the port. Port 0 takes a free one.
+fn arguments(mut arguments: impl Iterator<Item = OsString>) -> Option<(Places, u16)> {
+    let (mut setting, mut saves, mut port) = (None, None, 0);
     while let Some(name) = arguments.next() {
         let value = arguments.next()?;
         match name.to_str()? {
             "--setting" => setting = Some(value.into()),
+            "--saves" => saves = Some(value.into()),
             "--port" => port = value.to_str()?.parse().ok()?,
             _ => return None,
         }
     }
-    Some((setting?, port))
+    let setting = setting?;
+    Some((Places { setting, saves }, port))
 }
 
 /// An error means that the connection broke or that the client stalls.
-fn answer(stream: TcpStream, setting: &Path, host: &str) -> io::Result<()> {
+fn answer(stream: TcpStream, places: &Places, host: &str) -> io::Result<()> {
     stream.set_read_timeout(Some(http::PATIENCE))?;
     stream.set_write_timeout(Some(http::PATIENCE))?;
     let mut reader = BufReader::new(&stream);
@@ -104,7 +117,12 @@ fn answer(stream: TcpStream, setting: &Path, host: &str) -> io::Result<()> {
                 return Ok(answer);
             }
         };
-        Ok(pages::answer(setting, &request.url, form.as_deref()))
+        Ok(pages::answer(
+            &places.setting,
+            places.saves.as_deref(),
+            &request.url,
+            form.as_deref(),
+        ))
     });
     let refused = |(status, why)| Answer::new(status, pages::message("Refused", why));
     http::respond(stream, &answer.unwrap_or_else(refused))

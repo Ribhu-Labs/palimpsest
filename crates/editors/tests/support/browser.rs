@@ -114,12 +114,17 @@ impl Browser {
 
     /// Waits until the element at `xpath` has exactly this text.
     pub fn see(&self, xpath: &str, text: &str) {
-        self.find(&format!("{xpath}[normalize-space()='{text}']"));
+        // XPath has no escape in a text, so one with an apostrophe is put together.
+        let text = match text.contains('\'') {
+            false => format!("'{text}'"),
+            true => format!("concat('{}')", text.replace('\'', "', \"'\", '")),
+        };
+        self.find(&format!("{xpath}[normalize-space()={text}]"));
     }
 
     /// The driver's ID of the first element at `xpath`. Fails with `xpath` if there is
     /// none in time, so no test can see in this way that something is absent.
-    fn find(&self, xpath: &str) -> String {
+    pub fn find(&self, xpath: &str) -> String {
         let found = self.post("/element", json!({ "using": "xpath", "value": xpath }));
         let id = found.as_object().and_then(|found| found.values().next());
         id.and_then(Value::as_str)
