@@ -1530,6 +1530,20 @@ fn a_later_pack_can_say_where_an_anomaly_leads() {
     let later = format!("[[site]]\nid = 'auth:/rim/lode/anvil/r0-0-0/anomaly'\n{line}");
     fs::write(dir.join("mods/addon/records/changes.toml"), later).unwrap();
     Setting::load(&dir.join("setting.toml")).unwrap_or_else(|e| panic!("{e}"));
+
+    // It can also lead elsewhere than the first pack says.
+    let near = "auth:/rim/lode/anvil/r0-0-0/anomaly";
+    let beyond = "auth:/rim/lode/anvil/r0-0-2/anomaly";
+    let later = format!(
+        "[[site]]\nid = '{near}'\nleads_to = '{beyond}'\n\
+         [[site]]\nid = '{beyond}'\nname = 'Beyond'\nkind = 'anomaly'\n\
+         position = [0.5, 0.5]\nleads_to = '{near}'\n"
+    );
+    fs::write(dir.join("mods/addon/records/changes.toml"), later).unwrap();
+    let setting = load_records(&dir, WHOLE).unwrap_or_else(|e| panic!("{e}"));
+    let leads_to = setting.record(RecordType::Site, near).unwrap();
+    let leads_to = leads_to.get("leads_to").and_then(Value::as_str);
+    assert_eq!(leads_to, Some(beyond));
 }
 
 /// The merge has no way to take `leads_to` out.

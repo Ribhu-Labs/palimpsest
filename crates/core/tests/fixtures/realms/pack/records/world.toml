@@ -33,7 +33,7 @@ id = "auth:/inner/lode/pebble/r0-1-1/camp/lamp"
 kind = "hand-lamp"
 position = [12.0, -7.0]
 
-# The stock of each market changes in every tick of the test.
+# The test needs the stock of each market to change in each of its waits.
 [[market]]
 id = "auth:/inner/lode/pebble/r0-1-1/camp/market"
 good = "wire"
