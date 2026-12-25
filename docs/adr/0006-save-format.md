@@ -3,7 +3,8 @@
 `VISION.md` wants a dropped item to stay where it is for good (A2), a save that visits do
 not grow (A3), and saves that every later version can read. So an item that the player
 takes is copied into the saved layer, and a save is a text file of what is stored: the
-header, the promoted entities, and the fact log.
+header, the player, the promoted entities, the markets that a macro tick has changed, and the
+fact log.
 
 The research team made decisions D1 to D10 on 2026-12-22 under AGENTS.md rule 12 (#27), and D11
 to D15 on 2026-12-23 (R8 to R12 in its comments, where R14 and R15 changed D9 and D7). A later
@@ -75,8 +76,7 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   never from `serde_json::Value`, whose order of keys another crate can change with a feature.
   Seeds and hashes are text, because JavaScript, and so an editor, reads a number above 2^53
   wrong. Times, durations and `seq` are numbers. They pass 2^53 only after 4.7 million years of
-  game time, which one long wait can reach. A coordinate that is not finite is an error, because
-  `serde_json` would write `null`.
+  game time. A coordinate that is not finite is an error, because `serde_json` would write `null`.
 - **D7. What a new format is.** A change to the lines, or to what an existing field means, is a
   new format, with a migration (AGENTS.md, rule 7). A new kind of entity or fact is not. A
   loader that does not know a kind, or a field, stops and names it. There is no code for a
@@ -268,6 +268,7 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `gravity` | `Err(NoSuchBody)` |
   | `nearby` | empty from the world, and the promoted items there that W7 gives |
   | `entity`, `contents` | do not ask the player's place, but for what they carry |
+  | `market` | asks the packs and the stored markets, not the player's place (read) |
   | `sky::sky` with `Core::setting` | its own error |
   | `time`, `player`, `facts`, `state_hash`, `setting`, `save` | ask no world |
 
