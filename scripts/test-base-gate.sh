@@ -147,7 +147,7 @@ expect 1 "broken code with a .env that ends the gate fails" "not committed"
 setup
 echo 'rm .env' > "$r/.env"
 git -C "$r" add -f .env && rm "$r/.env"
-expect 1 "a committed .env that is gone from the tree fails" ".env"
+expect 1 "a committed .env that is gone from the tree fails" "a new branch without that commit"
 
 setup
 touch "$r/core/.env"
