@@ -180,6 +180,8 @@ Only somebody on the Mac can see these. Report them in a new Issue on the forge,
   then, with another program in front, press Start there and look whether the line `Saved` has
   changed;
 - whether the skill `mac-client` ran as written;
+- whether the last picture of `session_pieces.gd` shows the post and every piece side by side, on the
+  ground, in light and with nothing hidden;
 - the two results of [Check the core on this machine](#check-the-core-on-this-machine).
 
 ## Troubles known from reading

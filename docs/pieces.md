@@ -22,7 +22,8 @@ checks. On Linux, after the setup of [README.md](../README.md):
 ```
 
 On a Mac it is the block of [mac.md](mac.md#run-one-session-by-hand), "Run one session by hand". The
-lines stand above `SESSION-OK`. With one trial piece, for houses, they were:
+lines stand above `SESSION-OK`. They come only if every check held; otherwise the session says what is
+wrong. With one trial piece, for houses, they were:
 
 ```text
 building: boxes
@@ -34,12 +35,15 @@ site: boxes
 
 `boxes` means that no pack has a file for that ID, so the client shows the boxes of its kit. A more
 exact ID has a line only if it has a file. If more than one pack has the file, the line names the one
-that the client shows.
+that the client shows. A pack that the demo setting does not list counts too, and for the same ID a
+file of the demo's packs goes before its file. The demo itself does not show such a pack.
 
 The last frames of the same session show all of these side by side, in the order of the lines, next to
 a post of 1.8 m and in light like the client's by day. On Linux the skill
 [verify](../.claude/skills/verify/SKILL.md) writes them, with this session in place of the one that it
-names. For a Mac the commands are in [mac.md](mac.md#run-one-session-by-hand).
+names. For a Mac the commands are in [mac.md](mac.md#run-one-session-by-hand). Nobody has looked at
+this picture yet, on either machine. The session checks by numbers that the post and every piece stand
+on the ground, beside each other and in the camera's view.
 
 What is ordered is the open Issues in the form below. Which piece comes next is the owner's choice.
 
