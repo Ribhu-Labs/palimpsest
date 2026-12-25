@@ -1,6 +1,7 @@
-## Checks the pieces that the packs of this repository have, by the rules of `docs/mac.md`, "Make a
-## piece". And it proves the loader, `pieces.gd`, and its own rules with files that it makes itself
-## under `user://`, so that it checks something also when no pack has a piece.
+## Checks the pieces that the packs of this repository have, by the rules of `docs/pieces.md`. And it
+## proves the loader, `pieces.gd`, and its own rules with files that it makes itself under `user://`, so
+## that it checks something also when no pack has a piece. Then it prints which kinds have a piece, and
+## shows all of them side by side in its last frames.
 extends SceneTree
 
 const Kit := preload("res://kit.gd")
@@ -16,8 +17,8 @@ const LIMITS: Dictionary[String, Array] = {
 	"container": [Vector3(-0.7, -0.1, -0.7), Vector3(0.7, 1.2, 0.7), 1000],
 	"item": [Vector3(-0.3, -0.05, -0.3), Vector3(0.3, 0.6, 0.3), 500],
 }
-## The same numbers for the cases at the limits, typed from the table in `docs/mac.md` and in its order,
-## so that a change of `LIMITS` alone is seen.
+## The same numbers for the cases at the limits, typed from the table in `docs/pieces.md` and in its
+## order, so that a change of `LIMITS` alone is seen.
 const TABLE: Dictionary[String, Array] = {
 	"site": [2, -0.5, 0.1, 2000], "building": [4.5, -0.5, 6, 5000],
 	"container": [0.7, -0.1, 1.2, 1000], "item": [0.3, -0.05, 0.6, 500],
@@ -57,7 +58,7 @@ const CORNERS: Array[Vector3] = [
 ## Where the outer node of a made file is. The one with the mesh is in it. With this number a corner
 ## of a `container` at -0.1 m comes out a little lower.
 const SHIFT := Vector3(0, 0.45, 0)
-## The colours of the table in `docs/mac.md`.
+## The colours of the table in `docs/pieces.md`.
 const COLOURS: Dictionary[Color, Array] = {
 	Palette.WARM_WHITE: [0.8879, 0.8632, 0.7913], Palette.LIGHT_GREY: [0.5841, 0.6038, 0.6240],
 	Palette.GRAPHITE: [0.0273, 0.0296, 0.0331], Palette.BARE_METAL: [0.2542, 0.2664, 0.2831],
@@ -176,10 +177,22 @@ func _initialize() -> void:
 	_look_at_the_indices()
 	_refuse_links()
 	_go_on_after_a_refusal()
-	_scene.free()
+	_try_the_row()
+
+	var packs := _packs()
+	var names := Array(packs).map(func(pack: String) -> String: return pack.get_file())
+	names.sort()
+	_expect("the packs that the list is of", names, Array(DirAccess.get_directories_at(ProjectSettings.globalize_path(PACKS))))
+	var lines := _line_up(packs)
+	# So that the row is in the last frames, for whoever writes them.
+	for i: int in 10:
+		await process_frame
+	_look_at_the_row("the pieces of the repository", lines, packs)
 	if _failed:
 		quit(1)
 		return
+	for line: String in lines:
+		print(line)
 	print("SESSION-OK")
 	quit(0)
 
@@ -200,8 +213,8 @@ func _fits(total: int) -> bool:
 	return total <= MOST_BYTES
 
 
-## What breaks a rule of `docs/mac.md` in the directory `pieces` of a pack. A Mac takes the name in
-## another case for that directory too.
+## What breaks a rule of `docs/pieces.md` in the directory `pieces` of a pack. On a Mac, `Pieces` is the
+## same directory as `pieces`.
 func _faults(pack: String) -> Array[String]:
 	var faults: Array[String] = []
 	for name: String in DirAccess.get_files_at(pack) + DirAccess.get_directories_at(pack):
@@ -458,7 +471,7 @@ func _read_once() -> void:
 func _show_the_palette() -> void:
 	for colour: Color in COLOURS:
 		_show({"first/pieces/building.glb": _file(_coloured(COLOURS[colour]))})
-		_expect("the numbers of a colour in docs/mac.md", _colour("building/house"), colour.to_html())
+		_expect("the numbers of a colour in docs/pieces.md", _colour("building/house"), colour.to_html())
 
 
 func _refuse_values() -> void:
@@ -638,6 +651,180 @@ func _go_on_after_a_refusal() -> void:
 	var pieces := Pieces.new([ProjectSettings.globalize_path("user://odd\n\u001b")])
 	pieces.make("item").free()
 	_expect("the name of a pack's directory in the line", pieces.refused, "odd??/pieces/item.glb: it is no binary glTF 2.0")
+
+
+func _try_the_row() -> void:
+	var small := _file(_good())
+	var large := _file(_good(CORNERS + CORNERS))
+	_expect_row("no piece", {}, {})
+	var second := "second/pieces/container.glb, %d bytes, 4 triangles" % large.size()
+	_expect_row("a piece in two packs", {"first/pieces/container.glb": small, "second/pieces/container.glb": large}, {"container": second})
+	var house := "first/pieces/building/house.glb, %d bytes, 2 triangles" % small.size()
+	_expect_row("a more exact name", {"first/pieces/building/house.glb": small}, {"building/house": house})
+
+
+## `change` has what the lines say of the IDs that are not shown as boxes.
+func _expect_row(what: String, files: Dictionary, change: Dictionary) -> void:
+	_show(files)
+	var packs := _scene.core.pack_directories()
+	var lines := _line_up(packs)
+	var texts := {}
+	for kind: String in Kit.PIECES:
+		texts[kind] = "boxes"
+	texts.merge(change, true)
+	texts.sort()
+	var want := PackedStringArray()
+	for id: String in texts:
+		want.append("%s: %s" % [id, texts[id]])
+	_expect("the lines with " + what, lines, want)
+	_look_at_the_row(what, want, packs)
+
+
+## The post and the pieces of these lines stand side by side, and the camera sees all of each.
+func _look_at_the_row(what: String, lines: PackedStringArray, packs: PackedStringArray) -> void:
+	what = "in the row with %s: " % what
+	var row := _scene.get_node("Entities").get_children()
+	_expect(what + "how many stand there", row.size(), lines.size() + 1)
+	_expect(what + "the view is that of the camera", root.get_camera_3d(), _scene.camera)
+	_expect(what + "the light of the star by day", _scene.sky.light.visible and _scene.sky.light.light_energy == 1, true)
+	_expect(what + "there is ground", _scene.terrain.mesh != null, true)
+	_expect(what + "the lines of the game are away", _scene.overlay.is_visible_in_tree(), false)
+	var end := -INF
+	for i: int in mini(row.size(), lines.size() + 1):
+		var thing: Node3D = row[i]
+		var id := lines[i - 1].get_slice(": ", 0) if i > 0 else "the post"
+		var box := _box_of(thing)
+		if i == 0:
+			_expect(what + "how high the post is", snappedf(box.end.y, 0.001), 1.8)
+		else:
+			var made := Pieces.new(packs).make(id)
+			_expect(what + "what the client shows for " + id, _look_of(thing), _look_of(made))
+			made.free()
+		_expect(what + "visible is " + id, thing.is_visible_in_tree(), true)
+		_expect(what + "on the ground is " + id, thing.position.y, 0.0)
+		var under: Array[float] = []
+		# These four of its eight corners are the bottom.
+		for corner: int in [0, 1, 4, 5]:
+			under.append(_ground_at(thing.global_position + box.get_endpoint(corner)))
+		under.append(_ground_at(thing.global_position))
+		_expect(what + "the ground at its corners and its middle is as high as " + id, under, under.map(func(_height: float) -> float: return thing.global_position.y))
+		_expect(what + "with its front in line is " + id, thing.position.z + box.end.z, 0.0)
+		_expect(what + "right of the one before it is " + id, thing.position.x + box.position.x > end, true)
+		end = thing.position.x + box.end.x
+		var corners := range(8).map(func(corner: int) -> Vector3: return thing.position + box.get_endpoint(corner))
+		_expect(what + "the camera sees " + id, corners.all(_scene.camera.is_position_in_frustum), true)
+
+
+## How high the ground is that the camera draws above or below a place, or NAN where it draws none.
+func _ground_at(place: Vector3) -> float:
+	var terrain := _scene.terrain
+	if terrain.mesh == null or not terrain.is_visible_in_tree() or terrain.layers & _scene.camera.cull_mask == 0:
+		return NAN
+	var corners := terrain.global_transform * terrain.mesh.get_faces()
+	for i: int in range(0, corners.size(), 3):
+		# Godot draws the side from which the corners go round clockwise.
+		if (corners[i + 2] - corners[i]).cross(corners[i + 1] - corners[i]).y <= 0:
+			continue
+		var hit: Variant = Geometry3D.ray_intersects_triangle(Vector3(place.x, 100, place.z), Vector3.DOWN, corners[i], corners[i + 1], corners[i + 2])
+		if hit is Vector3:
+			var ground: Vector3 = hit
+			return snappedf(ground.y, 0.001)
+	return NAN
+
+
+## Every pack in `packs/`. The packs of the demo are the last, in load order, so that the client chooses
+## among their files as in the game.
+func _packs() -> PackedStringArray:
+	var demo: Core = Core.new_game(ProjectSettings.globalize_path("res://../settings/demo/setting.toml"), Main.SEED)
+	var last: Array = Array(demo.pack_directories()).map(func(pack: String) -> String: return pack.simplify_path())
+	var root_of_packs := ProjectSettings.globalize_path(PACKS).simplify_path()
+	var packs := PackedStringArray()
+	for name: String in DirAccess.get_directories_at(root_of_packs):
+		if root_of_packs.path_join(name) not in last:
+			packs.append(root_of_packs.path_join(name))
+	return packs + PackedStringArray(last)
+
+
+## Stands a post of 1.8 m and what the client shows for each ID in a row, in the order of the IDs, in
+## front of the camera of the scene and in its light by day. Gives a line for each ID.
+func _line_up(packs: PackedStringArray) -> PackedStringArray:
+	var entities := _scene.get_node("Entities")
+	for node: Node in entities.get_children():
+		node.free()
+	_scene.nodes.clear()
+	# Or the scene would show its game again.
+	_scene.set_process(false)
+	_scene.overlay.hide()
+
+	var ids := Kit.PIECES.keys()
+	for pack: String in packs:
+		for file: String in _list(pack.path_join("pieces")):
+			if file.get_extension() == "glb" and not ids.has(file.get_basename()):
+				ids.append(file.get_basename())
+	ids.sort()
+	var lines := PackedStringArray()
+	var row: Array[Node3D] = [_post()]
+	for id: String in ids:
+		# A new one for each, so that its only file is the one that it chose for this ID.
+		var pieces := Pieces.new(packs)
+		var piece := pieces.make(id)
+		row.append(piece)
+		var what := "boxes"
+		for path: String in pieces._pieces:
+			if pieces._pieces[path] != null:
+				var place := path.rfind("/pieces/")
+				var triangles := 0
+				for part: Array in _look_of(piece):
+					triangles += part[1]
+				what = "%s, %d bytes, %d triangles" % [path.left(place).get_file() + path.substr(place), FileAccess.get_file_as_bytes(path).size(), triangles]
+		lines.append("%s: %s" % [id, what])
+
+	var end := 0.0
+	var corners: Array[Vector3] = []
+	for thing: Node3D in row:
+		var box := _box_of(thing)
+		# The fronts are in one line, or a large piece would hide what stands beside it from the camera.
+		thing.position = Vector3(end - box.position.x, 0, -box.end.z)
+		end += box.size.x + 1
+		entities.add_child(thing)
+		for corner: int in 8:
+			corners.append(thing.position + box.get_endpoint(corner))
+
+	var ground := PackedVector3Array()
+	for north: int in [-1000, 0, 1000]:
+		for east: int in [-1000, 0, 1000]:
+			ground.append(Vector3(east, 0, -north))
+	_scene.terrain.show_ground(ground)
+	# High behind the camera, and a little to the left.
+	_scene.sky.show_bodies([{"id": "star", "kind": "star", "direction": Vector3(-0.2, 0.7, 0.7).normalized(), "angular_radius": 0.005}])
+	_scene.camera.fov = 30
+	_scene.camera.rotation = Vector3(-0.2, 0, 0)
+	_scene.camera.position = Vector3((end - 1) / 2, 1, 0)
+	for step: int in 2000:
+		if corners.all(_scene.camera.is_position_in_frustum):
+			break
+		_scene.camera.position += _scene.camera.basis.z
+	return lines
+
+
+func _post() -> Node3D:
+	var shape := BoxMesh.new()
+	shape.size = Vector3(0.1, 1.8, 0.1)
+	var part := MeshInstance3D.new()
+	part.mesh = shape
+	part.position.y = 0.9
+	var post := Node3D.new()
+	post.add_child(part)
+	return post
+
+
+## The box around a piece, and around its place.
+func _box_of(piece: Node3D) -> AABB:
+	var box := AABB()
+	for part: Array in _look_of(piece):
+		for corner: Vector3 in part[0]:
+			box = box.expand(corner)
+	return box
 
 
 ## Starts the game anew with just these files in the packs of the yard.
