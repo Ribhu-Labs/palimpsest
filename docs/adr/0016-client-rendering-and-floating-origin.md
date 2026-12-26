@@ -300,6 +300,10 @@ What a person needs in the client to check A15. The research team decided M1 to 
   before its first request, so a session may open the main scene. A session consults only with the
   recorded fake (`Core.set_recorded_narrator`) or with no provider, and no script
   under `godot/tests/` calls `read_narrator`.
+  - The rule that a session tests is never all that keeps it from a narrator. So
+    `session_travel_realms.gd`, `session_play.gd` and `session_save.gd` play in
+    `godot/tests/fixtures/setting.toml`, which has no such file beside it, and
+    `session_market_narrator.gd` consults only in a game that it made itself.
   - The line is cut (D8) and names the file without its path. A message has no limit of length,
     because it can have the name of an unknown field, and a path can fill the rows by itself. The cut
     line is enough for milestone 1: it says where in the file to look.
@@ -546,6 +550,8 @@ packs, so that no `narrator.toml` but its own is beside them.
   drawn by a software renderer in a container. On a Mac it ran in a window and saved screenshots
   (2026-12-24, the owner's report), which does not say what they show or what drew them.
 - How long a frame takes with many entities near.
+- That the fallback answers beside a broken `narrator.toml`. A session that asks there would rest on
+  the rule that it tests (M6). `read_narrator` sets no provider after an error (read).
 - How the travel panel, the lines `News`, `Anomaly`, `Loaded` and `Narrator`, and the second realm
   look: no frame of them was looked at for #41. Sessions read the texts of the lines, the size of the
   panel and that no light and no disc is there. A resident and the line `Market` were seen in frames.

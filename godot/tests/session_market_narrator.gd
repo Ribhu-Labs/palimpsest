@@ -1,6 +1,7 @@
 ## Reads the market and asks it for news in the main scene, with the key of the client. It plays in
-## settings of its own, with copies of the demo's packs. They have no `narrator.toml`, or a broken one:
-## a session consults only with no provider or with the recorded fake (ADR 0016, M6).
+## settings of its own, with copies of the demo's packs. They have no `narrator.toml`, or a broken one.
+## It consults only in a game that it made itself, which has no provider but the recorded fake: the
+## main scene's own game has none only while the rules that this checks hold (ADR 0016, M6).
 extends SceneTree
 
 const Main := preload("res://main.gd")
@@ -81,6 +82,8 @@ func _look_at_the_market(when: String, stock: String, price: String) -> void:
 
 ## The fallback answers at once.
 func _ask_without_a_provider() -> void:
+	_scene.start(Core.new_game(ProjectSettings.globalize_path(SETTING), Main.SEED))
+	_core = _scene.core
 	await _hold("consult", 2)
 	_look_at_the_news("with no provider", "fallback", "The board ")
 	_expect("nothing is refused", _readout("Refused"), "")
@@ -165,8 +168,6 @@ func _start_beside_a_broken_file() -> void:
 	await _start(BROKEN)
 	_expect("the line of a broken file", _readout("Narrator").contains("narrator.toml: line 1: endpoint"), true)
 	await _steps(5)
-	await _hold("consult", 2)
-	_look_at_the_news("with a broken file", "fallback", "The board ")
 	_expect("the line stays", _readout("Narrator") != "", true)
 
 

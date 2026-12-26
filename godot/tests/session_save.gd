@@ -5,7 +5,9 @@ extends SceneTree
 
 const Main := preload("res://main.gd")
 
-const DEMO := "res://../settings/demo/setting.toml"
+## The demo with no `narrator.toml` beside it: a key or a panel that breaks then reaches no narrator
+## (ADR 0016, M6).
+const DEMO := "res://tests/fixtures/setting.toml"
 const PLANET := "auth:/corrowan/dassery/tannerow"
 ## A setting that this session writes. Its one body gets another name between a save and a load.
 const STILL := "user://still/setting.toml"
@@ -58,9 +60,11 @@ func _start() -> void:
 	var path: String = ProjectSettings.get_setting("application/run/main_scene")
 	var main_scene: PackedScene = load(path)
 	_scene = main_scene.instantiate()
+	_scene.setting = DEMO
 	root.add_child(_scene)
 	# From here on the session is always where a physics frame begins, before the scene's part.
 	await physics_frame
+	_expect("no narrator.toml is beside the setting", FileAccess.file_exists(ProjectSettings.globalize_path(_scene.setting).get_base_dir().path_join("narrator.toml")), false)
 	_expect("the file of the save", _scene.save_file, "user://saves/demo.jsonl")
 	_file = ProjectSettings.globalize_path(_scene.save_file)
 

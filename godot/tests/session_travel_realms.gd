@@ -6,6 +6,9 @@ extends SceneTree
 
 const Main := preload("res://main.gd")
 
+## The demo with no `narrator.toml` beside it: a key or a panel that breaks then reaches no narrator
+## (ADR 0016, M6).
+const SETTING := "res://tests/fixtures/setting.toml"
 const PLANET := "auth:/corrowan/dassery/tannerow"
 const MOON := "auth:/corrowan/dassery/pellerby"
 const FAR := "auth:/ullendry/cawdry/stennick"
@@ -41,9 +44,11 @@ func _initialize() -> void:
 	var path: String = ProjectSettings.get_setting("application/run/main_scene")
 	var main_scene: PackedScene = load(path)
 	_scene = main_scene.instantiate()
+	_scene.setting = SETTING
 	root.add_child(_scene)
 	# From here on the session is always where a physics frame begins, before the scene's part.
 	await physics_frame
+	_expect("no narrator.toml is beside the setting", FileAccess.file_exists(ProjectSettings.globalize_path(_scene.setting).get_base_dir().path_join("narrator.toml")), false)
 	_look_at_the_offer("in the first realm", FIRST_REALM)
 	await _look_through_the_panel()
 	await _travel_with_the_pad()
@@ -113,7 +118,8 @@ func _look_through_the_panel() -> void:
 	_expect("the buttons let no hour pass", core.time() - time, 6 * 4 * STEP)
 	_expect("the game is the same one", _scene.core, core)
 	_expect("nothing is saved", DirAccess.dir_exists_absolute("user://saves"), false)
-	_expect("nobody asks for news", core.news().is_empty(), true)
+	# The scene's own game: a load that gets through puts another in place of `core`.
+	_expect("nobody asks for news", _scene.core.news().is_empty(), true)
 	_expect("nothing is refused", _readout("Refused"), "")
 	_expect("the panel is still open", _scene.travel.visible, true)
 	await _press("ui_cancel")

@@ -1,0 +1,3 @@
+# The demo without a narrator: no narrator.toml is to be beside this file (ADR 0016, M6).
+id = "demo"
+packs = ["../../../packs/demo", "../../../packs/demo-addon"]

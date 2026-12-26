@@ -6,6 +6,9 @@ extends SceneTree
 
 const Main := preload("res://main.gd")
 
+## The demo with no `narrator.toml` beside it: a key or a panel that breaks then reaches no narrator
+## (ADR 0016, M6).
+const SETTING := "res://tests/fixtures/setting.toml"
 const PLANET := "auth:/corrowan/dassery/tannerow"
 ## Every action of the client, with its key by where it lies on the keyboard.
 const KEYS: Dictionary[String, Key] = {
@@ -76,10 +79,12 @@ func _start() -> void:
 	var path: String = ProjectSettings.get_setting("application/run/main_scene")
 	var main_scene: PackedScene = load(path)
 	_scene = main_scene.instantiate()
+	_scene.setting = SETTING
 	root.add_child(_scene)
 	# From here on the session is always where a physics frame begins, before the scene's part.
 	await physics_frame
 	_core = _scene.core
+	_expect("no narrator.toml is beside the setting", FileAccess.file_exists(ProjectSettings.globalize_path(_scene.setting).get_base_dir().path_join("narrator.toml")), false)
 	_expect("the time before the first step", _core.time(), 0)
 	var lines: Array[String] = []
 	for line: Label in _scene.overlay.find_children("*", "Label", true, false):
