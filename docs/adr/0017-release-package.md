@@ -28,10 +28,15 @@ does is in the script; this file has what was decided and why.
   packaged core has to compute the same world. No gate step ran the core's tests in the profile and on
   the architecture that ship, so the gate has one now, `determinism and acceptance tests of the core,
   release`.
-- **D5. The build** starts from a clone of the last commit, so that nothing uncommitted gets in.
+- **D5. The build** starts from a clone of the last commit, so that no uncommitted file of the worktree
+  gets in. `scripts/release.sh` itself, with the few lines of text that it writes into the package, and
+  `scripts/godot-session.sh` run as they are in the worktree, committed or not.
   - *A clone and not `git archive`:* the gate searches with `git grep`, which ends with 128 without a
     repository (run). The clone's `.git` names the builder, so the package is put together by name.
   - *The gate runs first, on the clone,* and the script stops if it is red.
+  - *The clone has to be the commit still when the package is put together:* `BUILD` names that commit, and
+    the gate, the builds and the export could each leave a file that is then packed. The script leaves out
+    of that check `target/` and `godot/.godot/`, where cargo and Godot write.
   - *The builder's paths* are taken out by the compiler (`--remap-path-prefix`), because the research
     team found the home directory in a library built without that. The search at the end is what
     decides. It knows `HOME` and the temporary directory. A `CARGO_HOME` outside both is not looked for.
@@ -118,6 +123,7 @@ tried. It is not shown to be whole.
   extension's path and the link to the template before the export; that the export is a release of the
   preset.
 - **The export's files:** that the program or the pck is missing, and that any of the three is empty.
+- **The clone:** `--untracked-files=all`, which is there for a builder whose git shows no untracked file.
 - **What is in the files.** The case for the contents knows names. Only the commit in `BUILD`, the address
   of an MPL crate and the presence of `narrator.toml` are read. So nothing holds the other lines of
   `BUILD`, the text around the addresses, or that a licence file has the right text.

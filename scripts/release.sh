@@ -22,7 +22,7 @@ editors=
 run="$(realpath "$(mktemp -d)")"
 trap '[ -z "$editors" ] || kill "$editors" || true; rm -rf "$run"' EXIT
 
-# Everything is made from a clone, so nothing that is not committed can get in.
+# The package is made from a clone, so that no uncommitted file of the worktree gets in.
 src="$run/src"
 commit="$(git rev-parse HEAD)"
 git clone -q "$root" "$src"
@@ -59,6 +59,10 @@ judge export --path godot --export-release linux-arm64 "$package/palimpsest.arm6
 for file in palimpsest.arm64 palimpsest.pck libpalimpsest_godot.so; do
     [ -s "$package/$file" ] || fail "the export made no $file"
 done
+
+# All that ran since could write here. In the two directories left out cargo and Godot keep their own.
+changed="$(git status --porcelain --ignored --untracked-files=all -- . ':!target' ':!godot/.godot' | cut -c4-)"
+[ -z "$changed" ] || fail "files in the clone are no longer those of the commit: ${changed//$'\n'/, }"
 
 cp "target/$triple/release/palimpsest-editors" packaging/README.md packaging/COPYRIGHT docs/milestone-*-playtest.md "$package/"
 cp -r packs settings "$package/"

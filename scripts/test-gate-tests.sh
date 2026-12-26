@@ -405,14 +405,17 @@ check "the archive does not name its builder" eval 'owners="$(tar --numeric-owne
 
 good; echo 'exit 1' > "$tmp/release/in-gate"
 release "a red gate" "the gate is red"
+# git ignores every dist in this repository.
+good; echo 'echo x | tee packs/demo/extra.toml packs/demo/dist > settings/demo/setting.toml' > "$tmp/release/in-gate"
+release "a gate that changes a file and adds two" "files in the clone are no longer those of the commit: settings/demo/setting.toml, packs/demo/extra.toml, packs/demo/dist"
 leak="the package holds a path of the builder, or could not be searched"
-good; echo 'echo "x$HOME" > packs/demo/planted' > "$tmp/release/in-gate"
+good; echo 'echo "x$d/home" > "$out/planted"' > "$tmp/release/in-export"
 release "a file with the builder's home directory" "$leak"
-good; echo 'pwd > packs/demo/planted' > "$tmp/release/in-gate"
+good; echo 'pwd > "$out/planted"' > "$tmp/release/in-export"
 release "a file with the temporary directory" "$leak"
-good; echo ': > packs/demo/override.cfg' > "$tmp/release/in-gate"
+good; echo ': > "$out/override.cfg"' > "$tmp/release/in-export"
 release "an override.cfg" "the package holds an override.cfg or a .git"
-good; echo 'mkdir packs/demo/.git' > "$tmp/release/in-gate"
+good; echo 'mkdir "$out/.git"' > "$tmp/release/in-export"
 release "a .git" "the package holds an override.cfg or a .git"
 good; echo "$home/x" >> "$engine/linux_release.arm64"
 release "a home directory whose path the engine holds by itself" "Godot's template holds the text $home, so the search for the builder's paths would find it; run this as another user"
@@ -426,15 +429,16 @@ good; echo 'echo "x ERROR: y"' > "$tmp/release/in-export"
 release "an export that logs an error" "the export logged an error"
 good; rm "$tmp/release/a-1/LICENSE-MIT"
 release "a crate without a licence file" "a v1 (MIT) has no licence file"
-good; echo 'rm settings/demo/narrator.toml' > "$tmp/release/in-gate"
-release "a package without narrator.toml" "the archive does not hold the narrator.toml of the commit"
-check "and no game started" [ ! -e "$tmp/release/started" ]
 mkdir "$tmp/release/no-rm"
 stand_in "$tmp/release/no-rm/rm" '[[ $* == *narrator.toml ]] || exec /bin/rm "$@"'
 good; first="$tmp/release/no-rm" release "a narrator.toml that stays beside the game" "narrator.toml is still beside the game"
-check "and no game started either" [ ! -e "$tmp/release/started" ]
+check "and no game started beside it" [ ! -e "$tmp/release/started" ]
 good; printf '<a href="/pack?id=demo-addon">demo-addon</a>200' > "$tmp/release/page"
 release "editors that do not show the demo pack" "the editors do not show the demo's packs"
+# This commit has no narrator.toml. The case after it stops before that matters.
+good; rm "$p/settings/demo/narrator.toml"; commit
+release "a package without narrator.toml" "the archive does not hold the narrator.toml of the commit"
+check "and no game started" [ ! -e "$tmp/release/started" ]
 good; echo '"inputs": "a photo",' > "$p/packs/demo/pieces/item/lamp.json"; commit
 release "a piece with inputs, which may need a licence" "these pieces have inputs other than \"none\", so their licences have to go into the package: packs/demo/pieces/item/lamp.json"
 
