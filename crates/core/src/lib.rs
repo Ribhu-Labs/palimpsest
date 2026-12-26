@@ -12,6 +12,7 @@ pub mod clock;
 pub mod command;
 pub mod determinism;
 pub mod fact;
+pub mod flight;
 pub mod frame;
 pub mod generators;
 mod live;
