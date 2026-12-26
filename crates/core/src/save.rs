@@ -571,10 +571,10 @@ fn not_here(world: World, state: &State) -> Result<Vec<Difference>, GenerateErro
         let body = player.position.body.clone();
         found.push(Difference::PlayerBody { body });
     }
-    let mut parents = Parents::new(world);
+    let parents = Parents::new(&world, state.items().values())?;
     for (id, item) in state.items() {
         if let Place::In { parent, position } = &item.place {
-            let here = parents.now(parent, &position.body)?;
+            let here = parents.now(parent, &position.body);
             if here.as_ref() != Some(parent) {
                 found.push(Difference::ItemParent {
                     item: id.clone(),

@@ -3,7 +3,7 @@
 //! `docs/adr/0006-save-format.md`; live steps: `docs/adr/0008-live-level-and-gravity.md`; the
 //! narrator: `docs/adr/0011-narrator-interface.md`).
 
-use std::{cell::Cell, fmt};
+use std::{cell::Cell, fmt, iter};
 
 use crate::{
     clock::GameTime,
@@ -683,7 +683,8 @@ impl Core {
     /// promoted item is given as long as a pack has its body.
     pub fn entity(&self, id: &PathId) -> Result<Option<Entity>, LookupError> {
         if let Some((id, item)) = self.state.items().get_key_value(id) {
-            return self.stored(id, item, &mut Parents::new(self.world()));
+            let parents = Parents::new(&self.world(), iter::once(item))?;
+            return Ok(self.stored(id, item, &parents));
         }
         Ok(self.world().entity(id, self.now())?)
     }
@@ -719,23 +720,18 @@ impl Core {
 
     /// A promoted item, as its stored state has it, in what the world has around it now. `None`
     /// if no pack has its body.
-    fn stored<'a>(
-        &'a self,
-        id: &PathId,
-        item: &'a StoredItem,
-        parents: &mut Parents<'a>,
-    ) -> Result<Option<Entity>, LookupError> {
+    fn stored(&self, id: &PathId, item: &StoredItem, parents: &Parents) -> Option<Entity> {
         let player = self.player();
         let (parent, position) = match &item.place {
             Place::Carried => (Some(player.id.clone()), &player.position),
-            Place::In { parent, position } => (parents.now(parent, &position.body)?, position),
+            Place::In { parent, position } => (parents.now(parent, &position.body), position),
         };
-        Ok(parent.map(|parent| Entity {
+        parent.map(|parent| Entity {
             id: id.clone(),
             kind: EntityKind::Item(item.item_kind.clone()),
             parent,
             position: position.clone(),
-        }))
+        })
     }
 
     /// Puts the saved layer over what the layers below give: the promoted items go, and those
@@ -749,10 +745,9 @@ impl Core {
     ) -> Result<Vec<Entity>, LookupError> {
         let items = self.state.items();
         found.retain(|entity| !items.contains_key(&entity.id));
-        let mut parents = Parents::new(self.world());
-        for (id, item) in items.iter().filter(|(_, item)| wanted(&item.place)) {
-            found.extend(self.stored(id, item, &mut parents)?);
-        }
+        let stored = || items.iter().filter(|(_, item)| wanted(&item.place));
+        let parents = Parents::new(&self.world(), stored().map(|(_, item)| item))?;
+        found.extend(stored().filter_map(|(id, item)| self.stored(id, item, &parents)));
         found.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(found)
     }
