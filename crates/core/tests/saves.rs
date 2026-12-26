@@ -2519,8 +2519,8 @@ impl Generator for Counted {
 }
 
 /// D2 of issue 224: how often `region`, `site` and `terrain` run for the items that a load or a
-/// query looks at. That is the number of different regions, sites and bodies that they name, and
-/// not of the things there.
+/// query looks at. That is the number of different regions, sites and bodies that they name and the
+/// world has, and not of the things there.
 #[test]
 fn a_site_is_made_once_however_many_things_in_it_the_items_name() {
     let runs: [Rc<Cell<usize>>; 3] = Default::default();
