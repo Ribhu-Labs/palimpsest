@@ -9,7 +9,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | --- | --- |
 | core | The Rust library that holds all game truth and runs every simulation. Has no game engine in it. |
 | client | The Godot front end. Shows the core's world and sends player commands to it. Holds no game truth. |
-| binding | The crate `crates/godot`, which gives the core to Godot as one class, `Core`, which is one game. Calls the core, converts values, writes and reads the file of a save, and keeps no other state ([ADR 0015](docs/adr/0015-godot-binding-and-headless-tests.md), D8). |
+| binding | The crate `crates/godot`, which gives the core to Godot as one class, `Core`, which is one game. Calls the core, converts values, writes and reads the file of a save, reads `narrator.toml` for the provider, and beside the game keeps only how many differences its load found ([ADR 0015](docs/adr/0015-godot-binding-and-headless-tests.md), D8). |
 | narrator | A language model reached through one interface in the core. Proposes; never decides. The game works without it. |
 | provider | One implementation of the narrator interface: an HTTP endpoint, or the recorded fake used in tests. |
 | editors | The local web app for GMs and modders: pack editor, generator preview, universe inspector, graph views. Built on the core. |

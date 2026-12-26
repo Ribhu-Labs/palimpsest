@@ -348,7 +348,7 @@ func _move_the_origin() -> void:
 	var near: Array[Dictionary] = _core.nearby(200.0, _scene.origin)
 	var is_container := func(entity: Dictionary) -> bool: return entity["kind"] == "container"
 	_expect("a container is near", near.any(is_container), true)
-	var is_resident := func(entity: Dictionary) -> bool: return entity["kind"] == "other"
+	var is_resident := func(entity: Dictionary) -> bool: return entity["kind"] == "resident"
 	_expect("a resident is near", near.any(is_resident), true)
 	# The residents walk while the origin stays.
 	var places := _near(200.0)

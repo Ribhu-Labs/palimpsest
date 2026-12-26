@@ -156,7 +156,8 @@ what #134 added, it means run by the implementer of #134.
   test that touches a Godot type panics or aborts the test binary (run). So `crates/godot`
   has no unit test.
 - **D8. The binding's shape.** One Godot class, `Core`, which owns one game. Each method
-  calls the core's public API and converts values. It keeps no other state, and GDScript
+  calls the core's public API and converts values. Beside the game it keeps only how many differences
+  the load that made it found ([ADR 0016](0016-client-rendering-and-floating-origin.md), D9). GDScript
   keeps none that a save needs (AGENTS.md, rule 2). How a script tells that a call worked,
   and how it holds the game, are decisions of the research team (#120), made before an
   acceptance test rests on them, and so are the four warnings set to error and what they leave
@@ -201,8 +202,11 @@ what #134 added, it means run by the implementer of #134.
     `Core.load`, which takes the path of the setting and that of the save. GDScript has a
     function `load` of its own, and takes `Core.load` as the static method (run for #40).
   - `save` and `load` also write and read the file of a save
-    ([ADR 0016](0016-client-rendering-and-floating-origin.md), D9). Every other method only calls
-    the core and converts values.
+    ([ADR 0016](0016-client-rendering-and-floating-origin.md), D9). `read_narrator` reads the
+    `narrator.toml` beside a setting and sets the HTTP provider, and `set_recorded_narrator` reads a
+    transcript for the recorded fake (M6 there). `new_game` and `load` set none. Every other method
+    only calls the core and converts values, but for the queries that put an answer together from
+    several calls or from the fact log. What those choose is decided in ADR 0016, M2 to M4.
   - A command answers `"ok"` if it was done, and else the reason, and then it changed
     nothing. An empty answer means that the call failed inside the binding, by a panic that
     gdext caught, and does not say whether anything changed. A script tests `== "ok"` and
@@ -326,7 +330,8 @@ what #134 added, it means run by the implementer of #134.
     variable (D5 for an `int`; read in Godot's `variant_internal.h` for both); a
     `Dictionary`, whose content has no types and which every caller would have to take
     apart; and an empty text for "done", which a panic gives too.
-  - A command's events do not reach Godot yet: `Core` drops those that the core returns.
+  - The events of a command, a step or a `pump` do not reach Godot: `Core` drops them. What came of a
+    consult is read in the fact log (`Core.news`), which has it after a load too.
   - A position is a body's path ID and a `PackedFloat64Array` of three coordinates. A
     `Vector3` of the standard Godot build has 32 bits for each.
   - An `int` of Godot is signed and the core's numbers are not. A negative seed stands for

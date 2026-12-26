@@ -469,6 +469,7 @@ dependencies = [
  "godot",
  "libm",
  "palimpsest-core",
+ "palimpsest-narrator-http",
 ]
 
 [[package]]

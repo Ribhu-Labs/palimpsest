@@ -5,7 +5,9 @@ extends SceneTree
 
 const Main := preload("res://main.gd")
 
-const DEMO := "res://../settings/demo/setting.toml"
+## The demo with no `narrator.toml` beside it: a key or a panel that breaks then reaches no narrator
+## (ADR 0016, M6).
+const DEMO := "res://tests/fixtures/setting.toml"
 const PLANET := "auth:/corrowan/dassery/tannerow"
 ## A setting that this session writes. Its one body gets another name between a save and a load.
 const STILL := "user://still/setting.toml"
@@ -58,9 +60,12 @@ func _start() -> void:
 	var path: String = ProjectSettings.get_setting("application/run/main_scene")
 	var main_scene: PackedScene = load(path)
 	_scene = main_scene.instantiate()
+	_scene.setting = DEMO
 	root.add_child(_scene)
 	# From here on the session is always where a physics frame begins, before the scene's part.
 	await physics_frame
+	_expect("no narrator.toml is beside the setting", FileAccess.file_exists(ProjectSettings.globalize_path(_scene.setting).get_base_dir().path_join("narrator.toml")), false)
+	_expect("the ID and the packs of the setting are the demo's", _id_and_packs(DEMO), _id_and_packs("res://../settings/demo/setting.toml"))
 	_expect("the file of the save", _scene.save_file, "user://saves/demo.jsonl")
 	_file = ProjectSettings.globalize_path(_scene.save_file)
 
@@ -77,6 +82,7 @@ func _load_nothing() -> void:
 func _save_and_load() -> void:
 	_expect("there is no directory of saves before the first", DirAccess.dir_exists_absolute(_file.get_base_dir()), false)
 	_expect("no line of a save before the first", _readout("Saved"), "")
+	_expect("no line of differences in a new game", _readout("Loaded"), "")
 	_press("move_forward")
 	await _steps(30)
 	_press("save")
@@ -102,6 +108,7 @@ func _save_and_load() -> void:
 	_expect("the heading and the pitch", [_scene.heading, _scene.pitch], [0.0, 0.0])
 	_expect("the camera after a load", _scene.camera.rotation, Vector3.ZERO)
 	_expect("the line of the save after a load", _readout("Saved"), _clock(time))
+	_expect("no line of differences after a load with none", _readout("Loaded"), "")
 	_look("after a load")
 	# The key stays down.
 	await _steps(28)
@@ -206,7 +213,8 @@ func _load_a_player_too_far_away() -> void:
 	await _expect_no_world("too far away", why)
 
 
-## The report of this load has a line for the pack and one for the body (ADR 0006, W3 and W6).
+## The report of this load has a line for the pack and one for the body (ADR 0006, W3 and W6). The one
+## for the pack is gone from the next save.
 func _load_a_player_in_no_region() -> void:
 	DirAccess.make_dir_recursive_absolute("user://still/pack/records")
 	_write(STILL, 'id = "still"\npacks = ["pack"]'.to_utf8_buffer())
@@ -220,9 +228,11 @@ func _load_a_player_in_no_region() -> void:
 
 	await _load_the_save("a player in no region", 0, place)
 	_press("load", false)
+	_expect("the line of the differences", _readout("Loaded"), "differences between this save and this world: 2")
 	_expect("the body is that of the save", _scene.core.player_body(), "auth:/still/air/stone")
 	_expect("the player is in no region", _scene.core.region("auth:/still/air/stone", place), "")
 	await _expect_no_world("in no region", "the origin is in no region of the player's body")
+	_expect("the line after a load of the next save", _readout("Loaded"), "differences between this save and this world: 1")
 
 
 ## After what only a panic in the binding gives (ADR 0015, D8).
@@ -232,6 +242,7 @@ func _stop() -> void:
 	_expect("a last game is saved", game.save(_file), "ok")
 	await _load_the_save("the last game", 0, game.player_position())
 	_press("load", false)
+	_expect("the line of the differences goes with a load that has none", _readout("Loaded"), "")
 	await _steps(10)
 	var bytes := FileAccess.get_file_as_bytes(_file)
 	var core := _scene.core
@@ -358,6 +369,18 @@ func _write(path: String, bytes: PackedByteArray) -> void:
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	file.store_buffer(bytes)
 	file.close()
+
+
+## What the file of a setting has, in its own order: the core gives the packs in load order.
+func _id_and_packs(setting: String) -> Array:
+	var path := ProjectSettings.globalize_path(setting)
+	var values: Dictionary[String, Variant] = {}
+	for line: String in FileAccess.get_file_as_string(path).split("\n"):
+		var sides := line.split(" = ")
+		if sides.size() == 2:
+			values[sides[0]] = JSON.parse_string(sides[1])
+	var packs: Array = values["packs"]
+	return [values["id"], packs.map(func(pack: String) -> String: return path.get_base_dir().path_join(pack).simplify_path())]
 
 
 func _new_game(setting: String, world_seed: int) -> Core:

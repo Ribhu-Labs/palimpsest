@@ -6,13 +6,16 @@ extends SceneTree
 
 const Main := preload("res://main.gd")
 
+## The demo with no `narrator.toml` beside it: a key or a panel that breaks then reaches no narrator
+## (ADR 0016, M6).
+const SETTING := "res://tests/fixtures/setting.toml"
 const PLANET := "auth:/corrowan/dassery/tannerow"
 ## Every action of the client, with its key by where it lies on the keyboard.
 const KEYS: Dictionary[String, Key] = {
 	"move_forward": KEY_W, "move_left": KEY_A, "move_back": KEY_S, "move_right": KEY_D,
 	"look_left": KEY_LEFT, "look_right": KEY_RIGHT, "look_up": KEY_UP, "look_down": KEY_DOWN,
 	"jump": KEY_SPACE, "take": KEY_E, "drop": KEY_Q, "wait": KEY_T,
-	"save": KEY_F5, "load": KEY_F9,
+	"travel": KEY_M, "consult": KEY_N, "use_anomaly": KEY_U, "save": KEY_F5, "load": KEY_F9,
 }
 ## Every action again, with its control on a pad: a button, or an axis and which end of it.
 const PAD: Dictionary[String, Array] = {
@@ -23,10 +26,12 @@ const PAD: Dictionary[String, Array] = {
 	"jump": ["button", JOY_BUTTON_A], "drop": ["button", JOY_BUTTON_B],
 	"take": ["button", JOY_BUTTON_X], "wait": ["button", JOY_BUTTON_Y],
 	"load": ["button", JOY_BUTTON_BACK], "save": ["button", JOY_BUTTON_START],
+	"travel": ["button", JOY_BUTTON_RIGHT_SHOULDER], "consult": ["button", JOY_BUTTON_LEFT_SHOULDER],
+	"use_anomaly": ["button", JOY_BUTTON_RIGHT_STICK],
 }
 const LINES: Array[String] = [
-	"NO GAME", "TIME", "BODY", "GRAVITY", "POSITION", "CARRIED", "IN REACH", "STEP", "REFUSED", "SAVED",
-	"NEAR", "GROUND", "SKY", "PIECES",
+	"NO GAME", "TIME", "BODY", "GRAVITY", "POSITION", "CARRIED", "IN REACH", "MARKET", "NEWS",
+	"ANOMALY", "STEP", "REFUSED", "SAVED", "LOADED", "NEAR", "GROUND", "SKY", "PIECES", "NARRATOR",
 ]
 ## The time units of a live step, and of a game hour.
 const STEP := 24
@@ -74,10 +79,12 @@ func _start() -> void:
 	var path: String = ProjectSettings.get_setting("application/run/main_scene")
 	var main_scene: PackedScene = load(path)
 	_scene = main_scene.instantiate()
+	_scene.setting = SETTING
 	root.add_child(_scene)
 	# From here on the session is always where a physics frame begins, before the scene's part.
 	await physics_frame
 	_core = _scene.core
+	_expect("no narrator.toml is beside the setting", FileAccess.file_exists(ProjectSettings.globalize_path(_scene.setting).get_base_dir().path_join("narrator.toml")), false)
 	_expect("the time before the first step", _core.time(), 0)
 	var lines: Array[String] = []
 	for line: Label in _scene.overlay.find_children("*", "Label", true, false):
@@ -196,10 +203,10 @@ func _take_and_drop() -> void:
 
 	_scene.check_answer("Refused", "a reason")
 	await _hold("take", 10)
-	_look_at_the_items("after a take", [kit], "patch-kit", "")
+	_look_at_the_items("after a take", [kit], "1: patch-kit", "")
 	_expect("no node is left in the scene", _scene.get_node("Entities").get_child_count(), _scene.nodes.size())
 	await _hold("take", 2)
-	_look_at_the_items("after a take of nothing", [kit], "patch-kit", "")
+	_look_at_the_items("after a take of nothing", [kit], "1: patch-kit", "")
 
 	await _hold("move_forward", 45)
 	_scene.check_answer("Refused", "a reason")
@@ -227,15 +234,15 @@ func _take_and_drop() -> void:
 	await _hold("drop", 2)
 	_look_at_the_items("with two in reach", [], "", "patch-kit")
 	await _hold("take", 10)
-	_look_at_the_items("after a take of the nearest", [kit], "patch-kit", "cable-spool")
+	_look_at_the_items("after a take of the nearest", [kit], "1: patch-kit", "cable-spool")
 	await _hold("take", 2)
-	_look_at_the_items("with both", [spool, kit], "cable-spool, patch-kit", "")
+	_look_at_the_items("with both", [spool, kit], "2: cable-spool, patch-kit", "")
 	await _hold("drop", 10)
-	_look_at_the_items("after a drop of the first", [kit], "patch-kit", "cable-spool")
+	_look_at_the_items("after a drop of the first", [kit], "1: patch-kit", "cable-spool")
 	await _hold("drop", 2)
 	_look_at_the_items("with both at one place", [], "", "cable-spool")
 	await _hold("take", 2)
-	_look_at_the_items("after a take of the first of them", [spool], "cable-spool", "patch-kit")
+	_look_at_the_items("after a take of the first of them", [spool], "1: cable-spool", "patch-kit")
 
 
 ## The two sticks between the middle and the end: nothing up to the dead zone, and from there on

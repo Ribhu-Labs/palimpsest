@@ -1,7 +1,8 @@
 //! The core in Godot: a class `Core`, which is one game. Every method calls the core and
 //! converts values, and no game state is kept outside the core (AGENTS.md, rule 2;
 //! `docs/adr/0015-godot-binding-and-headless-tests.md`). `save` and `load` also write and read
-//! the file of a save. It is tested in Godot only: `godot/tests/`.
+//! the file of a save, and `read_narrator` sets the narrator behind an HTTP endpoint. It is tested
+//! in Godot only: `godot/tests/`.
 
 use std::{
     fs::{self, File},
@@ -14,9 +15,11 @@ use godot::prelude::*;
 use palimpsest_core::{
     clock::GameTime,
     command::{self, Command},
-    fact::Position,
+    fact::{FactKind, MacroFact, PlayerFact, Position},
     frame::Frame,
-    lookup::{Entity, EntityKind},
+    generators::SiteKind,
+    lookup::{Entity, EntityKind, LookupError},
+    narrator::FakeProvider,
     path_id::PathId,
     record::RecordType,
     region::Region,
@@ -24,6 +27,7 @@ use palimpsest_core::{
     setting::Setting,
     sky,
 };
+use palimpsest_narrator_http::{Config, HttpProvider};
 
 struct Palimpsest;
 
@@ -44,6 +48,7 @@ unsafe impl ExtensionLibrary for Palimpsest {}
 #[class(no_init)]
 struct Core {
     game: command::Core,
+    differences: i64,
 }
 
 #[godot_api]
@@ -63,13 +68,18 @@ impl Core {
                 command::Core::new_game(setting, seed.cast_unsigned())
                     .map_err(|error| error.to_string())
             });
-        answer(game.map(|game| Gd::from_object(Self { game })))
+        answer(game.map(|game| {
+            Gd::from_object(Self {
+                game,
+                differences: 0,
+            })
+        }))
     }
 
     /// The game of a save, or, if it does not load, a `String` that says why. It worked only if
     /// the result `is Core`: after a panic that gdext caught it is `null` (ADR 0015, D8).
-    /// `setting` and `path` are paths of the operating system. What the core reports of a
-    /// changed world is dropped (ADR 0016, D9).
+    /// `setting` and `path` are paths of the operating system. Of what the core reports
+    /// of a changed world only `differences` is kept.
     #[func]
     fn load(setting: GString, path: GString) -> Variant {
         let game = Setting::load(Path::new(&setting.to_string()))
@@ -79,7 +89,19 @@ impl Core {
                     .map_err(|error| format!("the save was not read: {error}"))?;
                 command::Core::load(setting, &bytes).map_err(|error| error.to_string())
             });
-        answer(game.map(|(game, _)| Gd::from_object(Self { game })))
+        answer(game.map(|(game, report)| {
+            Gd::from_object(Self {
+                game,
+                differences: report.differences.len() as i64,
+            })
+        }))
+    }
+
+    /// How many differences between the save and the world the load that made this game found, and 0
+    /// for a new game. What they are is not given: their names are texts of the save.
+    #[func]
+    fn differences(&self) -> i64 {
+        self.differences
     }
 
     /// Writes a save of this game to a file, in place of what is there, and makes its directory if
@@ -239,6 +261,98 @@ impl Core {
         }))
     }
 
+    /// The markets that have the centre of their site within `radius` metres of the player, in the
+    /// order of the IDs of the sites: an `Array[Dictionary]`. Each has the path ID `id`, the `name`
+    /// of its site, the `good`, the `stock` and the `price`. Near is not at: the core decides where a
+    /// consult can be.
+    #[func]
+    fn markets_near(&self, radius: f64) -> Variant {
+        let setting = self.game.setting();
+        let markets = || setting.records(RecordType::Market).map(|(id, _)| id);
+        answer(self.game.nearby(radius).map(|near| {
+            let sites = near
+                .iter()
+                .filter(|it| matches!(it.kind, EntityKind::Site(_)));
+            let near = sites
+                .flat_map(|site| markets().filter(|id| site_of(id) == site.id.as_str()))
+                .filter_map(|id| Some((id, self.game.market(&id.parse().ok()?)?)));
+            let near = near.map(|(id, market)| {
+                vdict! {
+                    "id" => id,
+                    "name" => self.name(RecordType::Site, site_of(id)),
+                    "good" => market.good.as_str(),
+                    "stock" => market.stock,
+                    "price" => market.price,
+                }
+            });
+            near.collect::<Array<VarDictionary>>()
+        }))
+    }
+
+    /// The names of the anomalies that the player can use where they are, in the order of the IDs: a
+    /// `PackedStringArray`.
+    #[func]
+    fn anomalies_in_reach(&self) -> Variant {
+        answer(self.game.nearby(command::ANOMALY_REACH).map(|near| {
+            let is_anomaly = |it: &&Entity| matches!(it.kind, EntityKind::Site(SiteKind::Anomaly));
+            let names = near
+                .iter()
+                .filter(is_anomaly)
+                .map(|site| self.name(RecordType::Site, site.id.as_str()));
+            names.map(GString::from).collect::<PackedStringArray>()
+        }))
+    }
+
+    /// Where the player can go in the realm that they are in, an `Array[Dictionary]`: first the bodies
+    /// that have regions, then the authored sites, both in the order of the IDs. Each has the `name`
+    /// and what `teleport` takes, `body` and `position`. A body has no place of its own, so this is
+    /// one on its ground at the equator, far from the poles (ADR 0016, M4).
+    #[func]
+    fn destinations(&self) -> Variant {
+        let places = self.places().map_err(|error| error.to_string());
+        answer(places.map(|places| {
+            let places = places.iter().map(|(name, place)| {
+                vdict! {
+                    "name" => *name,
+                    "body" => place.body.as_str(),
+                    "position" => &PackedFloat64Array::from(place.coordinates),
+                }
+            });
+            places.collect::<Array<VarDictionary>>()
+        }))
+    }
+
+    /// The last news of a market: a `Dictionary` with the path ID `market`, the `name` of its site,
+    /// and whether the consult is still `open`. If it is not, the `text` is what the player was
+    /// told, and the `source` is `narrator` or `fallback`; else both are empty. The whole is empty
+    /// if the player never asked. It is read from the fact log, so a load has it too.
+    #[func]
+    fn news(&self) -> VarDictionary {
+        // shortcut: a game with no consult reads the whole log each time, until the log is so long
+        // that a frame feels it. Then the core has to say which fact it was.
+        for fact in self.game.facts().iter().rev() {
+            let (market, source, text) = match fact.kind() {
+                FactKind::Player(PlayerFact::Consulted { market }) => (market, "", ""),
+                FactKind::Macro(MacroFact::NarratorShift(accepted)) => {
+                    let shift = accepted.shift();
+                    (&shift.market, "narrator", shift.text.as_str())
+                }
+                FactKind::Macro(MacroFact::FallbackShift(shift)) => {
+                    (&shift.market, "fallback", shift.text.as_str())
+                }
+                _ => continue,
+            };
+            return vdict! {
+                "market" => market.as_str(),
+                "name" => self.name(RecordType::Site, site_of(market.as_str())),
+                "open" => source.is_empty(),
+                "source" => source,
+                "text" => text,
+            };
+        }
+        VarDictionary::new()
+    }
+
     /// Which way the player walks in the next steps, and how fast: `direction` has a part to the
     /// right and a part forward, as seen from `heading`. That is an angle in radians from north to
     /// east, along the axes of the region that the player is in. It stays until the next call.
@@ -289,6 +403,52 @@ impl Core {
     fn drop_item(&mut self, item: GString) -> GString {
         self.act(path_id(&item).map(|item| Command::Drop { item }))
     }
+
+    /// Goes through the anomaly that is in reach. Where there are more, it is the first by ID.
+    #[func]
+    fn use_anomaly(&mut self) -> GString {
+        self.act(Ok(Command::UseAnomaly))
+    }
+
+    /// Asks for news at the market with this path ID. `news` has what comes of it, at once or after
+    /// a `pump`, a step or a wait.
+    #[func]
+    fn consult(&mut self, market: GString) -> GString {
+        self.act(path_id(&market).map(|market| Command::ConsultNarrator { market }))
+    }
+
+    /// Takes an answer of the narrator, if there is one. The client calls it in each frame: it never
+    /// waits. It answers as a command does.
+    #[func]
+    fn pump(&mut self) -> GString {
+        self.game.pump();
+        "ok".into()
+    }
+
+    /// Sets the narrator of `narrator.toml`, if that file is beside the setting. Without it the
+    /// narrator stays as it is: none after `new_game` and `load`, and then the fallback answers. It
+    /// answers as a command does, but it is none. No session script calls it (ADR 0016, M6).
+    #[func]
+    fn read_narrator(&mut self, setting: GString) -> GString {
+        let file = Path::new(&setting.to_string()).with_file_name("narrator.toml");
+        if !file.exists() {
+            return "ok".into();
+        }
+        let provider = Config::load(&file)
+            .and_then(|config| HttpProvider::new(config).map_err(|error| error.to_string()));
+        said(provider.map(|provider| self.game.set_provider(Some(Box::new(provider)))))
+    }
+
+    /// Sets the recorded fake of the core, for a session. `transcript` is a path of the operating
+    /// system. It answers as a command does, but it is none.
+    #[func]
+    fn set_recorded_narrator(&mut self, transcript: GString) -> GString {
+        let text = fs::read_to_string(transcript.to_string()).map_err(|error| error.to_string());
+        let fake = text.and_then(|text| {
+            FakeProvider::from_transcript(&text).map_err(|error| error.to_string())
+        });
+        said(fake.map(|fake| self.game.set_provider(Some(Box::new(fake)))))
+    }
 }
 
 impl Core {
@@ -317,6 +477,44 @@ impl Core {
             });
             Ok(near.collect::<Array<VarDictionary>>())
         }))
+    }
+
+    fn places(&self) -> Result<Vec<(&str, Position)>, LookupError> {
+        let setting = self.game.setting();
+        let here = realm_of(self.game.player().position.body.as_str());
+        let ids = |of| {
+            setting
+                .records(of)
+                .filter(|(id, _)| realm_of(id) == here)
+                .map(|(id, _)| id)
+        };
+        let mut places = Vec::new();
+        for id in ids(RecordType::Body) {
+            let (Some(shape), Ok(body)) = (setting.body(id), id.parse()) else {
+                continue;
+            };
+            let coordinates = [shape.radius, 0.0, 0.0];
+            if let Some(ground) = self.game.ground(&Position { body, coordinates })? {
+                places.push((self.name(RecordType::Body, id), ground));
+            }
+        }
+        for id in ids(RecordType::Site) {
+            let Ok(path) = id.parse() else { continue };
+            // A save that somebody edited can have an item with the ID of a site.
+            if let Some(site) = self.game.entity(&path)?
+                && matches!(site.kind, EntityKind::Site(_))
+            {
+                places.push((self.name(RecordType::Site, id), site.position));
+            }
+        }
+        Ok(places)
+    }
+
+    /// The name that a pack gives, or the ID if none does.
+    fn name<'a>(&'a self, of: RecordType, id: &'a str) -> &'a str {
+        let record = self.game.setting().record(of, id);
+        let name = record.and_then(|record| record.get("name")?.as_str());
+        name.unwrap_or(id)
     }
 
     fn view(&self, origin: &PackedFloat64Array) -> Result<View, String> {
@@ -411,9 +609,20 @@ fn kind(kind: &EntityKind) -> String {
         EntityKind::Building(kind) => format!("building/{}", kind.name()),
         EntityKind::Container => "container".to_owned(),
         EntityKind::Item(kind) => format!("item/{kind}"),
+        EntityKind::Resident => "resident".to_owned(),
         // A kind that the core gains later is shown too, as a plain box (`godot/kit.gd`).
         _ => "other".to_owned(),
     }
+}
+
+/// The site of a market, which is directly under it.
+fn site_of(market: &str) -> &str {
+    market.rsplit_once('/').map_or("", |(site, _)| site)
+}
+
+/// The first name in the path of anything in the world.
+fn realm_of(id: &str) -> Option<&str> {
+    id.split('/').nth(1)
 }
 
 fn place(body: &GString, position: &PackedFloat64Array) -> Result<Position, String> {

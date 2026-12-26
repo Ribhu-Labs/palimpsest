@@ -150,7 +150,7 @@ The words "consult", "outcome", "demand shift" and "transcript" are in
   whole. It refuses another request than that, and one after the last part. A part without a request
   takes any (the ruling on the acceptance test, which replaced "the request it expects" of the
   Issue): it is for a test of what becomes of an answer, and claims no recording. The fake counts its
-  calls. Transcripts are fixtures in `crates/core/tests/fixtures/narrator/`, and no golden data.
+  calls. Transcripts are fixtures beside the tests that play them, and no golden data.
 - **D9. Severity** medium, for the reasons in #33.
 
 ## What A10 relies on
@@ -223,9 +223,8 @@ those.
   save:** a load works out the deadline again and asks the validator again. So can a narrower range of
   the fallback. `golden/saves/v1-narrator.jsonl` did not load with an `ANSWER_TIME` one second shorter
   or longer, with 19 percent for the narrator, or with 9 for the fallback (run). Such a change needs a
-  migration (AGENTS.md, rule 7), as another length of a tick does. A longer list in rule 4 of D3,
-  for example with U+00AD, needs none until #41 merges (#232): no client asks the narrator yet, and
-  no save is known that has such a character in a shift. From then on it needs one too.
+  migration (AGENTS.md, rule 7), as another length of a tick does. So does a longer list in rule 4
+  of D3, for example with U+00AD (#232, D2).
 - Another template, or another draw within the same range, refuses no save: a load does not work out
   the percentage or the text of a fallback again. It can break the replay of an older log that has one
   (run).

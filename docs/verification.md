@@ -339,8 +339,8 @@ and its output has the line `SESSION-OK` once, so a runner that ran nothing fail
 On your own machine start a session only with that runner, because Godot alone gives it your own
 `user://`. Three other ways give it one of its own too: the container of the verify skill and, on a
 Mac, where the runner does not work, the block in [mac.md](mac.md), "Run one session by hand", and
-the skill `mac-client`, which both set `HOME`. The two sessions that save stop if `user://saves` is
-there. Whoever moves the saves changes that check too, and in the A12 session only by the owner's
+the skill `mac-client`, which both set `HOME`. A session that writes to `user://saves` stops if that
+directory is there. Whoever moves the saves changes that check too, and in the A12 session only by the owner's
 decision.
 The step `acceptance session of the client` does the same with one session by name,
 `godot/tests/acceptance/a12_client_session.gd`. `scripts/test-gate-tests.sh` proves both
@@ -437,7 +437,9 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
     file or quote what is in it.
 - Read for what no check covers yet, by rule: 2 (game state held in Godot
   nodes), 4 and 8 (what their rows [above](#keep-the-checks-honest) leave to
-  review), 9 (a narrator call on the frame path or during load) and 13
+  review), 9 (a narrator call on the frame path or during load, and in each session under
+  `godot/tests/`, the acceptance session included, whether it could reach the HTTP provider if a
+  rule broke: [ADR 0016](adr/0016-client-rendering-and-floating-origin.md), M6) and 13
   (original work).
 - A PR that adds pieces changes only files under `packs/<pack>/pieces/` and `art/<pack>/`. No diff
   shows a `.glb`, so look at the row of `session_pieces.gd` and at frames, written with the skill

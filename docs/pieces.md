@@ -2,7 +2,7 @@
 
 A piece is what the client shows for an entity: a file of a pack, or boxes made in code where no pack
 has one. This document takes a piece from a wish to the game and says how it is changed later. It
-covers the four kinds of milestone 1: sites, buildings, containers and items.
+covers the kinds of milestone 1: sites, buildings, containers, items and residents.
 
 Read two parts of [VISION.md](../VISION.md) first: "Original work only" and "Visual language:
 NASApunk". The words used here are in [CONTEXT.md](../CONTEXT.md). Why the client reads a piece as it
@@ -24,22 +24,24 @@ checks. On Linux, after the setup of [README.md](../README.md):
 On a Mac, after "Build and open the client" of [mac.md](mac.md#build-and-open-the-client), it is the
 first block of [Run one session by hand](mac.md#run-one-session-by-hand), with this session in place of
 the one that it names. The lines stand above `SESSION-OK`. They come only if every check held;
-otherwise the session says what is wrong. With one trial piece, for houses, they were:
+otherwise the session says what is wrong. With one trial piece, for houses, they look
+like this:
 
 ```text
 building: boxes
 building/house: demo/pieces/building/house.glb, 5504 bytes, 48 triangles
 container: boxes
 item: boxes
+resident: boxes
 site: boxes
 ```
 
 `boxes` means that no pack has a file for that ID, so the client shows the boxes of its kit. A more
 exact ID has a line only if it has a file. If more than one pack has the file, the line names the one
 that the client shows. A pack that the demo setting does not list counts too, and for the same ID a
-file of the demo's packs goes before its file. The demo itself does not show such a pack. A line means
-that the file is good, not that an entity has that kind: compare the ID with the table
-[below](#the-rules-of-a-piece).
+file of the demo's packs goes before its file. The demo itself does not show such a pack. A line that
+names a file means that the file is good, not that an entity has that kind: compare the ID with the
+table [below](#the-rules-of-a-piece).
 
 The last frames of the same session show all of these side by side, in the order of the lines, next to
 a post of 1.8 m and in light like the client's by day. On Linux the skill
@@ -84,13 +86,14 @@ hyphens, exactly as in this list:
 
 | ID | Shown for |
 | --- | --- |
-| `site`, or `site/settlement`, `site/ruin`, `site/cave`, `site/wild` | the marker in the middle of a site |
+| `site`, or `site/settlement`, `site/ruin`, `site/cave`, `site/wild`, `site/anomaly` | the marker in the middle of a site |
 | `building`, or `building/house`, `building/workshop`, `building/store`, `building/ruin`, `building/shelter` | a building |
 | `container` | a locker in a building |
 | `item`, or `item/cable-spool`, `item/hand-lamp`, `item/patch-kit`, `item/ration-pack`, `item/seal-gauge`, `item/water-flask` | an item |
+| `resident` | a resident |
 
-An item kind is a record of a pack, so a new pack can have more. Residents, the market and ships
-have no piece yet: do not make one before this list has it.
+An item kind is a record of a pack, so a new pack can have more. The market and ships have no piece
+yet: do not make one before this list has it.
 
 Only the `.glb` files and the `.json` of each lie in `pieces/`, no hidden file and no link: look for a
 `.DS_Store` before you commit. The directory is called `pieces`, in small letters. A Mac also finds
@@ -117,6 +120,7 @@ sees stop nobody: nothing collides.
 | building | 4.5 | -0.5 to 6 | 5,000 |
 | container | 0.7 | -0.1 to 1.2 | 1,000 |
 | item | 0.3 | -0.05 to 0.6 | 500 |
+| resident | 0.5 | -0.05 to 1.9 | 2,000 |
 
 A corner may lie exactly on a limit. The check allows 1 mm more on each side, because a number is
 rounded when a node moves it. Do not build into that millimetre.
@@ -180,7 +184,7 @@ because no diff shows what is in a `.glb`:
 The file has just these four texts, and none is empty.
 
 No name, account or path of a person in it or in the `.glb`: the mirror carries both. The script that
-makes the piece comes with it, as `art/<pack>/<ID>.py`. A `.blend` stays on the Mac.
+makes the piece, if there is one, comes with it, as `art/<pack>/<ID>.py`. A `.blend` stays on the Mac.
 
 `terms` says for each tool what holds, where that stands, and that publishing here is allowed. This
 was enough for the first piece, by the reading of the research team, which is no legal advice:
@@ -347,5 +351,5 @@ Nobody has to approve it first. "I do not like it" is a new order.
 written anew. git has the old ones, so no file name has a version, and there is no folder for old
 pieces.
 
-**To remove a piece,** remove the `.glb` and the `.json` in a PR, and the script with them. The client
-then shows the boxes again, or the next file that fits.
+**To remove a piece,** remove the `.glb` and the `.json` in a PR, and the script if there is one. The
+client then shows the boxes again, or the next file that fits.

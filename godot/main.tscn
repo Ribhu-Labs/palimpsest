@@ -1,9 +1,10 @@
-[gd_scene load_steps=6 format=3]
+[gd_scene load_steps=7 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1"]
 [ext_resource type="Script" path="res://terrain.gd" id="2"]
 [ext_resource type="Script" path="res://sky.gd" id="3"]
 [ext_resource type="Script" path="res://overlay.gd" id="4"]
+[ext_resource type="Script" path="res://travel.gd" id="6"]
 
 [sub_resource type="Environment" id="5"]
 background_mode = 1
@@ -35,3 +36,12 @@ environment = SubResource("5")
 offset_left = 24.0
 offset_top = 24.0
 script = ExtResource("4")
+
+[node name="Travel" type="PanelContainer" parent="Screen"]
+visible = false
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -424.0
+offset_top = 24.0
+offset_right = -24.0
+script = ExtResource("6")
