@@ -235,4 +235,3 @@ those.
 
 - Any real model or server: nothing here has met one.
 - Whether 10 game minutes are enough for a local model, and whether a player notices a shift.
-- A consult on x86_64: the tests that have one run on aarch64 only.
