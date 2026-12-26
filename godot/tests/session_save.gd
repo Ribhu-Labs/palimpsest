@@ -65,6 +65,7 @@ func _start() -> void:
 	# From here on the session is always where a physics frame begins, before the scene's part.
 	await physics_frame
 	_expect("no narrator.toml is beside the setting", FileAccess.file_exists(ProjectSettings.globalize_path(_scene.setting).get_base_dir().path_join("narrator.toml")), false)
+	_expect("the ID and the packs of the setting are the demo's", _id_and_packs(DEMO), _id_and_packs("res://../settings/demo/setting.toml"))
 	_expect("the file of the save", _scene.save_file, "user://saves/demo.jsonl")
 	_file = ProjectSettings.globalize_path(_scene.save_file)
 
@@ -368,6 +369,18 @@ func _write(path: String, bytes: PackedByteArray) -> void:
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	file.store_buffer(bytes)
 	file.close()
+
+
+## What the file of a setting has, in its own order: the core gives the packs in load order.
+func _id_and_packs(setting: String) -> Array:
+	var path := ProjectSettings.globalize_path(setting)
+	var values: Dictionary[String, Variant] = {}
+	for line: String in FileAccess.get_file_as_string(path).split("\n"):
+		var sides := line.split(" = ")
+		if sides.size() == 2:
+			values[sides[0]] = JSON.parse_string(sides[1])
+	var packs: Array = values["packs"]
+	return [values["id"], packs.map(func(pack: String) -> String: return path.get_base_dir().path_join(pack).simplify_path())]
 
 
 func _new_game(setting: String, world_seed: int) -> Core:
