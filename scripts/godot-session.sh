@@ -9,8 +9,8 @@
 # Then nothing but definitions runs.
 
 # Unsets the caller's functions, and its variables that are not on a list (ADR 0002, D14).
-# A sourced file has a second entry in BASH_SOURCE. $0 would not tell: it has no path if bash found
-# this file in PATH. Nor would a trial return: a function of the caller could stand in for it.
+# A file that a script sources has a second entry in BASH_SOURCE. $0 would not tell: it has no path if
+# bash found this file in PATH. Nor would a trial return: a function of the caller could stand in for it.
 [[ ${#BASH_SOURCE[@]} -gt 1 ]] || . "$(dirname "$0")/clean-env.sh" || exit 2
 
 fail() {
