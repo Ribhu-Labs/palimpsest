@@ -454,8 +454,12 @@ impl<'a> Parents<'a> {
             Place::In { parent, position } => Some((parent, &position.body)),
             Place::Carried => None,
         });
+        let mut places: Vec<_> = places.collect();
+        // Many items can lie in one building.
+        places.sort();
+        places.dedup();
         let has_body = |body: &PathId| world.setting.record(RecordType::Body, body.as_str());
-        let mut places: Vec<_> = places.filter(|(_, b)| has_body(b).is_some()).collect();
+        places.retain(|(_, body)| has_body(body).is_some());
         // Not the order of the IDs: there `site-1-a` is between `site-1` and `site-1/hut`.
         places.sort_by_key(|(parent, _)| way(parent));
 
@@ -496,12 +500,10 @@ impl<'a> Parents<'a> {
                 things.sort();
                 last = way;
             }
-            known.entry((parent, body)).or_insert_with(|| {
-                let step = nearest(parent, &things).cloned();
-                let region = region.filter(|_| way.is_some_and(|w| w.0 == body.path()));
-                step.or_else(|| body.child(&region?.slot()).ok())
-                    .unwrap_or_else(|| body.clone())
-            });
+            let step = nearest(parent, &things).cloned();
+            let region = region.filter(|_| way.is_some_and(|w| w.0 == body.path()));
+            let now = step.or_else(|| body.child(&region?.slot()).ok());
+            known.insert((parent, body), now.unwrap_or_else(|| body.clone()));
         }
         Ok(Self { known })
     }
