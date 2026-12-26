@@ -8,8 +8,8 @@
 # Debian 12, as CI is assumed to do, it also installs system packages, for which it
 # has no SHA-256 (ADR 0014, D8). The paths it installs to carry no version, because
 # main's gate can run after a PR's copy of this script
-# (docs/adr/0002-rust-workspace-determinism-and-ci-installs.md, 0014 for the browser
-# and 0015 for Godot).
+# (docs/adr/0002-rust-workspace-determinism-and-ci-installs.md, 0014 for the browser,
+# 0015 for Godot and 0017 for its export template).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -36,12 +36,12 @@ if [ "$(id -u)" = 0 ] && [ "$(. /etc/os-release && echo "$ID ${VERSION_ID:-}")" 
         libnss3 libx11-6 libxcb1 libxcomposite1 libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2
 fi
 
-for tool in curl sha256sum dpkg-deb cc flock unzip; do
+for tool in curl sha256sum dpkg-deb cc flock unzip python3; do
     command -v "$tool" >/dev/null || { echo "ci-install: $tool is missing; install it first" >&2; exit 1; }
 done
 
-fetch() {  # fetch <url> <sha256> <file>
-    curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 -o "$3" "$1"
+fetch() {  # fetch <url> <sha256> <file> [range of bytes]
+    curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 ${4:+--range "$4"} -o "$3" "$1"
     echo "$2  $3" | sha256sum -c -
 }
 
@@ -98,15 +98,32 @@ x86_64() {
 install_dir "$cache/x86_64" "$snap
 $debs" x86_64
 
-# The engine that the client runs in. AGENTS.md pins it.
-godot_zip=https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.arm64.zip
+# The engine that the client runs in. AGENTS.md pins it. Beside it, for scripts/release.sh:
+# the export template of the same release, and the engine's copyright notices. The template is
+# one member of an archive of 1.35 GB, so only its bytes are fetched, and they are raw deflate
+# (ADR 0017).
+godot_release=https://github.com/godotengine/godot/releases/download/4.8-stable
+godot_zip="$godot_release/Godot_v4.8-stable_linux.arm64.zip"
 godot_sha=0d9b5588338eec74d190e0b48f2c5667a67dbfc6571be2ef1372a1363fdda8eb
+template_bytes=761864453-790257140
+template_deflate_sha=486ff8c6475fa8fcdaf0f69cff7d03d50ed41343d5fbeb20ca32f37536e73589
+template_sha=db7d7d06119746bfc039cf647f54cf751326271d172c1a9c668e74eaac99d15b
+notices=https://raw.githubusercontent.com/godotengine/godot/4.8-stable/COPYRIGHT.txt
+notices_sha=6acd88cfabbcdca0e435cb90b2f90145e06bdd84231b63a420a9ee3585f1a07a
 godot() {
     fetch "$godot_zip" "$godot_sha" "$tmp/x.zip"
     unzip -q "$tmp/x.zip" -d "$1"
     mv "$1/Godot_v4.8-stable_linux.arm64" "$1/godot"
+    fetch "$godot_release/Godot_v4.8-stable_export_templates.tpz" "$template_deflate_sha" "$tmp/x.deflate" "$template_bytes"
+    python3 -I -c 'import sys,zlib;sys.stdout.buffer.write(zlib.decompress(open(sys.argv[1],"rb").read(),-15))' \
+        "$tmp/x.deflate" >"$1/linux_release.arm64"
+    echo "$template_sha  $1/linux_release.arm64" | sha256sum -c -
+    chmod +x "$1/linux_release.arm64"
+    fetch "$notices" "$notices_sha" "$1/COPYRIGHT.txt"
 }
-install_dir "$cache/godot" "$godot_zip $godot_sha" godot
+install_dir "$cache/godot" "$godot_zip $godot_sha
+$template_sha
+$notices_sha" godot
 
 # The browser of the editors' test, and the driver that the test speaks to. The
 # publisher gives no hash: these were computed after a download (ADR 0014).

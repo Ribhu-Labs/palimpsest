@@ -58,15 +58,18 @@ the demo setting this way.
 Both scripts work on aarch64 Linux only. On a Mac use [docs/mac.md](docs/mac.md) instead.
 
 1. Run `./scripts/ci-install.sh` once. It installs the pinned Rust toolchain,
-   the crates, the files for the x86_64 tests, the browser for the editors' tests and
-   Godot under your home directory. It needs the network, `curl`, `sha256sum`, `dpkg-deb`,
-   `cc`, `flock` and `unzip`, but not root. The browser also needs system libraries:
+   the crates, the files for the x86_64 tests, the browser for the editors' tests, and Godot
+   with its export template and its copyright notices under your home directory. It needs the
+   network, `curl`, `sha256sum`, `dpkg-deb`, `cc`, `flock`, `unzip` and `python3`, but not root. The browser also needs system libraries:
    if any is missing, the script stops and names them. As root on Debian 12 it
    installs `unzip` and those libraries itself, with apt. Run it again when
    `scripts/ci-install.sh`, `rust-toolchain.toml` or `Cargo.lock` changes: the gate
    itself downloads nothing.
 2. Run `./scripts/gate.sh`, the checks every pull request must pass. It ends
-   with a table of results and `gate: green.` or `gate: FAILED`.
+   with a table of results and `gate: green.` or `gate: FAILED`. It ignores your environment
+   but for a short list of names, so a variable such as `CARGO_TARGET_DIR` or a proxy does not
+   reach it, and it stops with exit code 2 and no table if it cannot do that
+   ([ADR 0002](docs/adr/0002-rust-workspace-determinism-and-ci-installs.md), D14).
 
 [docs/verification.md](docs/verification.md) says which tests prove a change and
 how the checks stay honest.

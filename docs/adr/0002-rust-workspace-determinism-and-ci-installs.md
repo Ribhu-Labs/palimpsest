@@ -114,7 +114,8 @@ last sentence of D11 on 2026-12-23.
   can run main's gate after a
   PR's install script, so a versioned path would break one of them. The
   repository holds a SHA-256 for `rustup-init`, each `.deb` of the x86_64 files,
-  both archives of the browser and the one of Godot. It holds none for the system packages that
+  both archives of the browser and the one of Godot, and for Godot's export template
+  and `COPYRIGHT.txt` ([ADR 0017](0017-release-package.md), D9). It holds none for the system packages that
   the script installs with apt as root on Debian 12: the date of a snapshot fixes
   their versions (ADR 0014, D8). For the toolchain it holds a version, and
   rustup checks each component against the channel manifest (run: a corrupted
