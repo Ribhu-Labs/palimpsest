@@ -2438,7 +2438,7 @@ fn a_generator_that_gives_an_error_stops_a_load_that_needs_it() {
     assert_eq!(found, [site_2()]);
 }
 
-/// How often the `site` generator runs: once for each parent, however many items it has, and
+/// How often the `site` generator runs: once for one parent, however many items it has, and
 /// in a query not for what the query does not give.
 #[test]
 fn the_parent_of_many_items_is_worked_out_once() {
@@ -2488,6 +2488,151 @@ fn the_parent_of_many_items_is_worked_out_once() {
     go(&mut core, &far);
     let without = count(&mut || _ = core.nearby(1.0).unwrap());
     assert_eq!((elsewhere, other), (without, 0));
+}
+
+/// A standard generator that counts its runs.
+struct Counted {
+    name: &'static str,
+    runs: Rc<Cell<usize>>,
+}
+
+impl Generator for Counted {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn version(&self) -> u32 {
+        let set = GeneratorSet::standard();
+        let mut found = set.iter().filter(|g| g.name() == self.name);
+        found.next().unwrap().version()
+    }
+
+    fn generate(
+        &self,
+        world_seed: u64,
+        parent: &PathId,
+        params: &Params,
+    ) -> Result<Content, GenerateError> {
+        self.runs.set(self.runs.get() + 1);
+        GeneratorSet::standard().generate(world_seed, parent, params)
+    }
+}
+
+/// D2 of issue 224: how often `region`, `site` and `terrain` run for the items that a load or a
+/// query looks at. That is the number of different regions, sites and bodies that they name and the
+/// world has, and not of the things there.
+#[test]
+fn a_site_is_made_once_however_many_things_in_it_the_items_name() {
+    let runs: [Rc<Cell<usize>>; 3] = Default::default();
+    let counted = || {
+        let mut set = GeneratorSet::standard();
+        for (name, runs) in ["region", "site", "terrain"].into_iter().zip(&runs) {
+            let runs = Rc::clone(runs);
+            set.insert(Box::new(Counted { name, runs }));
+        }
+        set
+    };
+    let count = |run: &mut dyn FnMut()| {
+        let before = runs.each_ref().map(|runs| runs.get());
+        run();
+        [0, 1, 2].map(|k| runs[k].get() - before[k])
+    };
+    let plus = |a: [usize; 3], b: [usize; 3]| [0, 1, 2].map(|k| a[k] + b[k]);
+
+    let mut core = new_game(7);
+    let house = entity(&core, &id(BUILDING)).position;
+    let items = UNTOUCHED.iter().filter(|e| is_item(e)).take(6);
+    let items: Vec<_> = items.map(|e| e.id.clone()).collect();
+    for item in &items {
+        fetch(&mut core, item);
+        go(&mut core, &house);
+        put(&mut core, item).unwrap();
+    }
+    let save = text(&core);
+    let mut other_moon = new_game(7);
+    go(&mut other_moon, &elsewhere());
+
+    let is_site = |e: &&Entity| matches!(e.kind, EntityKind::Site(_));
+    let generated = |e: &&Entity| is_site(e) && e.id.as_str().starts_with("gen:");
+    let sites: Vec<_> = UNTOUCHED.iter().filter(generated).collect();
+    let site = BUILDING.strip_suffix("/house-4").unwrap();
+    let region = site.strip_suffix("/site-1").unwrap();
+    let elsewhere = sites.iter().find(|e| e.parent.as_str() != region).unwrap();
+    let beside = sites
+        .iter()
+        .find(|e| e.parent.as_str() == region && e.id.as_str() != site);
+    let far = other_moon.nearby(10_000.0).unwrap();
+    let far = far.iter().find(generated).unwrap();
+
+    // The IDs of the items change the site each time.
+    let in_turn =
+        |other: &str| [0, 1, 2, 3, 4, 5].map(|k| format!("{}/gone-{k}", [site, other][k % 2]));
+    for (parents, expected) in [
+        (in_turn(site), [1, 1, 1]),
+        (in_turn(beside.unwrap().id.as_str()), [1, 2, 1]),
+        (in_turn(elsewhere.id.as_str()), [2, 2, 1]),
+        (in_turn(far.id.as_str()), [2, 2, 2]),
+        // `site-1-a` is between `site-1` and `site-1/gone` in the order of the IDs, and the ones of
+        // the other layer are before both.
+        (
+            [
+                site.to_owned(),
+                format!("{site}-a"),
+                format!("{site}/gone"),
+                format!("{site}-a/gone"),
+                site.replace("gen:", "auth:") + "/gone",
+                format!("{site}/house-4/gone"),
+            ],
+            [1, 1, 1],
+        ),
+    ] {
+        let named = |id: &str| format!(r#""parent":"{id}""#);
+        let lines = save.lines().map(|line| {
+            let item = items
+                .iter()
+                .position(|item| line.contains(&format!("\"{item}\"")));
+            let changed = item.map(|k| line.replace(&named(BUILDING), &named(&parents[k])));
+            changed.unwrap_or_else(|| line.to_owned()) + "\n"
+        });
+        let changed: String = lines.collect();
+        assert_eq!(changed.matches(&named(BUILDING)).count(), 0);
+
+        let load = |save: &str| load_changed(&SAMPLE, counted(), save).0;
+        let mut game = None;
+        assert_eq!(
+            count(&mut || game = Some(load(&changed))),
+            expected,
+            "{parents:?}"
+        );
+        let mut game = game.unwrap();
+        // What the query asks of the world itself.
+        let mut untouched = load(&text(&new_game(7)));
+        for core in [&mut game, &mut untouched] {
+            go(core, &house);
+        }
+        let near = count(&mut || _ = untouched.nearby(0.0).unwrap());
+        let inside = count(&mut || _ = untouched.contents(&id(site)).unwrap());
+
+        let has_all = |found: &[Entity], items: &[&PathId]| {
+            items
+                .iter()
+                .all(|item| found.iter().any(|e| e.id == **item))
+        };
+        let all: Vec<_> = items.iter().collect();
+        let in_site: Vec<_> = items
+            .iter()
+            .filter(|item| entity(&game, item).parent == id(site))
+            .collect();
+        assert!(in_site.len() >= 2, "{parents:?}");
+        let runs = count(&mut || assert!(has_all(&game.nearby(0.0).unwrap(), &all)));
+        assert_eq!(runs, plus(near, expected), "nearby {parents:?}");
+        let runs = count(&mut || assert!(has_all(&game.contents(&id(site)).unwrap(), &in_site)));
+        assert_eq!(runs, plus(inside, [1, 1, 1]), "contents {parents:?}");
+        let runs = count(&mut || _ = game.contents(&id(MOON)).unwrap());
+        assert_eq!(runs, expected, "contents of the moon {parents:?}");
+        let runs = count(&mut || _ = entity(&game, &items[0]));
+        assert_eq!(runs, [1, 1, 1], "entity {parents:?}");
+    }
 }
 
 /// The first moon with a `gm`, and the market.
