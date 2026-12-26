@@ -300,10 +300,15 @@ What a person needs in the client to check A15. The research team decided M1 to 
   before its first request, so a session may open the main scene. A session consults only with the
   recorded fake (`Core.set_recorded_narrator`) or with no provider, and no script
   under `godot/tests/` calls `read_narrator`.
-  - The rule that a session tests is never all that keeps it from a narrator. So
-    `session_travel_realms.gd`, `session_play.gd` and `session_save.gd` play in
+  - In `godot/tests/session_*.gd` the rule that a session tests is never all that keeps it from the HTTP
+    provider. A session is also run with its rule broken, to see it red, and then that rule keeps
+    nothing. So `session_travel_realms.gd`, `session_play.gd` and `session_save.gd` play in
     `godot/tests/fixtures/setting.toml`, which has no such file beside it, and
     `session_market_narrator.gd` consults only in a game that it made itself.
+  - The A12 session plays the demo's setting, so its game has the HTTP provider, and it presses the keys
+    to walk, take, drop, wait, save and load. No rule that it tests leads to a consult, but a consult
+    bound to one of those keys as well would send one. That is accepted for milestone 1 and left to
+    review (#41, comment of 2026-12-25, 19:23; [verification.md](../verification.md#review)).
   - The line is cut (D8) and names the file without its path. A message has no limit of length,
     because it can have the name of an unknown field, and a path can fill the rows by itself. The cut
     line is enough for milestone 1: it says where in the file to look.
@@ -511,8 +516,9 @@ scene from the start with the keys alone, saves twice, loads in a scene made ane
 first save back.
 
 `session_residents.gd`, `session_market_narrator.gd` and `session_travel_realms.gd` came with #41 and
-check M1 to M6. The second one plays in settings that it writes itself, with copies of the demo's
-packs, so that no `narrator.toml` but its own is beside them.
+check M1 to M6, but for what [Not verified](#not-verified) names. The second one plays in settings
+that it writes itself, with copies of the demo's packs, so that no `narrator.toml` but its own is
+beside them.
 
 ## Considered options
 
@@ -550,8 +556,9 @@ packs, so that no `narrator.toml` but its own is beside them.
   drawn by a software renderer in a container. On a Mac it ran in a window and saved screenshots
   (2026-12-24, the owner's report), which does not say what they show or what drew them.
 - How long a frame takes with many entities near.
-- That the fallback answers beside a broken `narrator.toml`. A session that asks there would rest on
-  the rule that it tests (M6). `read_narrator` sets no provider after an error (read).
+- That the main scene's game has no provider, and so the fallback answers, without a `narrator.toml` and
+  beside a broken one. A session that asks there would rest on the rule that it tests (M6). By
+  `read_narrator` it has none in both cases (read).
 - How the travel panel, the lines `News`, `Anomaly`, `Loaded` and `Narrator`, and the second realm
   look: no frame of them was looked at for #41. Sessions read the texts of the lines, the size of the
   panel and that no light and no disc is there. A resident and the line `Market` were seen in frames.

@@ -45,9 +45,9 @@ the tests of it are in `crates/narrator-http/tests/`. The names below are those 
 
   - **No connection before the first request.** The client sets the provider for each game that it
     starts or loads ([ADR 0016](0016-client-rendering-and-floating-origin.md#the-rest-of-milestone-1),
-    M6), and the demo ships the file. So a session that opens the client in the demo setting has a
-    provider too, and would otherwise reach for port 8000, which is a real model on one machine and
-    nothing on another
+    M6), and the demo ships the file. So a session that opens the client in
+    `settings/demo/setting.toml` has a provider too, and would otherwise reach for port 8000, which is
+    a real model on one machine and nothing on another
     (`there_is_no_connection_before_the_first_request`).
   - **`timeout_ms` is for all that one request of the core causes,** the question for the model
     included. Two limits of 20 s would pass the 25 s

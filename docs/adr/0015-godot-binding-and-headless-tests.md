@@ -205,7 +205,8 @@ what #134 added, it means run by the implementer of #134.
     ([ADR 0016](0016-client-rendering-and-floating-origin.md), D9). `read_narrator` reads the
     `narrator.toml` beside a setting and sets the HTTP provider, and `set_recorded_narrator` reads a
     transcript for the recorded fake (M6 there). `new_game` and `load` set none. Every other method
-    only calls the core and converts values.
+    only calls the core and converts values, but for the queries that put an answer together from
+    several calls or from the fact log. What those choose is decided in ADR 0016, M2 to M4.
   - A command answers `"ok"` if it was done, and else the reason, and then it changed
     nothing. An empty answer means that the call failed inside the binding, by a panic that
     gdext caught, and does not say whether anything changed. A script tests `== "ok"` and

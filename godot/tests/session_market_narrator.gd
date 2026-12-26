@@ -1,7 +1,7 @@
 ## Reads the market and asks it for news in the main scene, with the key of the client. It plays in
 ## settings of its own, with copies of the demo's packs. They have no `narrator.toml`, or a broken one.
-## It consults only in a game that it made itself, which has no provider but the recorded fake: the
-## main scene's own game has none only while the rules that this checks hold (ADR 0016, M6).
+## It consults only in a game that it made itself, which has no provider but the recorded fake. That the
+## main scene's own game has none in these settings is not checked (ADR 0016, M6 and "Not verified").
 extends SceneTree
 
 const Main := preload("res://main.gd")

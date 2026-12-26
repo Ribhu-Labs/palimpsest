@@ -437,7 +437,9 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
     file or quote what is in it.
 - Read for what no check covers yet, by rule: 2 (game state held in Godot
   nodes), 4 and 8 (what their rows [above](#keep-the-checks-honest) leave to
-  review), 9 (a narrator call on the frame path or during load) and 13
+  review), 9 (a narrator call on the frame path or during load, and in each session under
+  `godot/tests/`, the acceptance session included, whether it could reach the HTTP provider if a
+  rule broke: [ADR 0016](adr/0016-client-rendering-and-floating-origin.md), M6) and 13
   (original work).
 - A PR that adds pieces changes only files under `packs/<pack>/pieces/` and `art/<pack>/`. No diff
   shows a `.glb`, so look at the row of `session_pieces.gd` and at frames, written with the skill

@@ -56,10 +56,9 @@ the window larger.
     `r2-1100-960/site-0`. Choose "Edit in demo-addon", change `name` to `"Gantry Ten Depot"`, with the
     quotes, and save. The record shows the new name, set by `demo-addon`. Then open "Generators" and
     preview one with two seeds.
-13. **The editors on your save.** The last command of the same section, after step 11. On a Mac its
-    last part is `--saves ~/"Library/Application Support/Godot/app_userdata/palimpsest/saves"` (not
-    run; [mac.md](mac.md#troubles-known-from-reading) has the path). "Saves" lists `demo.jsonl`. Its
-    page has the facts of your game, each with its cause.
+13. **The editors on your save.** The last command of the same section, after step 11. For a Mac,
+    [mac.md](mac.md#troubles-known-from-reading) has the directory of the save, whose path has a
+    space in it. "Saves" lists `demo.jsonl`. Its page has the facts of your game, each with its cause.
 
 ## Checklist
 
