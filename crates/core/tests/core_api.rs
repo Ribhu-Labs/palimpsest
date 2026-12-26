@@ -3108,6 +3108,25 @@ fn a_resident_whose_home_or_work_is_not_there_is_left_out() {
     }
 }
 
+/// R5 of issue 250.
+#[test]
+fn the_use_of_an_anomaly_where_a_generator_fails_is_refused() {
+    fn no_id() -> GenerateError {
+        "".parse::<PathId>().unwrap_err().into()
+    }
+    let mut core = new_game(&DEMO, 7);
+    let anomaly = id("auth:/corrowan/dassery/tannerow/r2-1088-951/anomaly");
+    let there = entity(&core, &anomaly).unwrap().position;
+    teleport(&mut core, &there);
+    let mut broken = with_other(&core, "region", |_, _, _| Err(no_id()));
+    let before = (broken.player().clone(), broken.facts().to_vec());
+    let error = CommandError::Lookup(LookupError::Generate(no_id()));
+    assert_eq!(broken.command(Command::UseAnomaly), Err(error));
+    assert_eq!((broken.player().clone(), broken.facts().to_vec()), before);
+    // With the standard one it works from there.
+    assert!(core.command(Command::UseAnomaly).is_ok());
+}
+
 /// S5 of #31, for a site with the buildings of a settlement that is none.
 #[test]
 fn homes_and_work_alone_give_a_site_no_residents() {

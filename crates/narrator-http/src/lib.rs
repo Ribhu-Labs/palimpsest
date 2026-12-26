@@ -23,7 +23,7 @@ const MOST_BODY: u64 = 1 << 20;
 /// A request, and when it came.
 type Job = (Request, Instant);
 
-/// The narrator behind an HTTP endpoint. A thread waits for the endpoint, so no call here does.
+/// The provider for an HTTP endpoint. A thread waits for the endpoint, so no call here does.
 /// Dropping this does not wait for the thread, which ends with the request that it is in. One that
 /// waits behind that is not sent.
 pub struct HttpProvider {
@@ -114,7 +114,6 @@ fn agent(time: Duration) -> Agent {
         .proxy(None)
         // A redirect is a status like another, and the prompt goes to no other address.
         .max_redirects(0)
-        .max_redirects_will_error(false)
         .http_status_as_error(false)
         .build()
         .into()

@@ -318,6 +318,36 @@ fn an_item_on_no_body_with_the_id_of_an_anomaly_does_not_move_it() {
     assert_the_anomaly_stays(&game, &[(LAMP, INNER), no_body]);
 }
 
+/// The row of `UseAnomaly` in W6 of ADR 0006: the player is at the coordinates of an anomaly, on a
+/// body without regions or on one that no pack has.
+#[test]
+fn a_player_whose_body_the_world_does_not_have_is_at_no_anomaly() {
+    let bare = "
+[[body]]
+id = 'auth:/inner/lode/bare'
+name = 'Bare'
+kind = 'moon'
+radius = 1_500.0
+";
+    let setting = world(&format!("{RECORDS}{bare}"));
+    let save = game_at_the_anomaly(setting.clone()).save().unwrap();
+    let save = String::from_utf8(save).unwrap();
+    for body in ["auth:/inner/lode/bare", "auth:/inner/lode/gone"] {
+        let save = save.replace(r#""auth:/inner/lode/pebble""#, &format!("{body:?}"));
+        let loaded = Core::load(setting.clone(), save.as_bytes());
+        let (mut core, _) = loaded.unwrap_or_else(|error| panic!("{error}"));
+        let here = Position {
+            body: id(body),
+            ..place(&core, INNER)
+        };
+        assert_eq!(core.player().position, here);
+        let before = (core.state_hash(), core.facts().to_vec());
+        let error = core.command(Command::UseAnomaly);
+        assert_eq!(error, Err(CommandError::NoAnomaly), "{body}");
+        assert_eq!((core.state_hash(), core.facts().to_vec()), before);
+    }
+}
+
 /// D4 of issue 34.
 #[test]
 fn a_tick_is_one_fact_for_the_markets_of_both_realms() {
@@ -400,7 +430,7 @@ fn the_anomalies_of_the_demo_lead_to_each_other() {
     let mut core = Core::new_game(demo, 7).unwrap();
     let start = core.player().position.clone();
     let anomaly = place(&core, tannerow);
-    // The client's sessions play at the start.
+    // Far from the start, so that what is there stays as it was (D5 of ADR 0012).
     assert_eq!(anomaly.body, start.body);
     assert!(distance(&anomaly, &start) > 30_000.0);
     assert_ne!(core.region(&anomaly), core.region(&start));
