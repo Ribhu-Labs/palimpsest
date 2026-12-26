@@ -224,7 +224,7 @@ last sentence of D11 on 2026-12-23. #85 changed D9, D14 and the consequences on
     gets it, and the scripts end with exit code 2 if a name is there that is not on the
     list, but for `_`. It prints such names, at most 20 and 60 characters of each, and no
     value.
-  - *The runner cuts when it is started, and not when it is sourced.* `scripts/release.sh`
+  - *The runner cuts when it is started, and not when a script sources it.* `scripts/release.sh`
     sources it for its functions ([ADR 0017](0017-release-package.md), D5), after a cut of
     its own. A cut there would unset the functions that the sourcing script has by then (read).
   - *Why functions.* bash hands an exported function on to every child, and one named like
@@ -293,9 +293,6 @@ last sentence of D11 on 2026-12-23. #85 changed D9, D14 and the consequences on
       With a `builtin` together with a `return`, or with a `return` that is read-only, the
       script goes on after a cut that failed: the helper or bash prints what was left, but
       nothing stops (run). Other such functions together were not tried.
-    - The runner takes itself for sourced, and does not cut, when bash finds it through
-      `PATH`, as in `bash godot-session.sh` (run in the review of #85). The gate starts it by
-      its path.
   - *Considered and not taken,* neither of them tried:
     - A start in bash's privileged mode (`-p`), which imports no function from the
       environment (read). It would hold only for a start through the script's first line, not

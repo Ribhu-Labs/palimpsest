@@ -184,8 +184,8 @@ start on Linux arm64 without a build:
 ```
 
 It runs the gate first. It stops if `HOME` is `/root`, so root cannot run it with that `HOME`. Its last
-lines name the archive and the checksum, both in `dist/`. The owner publishes them. A version that was
-published is not built again: raise the number in `VERSION` first.
+lines name the archive and the checksum, both in `dist/`. The owner publishes them.
 [ADR 0017](docs/adr/0017-release-package.md) has the steps for that, and why the package is as it is.
+A version that was published is not built again: raise the number in `VERSION` first.
 
 Copyright (c) 2026 Ashish Kansara
