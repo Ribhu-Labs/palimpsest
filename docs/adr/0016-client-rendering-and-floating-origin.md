@@ -562,9 +562,16 @@ beside them.
   drawn by a software renderer in a container. On a Mac it ran in a window and saved screenshots
   (2026-12-24, the owner's report), which does not say what they show or what drew them.
 - How long a frame takes with many entities near.
-- That the main scene's game has no provider, and so the fallback answers, without a `narrator.toml` and
-  beside a broken one. A session that asks there would rest on the rule that it tests (M6). By
-  `read_narrator` it has none in both cases (read).
+- That the main scene's own game has the HTTP provider beside a good `narrator.toml`: read, in
+  `_read_narrator` of `godot/main.gd`. Sessions open the main scene beside the demo's, and none looks
+  which provider it has.
+  - What `read_narrator` sets with a file, without one and beside a broken one is held by the Rust
+    tests at the end of `crates/godot/src/lib.rs` ([ADR 0015](0015-godot-binding-and-headless-tests.md),
+    D7). The one with a file can miss a provider that was dropped and not set, if its thread takes more
+    than 0.5 s to end.
+  - That the main scene calls it at its start and after a load, and shows its answer, is held by
+    `_start_beside_a_broken_file` and `_load_beside_a_broken_file` in
+    `godot/tests/session_market_narrator.gd`.
 - How the travel panel, the lines `News`, `Anomaly`, `Loaded` and `Narrator`, and the second realm
   look: no frame of them was looked at for #41. Sessions read the texts of the lines, the size of the
   panel and that no light and no disc is there. A resident and the line `Market` were seen in frames.
