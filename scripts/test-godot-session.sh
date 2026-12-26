@@ -122,6 +122,8 @@ stops "a runner that cannot unset a variable" env SHELLOPTS=braceexpand scripts/
 mkdir "$tmp/scripts"
 cp scripts/godot-session.sh "$tmp/scripts/"
 stops "a runner without scripts/clean-env.sh" "$tmp/scripts/godot-session.sh"
+# It then looks for clean-env.sh in this directory, which has none.
+stops "a runner that bash finds through PATH" env PATH="$PWD/scripts:$PATH" bash godot-session.sh
 
 # Another script that takes the runner's functions, as scripts/release.sh does. There is no
 # clean-env.sh beside it, so a runner that cuts there again ends it. Its engine prints a file.

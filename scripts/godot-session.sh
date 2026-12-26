@@ -6,11 +6,12 @@
 # (ADR 0002, D14). No option and no variable of its own changes what runs or how it is judged.
 # Why each step is as it is: docs/adr/0015-godot-binding-and-headless-tests.md
 # scripts/release.sh sources this file for its functions, so that a log has one judge (ADR 0017).
-# Then nothing but definitions runs. It takes itself for sourced too if bash finds it through PATH, so
-# start it by its path.
+# Then nothing but definitions runs.
 
 # Unsets the caller's functions, and its variables that are not on a list (ADR 0002, D14).
-[[ $0 != "${BASH_SOURCE[0]}" ]] || . "$(dirname "$0")/clean-env.sh" || exit 2
+# A sourced file has a second entry in BASH_SOURCE. $0 would not tell: it has no path if bash found
+# this file in PATH. Nor would a trial return: a function of the caller could stand in for it.
+[[ ${#BASH_SOURCE[@]} -gt 1 ]] || . "$(dirname "$0")/clean-env.sh" || exit 2
 
 fail() {
     echo "$(basename "$0" .sh): $1" >&2
@@ -43,7 +44,7 @@ signed() {
     [ "$signs" -eq 1 ] || fail "the $1 printed the line SESSION-OK $signs times, not once"
 }
 
-[[ $0 == "${BASH_SOURCE[0]}" ]] || return 0
+[[ ${#BASH_SOURCE[@]} -eq 1 ]] || return 0
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
