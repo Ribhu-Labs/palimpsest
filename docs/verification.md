@@ -49,10 +49,17 @@ that decision:
 
 1. The first removes the old test and changes no product code. To move or
    delete a crate or project, it removes all of its acceptance tests. When no
-   acceptance test is left there, their gate step goes too.
+   acceptance test is left there, their gate step goes too. For A12 it also
+   removes `godot/tests/session_package.gd`, which extends that test and does not
+   load without it.
 2. The second makes the change and adds the new test. It follows at once:
    until it lands, nothing on main checks that criterion. Until the first PR
-   is on main, the second goes red, also when it is stacked on the first.
+   is on main, the second goes red, also when it is stacked on the first. For
+   A12 it puts `session_package.gd` back. That session has a copy of what A12
+   does in `_initialize`: the order of the steps, the wait and the checks
+   around them. The copy does not follow a change, and no gate step compares it,
+   so whoever makes this PR brings it up to date by hand
+   ([ADR 0017](adr/0017-release-package.md), D6).
 
 **Correcting golden data.** A line is never edited. A correction is a new line
 under a new generator version (rule 6). Any other change to an existing line
@@ -215,8 +222,9 @@ It exits with the base gate's own code: 0 is a pass. The copy stays in `$d`.
 The copy has only what is committed, so a `.env` that a step of the change's own run
 made is not in it.
 
-**Credentials stay out of logs.** What a check prints can end up in a PR. So
-`scripts/gate.sh`, `scripts/godot-session.sh` and `scripts/release.sh` first cut the environment to a short
+**Credentials stay out of logs.** What a check prints can end up in a PR. So,
+started by their path, `scripts/gate.sh`, `scripts/godot-session.sh` and
+`scripts/release.sh` first cut the environment to a short
 list of names (`scripts/clean-env.sh`), and end with exit code 2 if they cannot cut a
 name. That stops accidental printing, not hostile code, and a command that is none
 of them, such as `cargo test`, keeps your environment

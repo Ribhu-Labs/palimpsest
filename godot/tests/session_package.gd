@@ -1,6 +1,7 @@
-## Plays what the acceptance session of A12 plays, with its steps, in the gate and in the release
-## package, where scripts/release.sh starts it by its class name. Why it extends that file, and what
-## of it is overridden here: docs/adr/0017-release-package.md, D6.
+## Plays the steps of the acceptance session of A12 in the gate and in the release package, where
+## scripts/release.sh starts it by its class name. It overrides `_initialize`, `_open_the_client` and
+## `_check`. The steps and checks in `_initialize` are a copy, which does not follow a change of A12:
+## what to do then, and why it is so, is in docs/adr/0017-release-package.md, D6.
 class_name PackageSession
 extends "res://tests/acceptance/a12_client_session.gd"
 
@@ -42,8 +43,8 @@ func _initialize() -> void:
 	quit(0)
 
 
-## In the package the engine has made the main scene by now, and that one is played: so there is one
-## game at a time.
+## In the package the engine has made the main scene by now, and that one is played, so that there are
+## not two of them.
 func _open_the_client() -> void:
 	if _scene == null and current_scene != null:
 		_scene = current_scene
@@ -60,7 +61,7 @@ func _open_the_client() -> void:
 	await physics_frame
 
 
-## A release build hides the errors of a script, so a wrong value ends the session at once.
+## A release build hides the errors of a script, so a wrong value ends the session.
 func _check(what: String, got: Variant, holds: bool) -> void:
 	super(what, got, holds)
 	if _failed:

@@ -2,8 +2,8 @@
 
 Each milestone "ends with something the owner plays" (`VISION.md`), and a GM or a modder needs the
 editors and the demo packs without building anything. So one command, `./scripts/release.sh`, makes
-an archive of a commit for Linux arm64, and proves it on a copy that it unpacks. Agents build it, and
-the owner publishes it.
+an archive of the last commit for Linux arm64, and checks a copy that it unpacks from it. Agents build
+it, and the owner publishes it.
 
 The research team made the decisions on 2026-12-22 under AGENTS.md rule 12 and ruled on the
 implementer's points on 2026-12-25 (#85 and its comments). The numbers are those of #85. "Run" means
@@ -13,60 +13,73 @@ does is in the script; this file has what was decided and why.
 
 ## Decisions
 
-- **D1. The archive** `palimpsest-<version>-linux-arm64.tar.gz` and a `.sha256` beside it. It has what a
-  person needs to play and to use the editors, and a file `BUILD` that names the commit. It has no
-  date, because the commit has one. The list is in the case "the package has what it is to have and no
-  more" of `scripts/test-gate-tests.sh`. It does not take the place of A15, which asks for the project
-  in the editor.
-- **D2. Linux arm64 only.** It is the only platform on which an agent can run the package. x86_64 is
-  the owner's to ask for, and so is macOS ([ADR 0015](0015-godot-binding-and-headless-tests.md), D2).
-- **D3. The version** is the file `VERSION`, `0.<milestone>.<fix>`, and no other place has it. A version
-  that was published is never built again: a fix raises the last number. The owner's tag is
-  `v<version>`.
+- **D1. The archive** `palimpsest-<version>-linux-arm64.tar.gz` and a `.sha256` beside it. It has the
+  game, the editors, the packs and the settings, a README, the guide and the licences, and a file `BUILD`
+  that names the commit. It has no date, because the commit has one. The list is in the case "the package
+  has what it is to have and no more" of `scripts/test-gate-tests.sh`. It does not take the place of A15,
+  which asks for the project in the editor.
+- **D2. Linux arm64 only.** It is the platform of the machine that the agents work on, so they can run the
+  package there. x86_64 is the owner's to ask for, and so is macOS ([ADR 0015](0015-godot-binding-and-headless-tests.md), D2).
+- **D3. The version** is the file `VERSION`, `0.<milestone>.<fix>`, and `scripts/release.sh` reads it
+  there. A version that was published is never built again: a fix raises the last number. The owner's tag
+  is `v<version>`.
 - **D4. The archive is not the same bytes each time.** Two exports of one project differed (research
   team, stand-in), so a checksum names one build. What AGENTS.md rule 4 asks holds all the same: the
   packaged core has to compute the same world. No gate step ran the core's tests in the profile and on
   the architecture that ship, so the gate has one now, `determinism and acceptance tests of the core,
   release`.
 - **D5. The build** starts from a clone of the last commit, so that no uncommitted file of the worktree
-  gets in. `scripts/release.sh` itself, with the few lines of text that it writes into the package, and
-  `scripts/godot-session.sh` run as they are in the worktree, committed or not.
+  gets in. `scripts/release.sh` itself, with the few lines of text that it writes into the package, and the
+  two scripts that it sources run as they are in the worktree, committed or not.
   - *A clone and not `git archive`:* the gate searches with `git grep`, which ends with 128 without a
     repository (run). The clone's `.git` names the builder, so the package is put together by name.
   - *The gate runs first, on the clone,* and the script stops if it is red.
-  - *The clone has to be the commit still when the package is put together:* `BUILD` names that commit, and
-    the gate, the builds and the export could each leave a file that is then packed. The script leaves out
-    of that check `target/` and `godot/.godot/`, where cargo and Godot write.
+  - *The files of the clone have to be the commit's still when the package is put together:* `BUILD` names
+    that commit, and the gate, the builds and the export could each leave a file that is then packed. The
+    script does not look at `target/` and `godot/.godot/`, where cargo and Godot write.
   - *The builder's paths* are taken out by the compiler (`--remap-path-prefix`), because the research
-    team found the home directory in a library built without that. The search at the end is what
-    decides. It knows `HOME` and the temporary directory. A `CARGO_HOME` outside both is not looked for.
+    team found the home directory in a library built without that. The search at the end
+    looks for the text of `HOME` and of the temporary directory in each file. It does not see into what is
+    compressed, such as the scripts in the pck, or where a link leads, and it does not look for a
+    `CARGO_HOME` outside both.
   - *It does not run where `HOME` is a text of the engine itself,* such as `/root`: the search would
-    report a leak that is none, after the whole build. So root cannot build a package.
-  - *The archive is checked in the temporary directory and only then moved to `dist/`,* so `dist/` never
-    has one that was not checked.
+    report a leak that is none, after the whole build. So root cannot build a package with that `HOME`.
+  - *The archive is checked in the temporary directory and only then moved to `dist/`,* so what the
+    script puts there was checked.
   - *The exit code of an export says too little* (research team), so its log has the same judge as a
     session's. That judge stays in `scripts/godot-session.sh`, which `scripts/release.sh` sources for its
-    functions: two copies would drift.
-- **D6. The check** runs what a person would run, from the unpacked archive.
-  - *The session is started by `override.cfg`,* which an export reads beside itself. An export template
-    ignores `--script` (research team). The file is never in the archive.
-  - *`godot/tests/session_package.gd` extends the session of A12 by its path.* So the package check does
-    what A12 does, also after A12 changes. A second copy of its steps would drift, and A12's own file
-    changes only by the owner's decision, so nothing could be moved out of it to share. What follows:
-    - It rests on names in A12's file that are no contract. The gate runs it in every PR, so a break
-      shows in the PR that makes it.
-    - A change of A12 takes two PRs ([verification.md](../verification.md), "Changing an acceptance test
-      on main"). The first has to take this session out and the second to put it back, because it does
-      not load without A12's file. Between the two no package can be checked.
-  - *It runs in the gate too,* because a release build hides the errors of a script (research team). In
-    the package only a wrong value can fail it, so it stops at the first one.
-  - *No consult.* The demo ships `settings/demo/narrator.toml`, which names a real model on the owner's
-    machine ([ADR 0013](0013-http-narrator-provider.md), D5). Three things keep a run from it, and each is
-    enough alone: the script takes the file out of the copy that it checks, the session expects no such
-    file before its first key ([ADR 0016](0016-client-rendering-and-floating-origin.md), M6), and it
-    presses no key of a consult.
-  - *The editors* have to answer with the link to the demo pack's page. The status alone says nothing:
-    the page for a setting that does not load has the same one (read).
+    functions: two copies could drift.
+- **D6. The check** starts the game and the editors from a copy that comes out of the archive. That copy
+  differs from the archive in two files: `narrator.toml` is gone, and `override.cfg` is there.
+  - *The session is started by `override.cfg`,* which the game of an export reads beside itself. An export
+    template ignores `--script` (research team). The script stops if the package has such a file.
+  - *`godot/tests/session_package.gd` extends the session of A12 by its path* and overrides three of its
+    functions: `_initialize`, to look for a `narrator.toml` before the first key; `_open_the_client`, to
+    take the scene that the package has made already, and another setting in the gate; and `_check`, to end
+    at a wrong value. A12's own file changes only by the owner's decision, so no part of it could be moved
+    out to share.
+    - *What follows a change of A12:* what is inside the functions that it takes over as they are, such as
+      `_walk`, `_take`, `_drop` and `_save_and_load` (read). With a check inside `_drop` broken in A12's
+      file, this session failed (run).
+    - *What does not follow:* what A12 has in `_initialize`, which is the order of these steps, the wait and
+      the checks around them. The override has a copy of it, made by hand. With a step that fails added
+      there in A12's file, this session passed, and that step did not run (run). `_open_the_client` is a
+      copy with changes too (read). No step of the gate compares a copy with A12's file (read).
+    - *What a change of A12 needs,* in the two PRs of [verification.md](../verification.md), "Changing an
+      acceptance test on main": the first takes this session out, because it does not load without A12's
+      file (run). The second puts it back, and whoever makes it compares both copies with the new file by
+      hand. Between the two, `scripts/release.sh` has no session to start.
+    - It rests on names in A12's file that are no contract. The step `client sessions` of the gate runs it.
+      With `_walk` renamed in A12's file it did not load (run).
+  - *It runs in the gate too,* because a release build hides the errors of a script (research team). So in
+    the package a wrong value ends it with exit code 1 (run).
+  - *No consult.* The demo ships `settings/demo/narrator.toml`, which names port 8000 of the machine that
+    runs the game ([ADR 0013](0013-http-narrator-provider.md), D5). Three things keep a run from it: the
+    script takes the file out of the copy that it checks, the session expects no such file before its first
+    key ([ADR 0016](0016-client-rendering-and-floating-origin.md), M6), and the keys that it presses are
+    not that of a consult (read).
+  - *The editors* have to answer with the link to the demo pack's page. The status alone does not
+    tell: the page for a setting that does not load has the same one (read).
 - **D7. The client looks for its data beside the program** in an export (`setting` in `godot/main.gd`):
   the core reads files and not the project. The packs follow from the setting.
 - **D8. Licences.** The texts come from their owners' own files, so that nobody writes a list by hand.
@@ -79,21 +92,22 @@ does is in the script; this file has what was decided and why.
     notice (research team).
   - `COPYRIGHT` states no licence for the project's own files, because the repository states none. That
     is the owner's to decide.
-  - A piece whose `inputs` is not `none` stops the script. Some such texts bring no licence, so that can
-    stop it for nothing. The Issue that adds the first such piece decides
+  - A piece whose `.json` has other `inputs` than `none` stops the script. Some such texts bring no
+    licence, so that can stop it for nothing. The Issue that adds the first such piece decides
     ([docs/pieces.md](../pieces.md)).
-- **D9. The installs** are in `scripts/ci-install.sh`, on every run of it: a part that CI never ran would
-  rot. The archive of the export templates has 1.35 GB, and the server gives a range of it, so only the
-  one template is fetched. The hashes are in the script. Both the bytes of the range and what they unpack
-  to are checked, so if the archive ever changes, the install fails.
-  - Godot finds the template through a link in a home directory that the script makes. So
+- **D9. The installs** are in `scripts/ci-install.sh`, with no option to leave them out: a part that CI never
+  ran would rot. The archive of the export templates has 1.35 GB, and the server gives a range of it, so
+  only the one template is fetched. The hashes are in the script. Both the bytes of the range and what
+  they unpack to are checked, so an install that fetches other bytes fails.
+  - Godot finds the template through a link in a data directory that the script makes. So
     `godot/export_presets.cfg` names no path of a user.
-  - The preset exports everything under `godot/`, the sessions too. They cannot start without an
-    `override.cfg`, and the check then needs nothing else from outside the archive.
+  - The preset exports all resources under `godot/`, the scripts of the sessions too, so the check adds
+    nothing to the copy but `override.cfg`.
 - **D10. No gate step makes a package.** It would add a build, an export and a session to every PR. If a
-  later change breaks the package, the next milestone's package Issue finds it: an agent and not the
-  owner. What each PR does run: the installs, the session, the step of D4, and the cases for
-  `scripts/release.sh` in `scripts/test-gate-tests.sh`, with stand-ins for all that it starts.
+  later change breaks the package, the next milestone's package Issue is to find it: an agent and not
+  the owner. What each PR does run: the installs, the session, the step of D4, and the cases for
+  `scripts/release.sh` in `scripts/test-gate-tests.sh`, with stand-ins for the gate, cargo, rustc,
+  Godot, the game, the editors and curl.
 - **D11. The owner publishes.** No archive is committed, because it would stay in the history. Agents
   create no tag and no release, and push neither. The package for the owner is built after the merge, in
   a clean clone at the merge commit, by the host's normal user. The owner then, on Forgejo (read in its
