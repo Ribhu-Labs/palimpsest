@@ -94,7 +94,8 @@ pad's controls. On an Apple keyboard F5 and F9 may need Fn held down (not tried)
 use `GODOT` too: in a new terminal, set it again with the one of the two lines above that you used.
 
 This is the debug library, which this Godot loads. The same `cargo build` with `--release` makes the
-one for an exported game, and nothing here exports one yet (not run on a Mac).
+one for an exported game (not run on a Mac). Nothing exports on a Mac: the release package is for Linux
+arm64 ([ADR 0017](adr/0017-release-package.md), D2).
 
 ## After a change
 

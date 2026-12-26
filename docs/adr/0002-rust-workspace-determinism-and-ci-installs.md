@@ -260,16 +260,16 @@ last sentence of D11 on 2026-12-23.
   - *The gate no longer sources a `.env`.* Nothing in the repository read a variable
     from it (read), and it would put credentials back after the cut. The base gate still
     refuses a `.env`.
-  - *Only these two scripts cut.* The gate runs `scripts/core-bans.sh`,
+  - *Which scripts cut:* `scripts/gate.sh`, `scripts/godot-session.sh` and
+    `scripts/release.sh`. The gate runs `scripts/core-bans.sh`,
     `scripts/check-core-deps.sh` and the self-tests, and `core-bans.sh` would lose what
     the gate exports if it cut again. `scripts/ci-install.sh` needs the network, and
-    keeps the environment of its caller. The release script of #85 sources the helper
-    when it is written.
+    keeps the environment of its caller.
   - *What the cut is not.* It stops accidental printing, which is what happened in #118.
     It is made for a caller that does not work against itself. It is no defence against
     hostile code: code that runs as the same user can read the starting environment of its
     ancestors under `/proc`, and `HOME` still leads to credential files on disk. A command
-    outside the two scripts, such as `cargo test`, `cargo run` or a reviewer's probe in a
+    that is none of these scripts, such as `cargo test`, `cargo run` or a reviewer's probe in a
     scratch clone, keeps the caller's environment. Which credentials that holds is the
     owner's decision (#118).
   - *Known limits.*

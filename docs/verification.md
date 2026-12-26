@@ -216,10 +216,10 @@ The copy has only what is committed, so a `.env` that a step of the change's own
 made is not in it.
 
 **Credentials stay out of logs.** What a check prints can end up in a PR. So
-`scripts/gate.sh` and `scripts/godot-session.sh` first cut the environment to a short
+`scripts/gate.sh`, `scripts/godot-session.sh` and `scripts/release.sh` first cut the environment to a short
 list of names (`scripts/clean-env.sh`), and end with exit code 2 if they cannot cut a
-name. That stops accidental printing, not hostile code, and a command outside these two
-scripts, such as `cargo test`, keeps your environment
+name. That stops accidental printing, not hostile code, and a command that is none
+of them, such as `cargo test`, keeps your environment
 ([ADR 0002](adr/0002-rust-workspace-determinism-and-ci-installs.md), D14). So:
 
 - a test, a session or a probe never prints its environment;

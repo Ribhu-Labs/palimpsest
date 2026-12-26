@@ -172,4 +172,17 @@ controller yet. The buttons go by their place, whatever is printed on them:
 | In the panel: A | goes to the marked place |
 | In the panel: B | closes the panel |
 
+## Release package
+
+After the setup, this makes the release package of the last commit, a game and editors to unpack and
+start on Linux arm64 without a build:
+
+```sh
+./scripts/release.sh
+```
+
+It runs the gate first, and it does not run as root. Its last lines name the archive and the checksum,
+both in `dist/`. The owner publishes them. [ADR 0017](docs/adr/0017-release-package.md) has the steps
+for that, and why the package is as it is.
+
 Copyright (c) 2026 Ashish Kansara
