@@ -868,17 +868,8 @@ mod tests {
             .act(PlayerFact::Waited { duration }, None)
             .unwrap();
 
-        /// Takes each request and never answers.
-        struct Silent;
-        impl Provider for Silent {
-            fn submit(&mut self, _: Request) -> Result<(), String> {
-                Ok(())
-            }
-            fn poll(&mut self) -> Option<narrator::Answer> {
-                None
-            }
-        }
-        core.set_provider(Some(Box::new(Silent)));
+        let silent = narrator::FakeProvider::from_transcript(r#"[{"reply": "never"}]"#).unwrap();
+        core.set_provider(Some(Box::new(silent)));
         let consult = Command::ConsultNarrator { market };
         core.command(consult.clone()).unwrap();
         for _ in 0..4 {

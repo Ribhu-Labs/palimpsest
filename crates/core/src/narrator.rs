@@ -172,7 +172,7 @@ pub trait Provider: Send {
 }
 
 /// What the core asks a provider.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
     /// The number of the consult's fact. The answer has to have it too.
