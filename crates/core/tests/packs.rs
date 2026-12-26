@@ -1569,13 +1569,15 @@ fn a_later_pack_cannot_make_an_anomaly_another_kind_of_site() {
     let near = "auth:/rim/lode/anvil/r0-0-0/anomaly";
     let later = format!("[[site]]\nid = '{near}'\nkind = 'wild'\n");
     fs::write(dir.join("mods/addon/records/changes.toml"), later).unwrap();
-    let problems = problems_of(&dir);
-    let of_it = problems
-        .iter()
-        .find(|problem| problem.record == Some(format!("site {near:?}")));
-    let problem = of_it.unwrap_or_else(|| panic!("{problems:?}"));
-    assert_eq!(problem.field.as_deref(), Some("leads_to"));
-    assert_eq!(problem.message, "only a site of the kind anomaly has it");
+    let mut problems = problems_of(&dir);
+    let site = format!("site {near:?}");
+    problems.retain(|problem| problem.record.as_ref() == Some(&site));
+    let (place, message) = only_problem(Err(Problems(problems)));
+    assert_eq!(place, ["addon", "records/changes.toml", &site, "kind"]);
+    assert_eq!(
+        message,
+        "must be anomaly, because the site has the field leads_to"
+    );
 }
 
 #[test]

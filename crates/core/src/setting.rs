@@ -450,10 +450,20 @@ impl Setting {
                     |site: &Record| site.get("kind").and_then(Value::as_str) == Some(anomaly);
                 let leads_to = record.get("leads_to").and_then(Value::as_str);
                 let other = leads_to.and_then(|id| self.record(RecordType::Site, id));
+                // The place in the load order of the pack that gave the value.
+                let given_by = |field: &str| {
+                    let pack = record.0.get(field)?.packs.last()?;
+                    self.packs.iter().position(|p| *p.manifest.id == **pack)
+                };
                 let mut wrong = |message: String| add("leads_to", message);
                 match leads_to {
                     None if is_anomaly(record) => {
                         wrong("is missing, and an anomaly needs it".into())
+                    }
+                    // No pack can take `leads_to` out, so the later pack is the one to change.
+                    Some(_) if !is_anomaly(record) && given_by("kind") > given_by("leads_to") => {
+                        let why = "because the site has the field leads_to";
+                        add("kind", format!("must be {anomaly}, {why}"));
                     }
                     Some(_) if !is_anomaly(record) => {
                         wrong(format!("only a site of the kind {anomaly} has it"));
