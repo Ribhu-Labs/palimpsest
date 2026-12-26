@@ -321,7 +321,8 @@ last sentence of D11 on 2026-12-23.
   every world. The fixed values in its tests are what stops it: published
   vectors for SplitMix64, xoshiro256** and SipHash-2-4, and, for everything
   built on them, values worked out by other code for a few inputs each.
-- `scripts/ci-install.sh` and `scripts/gate.sh` work on aarch64 Linux only,
+- `scripts/ci-install.sh`, `scripts/gate.sh` and `scripts/release.sh`
+  ([ADR 0017](0017-release-package.md), D2) work on aarch64 Linux only,
   like the CI runner and the development host.
 - The core's library may not use a banned function, clock or map even where it
   would do no harm. Its tests may.

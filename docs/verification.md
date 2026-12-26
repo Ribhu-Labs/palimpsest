@@ -339,7 +339,8 @@ The step `client sessions` runs every `godot/tests/session_*.gd` in a headless G
 fails if there is none. A session passes only if `scripts/godot-session.sh` exits with 0
 and its output has the line `SESSION-OK` once, so a runner that ran nothing fails.
 On your own machine start a session only with that runner, because Godot alone gives it your own
-`user://`. Three other ways give it one of its own too: the container of the verify skill and, on a
+`user://`. These give it one of its own too: `scripts/release.sh`, for the session of the release package
+([ADR 0017](adr/0017-release-package.md), D6), the container of the verify skill and, on a
 Mac, where the runner does not work, the block in [mac.md](mac.md), "Run one session by hand", and
 the skill `mac-client`, which both set `HOME`. A session that writes to `user://saves` stops if that
 directory is there. Whoever moves the saves changes that check too, and in the A12 session only by the owner's
