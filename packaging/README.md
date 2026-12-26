@@ -1,7 +1,7 @@
 # palimpsest
 
-A single-player role-playing game set in an open universe that runs on without the player and
-remembers. This is one milestone of it: a demo to play, the editors to look into it and change it,
+A planned single-player role-playing game, set in an open universe that will run on without the
+player and remember what everyone in it did. This is one milestone of it: a demo to play, the editors to look into it and change it,
 and the content packs that both use. `BUILD` says which version this is.
 
 ## What it needs
@@ -31,7 +31,7 @@ The save is `~/.local/share/godot/app_userdata/palimpsest/saves/demo.jsonl`, unl
 ## The narrator
 
 News at a market can come from a language model. `settings/demo/narrator.toml` says where the game
-asks for it: at port 8000 of this machine. When you press N, the question goes to whatever answers
+asks for it: at port 8000 of this machine. When you press N at a market, the question goes to whatever answers
 there. If nothing does, or if you delete the file, the game takes a text of its own, and is complete.
 
 ## The editors
