@@ -46,7 +46,7 @@ a foundation on which other people build their own settings and mods. See
   shows the world around the player, who can walk, jump, look around, take and drop items,
   wait, ask for news at a market, travel, use an anomaly, save and load.
 - [VERSION](VERSION): the version of the release package. [packaging/](packaging/): what goes into it
-  as it is, which is its README, its copyright file and the text of a licence.
+  as it is, which is its README, its copyright file and licence texts.
 - [ADR 0004](docs/adr/0004-content-pack-format.md): the reference for the format of
   packs and settings.
 

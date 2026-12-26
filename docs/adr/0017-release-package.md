@@ -14,15 +14,16 @@ does is in the script; this file has what was decided and why.
 ## Decisions
 
 - **D1. The archive** `palimpsest-<version>-linux-arm64.tar.gz` and a `.sha256` beside it. It has the
-  game, the editors, the packs and the settings, a README, the guide and the licences, and a file `BUILD`
-  that names the commit. It has no date, because the commit has one. The list is in the case "the package
-  has what it is to have and no more" of `scripts/test-gate-tests.sh`. It does not take the place of A15,
-  which asks for the project in the editor.
+  game, the editors, the packs and the settings, a README, the guide, licence texts and notices (D8), and
+  a file `BUILD` that names the commit. It has no date, because the commit has one. The list is in the
+  case "the package has what it is to have and no more" of `scripts/test-gate-tests.sh`. It does not take
+  the place of A15, which asks for the project in the editor.
 - **D2. Linux arm64 only.** It is the platform of the machine that the agents work on, so they can run the
   package there. x86_64 is the owner's to ask for, and so is macOS ([ADR 0015](0015-godot-binding-and-headless-tests.md), D2).
 - **D3. The version** is the file `VERSION`, `0.<milestone>.<fix>`, and `scripts/release.sh` reads it
   there. A version that was published is never built again: a fix raises the last number. The owner's tag
-  is `v<version>`.
+  is `v<version>`. The crates keep the version `0.0.0`, which is not the game's: they are not published
+  (`publish` in `Cargo.toml`).
 - **D4. The archive is not the same bytes each time.** Two exports of one project differed (research
   team, stand-in), so a checksum names one build. What AGENTS.md rule 4 asks holds all the same: the
   packaged core has to compute the same world. No gate step ran the core's tests in the profile and on
@@ -46,6 +47,10 @@ does is in the script; this file has what was decided and why.
     path. The last lines of the script say so.
   - *It does not run where `HOME` is a text of the engine itself,* such as `/root`: the search would
     report a leak that is none, after the whole build. So root cannot build a package with that `HOME`.
+  - *An archive of the same version in `dist/` is removed before the gate,* so that a run that fails from
+    there on leaves none of an older commit to be taken for the new one. A lost archive costs one more
+    build, and a published version is not built again (D3). Each case of a run that fails in
+    `scripts/test-gate-tests.sh` asks that none is left.
   - *The archive is checked in the temporary directory and only then moved to `dist/`,* so what the
     script puts there was checked.
   - *The exit code of an export says too little* (research team), so its log has the same judge as a
@@ -90,10 +95,25 @@ does is in the script; this file has what was decided and why.
     tell: the page for a setting that does not load has the same one (read).
 - **D7. The client looks for its data beside the program** in an export (`setting` in `godot/main.gd`):
   the core reads files and not the project. The packs follow from the setting.
-- **D8. Licences.** The texts come from their owners' own files, so that nobody writes a list by hand.
-  A crate without one stops the script. The exception is a crate under MPL-2.0, whose text and source
-  addresses are there once for all: section 3.2 of that licence asks that whoever gets the program is
-  told where the source is (read). It is the research team's reading and no legal advice.
+- **D8. Licences.** No text may say that `licenses/` is complete, because nothing shows it ("Not verified").
+  For the third-party crates that cargo lists, the texts come from their owners' own files, so that nobody
+  writes that list by hand, and a crate without one stops the script. The exception is a crate under
+  MPL-2.0, whose text and source addresses are there once for all: section 3.2 of that licence asks that
+  whoever gets the program is told where the source is (read). It is the research team's reading and no
+  legal advice.
+  - *The standard library* is prebuilt, and cargo does not list what comes in with it. The toolchain has a
+    notice file for it, which goes into the package and is not complete: some crates have no entry with
+    their name and version, and `compiler-builtins` has none at all (run). So the licence files of these
+    are in `packaging/licenses/rust-std/`, fetched once by hand and checked against the hashes of the
+    research team's ruling of 2026-12-26 on #85. `SOURCES.txt` there has the list, the source of each and
+    the toolchain that it was made for.
+  - *What is added goes by the toolchain's directory of prebuilt libraries,* and not by what the linker
+    kept, because a name that is missing in a binary does not show that no code is there. The ruling has
+    the comparison as a command, in A2. It is for a person to run and read: it goes by paths that the
+    toolchain happens to leave in its files, and a crate without one would pass unseen.
+  - *Another toolchain in `rust-toolchain.toml`* stops `scripts/release.sh` (the case "a toolchain that
+    SOURCES.txt does not name") until that comparison is made for it, and `SOURCES.txt` and the texts
+    follow. The stop compares one line, so it does not show that the list is right. The gate does not make this check.
   - `packaging/licenses/MPL-2.0.txt` is `https://www.mozilla.org/media/MPL/2.0/index.txt`, SHA-256
     `3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04`, fetched on 2026-12-26.
   - The engine's `COPYRIGHT.txt` is the one of its tag. A text made from the engine itself lacked one
@@ -106,7 +126,8 @@ does is in the script; this file has what was decided and why.
 - **D9. The installs** are in `scripts/ci-install.sh`, with no option to leave them out: a part that CI never
   ran would rot. The archive of the export templates has 1.35 GB, and the server gives a range of it, so
   only the one template is fetched. The hashes are in the script. Both the bytes of the range and what
-  they unpack to are checked, so an install that fetches other bytes fails.
+  they unpack to are checked, so an install that fetches other bytes fails. It needs `python3`, to unpack
+  the bytes of the range.
   - Godot finds the template through a link in a data directory that the script makes. So
     `godot/export_presets.cfg` names no path of a user.
   - The preset exports all resources under `godot/`, the scripts of the sessions too, so the check adds
@@ -117,7 +138,8 @@ does is in the script; this file has what was decided and why.
   `scripts/release.sh` in `scripts/test-gate-tests.sh`, with stand-ins for the gate, cargo, rustc,
   Godot, the game, the editors and curl.
 - **D11. The owner publishes.** No archive is committed, because it would stay in the history. Agents
-  create no tag and no release, and push neither.
+  create no tag and no release, and push neither. Neither starts a run of CI: `.forgejo/workflows/gate.yml`
+  names pull requests, a push to `main` and a start by hand (read).
 
   The package for the owner is built after the merge, by the host's normal user, in a clean clone whose
   `HEAD` is the merge commit and `origin/main`: `scripts/ci-install.sh`, then `scripts/release.sh`. A clone
@@ -132,7 +154,8 @@ does is in the script; this file has what was decided and why.
   2. opens the commit that the script named, and creates the tag `v<version>` from its menu;
   3. makes a release on that tag, and attaches the archive and the `.sha256`;
   4. for a download on GitHub, waits until the mirror has the tag, and makes a release there by hand: the
-     mirror carries no release.
+     mirror carries no release;
+  5. if wanted, marks the release as a pre-release, and protects the tags `v*` in the repository's settings.
 - **D12. Later milestones.** The script names no milestone. The research team of each run files its package
   as the last Issue: raise `VERSION` to `0.<n>.0`, bring `packaging/README.md` and the session up to that
   milestone's demo, run the script, and mend what broke.
@@ -147,7 +170,9 @@ tried. It is not shown to be whole.
 - **The start:** that it takes no argument; the exit code 2 when the environment cannot be cut;
   `set -euo pipefail`; the temporary directory without a symlink in its path; that the clone is at the
   commit; the form of `VERSION`; that an installed file is not empty; that what needs no build is checked
-  before the gate.
+  before the gate, and that the gate runs before the builds and the export.
+- **The toolchain that `SOURCES.txt` names:** that the line is looked for as a text and not as a pattern,
+  in the clone, and before the builds.
 - **What cargo and Godot are told:** `--locked`, no network, no toolchain that installs itself, cargo's
   place in `PATH`, the target, the packages, the paths that the compiler takes out; the debug library, the
   extension's path and the link to the template before the export; that the export is a release of the
@@ -159,7 +184,7 @@ tried. It is not shown to be whole.
   `BUILD`, the text around the addresses, or that a licence file has the right text.
 - **The list of crates:** which crates `cargo tree` is asked for, and what is taken out of its answer; the
   stops for no crate at all and for a crate without a directory; the names of a licence file other than
-  `LICENSE`.
+  `LICENSE`, and that only files in the crate's top directory count.
 - **The search for the builder's paths:** that one which could not run counts as a failure; where
   `CARGO_HOME` is if it is not set.
 - **The checked copy:** that it comes out of the archive; that its `narrator.toml` is compared by content.
@@ -175,6 +200,13 @@ parse, a crate without its licence file, and the client before D7.
 
 ## Not verified
 
+- Whether `licenses/` is complete. By the research team's ruling of 2026-12-26 on #85 (G1), no file there
+  covers the start files that the builder's linker adds, code that the Rust tree took from elsewhere other
+  than `compiler-builtins`, or origins that comments in the crate `object` name and its licence files do
+  not. That Godot's `COPYRIGHT.txt` is complete for its program rests on Godot's documentation.
+- That a file named like a licence holds the right text, and what any of these licences asks beyond its text.
+- That the prebuilt standard library was built from the published crates whose files are in `rust-std/`, and
+  whether code of its `memchr` is in the binaries.
 - The package in a window on a real display and with a graphics card.
 - The packaged game beside `narrator.toml`, and a consult in it.
 - The package on another machine, and on a system older than Debian 12.

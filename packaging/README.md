@@ -52,5 +52,5 @@ writes to the files in `packs/`. To look into your saves too:
 
 ## Whose it is
 
-`COPYRIGHT` has the project's copyright, and `licenses/` the licences of the third-party software in
-the package.
+`COPYRIGHT` has the project's copyright. The package also contains third-party software, and
+`licenses/` has licence texts and notices for it. Nobody has shown that these are complete.
