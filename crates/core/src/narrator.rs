@@ -390,23 +390,25 @@ impl Provider for FakeProvider {
     }
 }
 
-/// Whether a shift can have this text: rule 4 of D3 in ADR 0011. That says why the characters are a
-/// list of numbers, and why U+200C and U+200D are not in it.
+/// Whether a shift can have this text: rule 4 of D3 in ADR 0011.
 fn is_text(text: &str) -> bool {
-    let is_refused = |c: char| {
-        let listed = matches!(
-            c as u32,
-            0x61c | 0x200b | 0x200e..=0x200f | 0x2028..=0x202e | 0x2060..=0x206f | 0xfeff
-                | 0xe0000..=0xe007f
-        );
-        listed || c.is_control()
-    };
     text.chars().count() <= MOST_TEXT
         && text.contains(char::is_alphanumeric)
         && !text.contains(is_refused)
 }
 
-/// The characters that [`is_text`] refuses, for a message.
+/// Whether the text of a shift may not have this character, nor the `name` of a record. Rule 4 of D3
+/// in ADR 0011 says why they are a list of numbers, and why U+200C and U+200D are not in it.
+pub(crate) fn is_refused(c: char) -> bool {
+    let listed = matches!(
+        c as u32,
+        0x61c | 0x200b | 0x200e..=0x200f | 0x2028..=0x202e | 0x2060..=0x206f | 0xfeff
+            | 0xe0000..=0xe007f
+    );
+    listed || c.is_control()
+}
+
+/// The characters of [`is_refused`], for a message.
 pub(crate) const REFUSED: &str = "no control character, and none of U+061C, U+200B, U+200E, \
      U+200F, U+2028 to U+202E, U+2060 to U+206F, U+FEFF and U+E0000 to U+E007F";
 

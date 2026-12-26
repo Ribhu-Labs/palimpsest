@@ -84,7 +84,7 @@ impl RecordType {
 
     /// Every field but the ID. The path of a field in a table is `<table>.<field>`.
     pub(crate) fn fields(self, id: &str) -> &'static [FieldType] {
-        const NAME: FieldType = required("name", Kind::Text);
+        const NAME: FieldType = required("name", Kind::Name);
         match self {
             Self::Realm | Self::System | Self::ItemKind => const { &[NAME] },
             Self::Body => {
@@ -280,9 +280,14 @@ const HALF_TURN: Floats = ("a float from 0.0 to 3.141592653589793", 0.0..=PI);
 const AXIS: Floats = ("a float from 1.0 to 1.0e18", 1.0..=1.0e18);
 const ECCENTRICITY: Floats = ("a float from 0.0 to below 1.0", 0.0..=1.0f64.next_down());
 
+/// The most characters of the `name` of a record. The ADR, "The first record types", says why.
+const MOST_NAME: usize = 64;
+
 /// The values that a field takes. A TOML integer is not a float.
 pub(crate) enum Kind {
     Text,
+    /// The `name` of a record. It can be empty.
+    Name,
     /// What the fallback says: a text that keeps to rule 4 of D3 in ADR 0011 when it is filled in.
     Template,
     PlainName,
@@ -313,6 +318,12 @@ impl Kind {
         let text = value.as_str();
         let (fits, what) = match self {
             Self::Text => (text.is_some(), "a string".to_owned()),
+            Self::Name => (
+                text.is_some_and(|text| {
+                    text.chars().count() <= MOST_NAME && !text.contains(narrator::is_refused)
+                }),
+                format!("a string of at most {MOST_NAME} characters, with {REFUSED}"),
+            ),
             Self::Template => (
                 text.is_some_and(narrator::is_template),
                 format!(

@@ -608,7 +608,11 @@ fn a_setting_that_does_not_load_shows_every_mistake() {
     let expected = [
         NOT_LOADED,
         &format!("{place} `&lt;script&gt;`: a realm has no such field"),
-        &format!("{place} `name`: must be a string, not 1"),
+        &format!(
+            "{place} `name`: must be a string of at most 64 characters, with no control character, \
+             and none of U+061C, U+200B, U+200E, U+200F, U+2028 to U+202E, U+2060 to U+206F, \
+             U+FEFF and U+E0000 to U+E007F, not 1"
+        ),
     ];
     for path in ["/", "/pack?id=pack", "/record?type=realm&id=auth:/place"] {
         let (status, html) = get(&editors, path);
@@ -759,7 +763,8 @@ fn a_saved_field_changes_its_line_and_nothing_else() {
 #[test]
 fn a_form_longer_than_one_read_is_saved() {
     let demo = Demo::start("long-form");
-    let name = format!("\"{}\"", "Gantry ".repeat(50_000));
+    // The value is short: a backslash at the end of a line takes out the space after it.
+    let name = format!("\"\"\"Gantry \\\n{}Yard\"\"\"", " ".repeat(350_000));
     assert_saved(&demo.save(&[("name", &name)]));
     let expected = demo.before.replace("\"Gantry Nine Depot\"", &name);
     assert_eq!(demo.now(), expected);
@@ -1342,11 +1347,15 @@ fn the_form_of_the_file_is_kept() {
   params . octaves=0x4   # e
 
 # f
-[[item_kind]]
-id = "a"
-name = '''
+[[narrator_prompt]]
+id = "market-news"
+system = '''
 A
 b'''
+request = "a"
+fallback_more = "a"
+fallback_less = "a"
+fallback_same = "a"
 "#;
     let after = before.replace("0x4", "5");
     one.assert_saves(before, five, &after);
@@ -1368,7 +1377,7 @@ fn a_value_that_is_not_changed_stays_as_it_is_written() {
     let before = r#"[[site]]
 id = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0"
 name = """
-Gantry
+Gantry \
 Nine"""
 position = [ # across
   0.40,
@@ -1378,7 +1387,7 @@ position = [ # across
     for windows in [str::to_owned, windows] {
         fs::write(&demo.file, windows(before)).unwrap();
         assert_saved(&demo.save(&[
-            ("name", "\"\"\"\r\nGantry\r\nNine\"\"\""),
+            ("name", "\"\"\"\r\nGantry \\\r\nNine\"\"\""),
             ("kind", "\"ruin\""),
             ("position", "[ # across\r\n  0.40,\r\n  6e-1,\r\n]"),
         ]));
