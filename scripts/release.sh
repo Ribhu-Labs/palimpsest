@@ -81,8 +81,8 @@ cp "$installed/COPYRIGHT.txt" "$package/licenses/GODOT_COPYRIGHT.txt"
 cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$package/licenses/RUST-STD-COPYRIGHT.html"
 sources="$package/licenses/MPL-SOURCES.txt"
 cat >"$sources" <<'TXT'
-The game's library or the editors hold these crates. They are under the Mozilla Public License
-2.0, whose text is in MPL-2.0.txt, and unmodified. Their source is at these addresses:
+cargo lists these crates for the game's library or the editors. They are under the Mozilla Public
+License 2.0, whose text is in MPL-2.0.txt, and unmodified. Their source is at these addresses:
 
 TXT
 declare -A directories
