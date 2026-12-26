@@ -26,7 +26,8 @@ loads. `milestone-1-playtest.md` leads through all that there is to see; begin a
 directory.
 
 The save is `~/.local/share/godot/app_userdata/palimpsest/saves/demo.jsonl`, unless you have set
-`XDG_DATA_HOME`. There is one, and F5 writes over it without a question.
+`XDG_DATA_HOME`. There is one, and the game starts a new game each time it opens. To go on from your
+save, press F9 before you press F5: F5 puts the new game in its place, without a question.
 
 ## The narrator
 
