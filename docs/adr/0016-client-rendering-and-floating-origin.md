@@ -358,8 +358,8 @@ implementer of #190 where a point is marked so. What a person who makes a piece 
   2. at the top only `asset`, `scene`, `scenes`, `nodes`, `meshes`, `materials`, `accessors`,
      `bufferViews` and `buffers`; nowhere a key `uri`, `extensions`, `extras`, `sparse` or
      `targets`, nor one for a camera, a skin or a texture of a material. So a piece has plain colours
-     only. Images can come back when milestone 2 decides on textures (#204), together with a limit on
-     what they unpack to;
+     only. No image comes back in milestone 2 ([ADR 0018](0018-assets-of-milestone-2.md), D5), and one
+     that comes back later needs a limit on what it unpacks to;
   3. each list has only objects, and at most 1 scene, 1 buffer, 64 nodes, 64 meshes, 16 primitives
      in all, 8 materials, 512 accessors and 512 bufferViews. Implementer: nothing is nested more than
      16 deep (#219). A good file needs 7, and Godot logs an error when it makes a text of a value that
