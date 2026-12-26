@@ -495,7 +495,8 @@ only a frame shows is written with `.claude/skills/verify/SKILL.md`.
 
 `godot/tests/session_play.gd` plays the same game twice, with events of a pad and then with those
 of the keys, and checks what the core then says. It holds the one key and the one control of each
-action against its tables, so an action without a control on a pad fails it.
+action against its tables, so an action without a control on a pad fails it. It holds the events of
+`ui_accept` and `ui_cancel` too, because `README.md` names them.
 `session_world.gd` stops the scene's live steps, so that it can compare exactly.
 
 `godot/tests/session_pieces.gd` checks the pieces of every pack in `packs/` against
@@ -528,7 +529,12 @@ beside them.
   took 2.1 ms in the debug build and 0.13 ms in a release build (run, the mean of 200 frames at
   the start). Two calls of `nearby` at 1.0 ms are nearly all of the 2.1 ms. A frame at 60 a second
   has 16.7 ms. With `in_reach`, `carried` and the new lines a frame took 3.1 ms in the debug build,
-  and a physics frame less than 0.1 ms (run for #159, in the same way).
+  and a physics frame less than 0.1 ms (run for #159, in the same way). `Core.markets_near` and
+  `Core.anomalies_in_reach`, each one more `nearby` of the core, came into `_show_readouts` of
+  `godot/main.gd` after that. The one figure from after them is of a reviewer of PR #243 (finding 6 of
+  round 1), and the implementer of #249 did not run it: with the debug library, in the settlement of
+  `session_residents.gd`, `_process` took 14.3 ms, of which `markets_near` 2.75 ms,
+  `anomalies_in_reach` 2.72 ms and `_hydrate` 6.0 ms. That finding has no release build.
 - **A shader for the sky (rejected).** Balls and one colour do it, and a wrong shader fails only
   when it is loaded.
 

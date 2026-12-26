@@ -1,7 +1,8 @@
 ## Reads the market and asks it for news in the main scene, with the key of the client. It plays in
 ## settings of its own, with copies of the demo's packs. They have no `narrator.toml`, or a broken one.
-## It consults only in a game that it made itself, which has no provider but the recorded fake. That the
-## main scene's own game has none in these settings is not checked (ADR 0016, M6 and "Not verified").
+## It consults only in a game that it made itself, which has no provider but the recorded fake. Which
+## provider a game gets without that file, or beside a broken one, is held not here but by the tests at
+## the end of `crates/godot/src/lib.rs`.
 extends SceneTree
 
 const Main := preload("res://main.gd")
