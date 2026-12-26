@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds the release package of HEAD for Linux arm64, checks it, and leaves the archive and
 # its checksum in dist/: ./scripts/release.sh
-# It publishes nothing and downloads nothing; run scripts/ci-install.sh first. Why it is
-# as it is, and what the check does not show: docs/adr/0017-release-package.md
+# It has no command that publishes or downloads; run scripts/ci-install.sh first. Why it
+# is as it is, and what the check does not show: docs/adr/0017-release-package.md
 
 # Unsets the caller's functions, and its variables that are not on a list (ADR 0002, D14).
 . "$(dirname "$0")/clean-env.sh" || exit 2
@@ -16,6 +16,7 @@ cd "$(dirname "$0")/.."
 
 root="$PWD"
 installed="$HOME/.cache/palimpsest/godot"
+cargo_home="${CARGO_HOME:-$HOME/.cargo}"
 triple=aarch64-unknown-linux-gnu
 editors=
 # With no symlink in it, because the search below looks for this text.
@@ -39,14 +40,14 @@ rm -f "dist/$name.tar.gz" "dist/$name.tar.gz.sha256"
     fail "Godot's template holds the text $HOME, so the search for the builder's paths would find it; run this as another user"
 cd "$src"
 pieces="$(find packs -path '*/pieces/*' -name '*.json' -exec grep -LE '"inputs": *"none"' {} +)" || true
-[ -z "$pieces" ] || fail "these pieces have inputs other than \"none\", so their licences have to go into the package: $pieces"
+[ -z "$pieces" ] || fail "these pieces do not say \"inputs\": \"none\", so a licence may have to go into the package: $pieces"
 
 scripts/gate.sh || fail "the gate is red"
 
 # The export takes the release library, and the Godot that makes it loads the debug one.
 export PATH="$PATH:$HOME/.cargo/bin" CARGO_NET_OFFLINE=true RUSTUP_AUTO_INSTALL=0
 cargo build --locked --target "$triple" --target-dir target -p palimpsest-godot
-RUSTFLAGS="--remap-path-prefix=$HOME=/home --remap-path-prefix=$run=/build" \
+RUSTFLAGS="--remap-path-prefix=$HOME=/home --remap-path-prefix=$run=/build --remap-path-prefix=$cargo_home=/cargo" \
     cargo build --locked --release --target "$triple" --target-dir target -p palimpsest-godot -p palimpsest-editors
 
 package="$run/package/$name"
@@ -57,7 +58,7 @@ binary="$installed/godot"
 echo res://palimpsest.gdextension >godot/.godot/extension_list.cfg
 judge export --path godot --export-release linux-arm64 "$package/palimpsest.arm64"
 for file in palimpsest.arm64 palimpsest.pck libpalimpsest_godot.so; do
-    [ -s "$package/$file" ] || fail "the export made no $file"
+    [ -s "$package/$file" ] || fail "the export made no $file, or an empty one"
 done
 
 # All that ran since could write here. In the two directories left out cargo and Godot keep their own.
@@ -74,8 +75,8 @@ cp "$installed/COPYRIGHT.txt" "$package/licenses/GODOT_COPYRIGHT.txt"
 cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$package/licenses/RUST-STD-COPYRIGHT.html"
 sources="$package/licenses/MPL-SOURCES.txt"
 cat >"$sources" <<'TXT'
-The game's library holds these crates under the Mozilla Public License 2.0, unmodified. The
-licence is in MPL-2.0.txt. Their source is at these addresses:
+The game's library or the editors hold these crates. They are under the Mozilla Public License
+2.0, whose text is in MPL-2.0.txt, and unmodified. Their source is at these addresses:
 
 TXT
 declare -A directories
@@ -98,18 +99,19 @@ while IFS='|' read -r crate licence; do
         mkdir "$package/licenses/${crate/ v/-}"
         cp "${texts[@]}" "$package/licenses/${crate/ v/-}/"
     else
-        [ "$licence" = MPL-2.0 ] || fail "$crate ($licence) has no licence file"
+        [ "$licence" = MPL-2.0 ] || fail "$crate ($licence) has no file in its directory that is named like a licence"
     fi
 done <<<"$crates"
 cat >>"$sources" <<'TXT'
 
-Those crates come from https://github.com/godot-rust/gdext. The source of the engine, which has
-other licences (GODOT_COPYRIGHT.txt), is at https://github.com/godotengine/godot/tree/4.8-stable
+Those whose name starts with godot come from https://github.com/godot-rust/gdext. The source of
+the engine, which has other licences (GODOT_COPYRIGHT.txt), is at https://github.com/godotengine/godot/tree/4.8-stable
 TXT
 
-# grep prints the names of such files. 1 is "none", and more is a search that could not run.
+# It reads the bytes as they are, so not what is compressed, such as the scripts in the pck. grep
+# prints the names of such files. 1 is "none", and more is a search that could not run.
 rc=0
-grep -rlaF -e "$HOME" -e "$run" "$package" || rc=$?
+grep -rlaF -e "$HOME" -e "$run" -e "$cargo_home" "$package" || rc=$?
 [ "$rc" -eq 1 ] || fail "the package holds a path of the builder, or could not be searched"
 [ -z "$(find "$package" \( -name override.cfg -o -name .git \) -print)" ] || fail "the package holds an override.cfg or a .git"
 
@@ -121,7 +123,7 @@ tar --owner=0 --group=0 --numeric-owner -C "$run/package" -czf "$run/$name.tar.g
 mkdir "$run/check"
 tar -xzf "$run/$name.tar.gz" -C "$run/check"
 copy="$run/check/$name"
-# The narrator of the demo can be a real one, so nothing starts beside this file.
+# The narrator of the demo can be a real one, so nothing of this copy starts beside it.
 narrator="$copy/settings/demo/narrator.toml"
 git show "$commit:settings/demo/narrator.toml" | cmp - "$narrator" || fail "the archive does not hold the narrator.toml of the commit"
 rm "$narrator"
@@ -144,7 +146,7 @@ editors=$!
 read -r -t 10 -u 8 address || fail "the editors printed no address"
 page="$(curl -q -sS --max-time 10 -w '%{http_code}' "$address")" || fail "the editors do not answer"
 # With the closing quote: another pack's name starts with the same letters.
-[[ $page == *'href="/pack?id=demo"'*200 ]] || fail "the editors do not show the demo's packs"
+[[ $page == *'href="/pack?id=demo"'*200 ]] || fail "the editors did not answer 200 with a link to the pack demo"
 
 mkdir -p "$root/dist"
 mv "$run/$name.tar.gz" "$run/$name.tar.gz.sha256" "$root/dist/" || {
@@ -154,9 +156,13 @@ mv "$run/$name.tar.gz" "$run/$name.tar.gz.sha256" "$root/dist/" || {
 
 cat <<TXT
 
-Checked: the gate at this commit; the export; a session of the packaged game, headless, in a
-copy without settings/demo/narrator.toml; the editors of that copy; that no file holds a path of
-the builder; the licence files.
+Checked: the gate at this commit; the exit code, the log and the three files of the export; one
+session of the packaged game, headless, in a copy without settings/demo/narrator.toml; that the
+editors of that copy answer with a link to the pack demo; that each crate that is linked in has a
+file named like a licence, or is under MPL-2.0.
+Searched: the bytes of each file of the package for the text of three paths of the builder: HOME,
+CARGO_HOME (HOME/.cargo if it is not set) and the temporary directory. None was found.
+Not searched: what is compressed, such as the scripts in palimpsest.pck; any other path or name.
 Not checked: a window on a real display and GPU; the game beside narrator.toml, and any consult;
 any other system.
 
@@ -164,8 +170,8 @@ archive:  $root/dist/$name.tar.gz
 checksum: $root/dist/$name.tar.gz.sha256
 size:     $(stat -c %s "$root/dist/$name.tar.gz") bytes
 SHA-256:  $(cut -d ' ' -f 1 "$root/dist/$name.tar.gz.sha256")
-needs:    $(grep -aohE 'GLIBC_2\.[0-9]+' "$copy/palimpsest.arm64" "$copy/libpalimpsest_godot.so" "$copy/palimpsest-editors" | sort -Vu | tail -1) or later
+needs:    $(grep -aohE 'GLIBC_2\.[0-9]+' "$copy/palimpsest.arm64" "$copy/libpalimpsest_godot.so" "$copy/palimpsest-editors" | sort -Vu | tail -1) or later, by the names in the three binaries
 version:  $version
 commit:   $commit
-tag:      v$version, which nobody has created
+tag:      v$version, for the owner to create
 TXT

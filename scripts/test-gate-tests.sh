@@ -412,6 +412,8 @@ release "a gate that changes a file and adds two" "files in the clone are no lon
 leak="the package holds a path of the builder, or could not be searched"
 good; echo 'echo "x$d/home" > "$out/planted"' > "$tmp/release/in-export"
 release "a file with the builder's home directory" "$leak"
+good; echo 'echo "x$CARGO_HOME/registry" > "$out/planted"' > "$tmp/release/in-export"
+CARGO_HOME="$tmp/release/cargo" release "a file with a CARGO_HOME that is outside HOME" "$leak"
 good; echo 'pwd > "$out/planted"' > "$tmp/release/in-export"
 release "a file with the temporary directory" "$leak"
 good; echo ': > "$out/override.cfg"' > "$tmp/release/in-export"
@@ -425,22 +427,22 @@ release "no export template" "the export template or Godot's notices are not ins
 good; rm "$engine/COPYRIGHT.txt"
 release "no copyright notices of Godot" "the export template or Godot's notices are not installed; run scripts/ci-install.sh"
 good; echo 'rm "$out/libpalimpsest_godot.so"' > "$tmp/release/in-export"
-release "an export without the library" "the export made no libpalimpsest_godot.so"
+release "an export without the library" "the export made no libpalimpsest_godot.so, or an empty one"
 good; echo 'echo "x ERROR: y"' > "$tmp/release/in-export"
 release "an export that logs an error" "the export logged an error"
 good; rm "$tmp/release/a-1/LICENSE-MIT"
-release "a crate without a licence file" "a v1 (MIT) has no licence file"
+release "a crate without a licence file" "a v1 (MIT) has no file in its directory that is named like a licence"
 mkdir "$tmp/release/no-rm"
 stand_in "$tmp/release/no-rm/rm" '[[ $* == *narrator.toml ]] || exec /bin/rm "$@"'
 good; first="$tmp/release/no-rm" release "a narrator.toml that stays beside the game" "narrator.toml is still beside the game"
 check "and no game started beside it" [ ! -e "$tmp/release/started" ]
 good; printf '<a href="/pack?id=demo-addon">demo-addon</a>200' > "$tmp/release/page"
-release "editors that do not show the demo pack" "the editors do not show the demo's packs"
+release "editors that do not show the demo pack" "the editors did not answer 200 with a link to the pack demo"
 # This commit has no narrator.toml. The case after it stops before that matters.
 good; rm "$p/settings/demo/narrator.toml"; commit
 release "a package without narrator.toml" "the archive does not hold the narrator.toml of the commit"
 check "and no game started" [ ! -e "$tmp/release/started" ]
 good; echo '"inputs": "a photo",' > "$p/packs/demo/pieces/item/lamp.json"; commit
-release "a piece with inputs, which may need a licence" "these pieces have inputs other than \"none\", so their licences have to go into the package: packs/demo/pieces/item/lamp.json"
+release "a piece with inputs, which may need a licence" "these pieces do not say \"inputs\": \"none\", so a licence may have to go into the package: packs/demo/pieces/item/lamp.json"
 
 exit "$failed"
