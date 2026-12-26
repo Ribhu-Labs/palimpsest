@@ -7,7 +7,7 @@ use toml::Value;
 
 use crate::{
     generators::{BuildingKind, SiteKind},
-    narrator::{self, MOST_TEXT, PROMPT},
+    narrator::{self, MOST_TEXT, PROMPT, REFUSED},
     path_id::{Layer, MOST_SEGMENT, PathId, is_segment},
 };
 
@@ -283,7 +283,7 @@ const ECCENTRICITY: Floats = ("a float from 0.0 to below 1.0", 0.0..=1.0f64.next
 /// The values that a field takes. A TOML integer is not a float.
 pub(crate) enum Kind {
     Text,
-    /// What the fallback says, which is as short as what the narrator says.
+    /// What the fallback says: a text that keeps to rule 4 of D3 in ADR 0011 when it is filled in.
     Template,
     PlainName,
     AuthoredId,
@@ -316,9 +316,8 @@ impl Kind {
             Self::Template => (
                 text.is_some_and(narrator::is_template),
                 format!(
-                    "a string of 1 to {MOST_TEXT} characters with a letter or a digit among them, \
-                     and no control, line break, direction or invisible character, also with the \
-                     longest good and percentage in it"
+                    "a string of 1 to {MOST_TEXT} characters, counted with the longest good and \
+                     percentage in it, with a letter or a digit among them, and {REFUSED}"
                 ),
             ),
             Self::PlainName => (

@@ -292,7 +292,8 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
 
 ## Not verified
 
-- Queries and commands on x86_64: the tests of the core's API run on aarch64 only.
+- Queries and commands on x86_64 beyond those in `crates/core/tests/determinism.rs`: the tests of the
+  core's API run on aarch64 only.
 - How long a query takes in the client with many entities near.
   [ADR 0016](0016-client-rendering-and-floating-origin.md) has the times at the start of the
   demo.

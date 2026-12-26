@@ -1,6 +1,7 @@
 //! The core: one game, which changes only by commands, live steps and answers of the narrator, and
 //! is read by queries (`docs/adr/0005-core-api-facts-and-state.md`; taking, dropping and saves:
-//! `docs/adr/0006-save-format.md`; live steps: `docs/adr/0008-live-level-and-gravity.md`).
+//! `docs/adr/0006-save-format.md`; live steps: `docs/adr/0008-live-level-and-gravity.md`; the
+//! narrator: `docs/adr/0011-narrator-interface.md`).
 
 use std::{cell::Cell, fmt};
 
@@ -66,7 +67,8 @@ pub enum Command {
     /// request, and the outcome comes later: from [`Core::pump`], or from the step or the wait
     /// that reaches the end of [`ANSWER_TIME`](crate::narrator::ANSWER_TIME). With no provider,
     /// or if it does not take the request, the outcome comes at once. One consult is open at a
-    /// time.
+    /// time. Refused with `NoSuchMarket`, `NoPrompt`, `NotAtMarket`, `ConsultOpen`, `EndOfTime` or
+    /// `Lookup`.
     ConsultNarrator { market: PathId },
     /// Takes the player, who is at most [`ANOMALY_REACH`] from an anomaly, to the ground at the
     /// centre of the one that it leads to, as a teleport there does. Of several in reach it is the
@@ -563,9 +565,9 @@ impl Core {
         Ok(outcome.into_iter().chain(landed).collect())
     }
 
-    /// Whom a consult asks from now on. `None`, as at the start of a game and after a load, means
-    /// that the fallback runs at once. A consult that is open when this is called is for the one
-    /// before, so it takes the fallback when its time is over.
+    /// Whom a consult asks from now on. `None`, as at the start of a game, after a load and in a
+    /// game from [`Core::replay`], means that the fallback runs at once. A consult that is open when
+    /// this is called is for the one before, so it takes the fallback when its time is over.
     pub fn set_provider(&mut self, provider: Option<Box<dyn Provider>>) {
         self.provider = provider;
         self.asked = None;
@@ -868,17 +870,8 @@ mod tests {
             .act(PlayerFact::Waited { duration }, None)
             .unwrap();
 
-        /// Takes each request and never answers.
-        struct Silent;
-        impl Provider for Silent {
-            fn submit(&mut self, _: Request) -> Result<(), String> {
-                Ok(())
-            }
-            fn poll(&mut self) -> Option<narrator::Answer> {
-                None
-            }
-        }
-        core.set_provider(Some(Box::new(Silent)));
+        let silent = narrator::FakeProvider::from_transcript(r#"[{"reply": "never"}]"#).unwrap();
+        core.set_provider(Some(Box::new(silent)));
         let consult = Command::ConsultNarrator { market };
         core.command(consult.clone()).unwrap();
         for _ in 0..4 {

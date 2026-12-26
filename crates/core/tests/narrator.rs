@@ -89,28 +89,21 @@ fn wait_to(core: &mut Core, time: u64) -> Vec<Event> {
     wait(core, units)
 }
 
-/// Gives the one text or error to every request, or none, whatever the request is.
-struct Always(Option<Result<String, String>>, Option<u64>);
-
-impl Provider for Always {
-    fn submit(&mut self, request: Request) -> Result<(), String> {
-        self.1 = Some(request.consult);
-        Ok(())
-    }
-
-    fn poll(&mut self) -> Option<Answer> {
-        let result = self.0.clone()?;
-        let consult = self.1.take()?;
-        Some(Answer { consult, result })
-    }
-}
-
 fn proposal(percent: i32) -> String {
     json!({"market": MARKET, "percent": percent, "text": TEXT}).to_string()
 }
 
+/// Gives the game a fake that takes one request, whatever it is, and has this text or error for it,
+/// or never an answer.
 fn set_answer(core: &mut Core, answer: Option<Result<String, String>>) {
-    core.set_provider(Some(Box::new(Always(answer, None))));
+    let reply = match answer {
+        Some(Ok(text)) => json!({"answer": text}),
+        Some(Err(error)) => json!({"error": error}),
+        None => json!("never"),
+    };
+    let transcript = json!([{"reply": reply}]).to_string();
+    let fake = FakeProvider::from_transcript(&transcript).unwrap();
+    core.set_provider(Some(Box::new(fake)));
 }
 
 /// What happened, and when.
@@ -215,6 +208,10 @@ fn a_consult_that_cannot_be_is_refused_and_changes_nothing() {
     for other in [LAMP, "auth:/rim", "gen:/rim/lode/pebble/r0-3-3/site-2"] {
         refused(&mut core, other, CommandError::NoSuchMarket(id(other)));
     }
+    // At another site is not at the site.
+    let to = place(&core, "gen:/rim/lode/pebble/r0-3-3/site-2");
+    core.command(Command::Teleport { to }).unwrap();
+    refused(&mut core, MARKET, CommandError::NotAtMarket(id(MARKET)));
     // In a building of the site is at the site.
     let to = place(&core, COIL);
     core.command(Command::Teleport { to }).unwrap();
@@ -227,6 +224,7 @@ fn a_consult_that_cannot_be_is_refused_and_changes_nothing() {
     refused(&mut core, MARKET, CommandError::ConsultOpen(id(MARKET)));
     assert_same_game(&core);
     wait(&mut core, LIMIT);
+    set_answer(&mut core, None);
     assert_eq!(consult(&mut core).unwrap().len(), 1);
 
     // A setting without the texts loads, and has no consult.
@@ -418,6 +416,37 @@ fn a_shift_is_told_before_the_end_of_the_wait() {
     assert_eq!(*now, GameTime(HOUR));
     let kind = FactKind::Macro(MacroFact::FallbackShift(shift.clone()));
     assert_eq!(*core.facts()[3].kind(), kind);
+
+    // The jump ends in the step that reaches the deadline.
+    let mut core = game();
+    set_answer(&mut core, None);
+    consult(&mut core).unwrap();
+    wait(&mut core, LIMIT - 80 * STEP);
+    core.jump();
+    for _ in 0..79 {
+        assert_eq!(core.step(), Ok(vec![]));
+    }
+    let events = core.step().unwrap();
+    assert!(
+        matches!(events[..], [Event::DemandShifted { .. }, Event::Landed]),
+        "{events:?}"
+    );
+}
+
+/// A step that ends on the deadline makes the outcome, and not only one that passes it.
+#[test]
+fn a_step_that_ends_on_the_deadline_makes_the_outcome() {
+    let mut core = game();
+    set_answer(&mut core, None);
+    consult(&mut core).unwrap();
+    wait(&mut core, LIMIT - STEP);
+    core.step().unwrap();
+    let facts = log(core.facts());
+    assert_eq!(
+        facts[facts.len() - 2..],
+        [("moved", LIMIT), ("fallback", LIMIT)]
+    );
+    assert_same_game(&core);
 }
 
 #[test]
@@ -650,6 +679,29 @@ fn an_answer_at_the_deadline_is_too_late() {
     }
 }
 
+/// No other consult is open. The live step before the answer stays out of the log.
+#[test]
+fn an_answer_after_the_deadline_changes_nothing() {
+    let mut core = game();
+    set_answer(&mut core, Some(Ok(proposal(7))));
+    consult(&mut core).unwrap();
+    wait(&mut core, LIMIT);
+    core.step().unwrap();
+    let read = |core: &Core| (core.facts().to_vec(), core.time(), core.state_hash());
+    let before = read(&core);
+    assert_eq!(core.pump(), []);
+    assert_eq!(read(&core), before);
+}
+
+#[test]
+fn an_answer_can_start_with_white_space() {
+    let mut core = game();
+    set_answer(&mut core, Some(Ok(format!("\n {}", proposal(7)))));
+    consult(&mut core).unwrap();
+    core.pump();
+    assert_eq!(log(core.facts())[2..], [("narrator", 0)]);
+}
+
 /// D4 of issue 33: the market and the number of the consult decide the shift, with the seed.
 #[test]
 fn the_fallback_draws_from_the_consult() {
@@ -812,7 +864,7 @@ fn a_replay_refuses_an_outcome_that_the_game_cannot_have() {
         3,
         GameTime(1000),
         "narrator-fallback",
-        facts[3].clone().into_macro(),
+        MacroFact::NarratorShift(accepted.clone()),
     );
     refused(&with(3, by_rule), 3);
 
@@ -841,20 +893,6 @@ fn a_replay_refuses_an_outcome_that_the_game_cannot_have() {
     };
     refused(&[consulted(0)], 0);
     refused(&[facts[0].clone(), consulted(1), consulted(2)], 2);
-}
-
-/// The kind of a macro fact.
-trait IntoMacro {
-    fn into_macro(self) -> MacroFact;
-}
-
-impl IntoMacro for Fact {
-    fn into_macro(self) -> MacroFact {
-        match self.kind() {
-            FactKind::Macro(kind) => kind.clone(),
-            other => panic!("no macro fact: {other:?}"),
-        }
-    }
 }
 
 /// A save of the world with a log of these facts, each with its time, its cause and its kind.
@@ -1062,9 +1100,14 @@ fn a_consult_or_an_outcome_that_cannot_be_there_is_named() {
     }
     let between = [&passed[..], &[moved(HOUR), waited(HOUR, 5)]].concat();
     wrong(&between);
-    for open in [&passed[..], &[&passed[..], &[moved(HOUR)]].concat()] {
+    let reached = [consulted(0), waited(0, LIMIT)];
+    for (time, open) in [
+        (HOUR, &passed[..]),
+        (HOUR, &[&passed[..], &[moved(HOUR)]].concat()),
+        (LIMIT, &reached),
+    ] {
         let what = "outcome of the last consult";
-        let error = Core::load(WORLD.clone(), save_of(HOUR, open).as_bytes()).err();
+        let error = Core::load(WORLD.clone(), save_of(time, open).as_bytes()).err();
         assert_eq!(error, Some(LoadError::Facts { what }));
     }
     // It does not end the claim of the wait on its hours, which come after it.
@@ -1262,8 +1305,9 @@ fn a_reason_says_what_is_wrong() {
         ),
         (
             NoAnswer::Rejected(Rejection::Text),
-            "a text has 1 to 280 characters with a letter or a digit among them, and no control, \
-             line break, direction or invisible character",
+            "a text has 1 to 280 characters with a letter or a digit among them, and no control \
+             character, and none of U+061C, U+200B, U+200E, U+200F, U+2028 to U+202E, U+2060 to \
+             U+206F, U+FEFF and U+E0000 to U+E007F",
         ),
         (
             NoAnswer::Rejected(Rejection::SameDay),
