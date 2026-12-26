@@ -2,9 +2,9 @@
 # Self-test for five parts of scripts/gate.sh, run by the gate: no test step may
 # pass when the tests did not run or leave out an ignored one, a .cargo directory
 # fails the gate, and so does a build script of a workspace crate, with a message that
-# says why, or a cargo that fails when asked for one. The step of the client sessions may not pass when a session
-# did not say that it passed, or when there is none, and that of the acceptance session
-# may not when that one did not. Runs the real gate on three scratch crates, with the other
+# says why, or a cargo that fails when asked for one. Neither of the two steps of sessions may
+# pass when one of its sessions did not say that it passed, or when it has none.
+# Runs the real gate on three scratch crates, with the other
 # scripts replaced by empty ones, but for scripts/clean-env.sh, which is the real one, and
 # the session runner, which has a stand-in, and reads the results of those steps from
 # the summary. The tests still run when the .cargo step or the build script step fails, so
@@ -51,7 +51,7 @@ runner() {
     { echo '#!/bin/sh'; cat; } > "$r/scripts/godot-session.sh"
 }
 
-# <body of all integration tests>: resets the crates, the session and its runner, and
+# <body of all integration tests>: resets the crates, the sessions and their runner, and
 # removes .cargo and what the cases for the build script step add. rustdoc calls a doc
 # test passed when its runner only exits 0, so the core has one: it must not count as a
 # test that ran.
@@ -70,8 +70,9 @@ RS
         "$editors/tests/browser.rs" "$editors/tests/acceptance/main.rs" \
         > "$provider/tests/acceptance/main.rs"
     rm -rf "$r/.cargo" "$r/helper" "$editors/build.rs" "$editors/tests/custom-build.rs" "$core/script.rs" "$r/godot"
-    mkdir -p "$r/godot/tests"
+    mkdir -p "$r/godot/tests/acceptance"
     : > "$r/godot/tests/session_a.gd"
+    : > "$r/godot/tests/acceptance/a12_client_session.gd"
     runner <<< 'echo SESSION-OK'
     cargo generate-lockfile --quiet --manifest-path "$r/Cargo.toml"
 }
@@ -230,6 +231,27 @@ expect "pass pass pass pass pass pass pass pass pass FAIL pass" "two sessions, o
 setup "$passing"
 runner <<< '[ "$1" = res://tests/acceptance/a12_client_session.gd ] || echo SESSION-OK'
 expect "pass pass pass pass pass pass pass pass pass pass FAIL" "an acceptance session that does not say that it passed"
+
+setup "$passing"
+rm "$r/godot/tests/acceptance/a12_client_session.gd"
+expect "pass pass pass pass pass pass pass pass pass pass FAIL" "no acceptance session"
+says "gate: no godot/tests/acceptance/*.gd, so no session ran" "the message says that there is no acceptance session"
+
+setup "$passing"
+: > "$r/godot/tests/acceptance/a11_first.gd"
+runner <<< 'echo "ran $1"; [ "$1" = res://tests/acceptance/a11_first.gd ] || echo SESSION-OK'
+expect "pass pass pass pass pass pass pass pass pass pass FAIL" "two acceptance sessions, of which only the last says that it passed"
+says "gate: godot/tests/acceptance/a11_first.gd did not pass" "the message names the acceptance session that did not pass"
+says "ran res://tests/acceptance/a12_client_session.gd" "the acceptance session after one that did not pass runs too"
+
+# Under other names than that of A12, with a stand-in that wants the file to be there.
+setup "$passing"
+mv "$r/godot/tests/acceptance/a12_client_session.gd" "$r/godot/tests/acceptance/a15_one.gd"
+: > "$r/godot/tests/acceptance/a16_two.gd"
+runner <<< 'echo "ran $1"; [ ! -f "godot/${1#res://}" ] || echo SESSION-OK'
+expect "pass pass pass pass pass pass pass pass pass pass pass" "two acceptance sessions that pass"
+says "ran res://tests/acceptance/a15_one.gd" "the first of them ran"
+says "ran res://tests/acceptance/a16_two.gd" "the last of them ran"
 
 # The environment. This cargo writes the names of the variables and functions it was
 # given, never a value, and does nothing else.
