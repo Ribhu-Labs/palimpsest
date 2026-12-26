@@ -1581,6 +1581,42 @@ fn a_later_pack_cannot_make_an_anomaly_another_kind_of_site() {
 }
 
 #[test]
+fn of_three_packs_the_one_that_broke_the_anomaly_is_reported() {
+    let dir = two_packs("three-kinds");
+    fs::create_dir_all(dir.join("third/records")).unwrap();
+    let third =
+        "id = 'third'\nversion = '1.0.0'\n[[dependencies]]\nid = 'addon'\nversion = '1.0.0'";
+    fs::write(dir.join("third/pack.toml"), third).unwrap();
+    let packs = "id = 'scratch'\npacks = ['third', 'mods/addon', 'pack']";
+    fs::write(dir.join("setting.toml"), packs).unwrap();
+
+    let [camp, near] = ["camp", "anomaly"].map(|s| format!("auth:/rim/lode/anvil/r0-0-0/{s}"));
+    let line = "leads_to = 'auth:/rim/lode/anvil/r0-0-1/anomaly' # together\n";
+    let without = WHOLE.replace(line, "");
+    let addon = "mods/addon/records/changes.toml";
+    let (wild, cave) = ("kind = 'wild'\n", "kind = 'cave'\n");
+    for (whole, site, second, third, expected) in [
+        // It never was an anomaly.
+        (WHOLE, &camp, line, cave, ["addon", "leads_to"]),
+        // Nor since it has the field.
+        (&*without, &near, wild, line, ["third", "leads_to"]),
+        (WHOLE, &near, wild, line, ["addon", "kind"]),
+        (&without, &near, line, wild, ["third", "kind"]),
+    ] {
+        fs::write(dir.join("pack/records/a.toml"), whole).unwrap();
+        for (file, fields) in [(addon, second), ("third/records/a.toml", third)] {
+            let text = format!("[[site]]\nid = '{site}'\n{fields}");
+            fs::write(dir.join(file), text).unwrap();
+        }
+        let mut problems = problems_of(&dir);
+        let record = format!("site {site:?}");
+        problems.retain(|problem| problem.record.as_ref() == Some(&record));
+        let ([pack, _, _, field], _) = only_problem(Err(Problems(problems)));
+        assert_eq!([&*pack, &*field], expected, "{second}{third}");
+    }
+}
+
+#[test]
 fn a_refused_terrain_is_reported_where_a_pack_set_it() {
     let dir = scratch("terrain");
     let small = WHOLE.replace("1_000_000.0", "100.0");
