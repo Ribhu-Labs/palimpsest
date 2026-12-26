@@ -374,10 +374,11 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
     `crates/core/tests/saves.rs` counts. `Parents` in `crates/core/src/lookup.rs` holds one site at
     a time, because a save can name hundreds of thousands ("Limits"), and what is in them would take
     far more memory than the save (worked out, not run).
-  - 20,000 items, in a save of 11 MB. If they lie in one building: 0.06 s for the load, and 4 ms for
-    a `nearby` that gives them all. If each names another missing thing in one site: 0.08 s and
-    11 ms. If each names another real site: 1.7 s for each of the two (run on 2026-12-25, in a
-    release build on the development host). The worst case known is in "Limits".
+  - 20,000 items, in a save of 11 MB. If they lie in one building: 0.06 s for the load, and 3.3 to
+    3.7 ms for a `nearby` that gives them all. If each names another missing thing in one site: 0.08
+    to 0.09 s, and 10 to 11 ms. If each names another real site: 1.74 to 1.76 s, and 1.68 to 1.69 s
+    (three runs of each on 2026-12-25, in a release build on the development host). The worst case
+    known is in "Limits".
 - **W8. A save of another setting stays an error.** A setting has its own saves.
 
 Implementer:
@@ -405,6 +406,9 @@ Implementer:
   them, as "Limits" says of an error.
 - **A generator can give an error** while a load looks for what an item is in. Then the save does
   not load (`LoadError::Generate`). The standard ones give none for a setting that loaded (read).
+  Which error a load or a query stops with, if several sites would give one, is not promised, only
+  that it stops: only a replaced generator gives one, and in milestone 1 only tests replace one
+  (`Parents::new` in `crates/core/src/lookup.rs`).
 
 ## Limits
 
