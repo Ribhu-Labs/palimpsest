@@ -1,8 +1,7 @@
 //! The flight step of a ship, through the public API. The decisions are in
 //! `docs/adr/0020-ships-flight-and-the-drive.md`, and A1 to A5 and A7 are the criteria of #269.
 //!
-//! What a bound scales with was worked out, and its number is from a measurement of the code: at
-//! least twice the largest value seen (the rule is in the ADR).
+//! What a bound scales with is at its constant, and how its number was found is in D10 of the ADR.
 
 use std::f64::consts::TAU;
 
@@ -48,11 +47,13 @@ const PULL: f64 = 4.0;
 /// A3 and A7, a distance from the centre, in `EPSILON` times the floor or the ceiling: a ship is
 /// put there by one product for each coordinate.
 const SHELL: f64 = 4.0;
-/// The velocity after a floor or a ceiling, in `EPSILON` times the speed before it.
+/// The velocity after a floor or a ceiling, in `EPSILON` times the speed before it: what is taken
+/// away is a part of that.
 const THROUGH: f64 = 16.0;
 /// A4, the change of the radius, in the way that the ship goes in one step. The first step changes
 /// the velocity by a whole step of gravity where half of one would keep the circle, so the orbit
-/// is an ellipse, and its radius changes by half of that way.
+/// is an ellipse, and its radius changes by half of that way. The number is from the ruling of the
+/// research team on #269, and not by the rule for the others.
 const ORBIT: f64 = 1.0;
 /// A4, how far from the opposite place half a revolution ends, in the same unit, which is an angle
 /// of one step seen from the centre. The ellipse makes two of it, and the half step that an odd

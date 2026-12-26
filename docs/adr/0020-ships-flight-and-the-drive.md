@@ -25,17 +25,17 @@ the records of the demo named with it, and no run.
 - **D2. The step** is semi-implicit Euler, as that of a fall (ADR 0008, D3). Its length is an
   argument, so that flight has no constant of its own beside that of the live level. Gravity is
   `gm / r^2` at the height where the step starts. The function reads no `Core`, makes no fact and
-  stores nothing. What it asks of its arguments is in its doc comment; the caller refuses a step
-  that has something else, or that leads to a number that is not finite.
+  stores nothing. What it asks of its arguments is in its doc comment; the caller is to refuse
+  a step that has something else, or that leads to a number that is not finite.
 - **D3. The attitude** is a unit quaternion, multiplied by hand and made 1 long again in each step,
-  with `+ - * /` and `sqrt` alone. There is no angular inertia. A step turns the ship by the
-  arctangent of what the turn rate gives, not by that itself: at the full rate and 1/60 s it is
-  2.3e-5 of the angle short (arithmetic). That is accepted, and no call of `libm` mends it.
+  with `+ - * /` and `sqrt` alone. There is no angular inertia. A step turns the ship by
+  twice the arctangent of half the angle that the turn rate gives, not by that angle itself: at the
+  full rate and 1/60 s it is 2.3e-5 of the angle short (arithmetic). That is accepted, and no call of `libm` mends it.
 - **D4. The input** is `thrust` and `turn`, three numbers each along and about the ship's axes
   right, forward and up, and assistance on or off. `turn` follows the right-hand rule, and what each
   sign does is in the doc comment of `Input` and in the test `a_ship_turns_by_the_right_hand_rule`.
   A triple longer than 1 counts as one of length 1, as for walking (ADR 0008, D2), and one that has a
-  number that is not finite as none. The binding and the client use this form and no other.
+  number that is not finite as none. The binding and the client are to use this form and no other.
 - **D5. Assistance and thrust.** With assistance the ship wants the acceleration
   `(target velocity - velocity) / dt - gravity`, where the target is `thrust` times the top speed.
   Without it the ship has its thrust and gravity, and no top speed. Both are limited on each axis of
@@ -55,11 +55,11 @@ the records of the demo named with it, and no run.
 - **D9. First values:** a hull of 8 t, a typical ship of 20 t, a main thrust of 600 kN, a turn rate of
   1 rad/s and a top speed of 1,000 m/s. The masses and the thrust are in no constant of the core:
   they are the ship's.
-- **D10. The bounds of the tests.** Each is a named constant in `crates/core/tests/flight.rs`, with
-  what it scales with and why. The number is there alone. Its form is worked out, and its size comes
-  from measuring this code over at least 100,000 cases with each of three seeds, one of them the
-  gate's. A bound is at least twice the largest value seen and at most 16 times it. For `ORBIT` the
-  research team set the number itself.
+- **D10. The bounds of the property tests and of the orbits.** Each is a named constant in
+  `crates/core/tests/flight.rs`, with what it scales with and why. The number is there alone. Its form
+  is worked out. Its size is at least twice and at most 16 times the largest value seen in this code,
+  over at least 100,000 cases with each of three seeds, one of them the gate's. The one exception is
+  `ORBIT`: the research team set that number itself, a little under twice the largest value.
 
   | Constant | Scales with |
   | --- | --- |
