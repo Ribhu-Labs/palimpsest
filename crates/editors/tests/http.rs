@@ -2237,9 +2237,10 @@ fn what_a_generator_cannot_take_is_refused_with_its_reason() {
     }
 }
 
-/// The seed of a generator comes from the whole ID of the parent. The game makes a terrain for a
-/// body, which a pack made, and all else for what a generator made. So with the other layer a
-/// preview would show what is nowhere in the game.
+/// The seed of a generator comes from the whole ID of the parent, so the layer counts. The game makes
+/// the terrain of a body from its ID in the layer auth and the sites of a region from its ID in the
+/// layer gen, and generates nothing in a site that a pack made. So with the other layer a preview
+/// would show what is nowhere in the game.
 #[test]
 fn a_parent_is_in_the_layer_in_which_the_game_has_it() {
     let editors = Editors::start(&demo());
@@ -2651,13 +2652,7 @@ fn the_page_of_a_save_has_its_lines_and_its_markets() {
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
         .collect();
-    let shown = |heading: &str| {
-        let mut rows = cells(section(&html, heading));
-        rows.iter_mut()
-            .flatten()
-            .for_each(|cell| *cell = plain(cell));
-        rows
-    };
+    let shown = |heading: &str| rows_below(&html, heading);
 
     let header = lines[0].as_object().unwrap();
     for name in ["setting", "seed", "time", "generators", "packs"] {
@@ -2719,13 +2714,7 @@ fn the_page_of_a_save_has_its_lines_and_its_markets() {
         assert!(row[3].starts_with(kind), "{row:?}");
     }
 
-    let ids = game.setting().records(RecordType::Market);
-    let markets = ids.map(|(id, _)| {
-        let market = game.market(&id.parse().unwrap()).unwrap();
-        let (stock, price) = (market.stock.to_string(), market.price.to_string());
-        vec![id.to_owned(), market.good, stock, price]
-    });
-    let markets: Vec<_> = markets.collect();
+    let markets = state(&game);
     assert!(!markets.is_empty());
     assert_eq!(shown("Macro state"), markets);
 }
