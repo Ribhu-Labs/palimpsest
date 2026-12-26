@@ -105,16 +105,32 @@ does is in the script; this file has what was decided and why.
 
 ## Not pinned
 
-No case in `scripts/test-gate-tests.sh` goes red without these rules of `scripts/release.sh`:
+No case in `scripts/test-gate-tests.sh` holds these rules of `scripts/release.sh`. Each was taken out
+on 2026-12-26, alone or together with those like it, and the cases stayed green. The list has what was
+tried. It is not shown to be whole.
 
-- that the clone is at the commit, the form of `VERSION`, and that it takes no argument;
-- the path that the compiler takes out, and the debug library and the extension's path before the export;
-- that a file of the export is empty, for the two files other than the library;
-- what the packaged session is judged by. The judge has its cases in `scripts/test-godot-session.sh`,
-  but none shows that the release script asks it about the session;
-- that the copy's `narrator.toml` is compared with the commit's by content. A case has it missing;
-- the status of the editors' answer, how long the script waits for them, and that it stops them;
-- a move to `dist/` that fails, and the text of the hand-over.
+- **The start:** that it takes no argument; the exit code 2 when the environment cannot be cut;
+  `set -euo pipefail`; the temporary directory without a symlink in its path; that the clone is at the
+  commit; the form of `VERSION`; that an installed file is not empty; that what needs no build is checked
+  before the gate.
+- **What cargo and Godot are told:** `--locked`, no network, no toolchain that installs itself, cargo's
+  place in `PATH`, the target, the packages, the path that the compiler takes out; the debug library, the
+  extension's path and the link to the template before the export; that the export is a release of the
+  preset.
+- **The export's files:** that the program or the pck is missing, and that any of the three is empty.
+- **What is in the files.** The case for the contents knows names. Only the commit in `BUILD`, the address
+  of an MPL crate and the presence of `narrator.toml` are read. So nothing holds the other lines of
+  `BUILD`, the text around the addresses, or that a licence file has the right text.
+- **The list of crates:** which crates `cargo tree` is asked for, and what is taken out of its answer; the
+  stops for no crate at all and for a crate without a directory; the names of a licence file other than
+  `LICENSE`.
+- **The search for the builder's paths:** that one which could not run counts as a failure.
+- **The checked copy:** that it comes out of the archive; that its `narrator.toml` is compared by content.
+- **The packaged session:** what it is judged by, its fixed frame rate, that its output is not held back,
+  and that it starts from another directory. The judge has its cases in `scripts/test-godot-session.sh`.
+- **The editors:** their own `HOME`, setting and port; the stops for no address and for no answer; the
+  status of the answer; how long the script waits; that it stops them.
+- **The end:** that `dist/` is made; a move that fails; the text of the hand-over.
 
 Seen red by hand on the real project, with a stand-in for the gate: the library, the packs or the pck
 gone from the unpacked copy, a wrong value in the session, a script of the main scene that does not

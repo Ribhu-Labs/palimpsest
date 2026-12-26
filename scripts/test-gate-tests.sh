@@ -12,7 +12,7 @@
 # reaches cargo.
 #
 # At the end: self-test for scripts/release.sh, on a scratch repository and with stand-ins for
-# everything that it starts. What it leaves to a run by hand is in ADR 0017, "Not pinned".
+# everything that it starts. ADR 0017, "Not pinned", lists rules of it that no case here holds.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -330,7 +330,6 @@ for f in packaging/README.md packaging/COPYRIGHT packaging/licenses/MPL-2.0.txt 
     echo "$f" > "$p/$f"
 done
 echo '"inputs": "none",' > "$p/packs/demo/pieces/item/lamp.json"
-echo notices > "$engine/COPYRIGHT.txt"
 echo licence > "$tmp/release/share/doc/rust/COPYRIGHT-library.html"
 
 # <file> <its body>: a stand-in. The directory of all of them is $d in it.
@@ -364,6 +363,7 @@ commit() { git -C "$p" add -A && git -C "$p" -c user.name=t -c user.email=t comm
 # Makes everything good again, and leaves an archive of an earlier run in dist/.
 good() {
     echo engine > "$engine/linux_release.arm64"
+    echo notices > "$engine/COPYRIGHT.txt"
     printf '<a href="/pack?id=demo">demo</a>200' > "$tmp/release/page"
     : > "$tmp/release/in-gate"
     : > "$tmp/release/in-export"
@@ -399,6 +399,8 @@ check "a file that is not committed is not in the copy that is packed" eval 'gre
 check "the game does not start beside narrator.toml" eval '[ -e "$tmp/release/started" ] && [[ $out != *"narrator.toml is beside the game"* ]]'
 packed="$(cd "$tmp/release" && tar -xzf "$p"/dist/*.tar.gz && cd palimpsest-0.1.0-linux-arm64 && find . -type f | LC_ALL=C sort | tr '\n' ' ')" || true
 check "the package has what it is to have and no more" [ "$packed" = "./BUILD ./COPYRIGHT ./README.md ./libpalimpsest_godot.so ./licenses/GODOT_COPYRIGHT.txt ./licenses/MPL-2.0.txt ./licenses/MPL-SOURCES.txt ./licenses/RUST-STD-COPYRIGHT.html ./licenses/a-1/LICENSE-MIT ./milestone-1-playtest.md ./packs/demo/pack.toml ./packs/demo/pieces/item/lamp.json ./palimpsest-editors ./palimpsest.arm64 ./palimpsest.pck ./settings/demo/narrator.toml ./settings/demo/setting.toml " ]
+check "BUILD names the commit" grep -qx "commit: $(git -C "$p" rev-parse HEAD)" "$tmp/release/palimpsest-0.1.0-linux-arm64/BUILD"
+check "MPL-SOURCES.txt says where the source of an MPL crate is" grep -qx https://crates.io/crates/b/2 "$tmp/release/palimpsest-0.1.0-linux-arm64/licenses/MPL-SOURCES.txt"
 check "the archive does not name its builder" eval 'owners="$(tar --numeric-owner -tvzf "$p"/dist/*.tar.gz)" && ! grep -v " 0/0 " <<<"$owners"'
 
 good; echo 'exit 1' > "$tmp/release/in-gate"
@@ -416,6 +418,8 @@ good; echo "$home/x" >> "$engine/linux_release.arm64"
 release "a home directory whose path the engine holds by itself" "Godot's template holds the text $home, so the search for the builder's paths would find it; run this as another user"
 good; rm "$engine/linux_release.arm64"
 release "no export template" "the export template or Godot's notices are not installed; run scripts/ci-install.sh"
+good; rm "$engine/COPYRIGHT.txt"
+release "no copyright notices of Godot" "the export template or Godot's notices are not installed; run scripts/ci-install.sh"
 good; echo 'rm "$out/libpalimpsest_godot.so"' > "$tmp/release/in-export"
 release "an export without the library" "the export made no libpalimpsest_godot.so"
 good; echo 'echo "x ERROR: y"' > "$tmp/release/in-export"
