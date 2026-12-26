@@ -72,7 +72,7 @@ The [release package](adr/0017-release-package.md) is the way to play without bu
 take the place of the steps above for A15, which asks for the project in Godot.
 
 - In place of steps 1 and 2: unpack it, and start the game as the `README.md` in it says, which has the
-  keys too. You then stand where step 2 says. Steps 3 to 11 are the same.
+  keys too. You then stand where step 2 says. Go on with step 3.
 - In steps 12 and 13 the editors start with the commands of that `README.md`. For the copy that step 12
   asks for, copy `packs` and `settings` together, and name the setting in the copy.
 - The save is the same file as that of the client that Godot opens, so the two write over each other's.

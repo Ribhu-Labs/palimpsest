@@ -21,8 +21,8 @@ Keep the files together: the game reads `packs/` and `settings/` beside it.
 
 W, A, S and D walk, the arrow keys look around, Space jumps, E takes an item, Q drops one, T waits
 an hour, N asks for news at a market, U uses an anomaly, M opens the travel panel, F5 saves and F9
-loads. `milestone-1-playtest.md` leads through all that there is to see; begin at its section
-"From the release package". Its links lead into the project's repository and not into this
+loads. `milestone-1-playtest.md` leads through what there is to see; begin at its section
+"From the release package". Its links to other files lead into the project's repository and not into this
 directory.
 
 The save is `~/.local/share/godot/app_userdata/palimpsest/saves/demo.jsonl`, unless you have set
@@ -33,7 +33,8 @@ save, press F9 before you press F5: F5 puts the new game in its place, without a
 
 News at a market can come from a language model. `settings/demo/narrator.toml` says where the game
 asks for it: at port 8000 of this machine. When you press N at a market, the question goes to whatever answers
-there. If nothing does, or if you delete the file, the game takes a text of its own, and is complete.
+there. If nothing does, or if you delete the file, the news is a text of the
+game's own, and you can play on.
 
 ## The editors
 

@@ -12,7 +12,8 @@
 # reaches cargo.
 #
 # At the end: self-test for scripts/release.sh, on a scratch repository and with stand-ins for
-# everything that it starts. ADR 0017, "Not pinned", lists rules of it that no case here holds.
+# the gate, cargo, rustc, Godot, the game, the editors and curl. ADR 0017, "Not pinned", lists
+# rules of it that no case here holds.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -317,7 +318,7 @@ rm "$r/scripts/clean-env.sh"
 gate_env
 check "a gate without scripts/clean-env.sh ends with 2 and runs no cargo" stopped
 
-# scripts/release.sh. The stand-ins do what a good run needs, and each case spoils one thing.
+# scripts/release.sh. The stand-ins do what a good run needs, and a case can spoil one.
 p="$tmp/release/repo"
 home="$tmp/release/home"
 stand_ins="$tmp/release/bin"
@@ -360,7 +361,7 @@ stand_in "$tmp/release/game" 'here="$(dirname "$0")"
 git -C "$p" init -q
 commit() { git -C "$p" add -A && git -C "$p" -c user.name=t -c user.email=t commit -qm t; }
 
-# Makes everything good again, and leaves an archive of an earlier run in dist/.
+# Makes the stand-ins and the installs good again, and leaves an archive of an earlier run in dist/.
 good() {
     echo engine > "$engine/linux_release.arm64"
     echo notices > "$engine/COPYRIGHT.txt"

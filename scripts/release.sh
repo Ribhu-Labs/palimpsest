@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the release package of HEAD for Linux arm64, checks it, and leaves the archive and
 # its checksum in dist/: ./scripts/release.sh
-# It publishes nothing and downloads nothing; run scripts/ci-install.sh first. Why each step is
+# It publishes nothing and downloads nothing; run scripts/ci-install.sh first. Why it is
 # as it is, and what the check does not show: docs/adr/0017-release-package.md
 
 # Unsets the caller's functions, and its variables that are not on a list (ADR 0002, D14).
@@ -18,7 +18,7 @@ root="$PWD"
 installed="$HOME/.cache/palimpsest/godot"
 triple=aarch64-unknown-linux-gnu
 editors=
-# With no symlink in it, because that is how it would get into a file of the package.
+# With no symlink in it, because the search below looks for this text.
 run="$(realpath "$(mktemp -d)")"
 trap '[ -z "$editors" ] || kill "$editors" || true; rm -rf "$run"' EXIT
 
@@ -126,7 +126,7 @@ narrator="$copy/settings/demo/narrator.toml"
 git show "$commit:settings/demo/narrator.toml" | cmp - "$narrator" || fail "the archive does not hold the narrator.toml of the commit"
 rm "$narrator"
 [ ! -e "$narrator" ] || fail "narrator.toml is still beside the game"
-# An export template takes no session by argument.
+# An export template ignores --script.
 cat >"$copy/override.cfg" <<'CFG'
 [application]
 
