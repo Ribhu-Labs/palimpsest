@@ -72,9 +72,9 @@ pub enum Command {
     ConsultNarrator { market: PathId },
     /// Takes the player, who is at most [`ANOMALY_REACH`] from an anomaly, to the ground at the
     /// centre of the one that it leads to, as a teleport there does. Of several in reach it is the
-    /// one whose ID comes first. Refused with `NoAnomaly` where none is in reach, and with
+    /// one whose ID comes first. Refused with `NoAnomaly` where none is in reach, with
     /// `NoSuchPlace` where the ground at the far side is too far from the centre of the body for a
-    /// number.
+    /// number, and with `Lookup` where a generator fails.
     UseAnomaly,
 }
 
@@ -447,6 +447,8 @@ impl Core {
             Ok(site.expect(checked).position)
         };
         let here = &self.player().position;
+        // shortcut: this works out the place of each anomaly of the setting, on any body, until one
+        // is in reach; index them by body when a setting has many.
         for (id, site) in self.setting.records(RecordType::Site) {
             if let Some(other) = site.get("leads_to").and_then(|id| id.as_str())
                 && within(&place(id)?, here, ANOMALY_REACH)
