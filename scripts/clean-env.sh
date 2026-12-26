@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Cuts the environment down to the names below and no function, so that a test, build
 # script or session that prints its environment does not put the caller's credentials
-# into a log. scripts/gate.sh, scripts/godot-session.sh and scripts/release.sh source it
-# before anything of their own, and end with 2 if it fails; it is never run by itself. Why
+# into a log. scripts/gate.sh, scripts/release.sh and, where it is not sourced itself,
+# scripts/godot-session.sh source it before anything of their own, and end with 2 if it
+# fails; it is never run by itself. Why
 # these names, and what the cut does not do: docs/adr/0002-rust-workspace-determinism-and-ci-installs.md, D14
 unset -v allowed || return # a variable of the caller stays exported when it is set
 allowed='@(HOME|PATH|TMPDIR|CARGO_HOME|RUSTUP_HOME|PWD|OLDPWD|SHLVL)'

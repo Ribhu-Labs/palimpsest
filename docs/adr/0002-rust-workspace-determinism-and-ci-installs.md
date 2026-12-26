@@ -14,7 +14,8 @@ consequences about the bans. It also recorded here what #48 (D4) and #49 (D9)
 decided. #73 added D12 on 2026-12-23. #94 added D13 and changed D7 on
 2026-12-23. #110 changed D9 and D13 the same day, and added the point on building
 the docs under "Considered options". #119 added D14 on 2026-12-23. #139 added the
-last sentence of D11 on 2026-12-23.
+last sentence of D11 on 2026-12-23. #85 changed D9, D14 and the consequences on
+2026-12-25 and 2026-12-26.
 
 ## Decisions
 
@@ -208,20 +209,24 @@ last sentence of D11 on 2026-12-23.
     It lands by "Changing a gate step or its configuration"
     (`docs/verification.md`): a first PR lets the step accept that one crate by
     name, then comes the code. Review reads the script.
-- **D14. The gate and the session runner cut their environment** to a list of names
-  (#118, #119). "Run" below means run by the implementer of #119.
+- **D14. The gate, the session runner and the release script cut their environment** to a
+  list of names (#118, #119, #85). "Run" below means run by the implementer of #119, unless
+  it says otherwise.
   - *Why.* Build scripts, tests and Godot inherited every variable of the caller,
     credentials included, so one that prints its environment puts them into a log that
     agents may paste into a PR. In the review of #115 a probe of the binding printed the
     environment of its session into a reviewer's tool output (#118).
   - *How.* `scripts/clean-env.sh` unsets every function, and every exported variable that
-    is not on the list. `scripts/gate.sh` and `scripts/godot-session.sh` source it as
-    their first command, so each function that it finds is the caller's. They end with exit
+    is not on the list. `scripts/gate.sh`, `scripts/godot-session.sh` and
+    `scripts/release.sh` source it as their first command, so each function that it finds is the caller's. They end with exit
     code 2 if it is missing or cannot unset a name: `gate.sh` has no `set -e`, so it would
     go on without the cut. After the cut the helper reads the environment as a program
     gets it, and the scripts end with exit code 2 if a name is there that is not on the
     list, but for `_`. It prints such names, at most 20 and 60 characters of each, and no
     value.
+  - *The runner cuts when it is started, and not when it is sourced.* `scripts/release.sh`
+    sources it for its functions ([ADR 0017](0017-release-package.md), D5), after a cut of
+    its own. A cut there would unset the functions that the sourcing script has by then (read).
   - *Why functions.* bash hands an exported function on to every child, and one named like
     a tool would run in place of the tool. They go first, by `builtin`: with a function
     named `unset`, the loop over the variables unset nothing (run).
@@ -230,7 +235,8 @@ last sentence of D11 on 2026-12-23.
     that it exports is cut like any other, and its functions are unset (run). It can also
     set `IFS`, at which the loops split, and one that holds `_` kept a variable in the
     environment, so the helper sets `IFS` itself (run). bash does not take `IFS` from the
-    environment (run).
+    environment (run). It can turn on `nocasematch` too, with which `home` passed for
+    `HOME`, so the helper turns that off (run by the implementer of #85).
   - *The list,* and why each name is on it:
     - `HOME`: the installs of D9 are under it, and the browser test reads it.
     - `PATH`: the tools are found by it.
@@ -254,7 +260,7 @@ last sentence of D11 on 2026-12-23.
   - *Not a list of secret names to remove.* It lets through every name that nobody
     foresaw, and `SSH_AUTH_SOCK` or `DBUS_SESSION_BUS_ADDRESS` match no pattern for
     secrets.
-  - *What the scripts set after the cut stays:* the gate's `PATH`, `CARGO_NET_OFFLINE`,
+  - *What the scripts set after the cut stays,* such as the gate's `PATH`, `CARGO_NET_OFFLINE`,
     `RUSTUP_AUTO_INSTALL` and `PROPTEST_*`, what it sets for one step, and the runner's
     `HOME` and `XDG_*` for Godot.
   - *The gate no longer sources a `.env`.* Nothing in the repository read a variable
@@ -282,9 +288,14 @@ last sentence of D11 on 2026-12-23.
       script go on when the helper is missing (run), and one named `return` lets the
       helper go on after a function that it cannot unset; the check at the end still finds
       that function if it is exported (run). `dirname` runs before the helper in any case.
+      One named `shopt` keeps `nocasematch` on where the file of `BASH_ENV` turned it on
+      (run in the review of #85).
       With a `builtin` together with a `return`, or with a `return` that is read-only, the
       script goes on after a cut that failed: the helper or bash prints what was left, but
       nothing stops (run). Other such functions together were not tried.
+    - The runner takes itself for sourced, and does not cut, when bash finds it through
+      `PATH`, as in `bash godot-session.sh` (run in the review of #85). The gate starts it by
+      its path.
   - *Considered and not taken,* neither of them tried:
     - A start in bash's privileged mode (`-p`), which imports no function from the
       environment (read). It would hold only for a start through the script's first line, not
@@ -293,8 +304,10 @@ last sentence of D11 on 2026-12-23.
       on the list. It would cut a name that bash cannot hold instead of stopping. It is the
       change to make if the check ever stops the gate on a host that has to run it.
   - *Proof.* `scripts/test-gate-tests.sh` and `scripts/test-godot-session.sh` plant a
-    variable, and cargo and the real Godot do not see it. The first also plants a
-    function, an `IFS`, a `.env` and names that the cut leaves.
+    variable, and cargo, the gate that a release starts and the real Godot do not see it.
+    The first also plants a function, an `IFS`, a `nocasematch`, a `.env` and names that the
+    cut leaves. In the second a script that has a function sources the runner, and still has
+    it.
 
 ## Considered options
 

@@ -6,7 +6,8 @@
 # (ADR 0002, D14). No option and no variable of its own changes what runs or how it is judged.
 # Why each step is as it is: docs/adr/0015-godot-binding-and-headless-tests.md
 # scripts/release.sh sources this file for its functions, so that a log has one judge (ADR 0017).
-# Then nothing but definitions runs.
+# Then nothing but definitions runs. It takes itself for sourced too if bash finds it through PATH, so
+# start it by its path.
 
 # Unsets the caller's functions, and its variables that are not on a list (ADR 0002, D14).
 [[ $0 != "${BASH_SOURCE[0]}" ]] || . "$(dirname "$0")/clean-env.sh" || exit 2
