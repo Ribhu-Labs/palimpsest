@@ -146,6 +146,8 @@ x86_64_tests() {
         cargo_tests --target x86_64-unknown-linux-gnu "$@"
 }
 step "determinism on x86_64" x86_64_tests --release -p palimpsest-core --test determinism -- --include-ignored
+# What the release package ships (ADR 0017): this profile on this architecture.
+step "determinism and acceptance tests of the core, release" native_tests --release -p palimpsest-core --test determinism --test acceptance -- --include-ignored
 
 # The client in a headless Godot. A session passes only if the runner exits with 0 and its
 # output has the line SESSION-OK once: a runner that ran nothing prints none.
