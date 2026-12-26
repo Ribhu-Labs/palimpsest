@@ -324,7 +324,7 @@ func _carried(items: Variant) -> String:
 func _market(markets: Variant) -> String:
 	if markets is Array:
 		for market: Dictionary in markets:
-			return "near, at {name}: {good}, stock {stock}, price {price}".format(market)
+			return "near, at %s: %s, stock %d, price %d" % [market["name"], market["good"], market["stock"], market["price"]]
 	return ""
 
 
