@@ -323,14 +323,16 @@ p="$tmp/release/repo"
 home="$tmp/release/home"
 stand_ins="$tmp/release/bin"
 engine="$home/.cache/palimpsest/godot"
-mkdir -p "$p"/{scripts,packaging/licenses,docs,packs/demo/pieces/item,settings/demo,godot} "$engine" "$stand_ins" "$tmp/release/tmp" "$tmp/release/a-1" "$tmp/release/share/doc/rust"
+mkdir -p "$p"/{scripts,packaging/licenses/rust-std/crate-1,docs,packs/demo/pieces/item,settings/demo,godot} "$engine" "$stand_ins" "$tmp/release/tmp" "$tmp/release/a-1" "$tmp/release/share/doc/rust"
 cp scripts/release.sh scripts/godot-session.sh scripts/clean-env.sh "$p/scripts/"
 echo 0.1.0 > "$p/VERSION"
 echo dist > "$p/.gitignore"
-for f in packaging/README.md packaging/COPYRIGHT packaging/licenses/MPL-2.0.txt docs/milestone-1-playtest.md packs/demo/pack.toml settings/demo/setting.toml settings/demo/narrator.toml; do
+for f in packaging/README.md packaging/COPYRIGHT packaging/licenses/MPL-2.0.txt packaging/licenses/rust-std/crate-1/LICENSE docs/milestone-1-playtest.md packs/demo/pack.toml settings/demo/setting.toml settings/demo/narrator.toml; do
     echo "$f" > "$p/$f"
 done
 echo '"inputs": "none",' > "$p/packs/demo/pieces/item/lamp.json"
+# The last line is what the stand-in for rustc prints. An empty answer would match the empty one.
+printf 'sources\n\n%s\n' "$tmp/release" > "$p/packaging/licenses/rust-std/SOURCES.txt"
 echo licence > "$tmp/release/share/doc/rust/COPYRIGHT-library.html"
 
 # <file> <its body>: a stand-in. The directory of all of them is $d in it.
@@ -401,7 +403,7 @@ check "a variable that is not on the list does not reach the gate of a release" 
 check "a file that is not committed is not in the copy that is packed" eval 'grep -qx VERSION "$tmp/release/files" && ! grep -qx not-committed "$tmp/release/files"'
 check "the game does not start beside narrator.toml" eval '[ -e "$tmp/release/started" ] && [[ $out != *"narrator.toml is beside the game"* ]]'
 packed="$(cd "$tmp/release" && tar -xzf "$p"/dist/*.tar.gz && cd palimpsest-0.1.0-linux-arm64 && find . -type f | LC_ALL=C sort | tr '\n' ' ')" || true
-check "the package has what it is to have and no more" [ "$packed" = "./BUILD ./COPYRIGHT ./README.md ./libpalimpsest_godot.so ./licenses/GODOT_COPYRIGHT.txt ./licenses/MPL-2.0.txt ./licenses/MPL-SOURCES.txt ./licenses/RUST-STD-COPYRIGHT.html ./licenses/a-1/LICENSE-MIT ./milestone-1-playtest.md ./packs/demo/pack.toml ./packs/demo/pieces/item/lamp.json ./palimpsest-editors ./palimpsest.arm64 ./palimpsest.pck ./settings/demo/narrator.toml ./settings/demo/setting.toml " ]
+check "the package has what it is to have and no more" [ "$packed" = "./BUILD ./COPYRIGHT ./README.md ./libpalimpsest_godot.so ./licenses/GODOT_COPYRIGHT.txt ./licenses/MPL-2.0.txt ./licenses/MPL-SOURCES.txt ./licenses/RUST-STD-COPYRIGHT.html ./licenses/a-1/LICENSE-MIT ./licenses/rust-std/SOURCES.txt ./licenses/rust-std/crate-1/LICENSE ./milestone-1-playtest.md ./packs/demo/pack.toml ./packs/demo/pieces/item/lamp.json ./palimpsest-editors ./palimpsest.arm64 ./palimpsest.pck ./settings/demo/narrator.toml ./settings/demo/setting.toml " ]
 check "BUILD names the commit" grep -qx "commit: $(git -C "$p" rev-parse HEAD)" "$tmp/release/palimpsest-0.1.0-linux-arm64/BUILD"
 check "MPL-SOURCES.txt says where the source of an MPL crate is" grep -qx https://crates.io/crates/b/2 "$tmp/release/palimpsest-0.1.0-linux-arm64/licenses/MPL-SOURCES.txt"
 check "the archive does not name its builder" eval 'owners="$(tar --numeric-owner -tvzf "$p"/dist/*.tar.gz)" && ! grep -v " 0/0 " <<<"$owners"'
@@ -438,6 +440,11 @@ good; echo 'exit 0' > "$tmp/release/in-game"
 release "a session of the packaged game that ends without its line" "the session printed the line SESSION-OK 0 times, not once"
 good; rm "$tmp/release/a-1/LICENSE-MIT"
 release "a crate without a licence file" "a v1 (MIT) has no file in its directory that is named like a licence"
+mkdir "$tmp/release/other-rustc"
+stand_in "$tmp/release/other-rustc/rustc" '[ "$1" != --version ] || d="${d%?}"; echo "$d"'
+good; first="$tmp/release/other-rustc" release "a toolchain that SOURCES.txt does not name" "packaging/licenses/rust-std/SOURCES.txt was not made for this toolchain, whose rustc --version prints: $tmp/releas"
+stand_in "$tmp/release/other-rustc/rustc" '[ "$1" = --version ] || echo "$d"'
+good; first="$tmp/release/other-rustc" release "a rustc that prints nothing" "packaging/licenses/rust-std/SOURCES.txt was not made for this toolchain, whose rustc --version prints: "
 mkdir "$tmp/release/no-rm"
 stand_in "$tmp/release/no-rm/rm" '[[ $* == *narrator.toml ]] || exec /bin/rm "$@"'
 good; first="$tmp/release/no-rm" release "a narrator.toml that stays beside the game" "narrator.toml is still beside the game"

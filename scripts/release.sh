@@ -44,8 +44,13 @@ pieces="$(find packs -path '*/pieces/*' -name '*.json' -exec grep -LE '"inputs":
 
 scripts/gate.sh || fail "the gate is red"
 
-# The export takes the release library, and the Godot that makes it loads the debug one.
 export PATH="$PATH:$HOME/.cargo/bin" CARGO_NET_OFFLINE=true RUSTUP_AUTO_INSTALL=0
+# The texts in rust-std were compared by hand, and for one toolchain (ADR 0017, D8).
+toolchain="$(rustc --version)"
+[ -n "$toolchain" ] && grep -qxF "$toolchain" packaging/licenses/rust-std/SOURCES.txt ||
+    fail "packaging/licenses/rust-std/SOURCES.txt was not made for this toolchain, whose rustc --version prints: $toolchain"
+
+# The export takes the release library, and the Godot that makes it loads the debug one.
 cargo build --locked --target "$triple" --target-dir target -p palimpsest-godot
 RUSTFLAGS="--remap-path-prefix=$HOME=/home --remap-path-prefix=$run=/build --remap-path-prefix=$cargo_home=/cargo" \
     cargo build --locked --release --target "$triple" --target-dir target -p palimpsest-godot -p palimpsest-editors
@@ -69,8 +74,9 @@ cp "target/$triple/release/palimpsest-editors" packaging/README.md packaging/COP
 cp -r packs settings "$package/"
 printf '%s\n' "version: $version" "commit: $commit" "godot: $(godot --version)" "rustc: $(rustc --version)" "target: $triple" >"$package/BUILD"
 
-# The licences of what is linked in (ADR 0017, D8).
+# Licence texts and notices, which nothing shows to be complete (ADR 0017, D8).
 cp packaging/licenses/MPL-2.0.txt "$package/licenses/"
+cp -r packaging/licenses/rust-std "$package/licenses/"
 cp "$installed/COPYRIGHT.txt" "$package/licenses/GODOT_COPYRIGHT.txt"
 cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" "$package/licenses/RUST-STD-COPYRIGHT.html"
 sources="$package/licenses/MPL-SOURCES.txt"
@@ -158,13 +164,14 @@ cat <<TXT
 
 Checked: the gate at this commit; the exit code, the log and the three files of the export; one
 session of the packaged game, headless, in a copy without settings/demo/narrator.toml; that the
-editors of that copy answer with a link to the pack demo; that each crate that is linked in has a
-file named like a licence, or is under MPL-2.0.
+editors of that copy answer with a link to the pack demo; that each third-party crate that cargo
+lists for the game's library and the editors has a file named like a licence, or is under MPL-2.0;
+that what rustc --version prints is a line of licenses/rust-std/SOURCES.txt.
 Searched: the bytes of each file of the package for the text of three paths of the builder: HOME,
 CARGO_HOME (HOME/.cargo if it is not set) and the temporary directory. None was found.
 Not searched: what is compressed, such as the scripts in palimpsest.pck; any other path or name.
-Not checked: a window on a real display and GPU; the game beside narrator.toml, and any consult;
-any other system.
+Not checked: whether licenses/ is complete (docs/adr/0017-release-package.md, D8); a window on a
+real display and GPU; the game beside narrator.toml, and any consult; any other system.
 
 archive:  $root/dist/$name.tar.gz
 checksum: $root/dist/$name.tar.gz.sha256
