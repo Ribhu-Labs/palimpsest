@@ -191,6 +191,13 @@ M8, came with #41, with the number of differences in D9 and the new keys of D8.
     drop still show in the number. The first kind is that of the item that the drop key takes (K3).
     The other lines for a fault have no bound, nor has a long reason in `Refused` (D9), and nothing
     clips the overlay: a clipped line is as unseen as one below the window.
+  - **The loader bounds a name from a pack, and the overlay does not** (#250, D1), because a bound in
+    the loader holds for every reader of a setting ([ADR 0004](0004-content-pack-format.md), "The first
+    record types"; `a_name_that_is_too_long_or_has_a_refused_character_is_reported` in
+    `crates/core/tests/packs.rs`). `_show_all_lines` shows the fit with the demo's names,
+    `Gantry Nine Depot` in `News` and `The Far Margin` in `Anomaly`. `Market` has the scene's own line
+    there and is only checked for being there; `_look_at_the_market` checks that it has the name.
+    Nothing shows the fit for a longer name that still loads.
 - **D9. Saving and loading.** F5 and F9 are away from the keys of play, so that nobody loads by a
   slip. Each press counts once, and they are read in the physics frame, before the commands.
   Neither is a command (`CONTEXT.md`): a save changes nothing in the game, and a load puts
@@ -309,9 +316,11 @@ What a person needs in the client to check A15. The research team decided M1 to 
     to walk, take, drop, wait, save and load. No rule that it tests leads to a consult, but a consult
     bound to one of those keys as well would send one. That is accepted for milestone 1 and left to
     review (#41, comment of 2026-12-25, 19:23; [verification.md](../verification.md#review)).
-  - The line is cut (D8) and names the file without its path. A message has no limit of length,
-    because it can have the name of an unknown field, and a path can fill the rows by itself. The cut
-    line is enough for milestone 1: it says where in the file to look.
+  - The line is cut (D8) and names the file without its path. A message can have the name of an unknown
+    field, so what bounds it is the bound of the file, 64 KiB
+    ([ADR 0013](0013-http-narrator-provider.md), D5). That is far more than the rows hold, and a path
+    can fill them by itself. The cut line is enough for milestone 1: for a mistake in the text of the
+    file it says in which line to look.
 - **M7. The start stays as it was:** the main scene goes straight into the demo's game, every panel is
   closed, and nothing pauses. The A12 session rests on that (ADR 0015, D8).
 - **M8. The guide** for the check of A15 is [milestone-1-playtest.md](../milestone-1-playtest.md). It has
