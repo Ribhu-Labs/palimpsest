@@ -1,12 +1,22 @@
 use std::{
     fs,
+    io::{self, Read},
     num::{NonZeroU16, NonZeroU32, NonZeroU64},
+    panic::resume_unwind,
     path::Path,
+    thread,
     time::Duration,
 };
 
 use serde::{Deserialize, Deserializer, de::Error};
 use ureq::http::Uri;
+
+/// The longest `narrator.toml`, in bytes.
+const MOST_TEXT: u64 = 64 << 10;
+
+/// The stack of the thread that parses it, in bytes: the one that the core has for a pack
+/// (`with_large_stack` in `crates/core/src/pack.rs`, which says why).
+const STACK: usize = 128 << 20;
 
 /// What a `narrator.toml` says. A field that is not there has its default.
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -15,7 +25,6 @@ pub struct Config {
     #[serde(deserialize_with = "endpoint")]
     endpoint: String,
     /// If it is empty, the first model that the endpoint lists is used.
-    #[serde(deserialize_with = "string")]
     pub(crate) model: String,
     /// For all that one request of the core causes.
     timeout_ms: NonZeroU64,
@@ -35,11 +44,11 @@ impl Default for Config {
 
 impl Config {
     /// Reads the file. An error has the file, the line, the field if the line starts with one, and
-    /// the reason. It quotes no line and no value but that of a limit, because a secret can be there.
+    /// the reason. It quotes no line and no value, because a secret can be there, but it does quote
+    /// the name of a field that is not known.
     pub fn load(path: &Path) -> Result<Self, String> {
-        let text = fs::read_to_string(path).map_err(|error| error.to_string());
-        let config =
-            text.and_then(|text| toml::from_str(&text).map_err(|error| mistake(&text, &error)));
+        let text = read(path).map_err(|error| error.to_string());
+        let config = text.and_then(|text| parse(&text));
         config.map_err(|error| format!("{}: {error}", path.display()))
     }
 
@@ -50,6 +59,28 @@ impl Config {
     pub(crate) fn timeout(&self) -> Duration {
         Duration::from_millis(self.timeout_ms.get())
     }
+}
+
+fn read(path: &Path) -> io::Result<String> {
+    let mut text = Vec::new();
+    let file = fs::File::open(path)?;
+    file.take(MOST_TEXT + 1).read_to_end(&mut text)?;
+    if text.len() as u64 > MOST_TEXT {
+        let most = MOST_TEXT >> 10;
+        return Err(io::Error::other(format!("has more than {most} KiB")));
+    }
+    String::from_utf8(text).map_err(io::Error::other)
+}
+
+fn parse(text: &str) -> Result<Config, String> {
+    let parse = || toml::from_str(text).map_err(|error| mistake(text, &error));
+    thread::scope(|scope| {
+        let thread = thread::Builder::new().stack_size(STACK);
+        let thread = thread.spawn_scoped(scope, parse);
+        let thread =
+            thread.map_err(|error| format!("cannot start a thread to read it: {error}"))?;
+        thread.join().unwrap_or_else(|panic| resume_unwind(panic))
+    })
 }
 
 /// Not the text of the error itself, which quotes the line.
@@ -63,17 +94,21 @@ fn mistake(text: &str, error: &toml::de::Error) -> String {
     let fields = ["endpoint", "model", "timeout_ms", "max_completion_tokens"];
     let field = fields.into_iter().find(|field| *field == key);
     let field = field.map_or(String::new(), |field| format!("{field}: "));
-    format!("line {}: {field}{}", before + 1, error.message())
-}
-
-/// A text. The error of `String` quotes a number that is there instead.
-fn string<'de, D: Deserializer<'de>>(value: D) -> Result<String, D::Error> {
-    String::deserialize(value).map_err(|_| D::Error::custom("not a string"))
+    // For a wrong value `serde` quotes it, and then says what fits.
+    let message = error.message();
+    let quotes = ["invalid type: ", "invalid value: "];
+    let reason = match message.rsplit_once(", expected ") {
+        Some((start, fits)) if quotes.iter().any(|quote| start.starts_with(quote)) => {
+            format!("not {fits}")
+        }
+        _ => message.to_owned(),
+    };
+    format!("line {}: {field}{reason}", before + 1)
 }
 
 /// An address that a path can be added to.
 fn endpoint<'de, D: Deserializer<'de>>(value: D) -> Result<String, D::Error> {
-    let text = string(value)?;
+    let text = String::deserialize(value)?;
     let uri = text.parse::<Uri>().unwrap_or_default();
     match uri.scheme_str() {
         Some("http") if is_base(&uri) && !text.contains(['?', '#']) => {

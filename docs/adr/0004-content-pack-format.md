@@ -124,6 +124,14 @@ settled while building it. "Run" and "read" mean what they mean in
 | `item_kind` | a plain name | `name` |
 | `generator_params` | a generator's name | `params`*: a table with fields of the generator's parameters. For `region`: `settlement`, `ruin`, `cave` and `wild`. For `resident`: `residents`. For `site`: `building_chance`, `container_chance` and `item_chance`. For `terrain`: `amplitude`, `wavelength` and `octaves`. `residents` and `octaves` are integers, the others floats. What is left out keeps the generator's default, which is in [ADR 0003](0003-path-ids-generators-and-world-scale.md), First values. What each one means is in `crates/core/src/generators.rs` |
 
+**A `name` has at most 64 characters, and none that rule 4 of D3 in
+[ADR 0011](0011-narrator-interface.md) refuses; it can be empty** (#250, D1). A pack can come from
+anyone, and a bound in the loader holds for every reader of a setting: the client, the editors and
+later ones. 64 is the length of a segment of an ID, and a low start refuses no pack later (D2).
+`Kind::Name` in `crates/core/src/record.rs` is the check, and
+`a_name_that_is_too_long_or_has_a_refused_character_is_reported` in `crates/core/tests/packs.rs` its
+test.
+
 "Under" means directly under it, and some pack of the setting must have that record; a
 region has no record, so for a site it is the body. This is checked after the merge, and
 so are the fields that name another record, such as `parent` and `leads_to`: see

@@ -35,6 +35,8 @@ and "anomaly" are in [CONTEXT.md](../../CONTEXT.md), and the fields of the recor
     ([ADR 0006](0006-save-format.md), D1).
   - Without ground at the far side the command gives `NoSuchPlace` and changes nothing of its own,
     as a teleport there does.
+  - An open consult stays open on the way, because its deadline is a time of the one clock (D1)
+    (`a_consult_ends_at_its_deadline_in_the_other_realm_too` in `crates/core/tests/anomalies.rs`).
   - The ID of the player does not change. An ID says where an entity was made, not where it is.
   - Where an anomaly is comes from the packs, and no save can move it. A save can have an item under
     the ID of an anomaly. A load does not refuse it, because what a load refuses does not depend on the
@@ -46,6 +48,8 @@ and "anomaly" are in [CONTEXT.md](../../CONTEXT.md), and the fields of the recor
   a single body, without a sun. The acceptance test of A7 counts the bodies of the demo that go round
   another, and such a test changes only by the owner's decision. So the world has no body to go round.
   The first realm's anomaly is far from the start, so that what is there stays as it was.
+  - The one body of the second realm, Stennick, is itself the origin of its system, so
+    [ADR 0009](0009-lazy-resident-schedules.md), S1, decides the hour there.
   - **The name of the second realm sorts after `corrowan`.** The acceptance test of A3,
     `crates/core/tests/acceptance/a3_bounded_saves.rs`, goes to the first two bodies with regions, in
     the order of the IDs. So it goes to Pellerby and Tannerow, as it did before. With the realm named

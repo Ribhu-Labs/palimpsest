@@ -21,8 +21,10 @@ The words "consult", "outcome", "demand shift" and "transcript" are in
 
 - **D1. One trait, `Provider`,** with two calls that must not wait: `submit` takes a request, and
   `poll` gives a finished answer once, or nothing yet. A provider waits somewhere else and has a
-  time limit of its own. In the core the narrator starts no thread, opens no socket and uses no
-  network. The core starts a thread only to parse a pack or a setting's file
+  time limit of its own. It bounds the size of an answer too, because the core parses one whole, in
+  the frame (the doc comment of `Provider`; [ADR 0013](0013-http-narrator-provider.md), D4, has the
+  limit of the first provider and its test). In the core the narrator starts no thread, opens no
+  socket and uses no network. The core starts a thread only to parse a pack or a setting's file
   ([ADR 0004](0004-content-pack-format.md), D2). A game has at most one provider, which the caller
   sets with `Core::set_provider`. A new game and a loaded one have none.
 - **`Core::pump` asks for the answer.** The caller calls it in each frame. It polls once and gives

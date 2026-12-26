@@ -542,8 +542,6 @@ const MARKET_NUMBERS: [&str; 8] = [
 
 #[test]
 fn every_field_takes_its_values_and_refuses_others() {
-    const NAME: (&str, &[&str], &[&str], &str) =
-        ("name", &["''", "'Any text'"], &["1"], "must be a string");
     const INTEGER: (&[&str], &[&str]) = (
         &["0", "4294967295"],
         &["-1", "4294967296", "9223372036854775807", "1.0"],
@@ -563,10 +561,20 @@ fn every_field_takes_its_values_and_refuses_others() {
         let what = "must be an integer from 0 to 4294967295";
         (field, INTEGER.0, INTEGER.1, what)
     };
-    let text = |field| (field, NAME.1, NAME.2, NAME.3);
-    // Of 280 characters, and with what stands for the longest good and percentage. A character
-    // can have more than one byte.
+    // Longer than a name, and with characters that a name may not have.
+    let any_text: &str = format!(r#""a\nb\u202Ec{}""#, "d".repeat(64)).leak();
+    let texts: &[&str] = &["''", "'Any text'", any_text];
+    let text = |field| (field, texts, &["1"][..], "must be a string, not ");
+    // A character can have more than one byte.
     let quoted = |text: String| -> &str { format!("'{text}'").leak() };
+    let [longest, too_long] = [64, 65].map(|length| quoted("\u{e9}".repeat(length)));
+    let names: &[&str] = &["''", "'Any name'", longest];
+    let no_names: &[&str] = &[too_long, "\"a\\nb\"", "\"a\\u007Fb\"", "\"a\\u202Eb\"", "1"];
+    let what = "must be a string of at most 64 characters, with no control character, and none of \
+                U+061C, U+200B, U+200E, U+200F, U+2028 to U+202E, U+2060 to U+206F, U+FEFF and \
+                U+E0000 to U+E007F, not ";
+    let a_name = ("name", names, no_names, what);
+    // Of 280 characters, and with what stands for the longest good and percentage.
     let [longest, too_long] = [280, 281].map(|length| quoted("\u{e9}".repeat(length)));
     let [full, too_full] =
         [214, 215].map(|length| quoted("{good}{percent}".to_owned() + &"x".repeat(length)));
@@ -610,13 +618,13 @@ fn every_field_takes_its_values_and_refuses_others() {
         "must be two of these in brackets: a finite float, such as 1.0",
     );
     let fields = [
-        ("realm", "auth:/a", vec![NAME]),
-        ("system", "auth:/a", vec![NAME]),
+        ("realm", "auth:/a", vec![a_name]),
+        ("system", "auth:/a", vec![a_name]),
         (
             "body",
             "auth:/a",
             vec![
-                NAME,
+                a_name,
                 (
                     "kind",
                     &["'star'", "'planet'", "'moon'"],
@@ -709,7 +717,7 @@ fn every_field_takes_its_values_and_refuses_others() {
             "site",
             "auth:/a",
             vec![
-                NAME,
+                a_name,
                 (
                     "kind",
                     &["'settlement'", "'ruin'", "'cave'", "'wild'", "'anomaly'"],
@@ -817,7 +825,7 @@ fn every_field_takes_its_values_and_refuses_others() {
                 ),
             ],
         ),
-        ("item_kind", "a", vec![NAME]),
+        ("item_kind", "a", vec![a_name]),
         (
             "generator_params",
             "region",
@@ -1561,13 +1569,51 @@ fn a_later_pack_cannot_make_an_anomaly_another_kind_of_site() {
     let near = "auth:/rim/lode/anvil/r0-0-0/anomaly";
     let later = format!("[[site]]\nid = '{near}'\nkind = 'wild'\n");
     fs::write(dir.join("mods/addon/records/changes.toml"), later).unwrap();
-    let problems = problems_of(&dir);
-    let of_it = problems
-        .iter()
-        .find(|problem| problem.record == Some(format!("site {near:?}")));
-    let problem = of_it.unwrap_or_else(|| panic!("{problems:?}"));
-    assert_eq!(problem.field.as_deref(), Some("leads_to"));
-    assert_eq!(problem.message, "only a site of the kind anomaly has it");
+    let mut problems = problems_of(&dir);
+    let site = format!("site {near:?}");
+    problems.retain(|problem| problem.record.as_ref() == Some(&site));
+    let (place, message) = only_problem(Err(Problems(problems)));
+    assert_eq!(place, ["addon", "records/changes.toml", &site, "kind"]);
+    assert_eq!(
+        message,
+        "must be anomaly, because the site has the field leads_to"
+    );
+}
+
+#[test]
+fn of_three_packs_the_one_that_broke_the_anomaly_is_reported() {
+    let dir = two_packs("three-kinds");
+    fs::create_dir_all(dir.join("third/records")).unwrap();
+    let third =
+        "id = 'third'\nversion = '1.0.0'\n[[dependencies]]\nid = 'addon'\nversion = '1.0.0'";
+    fs::write(dir.join("third/pack.toml"), third).unwrap();
+    let packs = "id = 'scratch'\npacks = ['third', 'mods/addon', 'pack']";
+    fs::write(dir.join("setting.toml"), packs).unwrap();
+
+    let [camp, near] = ["camp", "anomaly"].map(|s| format!("auth:/rim/lode/anvil/r0-0-0/{s}"));
+    let line = "leads_to = 'auth:/rim/lode/anvil/r0-0-1/anomaly' # together\n";
+    let without = WHOLE.replace(line, "");
+    let addon = "mods/addon/records/changes.toml";
+    let (wild, cave) = ("kind = 'wild'\n", "kind = 'cave'\n");
+    for (whole, site, second, third, expected) in [
+        // It never was an anomaly.
+        (WHOLE, &camp, line, cave, ["addon", "leads_to"]),
+        // Nor since it has the field.
+        (&*without, &near, wild, line, ["third", "leads_to"]),
+        (WHOLE, &near, wild, line, ["addon", "kind"]),
+        (&without, &near, line, wild, ["third", "kind"]),
+    ] {
+        fs::write(dir.join("pack/records/a.toml"), whole).unwrap();
+        for (file, fields) in [(addon, second), ("third/records/a.toml", third)] {
+            let text = format!("[[site]]\nid = '{site}'\n{fields}");
+            fs::write(dir.join(file), text).unwrap();
+        }
+        let mut problems = problems_of(&dir);
+        let record = format!("site {site:?}");
+        problems.retain(|problem| problem.record.as_ref() == Some(&record));
+        let ([pack, _, _, field], _) = only_problem(Err(Problems(problems)));
+        assert_eq!([&*pack, &*field], expected, "{second}{third}");
+    }
 }
 
 #[test]
@@ -1705,6 +1751,24 @@ fn an_id_or_a_name_that_is_too_long_is_reported_with_the_maximum() {
     // The ID is refused, so the pack goes by its directory.
     let place = [Some("pack"), Some("pack.toml"), None, Some("id")];
     check(&load(&long_pack, &whole), place, PLAIN, &long_pack);
+}
+
+/// D1 of issue 250.
+#[test]
+fn a_name_that_is_too_long_or_has_a_refused_character_is_reported() {
+    let dir = scratch("names");
+    let load = |name: &str| load_records(&dir, &WHOLE.replace("'Camp'", name));
+    let [longest, too_long] = [64, 65].map(|length| format!("'{}'", "\u{e9}".repeat(length)));
+    for name in ["''", &longest] {
+        load(name).unwrap_or_else(|e| panic!("{name}: {e}"));
+    }
+    for name in [&too_long, "\"a\\nb\"", "\"a\\u202Eb\""] {
+        let (place, message) = only_problem(load(name));
+        let camp = r#"site "auth:/rim/lode/anvil/r0-0-0/camp""#;
+        assert_eq!(place, ["pack", "records/a.toml", camp, "name"]);
+        let what = "must be a string of at most 64 characters, with no control character";
+        assert!(message.starts_with(what), "{message}");
+    }
 }
 
 /// A directory of one test in one process, removed at the end of the test.
@@ -2112,7 +2176,7 @@ fn a_long_value_is_shown_up_to_the_bound() {
     let problem = problem_in(&format!("[[realm]]\nid = 'auth:/a'\nname = ['{long}']"));
     let shown = problem.to_string();
     assert!(shown.ends_with(CUT), "{} bytes", shown.len());
-    let start = shown.find("must be a string, not").unwrap();
+    let start = shown.find("must be a string of at most").unwrap();
     let line = &shown[start..];
     assert!(line.len() <= MOST_SHOWN, "{} bytes", line.len());
     // A program that reads the fields has all of it.
@@ -2667,6 +2731,11 @@ fn positive() -> impl Strategy<Value = f64> {
         .prop_filter("above 0", |x| *x >= f64::MIN_POSITIVE && x.is_finite())
 }
 
+/// Of up to 32 characters. `String` makes no other character that a name may not have.
+fn any_name() -> impl Strategy<Value = String> {
+    any::<String>().prop_map(|name| name.replace(['\u{2028}', '\u{2029}'], ""))
+}
+
 /// A field that may be left out.
 fn field<T: Into<Value>>(
     name: &'static str,
@@ -2689,7 +2758,7 @@ fn any_record() -> impl Strategy<Value = (&'static str, Table)> {
         .prop_map(move |(a, b, c, d, e, f)| -> Table { table(vec![a, b, c, d, e, f]) });
     let body = (
         AUTHORED,
-        field("name", any::<String>()),
+        field("name", any_name()),
         field("radius", positive()),
         field("region_grid", 1..=u32::MAX),
         field("parent", AUTHORED),
@@ -2725,7 +2794,7 @@ fn any_record() -> impl Strategy<Value = (&'static str, Table)> {
             let id = Some(("id".into(), id.into()));
             ("market", table(vec![id, a, b, c, d]))
         });
-    let item_kind = (SEGMENT, field("name", any::<String>()))
+    let item_kind = (SEGMENT, field("name", any_name()))
         .prop_map(move |(id, a)| ("item_kind", table(vec![Some(("id".into(), id.into())), a])));
     let prompt = (
         field("system", any::<String>()),
