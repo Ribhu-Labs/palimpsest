@@ -2,7 +2,8 @@
 # Self-test for scripts/godot-session.sh, run by the gate with the pinned Godot: each case
 # of `expect` differs in one thing from a session that passes, and must fail with its own
 # reason and no other. Those of `passes` must pass, and those of `stops` must end before
-# the runner does anything. The sessions are in godot/tests/judge/.
+# the runner does anything. Those of `takes` source the runner for its functions. The sessions
+# are in godot/tests/judge/.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -121,5 +122,37 @@ stops "a runner that cannot unset a variable" env SHELLOPTS=braceexpand scripts/
 mkdir "$tmp/scripts"
 cp scripts/godot-session.sh "$tmp/scripts/"
 stops "a runner without scripts/clean-env.sh" "$tmp/scripts/godot-session.sh"
+
+# Another script that takes the runner's functions, as scripts/release.sh does. There is no
+# clean-env.sh beside it, so a runner that cuts there again ends it. Its engine prints a file.
+cat >"$tmp/scripts/other.sh" <<'SH'
+own() { :; }
+before="$-$PWD"
+. "$(dirname "$0")/godot-session.sh"
+[ "$before" = "$-$PWD$(trap -p)" ] && declare -F own >/dev/null || { echo "other: more than definitions ran"; exit 1; }
+run="$(dirname "$0")"
+binary="$run/engine"
+judge export
+signed export
+SH
+printf '#!/bin/sh\ncat "$HOME/says"\n' >"$tmp/scripts/engine"
+chmod +x "$tmp/scripts/engine"
+# <case> <what the engine prints> <the reason, or empty if it is to pass>
+takes() {
+    local rc=0 want=0
+    [ -z "$3" ] || want=1
+    echo "$2" >"$tmp/scripts/says"
+    out="$(bash "$tmp/scripts/other.sh" 2>&1)" || rc=$?
+    if [ "$rc" -eq "$want" ] && [ "$out" = "$2${3:+$'\n'other: $3}" ]; then
+        echo "ok: $1"
+    else
+        echo "$out" >&2
+        echo "FAIL: $1 (exit code $rc, expected $want and the reason: $3)" >&2
+        failed=1
+    fi
+}
+takes "a script that takes the functions, and an error in the log" $'progress ERROR: x\nSESSION-OK' "the export logged an error"
+takes "a script that takes the functions, and the line twice" $'SESSION-OK\nSESSION-OK' "the export printed the line SESSION-OK 2 times, not once"
+takes "a script that takes the functions, and a good log" SESSION-OK ""
 
 exit "$failed"
