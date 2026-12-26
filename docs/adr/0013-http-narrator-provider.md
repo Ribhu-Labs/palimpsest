@@ -60,6 +60,12 @@ the tests of it are in `crates/narrator-http/tests/`. The names below are those 
   - **A field that is not known is a mistake, and so is a 0 for a limit.** A misspelt field would
     otherwise be ignored without a word (`a_mistake_names_the_file_and_the_field` in
     `tests/config.rs`).
+  - **The file has the stack that a pack has, and a bound of 64 KiB.** Somebody else may have made
+    it, and a short text that is nested deep ended the process, as it did for a pack
+    ([ADR 0004](0004-content-pack-format.md), D2). 64 KiB is a first value: a higher one later
+    refuses no file that loads today
+    (`the_deepest_file_gives_an_error_and_does_not_overflow_the_stack` and
+    `no_more_of_a_file_is_read_than_the_bound` in `tests/config.rs`).
 - **D6. `http` only.** The first provider is on the same machine, and TLS would bring in a tree of
   crates for cryptography. An `https` endpoint is refused when the file is read, so that nobody
   takes it for a server that does not answer
@@ -149,10 +155,8 @@ the file on disk. The tests beside the directory have those.
 
 - **Whoever writes `narrator.toml` decides where the prompts go,** and in plain text. It lies next
   to a setting that somebody else may have made.
-- **An error for the file quotes none of its lines,** and no value of `endpoint`, of `model` or of a
-  field that is not known, because a secret can be there
-  (`an_error_quotes_neither_a_line_nor_an_address_nor_a_model` in `tests/config.rs`). What was given to
-  one of the two limits can be in it (run).
+- **An error for the file quotes none of its lines and no value,** because a secret can be there
+  (`an_error_quotes_neither_a_line_nor_an_address_nor_a_model` in `tests/config.rs`).
 - A model that the endpoint has named stays until the provider is dropped. If the server then
   changes its model, consults can fail until another provider is set, or `model` is set.
 - No test sends a request through a provider made from the demo's file or with the default endpoint.

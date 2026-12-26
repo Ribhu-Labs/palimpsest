@@ -153,6 +153,14 @@ fn an_error_quotes_neither_a_line_nor_an_address_nor_a_model() {
         "model = 31337",
         "model = \"31337",
         "model = \"a\" 31337",
+        "timeout_ms = \"31337\"",
+        "timeout_ms = \"31337, expected 31337\"",
+        "timeout_ms = 31337.5",
+        "timeout_ms = 31337x",
+        "timeout_ms = [\"31337\"]",
+        "timeout_ms = 3133731337313373133731337",
+        "max_completion_tokens = \"31337\"",
+        "max_completion_tokens = 31337000000",
         "31337",
     ];
     let errors = cases.map(|text| mistake(&format!("# A comment.\n{text}\n")));
@@ -196,6 +204,46 @@ fn a_mistake_names_the_file_and_the_field() {
         assert!(error.contains(reason), "{text}: {error}");
     }
     mistake("not TOML");
+}
+
+#[test]
+fn the_deepest_file_gives_an_error_and_does_not_overflow_the_stack() {
+    let check = || {
+        // `toml` allows 80 parts in a key.
+        let keys = ["a"; 80].join(".");
+        let nested = |tables| {
+            let open = format!("{{{keys} = ");
+            format!("{}1{}", open.repeat(tables), "}".repeat(tables))
+        };
+        let error = mistake(&format!("[{keys}]\n{keys} = {}", nested(80)));
+        assert!(error.contains("unknown field `a`"), "{error}");
+        let error = mistake(&format!("model = {}", nested(80)));
+        assert!(error.contains("line 1: model: "), "{error}");
+        // One more is too deep for `toml`.
+        let error = mistake(&format!("model = {}", nested(81)));
+        assert!(error.contains("recursion"), "{error}");
+    };
+    // An overflow ends the process, so no assertion shows it. This is the stack that Rust gives a
+    // thread, whatever RUST_MIN_STACK says.
+    let thread = thread::Builder::new().name("deepest".to_owned());
+    let thread = thread.stack_size(2 << 20).spawn(check);
+    thread.unwrap().join().unwrap();
+}
+
+#[test]
+fn no_more_of_a_file_is_read_than_the_bound() {
+    const MOST: usize = 64 << 10;
+    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("bound-{}.toml", process::id()));
+    fs::write(&path, "#".repeat(MOST)).unwrap();
+    assert_eq!(Config::load(&path), Ok(parse("")));
+    let error = mistake(&"#".repeat(MOST + 1));
+    assert!(error.contains("more than 64 KiB"), "{error}");
+    // 1 TiB, as a hole: a bound that is asked after all is read needs the memory for it.
+    let file = fs::File::create(&path).unwrap();
+    file.set_len(1 << 40).unwrap();
+    let error = Config::load(&path);
+    fs::remove_file(&path).unwrap();
+    assert!(error.unwrap_err().contains("more than 64 KiB"));
 }
 
 #[test]
