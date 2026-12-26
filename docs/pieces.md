@@ -2,7 +2,9 @@
 
 A piece is what the client shows for an entity: a file of a pack, or boxes made in code where no pack
 has one. This document takes a piece from a wish to the game and says how it is changed later. It
-covers the kinds of milestone 1: sites, buildings, containers, items and residents.
+covers the kinds of milestone 1: sites, buildings, containers, items and residents. What is decided for
+the new kinds of milestone 2 is in [ADR 0018](adr/0018-assets-of-milestone-2.md), and each comes into
+this document with the Issue that lets a file show it.
 
 Read two parts of [VISION.md](../VISION.md) first: "Original work only" and "Visual language:
 NASApunk". The words used here are in [CONTEXT.md](../CONTEXT.md). Why the client reads a piece as it
@@ -55,8 +57,10 @@ What is ordered is the open Issues in the form below. Which piece comes next is 
 ## Order a piece
 
 An order is an Issue on the Forgejo forge, for the agent on the owner's Mac. The owner asks for it. For
-a piece that the owner asks for directly on the Mac no Issue is needed. The run orders none by itself
-in milestone 1, and no unit of the run takes an order.
+a piece that the owner asks for directly on the Mac no Issue is needed. The run orders none by itself,
+in milestone 2 as in milestone 1, and no unit of the run takes an order. Whether the run may file orders
+is a question to the owner that is open ([ADR 0018](adr/0018-assets-of-milestone-2.md), D9). A kind is
+ordered only once the [tables below](#the-rules-of-a-piece) have it.
 
 It has only what is special to this piece. Say one thing where one is meant. What is left open on
 purpose is said to be the maker's choice.
@@ -198,8 +202,11 @@ was enough for the first piece, by the reading of the research team, which is no
 > https://www.anthropic.com/legal/consumer-terms (section 4) and
 > https://www.anthropic.com/legal/commercial-terms (section B). Neither forbids to publish it here.
 
-A next piece made with the same tools can use the same text, if whoever makes it opens the links
-again.
+The quoted text leaves a condition out: by the research team's reading of 2026-12-26 (#265), which is no
+legal advice either, both of Anthropic's terms assign those rights only subject to compliance with the
+terms. Nothing here says that the condition is met. The `terms` of a next piece made with Claude names
+it. For the rest, a next piece made with the same tools can use the same text, if whoever makes it opens
+the links again.
 
 **Audio.** Agents may make it, but nothing in the game plays a sound before the audio hooks of
 milestone 4, so it has no place, name or format yet. Keep it on the Mac.
