@@ -1,12 +1,12 @@
 //! The entities of the world, built from the layers when asked for and never stored
 //! (`docs/adr/0005-core-api-facts-and-state.md`).
 
-use std::{collections::BTreeMap, fmt, num::NonZeroU32};
+use std::{collections::BTreeMap, fmt, iter, num::NonZeroU32};
 
 use toml::Value;
 
 use crate::{
-    fact::Position,
+    fact::{Place, Position, StoredItem},
     generators::{
         Building, BuildingKind, Container, Content, GenerateError, GeneratorSet, Item, Params,
         Resident, Site, SiteKind, Terrain,
@@ -229,18 +229,10 @@ impl World<'_> {
         inside: impl Fn(&Ground, &Site) -> Result<Vec<InSite>, GenerateError>,
         wanted: impl Fn(&InSite) -> bool,
     ) -> Result<Vec<Entity>, GenerateError> {
-        // Realm, system, body, region, site: a body is directly under a system, and that
-        // under a realm.
-        let mut slots = id.path().splitn(6, '/');
-        let mut next = || slots.next();
-        let (Some(realm), Some(system), Some(body), Some(region)) =
-            (next(), next(), next(), next())
-        else {
+        let Some((body, region, slot)) = way(id) else {
             return Ok(Vec::new());
         };
-        let slot = next();
-        let body = PathId::new(Layer::Auth, &format!("{realm}/{system}/{body}"))?;
-        let Some(ground) = self.ground(&body)? else {
+        let Some(ground) = self.ground(&PathId::new(Layer::Auth, body)?)? else {
             return Ok(Vec::new());
         };
         let Some(region) = Region::from_slot(region, ground.region_grid) else {
@@ -257,32 +249,6 @@ impl World<'_> {
             found.extend(made.map(|made| ground.place(&site, made)));
         }
         Ok(found)
-    }
-
-    /// What a promoted item is in that was dropped in `parent`, at a place on `body`
-    /// (`docs/adr/0006-save-format.md`, W7): the nearest step of the ID of `parent` that is in
-    /// the world, itself included, or else the body. `None` if no pack has the body.
-    fn nearest(&self, parent: &PathId, body: &PathId) -> Result<Option<PathId>, GenerateError> {
-        let has_body = self.setting.record(RecordType::Body, body.as_str());
-        if has_body.is_none() {
-            return Ok(None);
-        }
-        // Nothing is in an item. A resident is not looked at, so nothing is in one either.
-        let holds = |made: &InSite| {
-            is_step(made.id.as_str(), parent.as_str()) && !matches!(made.kind, EntityKind::Item(_))
-        };
-        let steps = self.at_path(parent, |_, site| self.in_site(site), holds)?;
-        let steps = steps.into_iter().map(|made| made.id);
-        if let Some(nearest) = steps.max_by_key(|id| id.as_str().len()) {
-            return Ok(Some(nearest));
-        }
-        let region = || {
-            let grid = self.setting.body(body.as_str())?.region_grid;
-            let below = parent.path().strip_prefix(body.path())?.strip_prefix('/')?;
-            let region = Region::from_slot(below.split('/').next()?, grid)?;
-            body.child(&region.slot()).ok()
-        };
-        Ok(Some(region().unwrap_or_else(|| body.clone())))
     }
 
     /// Everything within `radius` of `from`, in the order of the IDs.
@@ -471,33 +437,102 @@ impl World<'_> {
     }
 }
 
-/// What promoted items are in now, for one query or one load. It works out each parent once.
+/// What promoted items are in now, for one query or one load (`docs/adr/0006-save-format.md`, W7).
 pub(crate) struct Parents<'a> {
-    world: World<'a>,
     /// By the parent and the body that the save has.
-    known: BTreeMap<(&'a PathId, &'a PathId), Option<PathId>>,
+    known: BTreeMap<(&'a PathId, &'a PathId), PathId>,
 }
 
 impl<'a> Parents<'a> {
-    pub fn new(world: World<'a>) -> Self {
-        let known = BTreeMap::new();
-        Self { world, known }
+    /// Works them out in the order of their sites, and holds one site at a time: a save can name
+    /// hundreds of thousands (ADR 0006, "Limits").
+    pub fn new(
+        world: &World,
+        items: impl Iterator<Item = &'a StoredItem>,
+    ) -> Result<Self, GenerateError> {
+        let places = items.filter_map(|item| match &item.place {
+            Place::In { parent, position } => Some((parent, &position.body)),
+            Place::Carried => None,
+        });
+        let has_body = |body: &PathId| world.setting.record(RecordType::Body, body.as_str());
+        let mut places: Vec<_> = places.filter(|(_, b)| has_body(b).is_some()).collect();
+        // Not the order of the IDs: there `site-1-a` is between `site-1` and `site-1/hut`.
+        places.sort_by_key(|(parent, _)| way(parent));
+
+        let mut known = BTreeMap::new();
+        // Of the parent before: its way, the ground of its body, its region, the sites there, and
+        // what is in its site.
+        let (mut last, mut ground, mut region) = (None, None, None);
+        let (mut sites, mut things) = (Vec::new(), Vec::new());
+        for (parent, body) in places {
+            let way = way(parent);
+            let is_new_body = way.map(|w| w.0) != last.map(|w: Way| w.0);
+            let is_new_region = is_new_body || way.map(|w| w.1) != last.map(|w| w.1);
+            if is_new_body {
+                ground = match way {
+                    Some((body, ..)) => world.ground(&PathId::new(Layer::Auth, body)?)?,
+                    None => None,
+                };
+            }
+            if is_new_region {
+                (region, sites) = (None, Vec::new());
+                if let (Some((_, slot, _)), Some(ground)) = (way, &ground) {
+                    region = Region::from_slot(slot, ground.region_grid);
+                    if let Some(region) = region {
+                        sites = world.sites(ground, region)?;
+                    }
+                }
+            }
+            if way != last {
+                things.clear();
+                let slot = way.and_then(|w| w.2);
+                for site in sites.iter().filter(|site| Some(site.id.slot()) == slot) {
+                    // Nothing is in an item. A resident is not looked at, so nothing is in one
+                    // either.
+                    let made = world.in_site(site)?.into_iter();
+                    let made = made.filter(|made| !matches!(made.kind, EntityKind::Item(_)));
+                    things.extend(made.map(|made| made.id));
+                }
+                things.sort();
+                last = way;
+            }
+            known.entry((parent, body)).or_insert_with(|| {
+                let step = nearest(parent, &things).cloned();
+                let region = region.filter(|_| way.is_some_and(|w| w.0 == body.path()));
+                step.or_else(|| body.child(&region?.slot()).ok())
+                    .unwrap_or_else(|| body.clone())
+            });
+        }
+        Ok(Self { known })
     }
 
-    /// What an item is in that was dropped in `parent`, at a place on `body`. `None` if no pack
-    /// has the body.
-    pub fn now(
-        &mut self,
-        parent: &'a PathId,
-        body: &'a PathId,
-    ) -> Result<Option<PathId>, GenerateError> {
-        if let Some(known) = self.known.get(&(parent, body)) {
-            return Ok(known.clone());
-        }
-        let now = self.world.nearest(parent, body)?;
-        self.known.insert((parent, body), now.clone());
-        Ok(now)
+    /// What one of the items is in that was dropped in `parent`, at a place on `body`: the nearest
+    /// step of the ID of `parent` that is in the world, itself included, or else the body. `None`
+    /// if no pack has the body.
+    pub fn now(&self, parent: &PathId, body: &PathId) -> Option<PathId> {
+        self.known.get(&(parent, body)).cloned()
     }
+}
+
+/// The longest step of `id` that is among `things`, which are in order.
+fn nearest<'a>(id: &PathId, things: &'a [PathId]) -> Option<&'a PathId> {
+    let mut steps = iter::successors(Some(id.as_str()), |step| Some(step.rsplit_once('/')?.0));
+    steps.find_map(|step| {
+        let at = things.binary_search_by(|thing| thing.as_str().cmp(step));
+        Some(&things[at.ok()?])
+    })
+}
+
+/// The path of a body, the slot of a region, and the slot of a site if there is one.
+type Way<'a> = (&'a str, &'a str, Option<&'a str>);
+
+/// The way to a region or to anything in one, from its ID. `None` for an ID above the regions: a
+/// body is directly under a system, and that under a realm.
+fn way(id: &PathId) -> Option<Way<'_>> {
+    let path = id.path();
+    let (end, _) = path.match_indices('/').nth(2)?;
+    let mut slots = path[end + 1..].split('/');
+    Some((&path[..end], slots.next()?, slots.next()))
 }
 
 /// Whether `step` is `path` or a step above it. Both are IDs, or both are paths of IDs.
@@ -618,4 +653,166 @@ pub(crate) fn unit(vector: [f64; 3]) -> [f64; 3] {
     let vector = vector.map(|x| x / most);
     let length = length(vector);
     vector.map(|x| x / length)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use proptest::{collection::vec, prelude::*, sample::Index};
+    use std::{path::Path, sync::LazyLock};
+
+    const MOON: &str = "auth:/rim/lode/pebble";
+    const OTHER_MOON: &str = "auth:/rim/lode/pebble-2";
+
+    /// The setting of the sample save, with an authored site whose slot starts like that of its
+    /// neighbour, and a body without regions.
+    static SETTING: LazyLock<Setting> = LazyLock::new(|| {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/saves/v1");
+        let records = include_str!("../tests/fixtures/saves/v1/pack/records/world.toml");
+        let more = r#"
+[[body]]
+id = "auth:/rim/lode/sun"
+name = "Sun"
+kind = "star"
+radius = 1.0e6
+
+[[site]]
+id = "auth:/rim/lode/pebble/r0-3-3/site-1-a"
+name = "Upper camp"
+kind = "ruin"
+position = [0.2, 0.2]
+
+[[building]]
+id = "auth:/rim/lode/pebble/r0-3-3/site-1-a/hut"
+kind = "ruin"
+position = [3.0, -2.0]
+footprint = [6.0, 4.0]
+"#;
+        let text = format!("{records}{more}");
+        let path = root.join("setting.toml");
+        let setting = Setting::load_with_text(&path, "pack", "records/world.toml", &text);
+        setting.unwrap_or_else(|e| panic!("{e}"))
+    });
+
+    fn world(generators: &GeneratorSet) -> World<'_> {
+        World {
+            setting: &SETTING,
+            generators,
+            seed: 7,
+        }
+    }
+
+    /// The IDs that the parents are made from: all that is in some regions of the two moons, these
+    /// regions, and what is above them or in no world.
+    static IDS: LazyLock<Vec<PathId>> = LazyLock::new(|| {
+        let generators = GeneratorSet::standard();
+        let world = world(&generators);
+        let others = [
+            "auth:/rim",
+            "auth:/rim/lode",
+            MOON,
+            OTHER_MOON,
+            "gen:/rim/lode/sun/r0-0-0/site-1/house-1",
+            "gen:/rim/lode/gone/r0-0-0/site-1/house-1",
+            "gen:/rim/lode/pebble/r0-5-0/site-1",
+        ];
+        let mut ids: Vec<PathId> = others.map(|id| id.parse().unwrap()).to_vec();
+        for body in [MOON, OTHER_MOON] {
+            let ground = world.ground(&body.parse().unwrap()).unwrap().unwrap();
+            for slot in ["r5-0-2", "r0-3-3", "r1-2-2"] {
+                ids.push(ground.body.child(slot).unwrap());
+                let region = Region::from_slot(slot, ground.region_grid).unwrap();
+                for site in world.sites(&ground, region).unwrap() {
+                    ids.extend(world.in_site(&site).unwrap().into_iter().map(|e| e.id));
+                }
+            }
+        }
+        ids
+    });
+
+    /// An ID from [`IDS`], changed, and the body that the item lies on: that of the ID, or any.
+    fn any_place() -> impl Strategy<Value = (PathId, PathId)> {
+        let bodies = [
+            MOON,
+            OTHER_MOON,
+            "auth:/rim/lode/sun",
+            "auth:/rim/lode/gone",
+        ];
+        let other = prop::option::weighted(0.2, prop::sample::select(bodies.to_vec()));
+        let edits = vec(0..5_u8, 0..=2);
+        (any::<Index>(), edits, other).prop_map(|(at, edits, other)| {
+            let mut id = at.get(&IDS).clone();
+            for edit in edits {
+                let text = id.as_str();
+                let changed = match edit {
+                    0 => format!("{text}/gone"),
+                    1 => format!("{text}-a"),
+                    2 => format!("{text}0"),
+                    3 => text.rsplit_once('/').unwrap().0.to_owned(),
+                    _ if id.layer() == Layer::Gen => format!("auth:/{}", id.path()),
+                    _ => format!("gen:/{}", id.path()),
+                };
+                // There is nothing above a realm.
+                id = changed.parse().unwrap_or(id);
+            }
+            let own = way(&id).map_or(MOON.to_owned(), |(body, ..)| format!("auth:/{body}"));
+            let body = other.map_or(own, str::to_owned);
+            (id, body.parse().unwrap())
+        })
+    }
+
+    /// The reference: what [`Parents`] gave before issue 224. It makes the whole site for each
+    /// parent.
+    fn alone(
+        world: &World,
+        parent: &PathId,
+        body: &PathId,
+    ) -> Result<Option<PathId>, GenerateError> {
+        let has_body = world.setting.record(RecordType::Body, body.as_str());
+        if has_body.is_none() {
+            return Ok(None);
+        }
+        let holds = |made: &InSite| {
+            is_step(made.id.as_str(), parent.as_str()) && !matches!(made.kind, EntityKind::Item(_))
+        };
+        let steps = world.at_path(parent, |_, site| world.in_site(site), holds)?;
+        let steps = steps.into_iter().map(|made| made.id);
+        if let Some(nearest) = steps.max_by_key(|id| id.as_str().len()) {
+            return Ok(Some(nearest));
+        }
+        let region = || {
+            let grid = world.setting.body(body.as_str())?.region_grid;
+            let below = parent.path().strip_prefix(body.path())?.strip_prefix('/')?;
+            let region = Region::from_slot(below.split('/').next()?, grid)?;
+            body.child(&region.slot()).ok()
+        };
+        Ok(Some(region().unwrap_or_else(|| body.clone())))
+    }
+
+    proptest! {
+        /// R3 of issue 224.
+        #[test]
+        fn parents_together_are_what_each_is_alone(places in vec(any_place(), 1..=8)) {
+            let generators = GeneratorSet::standard();
+            let world = world(&generators);
+            let items: Vec<_> = places
+                .iter()
+                .map(|(parent, body)| StoredItem {
+                    item_kind: "wire".to_owned(),
+                    place: Place::In {
+                        parent: parent.clone(),
+                        position: Position {
+                            body: body.clone(),
+                            coordinates: [1.0, 0.0, 0.0],
+                        },
+                    },
+                })
+                .collect();
+            let together = Parents::new(&world, items.iter()).unwrap();
+            for (parent, body) in &places {
+                let alone = alone(&world, parent, body).unwrap();
+                prop_assert_eq!(together.now(parent, body), alone, "{} {}", parent, body);
+            }
+        }
+    }
 }
