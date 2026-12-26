@@ -156,7 +156,9 @@ the file on disk. The tests beside the directory have those.
 - **Whoever writes `narrator.toml` decides where the prompts go,** and in plain text. It lies next
   to a setting that somebody else may have made.
 - **An error for the file quotes none of its lines and no value,** because a secret can be there
-  (`an_error_quotes_neither_a_line_nor_an_address_nor_a_model` in `tests/config.rs`).
+  (`an_error_quotes_neither_a_line_nor_an_address_nor_a_model` in `tests/config.rs`). It does quote
+  the name of a field that is not known, because a misspelt field has to be found
+  (`a_mistake_names_the_file_and_the_field` there).
 - A model that the endpoint has named stays until the provider is dropped. If the server then
   changes its model, consults can fail until another provider is set, or `model` is set.
 - No test sends a request through a provider made from the demo's file or with the default endpoint.

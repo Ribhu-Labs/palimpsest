@@ -44,7 +44,8 @@ impl Default for Config {
 
 impl Config {
     /// Reads the file. An error has the file, the line, the field if the line starts with one, and
-    /// the reason. It quotes no line and no value, because a secret can be there.
+    /// the reason. It quotes no line and no value, because a secret can be there, but it does quote
+    /// the name of a field that is not known.
     pub fn load(path: &Path) -> Result<Self, String> {
         let text = read(path).map_err(|error| error.to_string());
         let config = text.and_then(|text| parse(&text));
