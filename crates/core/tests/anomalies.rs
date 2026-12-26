@@ -430,7 +430,7 @@ fn the_anomalies_of_the_demo_lead_to_each_other() {
     let mut core = Core::new_game(demo, 7).unwrap();
     let start = core.player().position.clone();
     let anomaly = place(&core, tannerow);
-    // The client's sessions play at the start.
+    // Far from the start, so that what is there stays as it was (D5 of ADR 0012).
     assert_eq!(anomaly.body, start.body);
     assert!(distance(&anomaly, &start) > 30_000.0);
     assert_ne!(core.region(&anomaly), core.region(&start));

@@ -761,7 +761,8 @@ impl Generator for ResidentGenerator {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use proptest::{prop_assert, prop_assert_eq, prop_oneof, proptest, strategy::Just};
+    use crate::record::SITE_KINDS;
+    use proptest::{prop_assert, prop_assert_eq, proptest, sample::select};
 
     const BODY: Body = Body {
         radius: 3_000_000.0,
@@ -860,13 +861,7 @@ mod tests {
     }
 
     fn any_site_kind() -> impl proptest::strategy::Strategy<Value = SiteKind> {
-        prop_oneof![
-            Just(SiteKind::Settlement),
-            Just(SiteKind::Ruin),
-            Just(SiteKind::Cave),
-            Just(SiteKind::Wild),
-            Just(SiteKind::Anomaly),
-        ]
+        select(SITE_KINDS.to_vec())
     }
 
     #[test]
@@ -1084,13 +1079,7 @@ mod tests {
 
     #[test]
     fn an_item_kind_with_a_nul_is_refused() {
-        for kind in [
-            SiteKind::Settlement,
-            SiteKind::Ruin,
-            SiteKind::Cave,
-            SiteKind::Wild,
-            SiteKind::Anomaly,
-        ] {
+        for kind in SITE_KINDS {
             let params = SiteParams {
                 item_kinds: vec!["rope".into(), "la\0mp".into()],
                 ..SiteParams::default()
