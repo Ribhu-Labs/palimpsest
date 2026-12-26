@@ -10,6 +10,9 @@
 # the summary. The tests still run when the .cargo step or the build script step fails, so
 # each step is judged on its own. The fifth part is what of the caller's environment
 # reaches cargo.
+#
+# At the end: self-test for scripts/release.sh, on a scratch repository and with stand-ins for
+# everything that it starts. What it leaves to a run by hand is in ADR 0017, "Not pinned".
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -313,5 +316,122 @@ check "a gate that cannot unset a variable ends with 2 and runs no cargo" stoppe
 rm "$r/scripts/clean-env.sh"
 gate_env
 check "a gate without scripts/clean-env.sh ends with 2 and runs no cargo" stopped
+
+# scripts/release.sh. The stand-ins do what a good run needs, and each case spoils one thing.
+p="$tmp/release/repo"
+home="$tmp/release/home"
+stand_ins="$tmp/release/bin"
+engine="$home/.cache/palimpsest/godot"
+mkdir -p "$p"/{scripts,packaging/licenses,docs,packs/demo/pieces/item,settings/demo,godot} "$engine" "$stand_ins" "$tmp/release/tmp" "$tmp/release/a-1" "$tmp/release/share/doc/rust"
+cp scripts/release.sh scripts/godot-session.sh scripts/clean-env.sh "$p/scripts/"
+echo 0.1.0 > "$p/VERSION"
+echo dist > "$p/.gitignore"
+for f in packaging/README.md packaging/COPYRIGHT packaging/licenses/MPL-2.0.txt docs/milestone-1-playtest.md packs/demo/pack.toml settings/demo/setting.toml settings/demo/narrator.toml; do
+    echo "$f" > "$p/$f"
+done
+echo '"inputs": "none",' > "$p/packs/demo/pieces/item/lamp.json"
+echo notices > "$engine/COPYRIGHT.txt"
+echo licence > "$tmp/release/share/doc/rust/COPYRIGHT-library.html"
+
+# <file> <its body>: a stand-in. The directory of all of them is $d in it.
+stand_in() {
+    printf '#!/usr/bin/env bash\nd="%s"\n%s\n' "$tmp/release" "$2" > "$1"
+    chmod +x "$1"
+}
+stand_in "$p/scripts/gate.sh" 'cd "$(dirname "$0")/.."; compgen -e > "$d/names"; ls > "$d/files"; . "$d/in-gate"'
+stand_in "$stand_ins/cargo" 'case "$*" in
+    "build "*--release*) mkdir -p target/aarch64-unknown-linux-gnu/release; cp "$d/editors" target/aarch64-unknown-linux-gnu/release/palimpsest-editors ;;
+    "tree "*) echo "a v1|MIT"; echo "b v2|MPL-2.0" ;;
+    "metadata "*) echo "{\"manifest_path\":\"$d/a-1/Cargo.toml\"}{\"manifest_path\":\"$d/b-2/Cargo.toml\"}" ;;
+esac'
+mkdir "$tmp/release/b-2"
+stand_in "$stand_ins/rustc" 'echo "$d"'
+stand_in "$stand_ins/curl" 'cat "$d/page"'
+stand_in "$tmp/release/editors" 'echo http://127.0.0.1:9/; exec sleep 60'
+stand_in "$engine/godot" '[ "$1" != --version ] || { echo 4.8.stable.official; exit; }
+out="$(dirname "${@: -1}")"
+cp "$d/game" "$out/palimpsest.arm64"
+echo pck > "$out/palimpsest.pck"
+echo so > "$out/libpalimpsest_godot.so"
+. "$d/in-export"'
+stand_in "$tmp/release/game" 'here="$(dirname "$0")"
+: > "$d/started"
+[ ! -e "$here/settings/demo/narrator.toml" ] || echo "narrator.toml is beside the game"
+! grep -q PackageSession "$here/override.cfg" || echo SESSION-OK'
+git -C "$p" init -q
+commit() { git -C "$p" add -A && git -C "$p" -c user.name=t -c user.email=t commit -qm t; }
+
+# Makes everything good again, and leaves an archive of an earlier run in dist/.
+good() {
+    echo engine > "$engine/linux_release.arm64"
+    printf '<a href="/pack?id=demo">demo</a>200' > "$tmp/release/page"
+    : > "$tmp/release/in-gate"
+    : > "$tmp/release/in-export"
+    : > "$tmp/release/a-1/LICENSE-MIT"
+    mkdir -p "$p/dist"
+    echo old | tee "$p/dist/palimpsest-0.1.0-linux-arm64.tar.gz" > "$p/dist/palimpsest-0.1.0-linux-arm64.tar.gz.sha256"
+}
+# <case> <the reason, or empty if a package is to come>: a run that fails leaves no archive,
+# and none leaves a temporary file.
+release() {
+    local rc=0 want=0 left=2
+    [ -z "$2" ] || { want=1; left=0; }
+    rm -f "$tmp/release/started"
+    out="$(cd "$tmp" && env HOME="$home" TMPDIR="$tmp/release/tmp" PALIMPSEST_CANARY=x PATH="${first:+$first:}$stand_ins:$PATH" "$p/scripts/release.sh" 2>&1)" || rc=$?
+    if [ "$rc" -eq "$want" ] && { [ -z "$2" ] || grep -qxF -- "release: $2" <<<"$out"; } &&
+        [ "$(ls "$p/dist" | wc -l)" -eq "$left" ] && ! grep -rqx old "$p/dist" &&
+        [ -z "$(ls -A "$tmp/release/tmp")" ]; then
+        echo "ok: $1"
+    else
+        echo "$out" >&2
+        echo "FAIL: $1 (exit code $rc, expected $want and the reason: $2)" >&2
+        failed=1
+    fi
+}
+commit
+echo new > "$p/not-committed"
+
+good
+release "a package of a good commit" ""
+check "its checksum holds" eval '(cd "$p/dist" && sha256sum --status -c ./*.sha256)'
+check "a variable that is not on the list does not reach the gate of a release" eval 'grep -qx HOME "$tmp/release/names" && ! grep -qx PALIMPSEST_CANARY "$tmp/release/names"'
+check "a file that is not committed is not in the copy that is packed" eval 'grep -qx VERSION "$tmp/release/files" && ! grep -qx not-committed "$tmp/release/files"'
+check "the game does not start beside narrator.toml" eval '[ -e "$tmp/release/started" ] && [[ $out != *"narrator.toml is beside the game"* ]]'
+packed="$(cd "$tmp/release" && tar -xzf "$p"/dist/*.tar.gz && cd palimpsest-0.1.0-linux-arm64 && find . -type f | LC_ALL=C sort | tr '\n' ' ')" || true
+check "the package has what it is to have and no more" [ "$packed" = "./BUILD ./COPYRIGHT ./README.md ./libpalimpsest_godot.so ./licenses/GODOT_COPYRIGHT.txt ./licenses/MPL-2.0.txt ./licenses/MPL-SOURCES.txt ./licenses/RUST-STD-COPYRIGHT.html ./licenses/a-1/LICENSE-MIT ./milestone-1-playtest.md ./packs/demo/pack.toml ./packs/demo/pieces/item/lamp.json ./palimpsest-editors ./palimpsest.arm64 ./palimpsest.pck ./settings/demo/narrator.toml ./settings/demo/setting.toml " ]
+check "the archive does not name its builder" eval 'owners="$(tar --numeric-owner -tvzf "$p"/dist/*.tar.gz)" && ! grep -v " 0/0 " <<<"$owners"'
+
+good; echo 'exit 1' > "$tmp/release/in-gate"
+release "a red gate" "the gate is red"
+leak="the package holds a path of the builder, or could not be searched"
+good; echo 'echo "x$HOME" > packs/demo/planted' > "$tmp/release/in-gate"
+release "a file with the builder's home directory" "$leak"
+good; echo 'pwd > packs/demo/planted' > "$tmp/release/in-gate"
+release "a file with the temporary directory" "$leak"
+good; echo ': > packs/demo/override.cfg' > "$tmp/release/in-gate"
+release "an override.cfg" "the package holds an override.cfg or a .git"
+good; echo 'mkdir packs/demo/.git' > "$tmp/release/in-gate"
+release "a .git" "the package holds an override.cfg or a .git"
+good; echo "$home/x" >> "$engine/linux_release.arm64"
+release "a home directory whose path the engine holds by itself" "Godot's template holds the text $home, so the search for the builder's paths would find it; run this as another user"
+good; rm "$engine/linux_release.arm64"
+release "no export template" "the export template or Godot's notices are not installed; run scripts/ci-install.sh"
+good; echo 'rm "$out/libpalimpsest_godot.so"' > "$tmp/release/in-export"
+release "an export without the library" "the export made no libpalimpsest_godot.so"
+good; echo 'echo "x ERROR: y"' > "$tmp/release/in-export"
+release "an export that logs an error" "the export logged an error"
+good; rm "$tmp/release/a-1/LICENSE-MIT"
+release "a crate without a licence file" "a v1 (MIT) has no licence file"
+good; echo 'rm settings/demo/narrator.toml' > "$tmp/release/in-gate"
+release "a package without narrator.toml" "the archive does not hold the narrator.toml of the commit"
+check "and no game started" [ ! -e "$tmp/release/started" ]
+mkdir "$tmp/release/no-rm"
+stand_in "$tmp/release/no-rm/rm" '[[ $* == *narrator.toml ]] || exec /bin/rm "$@"'
+good; first="$tmp/release/no-rm" release "a narrator.toml that stays beside the game" "narrator.toml is still beside the game"
+check "and no game started either" [ ! -e "$tmp/release/started" ]
+good; printf '<a href="/pack?id=demo-addon">demo-addon</a>200' > "$tmp/release/page"
+release "editors that do not show the demo pack" "the editors do not show the demo's packs"
+good; echo '"inputs": "a photo",' > "$p/packs/demo/pieces/item/lamp.json"; commit
+release "a piece with inputs, which may need a licence" "these pieces have inputs other than \"none\", so their licences have to go into the package: packs/demo/pieces/item/lamp.json"
 
 exit "$failed"
