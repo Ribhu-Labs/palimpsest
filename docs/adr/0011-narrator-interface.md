@@ -72,9 +72,9 @@ The words "consult", "outcome", "demand shift" and "transcript" are in
   - Inside one `Wait` the ticks and the deadline run in the order of time, and a tick after the
     outcome uses the new shift. At the same time the tick comes first.
 - **An outcome is an event of the command, the step or the `pump` that makes it:** `DemandShifted`,
-  with the shift, its text, and who it came from. For the fallback that has the reason. No fact has the reason, or a proposal that was
-  rejected: whether the editors should show those is open. Implementer: the event comes before
-  `TimePassed` or `Landed` of the same call.
+  with the shift, its text, and who it came from. For the fallback that has the reason. No fact has
+  the reason, or a proposal that was rejected: whether the editors should show those is open.
+  Implementer: the event comes before `TimePassed` or `Landed` of the same call.
 
 ## The proposal and the validator
 
@@ -92,14 +92,14 @@ The words "consult", "outcome", "demand shift" and "transcript" are in
      time 0. Shifts of the fallback do not count.
 
   But for the control characters, the characters that no text may have are a list of numbers and no
-  Unicode category: the standard library has no test for the category of U+202E. The list does not change with the toolchain.
-  What counts as a letter or a digit can: `char::is_alphanumeric` follows the Unicode version of the
-  standard library (`char::UNICODE_VERSION`), and a load asks the whole rule again. So a new toolchain
-  with another Unicode version needs a look at this rule. U+200C and U+200D are not in the list,
-  because Persian, several scripts of India and many emoji need them. The rule does not promise that a
-  text looks like something, or that nothing in it is unseen: U+3164 is a letter and is blank, and
-  U+00AD is taken between two letters (run). A text that breaks the rule is rejected whole and never
-  cleaned: what the log has is what the narrator said.
+  Unicode category: the standard library has no test for the category of U+202E. The list does not
+  change with the toolchain. What counts as a letter or a digit can: `char::is_alphanumeric` follows
+  the Unicode version of the standard library (`char::UNICODE_VERSION`), and a load asks the whole
+  rule again. So a new toolchain with another Unicode version needs a look at this rule. U+200C and
+  U+200D are not in the list, because Persian, several scripts of India and many emoji need them. The
+  rule does not promise that a text looks like something, or that nothing in it is unseen: U+3164 is
+  a letter and is blank, and U+00AD is taken between two letters (run). A text that breaks the rule is
+  rejected whole and never cleaned: what the log has is what the narrator said.
 
   Implementer: rule 1 also refuses a JSON list of the three values, which `serde` takes for a struct.
   The request asks for an object.
@@ -107,7 +107,9 @@ The words "consult", "outcome", "demand shift" and "transcript" are in
   `AcceptedShift`, whose field is private to `narrator.rs` and which cannot be read from a text. The
   fact holds one. A game, a replay and a load use the same validator, which asks the open consult, the
   time, and when the narrator last changed the market. All three follow from the log. Two
-  documentation tests of `AcceptedShift` do not compile, and the gate runs them.
+  documentation tests of `AcceptedShift` do not compile, and the gate runs them. They show that it
+  does not compile, and not why: the pinned toolchain does not compare the error code that they name
+  (run).
 - **D4. The narrator is the third cause,** `Cause::Narrator`, beside the player and a rule by its name
   ([ADR 0005](0005-core-api-facts-and-state.md), D4). The accepted shift and its text are stored,
   because nobody can work them out again. As for a tick, the cause follows from the kind of the
@@ -221,7 +223,9 @@ those.
   save:** a load works out the deadline again and asks the validator again. So can a narrower range of
   the fallback. `golden/saves/v1-narrator.jsonl` did not load with an `ANSWER_TIME` one second shorter
   or longer, with 19 percent for the narrator, or with 9 for the fallback (run). Such a change needs a
-  migration (AGENTS.md, rule 7), as another length of a tick does.
+  migration (AGENTS.md, rule 7), as another length of a tick does. A longer list in rule 4 of D3,
+  for example with U+00AD, needs none until #41 merges (#232): no client asks the narrator yet, and
+  no save is known that has such a character in a shift. From then on it needs one too.
 - Another template, or another draw within the same range, refuses no save: a load does not work out
   the percentage or the text of a fallback again. It can break the replay of an older log that has one
   (run).

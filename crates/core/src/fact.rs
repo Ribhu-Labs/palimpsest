@@ -94,7 +94,8 @@ pub(crate) struct Consult {
 
 /// What happened, when, and who or what made it happen.
 ///
-/// Only the player changes individual entities. A simulation rule makes macro facts:
+/// Only the player changes individual entities. The narrator makes macro facts
+/// ([`Fact::by_narrator`]), and so does a simulation rule:
 ///
 /// ```
 /// use palimpsest_core::{clock::GameTime, fact::{Fact, MacroFact}};
@@ -200,6 +201,8 @@ impl Fact {
         }
     }
 
+    /// Takes any name with any [`MacroFact`]. Why no wrong pair gets into a game is in
+    /// `docs/adr/0005-core-api-facts-and-state.md`, D4.
     pub fn by_rule(seq: u64, time: GameTime, rule: &str, kind: MacroFact) -> Self {
         Self {
             seq,

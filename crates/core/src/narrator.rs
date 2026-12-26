@@ -156,7 +156,8 @@ pub(crate) fn can_be_fallback(shift: &ShiftDemand, consult: &Consult) -> bool {
 
 /// Whoever answers for the narrator: an HTTP endpoint, or [`FakeProvider`]. Neither call may
 /// wait, because the game does. A provider does its waiting somewhere else, and has a time limit
-/// of its own for it.
+/// of its own for it. The core parses an answer whole, in the frame, so a provider also bounds its
+/// size.
 ///
 /// Requests can overlap: when the time for an answer is over, the player can ask again while the
 /// provider still works on the first request. The core drops an answer that comes too late, by its
@@ -203,8 +204,8 @@ pub struct ShiftDemand {
     pub text: String,
 }
 
-/// A proposal of the narrator that the validator took. Only the validator makes one, so there is
-/// no fact of the narrator without it:
+/// A proposal of the narrator that the validator took. Only the validator makes one of a proposal,
+/// so there is no fact of the narrator without it:
 ///
 /// ```compile_fail,E0423
 /// use palimpsest_core::narrator::{AcceptedShift, ShiftDemand};
@@ -247,7 +248,8 @@ pub enum ShiftSource {
 pub enum NoAnswer {
     /// The game has no provider.
     NoProvider,
-    /// The provider said this. The text can be anything; [`fmt::Display`] cuts and escapes it.
+    /// The provider said this. The text can be anything; [`fmt::Display`] cuts it and escapes its
+    /// control characters, and no others.
     Failed(String),
     Rejected(Rejection),
     /// There was no answer within [`ANSWER_TIME`].
@@ -259,7 +261,7 @@ pub enum NoAnswer {
 #[non_exhaustive]
 pub enum Rejection {
     /// It is not the JSON of a [`ShiftDemand`]. The text says why, and can quote the answer;
-    /// [`fmt::Display`] cuts and escapes it.
+    /// [`fmt::Display`] cuts it and escapes its control characters, and no others.
     NoProposal(String),
     /// It is about another market than the one that the player asked about.
     OtherMarket(PathId),
