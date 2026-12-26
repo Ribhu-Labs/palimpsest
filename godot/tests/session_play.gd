@@ -29,6 +29,12 @@ const PAD: Dictionary[String, Array] = {
 	"travel": ["button", JOY_BUTTON_RIGHT_SHOULDER], "consult": ["button", JOY_BUTTON_LEFT_SHOULDER],
 	"use_anomaly": ["button", JOY_BUTTON_RIGHT_STICK],
 }
+## The events of Godot's two actions that the travel panel reads. `README.md`, "Open the client", names
+## these keys and buttons, so a change here is a change there.
+const PANEL: Dictionary[String, Array] = {
+	"ui_accept": [["keycode", KEY_ENTER, -1], ["keycode", KEY_KP_ENTER, -1], ["keycode", KEY_SPACE, -1], ["button", JOY_BUTTON_A, -1]],
+	"ui_cancel": [["keycode", KEY_ESCAPE, -1], ["button", JOY_BUTTON_B, -1]],
+}
 const LINES: Array[String] = [
 	"NO GAME", "TIME", "BODY", "GRAVITY", "POSITION", "CARRIED", "IN REACH", "MARKET", "NEWS",
 	"ANOMALY", "STEP", "REFUSED", "SAVED", "LOADED", "NEAR", "GROUND", "SKY", "PIECES", "NARRATOR",
@@ -92,8 +98,8 @@ func _start() -> void:
 	_expect("the lines of the overlay, in their order", lines, LINES)
 
 
-## Each action has one key, and after it one control on a pad, both from any device. A pad plays
-## only while the window has the focus.
+## Each action of the client has one key, and after it one control on a pad, both from any device, and
+## the two of the panel have the events of `PANEL`. A pad plays only while the window has the focus.
 func _look_at_the_controls() -> void:
 	var actions: Array[String] = []
 	for action: StringName in InputMap.get_actions():
@@ -106,13 +112,15 @@ func _look_at_the_controls() -> void:
 	var wanted := KEYS.keys()
 	wanted.sort()
 	_expect("the actions", actions, wanted)
+	for action: String in PANEL:
+		_expect("the events of " + action, InputMap.action_get_events(action).map(_control), PANEL[action])
 	_expect("a pad is not heard without the focus", Input.ignore_joypad_on_unfocused_application, true)
 
 
 ## What an event is of, in the form of `PAD`, and its device.
 func _control(event: InputEvent) -> Array:
 	if event is InputEventKey:
-		return ["key", event.physical_keycode, event.device]
+		return ["key", event.physical_keycode, event.device] if event.physical_keycode != KEY_NONE else ["keycode", event.keycode, event.device]
 	if event is InputEventJoypadMotion:
 		return ["axis", event.axis, event.axis_value, event.device]
 	if event is InputEventJoypadButton:

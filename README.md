@@ -20,11 +20,11 @@ a foundation on which other people build their own settings and mods. See
   `Core::new_game` starts it, and `Core::command` and `Core::step` drive it.
   [ADR 0005](docs/adr/0005-core-api-facts-and-state.md) has the rules and the reasons, and
   [ADR 0008](docs/adr/0008-live-level-and-gravity.md) those of the live steps.
-  `Core::set_provider` gives the game a narrator, and `Core::pump` takes its answers.
+  `Core::set_provider` gives the game a provider, and `Core::pump` takes its answers.
 - [crates/core/src/narrator.rs](crates/core/src/narrator.rs): the interface to a narrator, what
   the core takes of an answer, and the fallback without one.
   [ADR 0011](docs/adr/0011-narrator-interface.md) has the rules and the reasons.
-- [crates/narrator-http/](crates/narrator-http/): the narrator behind an OpenAI-compatible endpoint.
+- [crates/narrator-http/](crates/narrator-http/): the provider for an OpenAI-compatible endpoint.
   Its address and model are set in [settings/demo/narrator.toml](settings/demo/narrator.toml), which
   the client reads when it starts and after a load.
   [ADR 0013](docs/adr/0013-http-narrator-provider.md) has the fields and the reasons.
@@ -103,8 +103,8 @@ to the tracked files there.
 generator makes from a seed.
 
 To look into saves, name their directory with `--saves`. This is the one in which the client
-keeps its save on Linux, unless you have set `XDG_DATA_HOME`. For a Mac it is in
-[docs/mac.md](docs/mac.md):
+keeps its save on Linux, unless you have set `XDG_DATA_HOME`. The command for a Mac is in
+[docs/mac.md](docs/mac.md#the-editors-on-your-save):
 
 ```sh
 cargo run -p palimpsest-editors -- --setting settings/demo/setting.toml \
@@ -143,10 +143,11 @@ the class `Core` yet. After it, this opens the client, on a machine with a displ
 The keys go by their place on a QWERTY keyboard. W, A, S and D walk, the arrow keys look around,
 Space jumps, E takes the nearest item in reach, Q drops one, and T waits one game hour. N asks for
 news at the market that is shown, U uses the anomaly in reach, and M opens the travel panel. There
-the up and down arrow keys move the mark, Enter goes to the marked place, and Escape or M closes the
-panel. While it is open no other key plays. F5 saves, in place of the last save, and F9 loads that
-save. Neither asks first. The client starts a new game each time it opens. To go on from your save,
-press F9 before you press F5, which puts the new game in its place.
+the up and down arrow keys move the mark. Enter, the Enter of the number pad and Space each go to the
+marked place, so Space does not jump there. Escape and M each close the panel. While it is open no
+other key plays. F5 saves, in place of the last save, and F9 loads that save. Neither asks first. The
+client starts a new game each time it opens. To go on from your save, press F9 before you press F5,
+which puts the new game in its place.
 
 Each action has a control on a game controller too, beside its key. Nobody has tried it with a real
 controller yet. The buttons go by their place, whatever is printed on them:

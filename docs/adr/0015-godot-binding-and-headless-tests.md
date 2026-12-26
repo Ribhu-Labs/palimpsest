@@ -152,9 +152,12 @@ what #134 added, it means run by the implementer of #134.
   fails. A later session needs no change under `scripts/`, but an acceptance session has a step
   of its own, by name. `docs/verification.md`, "Skipped is not passed", says how this is
   proven and what it leaves to review.
-- **D7. The binding is tested in a headless session only.** Under plain `cargo test`, a
-  test that touches a Godot type panics or aborts the test binary (run). So `crates/godot`
-  has no unit test.
+- **D7. The binding is tested in a headless session, but for one question.** Under plain
+  `cargo test`, a test that touches a Godot type panics or aborts the test binary (run).
+  - The exception (research team, #249): which provider the game of a setting gets is held by the
+    Rust tests at the end of `crates/godot/src/lib.rs`. A session is kept from the HTTP provider
+    ([ADR 0016](0016-client-rendering-and-floating-origin.md), M6), and a Rust test that sends no
+    request is not. It calls a function that takes no Godot type.
 - **D8. The binding's shape.** One Godot class, `Core`, which owns one game. Each method
   calls the core's public API and converts values. Beside the game it keeps only how many differences
   the load that made it found ([ADR 0016](0016-client-rendering-and-floating-origin.md), D9). GDScript

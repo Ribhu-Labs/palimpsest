@@ -1,8 +1,8 @@
 //! The core in Godot: a class `Core`, which is one game. Every method calls the core and
 //! converts values, and no game state is kept outside the core (AGENTS.md, rule 2;
 //! `docs/adr/0015-godot-binding-and-headless-tests.md`). `save` and `load` also write and read
-//! the file of a save, and `read_narrator` sets the narrator behind an HTTP endpoint. It is tested
-//! in Godot only: `godot/tests/`.
+//! the file of a save, and `read_narrator` sets the HTTP provider. It is tested in Godot,
+//! `godot/tests/`, and which provider `read_narrator` sets by the tests in this file.
 
 use std::{
     fs::{self, File},
@@ -425,18 +425,15 @@ impl Core {
         "ok".into()
     }
 
-    /// Sets the narrator of `narrator.toml`, if that file is beside the setting. Without it the
-    /// narrator stays as it is: none after `new_game` and `load`, and then the fallback answers. It
+    /// Sets the provider of `narrator.toml`, if that file is beside the setting. Without it the
+    /// provider stays as it is: none after `new_game` and `load`, and then the fallback answers. It
     /// answers as a command does, but it is none. No session script calls it (ADR 0016, M6).
     #[func]
     fn read_narrator(&mut self, setting: GString) -> GString {
-        let file = Path::new(&setting.to_string()).with_file_name("narrator.toml");
-        if !file.exists() {
-            return "ok".into();
-        }
-        let provider = Config::load(&file)
-            .and_then(|config| HttpProvider::new(config).map_err(|error| error.to_string()));
-        said(provider.map(|provider| self.game.set_provider(Some(Box::new(provider)))))
+        said(read_narrator(
+            &mut self.game,
+            Path::new(&setting.to_string()),
+        ))
     }
 
     /// Sets the recorded fake of the core, for a session. `transcript` is a path of the operating
@@ -590,6 +587,18 @@ fn read(path: &str) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// `Core::read_narrator` with no Godot type, so that a test can call it (ADR 0015, D7).
+fn read_narrator(game: &mut command::Core, setting: &Path) -> Result<(), String> {
+    let file = setting.with_file_name("narrator.toml");
+    if !file.exists() {
+        return Ok(());
+    }
+    let config = Config::load(&file)?;
+    let provider = HttpProvider::new(config).map_err(|error| error.to_string())?;
+    game.set_provider(Some(Box::new(provider)));
+    Ok(())
+}
+
 /// `ok`, or why it was not done. The events do not reach Godot (ADR 0015, D8).
 fn said<T>(done: Result<T, impl ToString>) -> GString {
     done.map_or_else(|why| GString::from(&why.to_string()), |_| "ok".into())
@@ -640,4 +649,94 @@ fn coordinates(position: &PackedFloat64Array) -> Result<[f64; 3], String> {
     let numbers = position.as_slice();
     let three = numbers.try_into();
     three.map_err(|_| format!("a position has three coordinates, not {}", numbers.len()))
+}
+
+/// Which provider the game of a setting gets. A test here names no Godot type and sends no request
+/// (ADR 0015, D7).
+#[cfg(test)]
+mod tests {
+    use std::{
+        env,
+        net::TcpListener,
+        process,
+        sync::{Mutex, PoisonError},
+        thread,
+        time::{Duration, Instant},
+    };
+
+    use super::*;
+
+    /// The threads of the process are counted, so one test at a time.
+    static TURN: Mutex<()> = Mutex::new(());
+
+    /// How many threads of a provider there are. A new thread has the name of the one that made it
+    /// until it takes its own, so one with the name of this thread counts too.
+    fn provider_threads() -> usize {
+        let own = fs::read_to_string("/proc/thread-self/comm").unwrap();
+        let threads = fs::read_dir("/proc/self/task").unwrap();
+        // A thread can end meanwhile, and then it has no name.
+        let names =
+            threads.filter_map(|it| fs::read_to_string(it.unwrap().path().join("comm")).ok());
+        names
+            .filter(|name| name == "narrator\n" || *name == own)
+            .count()
+            - 1
+    }
+
+    /// What `read_narrator` says for a new game with this file beside the setting, and how many
+    /// threads of a provider the game has then.
+    fn read(narrator: Option<&str>) -> (Result<(), String>, usize) {
+        let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+        let demo = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../godot/tests/fixtures/setting.toml"
+        );
+        let mut game = command::Core::new_game(Setting::load(Path::new(demo)).unwrap(), 1).unwrap();
+        let directory = env::temp_dir().join(format!("palimpsest-godot-{}", process::id()));
+        fs::create_dir(&directory).unwrap();
+        if let Some(text) = narrator {
+            fs::write(directory.join("narrator.toml"), text).unwrap();
+        }
+        let said = read_narrator(&mut game, &directory.join("setting.toml"));
+        fs::remove_dir_all(&directory).unwrap();
+        // The thread of a provider that was dropped and not set is still there for a moment. On a
+        // machine too slow for this time the test can miss that; it is never red for it.
+        wait_for_no_thread(Duration::from_millis(500));
+        let threads = provider_threads();
+        drop(game);
+        wait_for_no_thread(Duration::from_secs(30));
+        assert_eq!(provider_threads(), 0, "after the game is dropped");
+        (said, threads)
+    }
+
+    fn wait_for_no_thread(most: Duration) {
+        let start = Instant::now();
+        while provider_threads() > 0 && start.elapsed() < most {
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn with_a_file_the_game_gets_the_http_provider_and_nothing_is_sent() {
+        let endpoint = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = endpoint.local_addr().unwrap();
+        let file = format!("endpoint = \"http://{address}/v1\"\n");
+        assert_eq!(read(Some(&file)), (Ok(()), 1));
+        endpoint.set_nonblocking(true).unwrap();
+        let came = endpoint.accept().map_err(|error| error.kind());
+        assert_eq!(came.unwrap_err(), io::ErrorKind::WouldBlock);
+    }
+
+    #[test]
+    fn without_a_file_the_game_gets_no_provider() {
+        assert_eq!(read(None), (Ok(()), 0));
+    }
+
+    #[test]
+    fn beside_a_broken_file_the_game_gets_no_provider_and_the_reason_is_given() {
+        let (said, threads) = read(Some("endpoint = 5\n"));
+        let why = said.unwrap_err();
+        assert!(why.contains("narrator.toml: line 1: endpoint"), "{why}");
+        assert_eq!(threads, 0);
+    }
 }

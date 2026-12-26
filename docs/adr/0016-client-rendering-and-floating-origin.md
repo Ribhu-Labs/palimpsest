@@ -191,6 +191,13 @@ M8, came with #41, with the number of differences in D9 and the new keys of D8.
     drop still show in the number. The first kind is that of the item that the drop key takes (K3).
     The other lines for a fault have no bound, nor has a long reason in `Refused` (D9), and nothing
     clips the overlay: a clipped line is as unseen as one below the window.
+  - **The loader bounds a name from a pack, and the overlay does not** (#250, D1), because a bound in
+    the loader holds for every reader of a setting ([ADR 0004](0004-content-pack-format.md), "The first
+    record types"; `a_name_that_is_too_long_or_has_a_refused_character_is_reported` in
+    `crates/core/tests/packs.rs`). `_show_all_lines` shows the fit with the demo's names,
+    `Gantry Nine Depot` in `News` and `The Far Margin` in `Anomaly`. `Market` has the scene's own line
+    there and is only checked for being there; `_look_at_the_market` checks that it has the name.
+    Nothing shows the fit for a longer name that still loads.
 - **D9. Saving and loading.** F5 and F9 are away from the keys of play, so that nobody loads by a
   slip. Each press counts once, and they are read in the physics frame, before the commands.
   Neither is a command (`CONTEXT.md`): a save changes nothing in the game, and a load puts
@@ -309,9 +316,11 @@ What a person needs in the client to check A15. The research team decided M1 to 
     to walk, take, drop, wait, save and load. No rule that it tests leads to a consult, but a consult
     bound to one of those keys as well would send one. That is accepted for milestone 1 and left to
     review (#41, comment of 2026-12-25, 19:23; [verification.md](../verification.md#review)).
-  - The line is cut (D8) and names the file without its path. A message has no limit of length,
-    because it can have the name of an unknown field, and a path can fill the rows by itself. The cut
-    line is enough for milestone 1: it says where in the file to look.
+  - The line is cut (D8) and names the file without its path. A message can have the name of an unknown
+    field, so what bounds it is the bound of the file, 64 KiB
+    ([ADR 0013](0013-http-narrator-provider.md), D5). That is far more than the rows hold, and a path
+    can fill them by itself. The cut line is enough for milestone 1: for a mistake in the text of the
+    file it says in which line to look.
 - **M7. The start stays as it was:** the main scene goes straight into the demo's game, every panel is
   closed, and nothing pauses. The A12 session rests on that (ADR 0015, D8).
 - **M8. The guide** for the check of A15 is [milestone-1-playtest.md](../milestone-1-playtest.md). It has
@@ -495,7 +504,8 @@ only a frame shows is written with `.claude/skills/verify/SKILL.md`.
 
 `godot/tests/session_play.gd` plays the same game twice, with events of a pad and then with those
 of the keys, and checks what the core then says. It holds the one key and the one control of each
-action against its tables, so an action without a control on a pad fails it.
+action against its tables, so an action without a control on a pad fails it. It holds the events of
+`ui_accept` and `ui_cancel` too, because `README.md` names them.
 `session_world.gd` stops the scene's live steps, so that it can compare exactly.
 
 `godot/tests/session_pieces.gd` checks the pieces of every pack in `packs/` against
@@ -528,7 +538,12 @@ beside them.
   took 2.1 ms in the debug build and 0.13 ms in a release build (run, the mean of 200 frames at
   the start). Two calls of `nearby` at 1.0 ms are nearly all of the 2.1 ms. A frame at 60 a second
   has 16.7 ms. With `in_reach`, `carried` and the new lines a frame took 3.1 ms in the debug build,
-  and a physics frame less than 0.1 ms (run for #159, in the same way).
+  and a physics frame less than 0.1 ms (run for #159, in the same way). `Core.markets_near` and
+  `Core.anomalies_in_reach`, each one more `nearby` of the core, came into `_show_readouts` of
+  `godot/main.gd` after that. The one figure from after them is of a reviewer of PR #243 (finding 6 of
+  round 1), and the implementer of #249 did not run it: with the debug library, in the settlement of
+  `session_residents.gd`, `_process` took 14.3 ms, of which `markets_near` 2.75 ms,
+  `anomalies_in_reach` 2.72 ms and `_hydrate` 6.0 ms. That finding has no release build.
 - **A shader for the sky (rejected).** Balls and one colour do it, and a wrong shader fails only
   when it is loaded.
 
@@ -556,9 +571,16 @@ beside them.
   drawn by a software renderer in a container. On a Mac it ran in a window and saved screenshots
   (2026-12-24, the owner's report), which does not say what they show or what drew them.
 - How long a frame takes with many entities near.
-- That the main scene's game has no provider, and so the fallback answers, without a `narrator.toml` and
-  beside a broken one. A session that asks there would rest on the rule that it tests (M6). By
-  `read_narrator` it has none in both cases (read).
+- That the main scene's own game has the HTTP provider beside a good `narrator.toml`: read, in
+  `_read_narrator` of `godot/main.gd`. Sessions open the main scene beside the demo's, and none looks
+  which provider it has.
+  - What `read_narrator` sets with a file, without one and beside a broken one is held by the Rust
+    tests at the end of `crates/godot/src/lib.rs` ([ADR 0015](0015-godot-binding-and-headless-tests.md),
+    D7). The one with a file can miss a provider that was dropped and not set, if its thread takes more
+    than 0.5 s to end.
+  - That the main scene calls it at its start and after a load, and shows its answer, is held by
+    `_start_beside_a_broken_file` and `_load_beside_a_broken_file` in
+    `godot/tests/session_market_narrator.gd`.
 - How the travel panel, the lines `News`, `Anomaly`, `Loaded` and `Narrator`, and the second realm
   look: no frame of them was looked at for #41. Sessions read the texts of the lines, the size of the
   panel and that no light and no disc is there. A resident and the line `Market` were seen in frames.

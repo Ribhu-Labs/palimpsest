@@ -19,11 +19,14 @@ the window larger.
    runner, whose last line is `SESSION-OK`, then the client. You stand at Gantry Nine Depot on the
    planet Tannerow. The overlay has the time, the body, the gravity and your position.
 3. **Walk and look.** W, A, S and D, and the arrow keys. `Position` changes. Space jumps.
-4. **Watch the sky.** Press T a few times: each press is one game hour. The light and the discs in
-   the sky move, and after some hours it is night. Without a key the clock runs too, 24 game seconds
-   in one of yours.
-5. **Take and drop.** The line `In reach` names an item. E takes it, and `Carried` has the number of
-   items that you carry and the first kinds. Q puts the first one down where you stand.
+4. **Watch the sky.** Press T ten times: each press is one game hour. The light and the discs in
+   the sky move, and it is night. Press T 16 times more, and it is day again, also on Pellerby,
+   where step 8 goes. Without a key the clock runs too, 24 game seconds in one of yours. So night can
+   fall while you read: then press T until it is light. A night on Tannerow is about 14 presses long.
+5. **Take and drop.** The line `In reach` names an item. If it is not there, walk back to the start,
+   or press M and choose Gantry Nine Depot. E takes the item, and `Carried` has the number of items
+   that you carry and the first kinds. Q puts the first one down where you stand: hold the down arrow
+   key, and you see it at your feet.
 6. **The market.** The line `Market` has the good, the stock and the price of a market near. Press
    T: the stock changes at each whole game hour, and the price can.
 7. **Ask for news.** Press N. The line `News` has the market, who it came from and the text. "From
@@ -33,19 +36,22 @@ the window larger.
      `settings/demo/narrator.toml`.
    - While a model thinks, the line says "no answer yet", and you can walk on.
    - The narrator changes a market at most once in a standard day. After that the fallback answers.
-   - A line `Narrator` means a mistake in `settings/demo/narrator.toml`. It says in which line of the
-     file, and a long message is cut. What each field takes is in
-     [ADR 0013](adr/0013-http-narrator-provider.md), D5 and D6. The game goes on with the fallback.
-8. **Travel to the moon.** Press M. The up and down arrow keys move the mark, and Enter goes to the
-   marked place: choose Pellerby. `Gravity` is 1.49 and no longer 6.38 m/s². Jump: it goes higher
-   and takes longer than on the planet. You walk as fast as there.
+   - A line `Narrator` means a mistake in `settings/demo/narrator.toml`, or that it could not be read.
+     For a mistake in the text it says in which line of the file. A long message is cut. What each
+     field takes is in [ADR 0013](adr/0013-http-narrator-provider.md), D5 and D6. The game goes on
+     with the fallback.
+8. **Travel to the moon.** Press M. The up and down arrow keys move the mark, and Enter or Space goes
+   to the marked place: choose Pellerby. `Gravity` is 1.49 and no longer 6.38 m/s². Jump: it goes
+   higher and takes longer than on the planet. You walk as fast as there. It is day there while `Time`
+   is between `0 d 16:00:00` and `4 d 04:00:00`. If it is dark, do not wait: go by the line `Gravity`.
 9. **Go through the anomaly.** Press M and choose The Margin. The line `Anomaly` names it. Press U:
    you are on Stennick, in the second realm. No star and no other body is in its sky, so it is dark.
    That is right. U takes you back.
 10. **See residents.** Nothing generated is at Gantry Nine Depot, so nobody lives there. The nearest
     settlement to The Margin is about 390 m east and 600 m south of it, and nothing shows it before
-    you are within 200 m. Go to The Margin and press F5 and then F9: after a load you face north, as
-    at the start. Hold D for 98 seconds and then S for 150. The residents are figures with an orange
+    you are within 200 m. Go to The Margin. If it is night, press T until it is light. Press F5
+    and then F9: after a load you face north, as at the start. Hold D for 98 seconds and then S for
+    150. Look around with the left and right arrow keys: the residents are figures with an orange
     band. Press T a few times, and they are somewhere else.
 11. **Save and load.** Drop something, press F5, walk away, press T, and press F9. You are where you
     saved, at that time, and the item lies where you dropped it. Do it on Stennick too. If the line
@@ -56,9 +62,9 @@ the window larger.
     `r2-1100-960/site-0`. Choose "Edit in demo-addon", change `name` to `"Gantry Ten Depot"`, with the
     quotes, and save. The record shows the new name, set by `demo-addon`. Then open "Generators" and
     preview one with two seeds.
-13. **The editors on your save.** The last command of the same section, after step 11. For a Mac,
-    [mac.md](mac.md#troubles-known-from-reading) has the directory of the save, whose path has a
-    space in it. "Saves" lists `demo.jsonl`. Its page has the facts of your game, each with its cause.
+13. **The editors on your save.** The last command of the same section, after step 11. On a Mac it is
+    the one in [mac.md](mac.md#the-editors-on-your-save), which was not run on a Mac. "Saves" lists
+    `demo.jsonl`. Its page has the facts of your game, each with its cause.
 
 ## Checklist
 
@@ -87,7 +93,10 @@ What you can see yourself. The tests of the gate check each of these more closel
 - [ ] **A10 Narrator boundary.** N gives news with or without a model, and you can walk on
   meanwhile.
 - [ ] **A11 Realms.** You go to Stennick and back, and a save made there loads there.
-- [ ] **A12 Client in CI.** Not to be seen in play. The runner of step 2 ends with `SESSION-OK`.
+- [ ] **A12 Client in CI.** Not to be seen in play. The gate plays its session: the row `acceptance
+  session of the client` in the table that `./scripts/gate.sh` ends with, and CI's status of `main`
+  on the forge. The runner of step 2 plays another session. A Mac cannot run the gate, so there it is
+  the status alone.
 - [ ] **A13 Boundary.** Not to be seen in play. The gate checks it.
 - [ ] **A14 Editors.** You changed a field, saw the merged record and its pack, previewed a
   generator, and opened the facts of your save.

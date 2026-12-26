@@ -1,7 +1,8 @@
 ## Reads the market and asks it for news in the main scene, with the key of the client. It plays in
 ## settings of its own, with copies of the demo's packs. They have no `narrator.toml`, or a broken one.
-## It consults only in a game that it made itself, which has no provider but the recorded fake. That the
-## main scene's own game has none in these settings is not checked (ADR 0016, M6 and "Not verified").
+## It consults only in a game that it made itself, which has no provider but the recorded fake. Which
+## provider a game gets without that file, or beside a broken one, is held not here but by the tests at
+## the end of `crates/godot/src/lib.rs`.
 extends SceneTree
 
 const Main := preload("res://main.gd")
@@ -13,6 +14,7 @@ const TRANSCRIPT := "res://tests/fixtures/market-news.json"
 const NARRATORS_TEXT := "A survey crew is packing for the far ridge, and it buys rations by the crate."
 const SETTING := "user://market/setting.toml"
 const BROKEN := "user://broken/setting.toml"
+const NAMED := "user://named/setting.toml"
 ## The time units of a live step, and of a game hour.
 const STEP := 24
 const HOUR := 3600 * 60
@@ -34,6 +36,7 @@ func _initialize() -> void:
 	await _go_away()
 	await _load_beside_a_broken_file()
 	await _start_beside_a_broken_file()
+	await _show_a_name_with_a_placeholder()
 	await _show_a_broken_file("a wrong address", 'endpoint = "my-server:8000"')
 	await _show_a_broken_file("a long name", "a-name-that-nobody-knows-".repeat(40) + " = 1")
 	await _show_a_refused_piece()
@@ -169,6 +172,15 @@ func _start_beside_a_broken_file() -> void:
 	_expect("the line of a broken file", _readout("Narrator").contains("narrator.toml: line 1: endpoint"), true)
 	await _steps(5)
 	_expect("the line stays", _readout("Narrator") != "", true)
+
+
+## A name is text of a pack, and what stands in braces in it is no value to fill in.
+func _show_a_name_with_a_placeholder() -> void:
+	_write_setting(NAMED)
+	_write(NAMED.get_base_dir().path_join("demo-addon/records/changes.toml"), '[[site]]\nid = "%s"\nname = "Gantry {price} Depot"\n' % MARKET.get_base_dir())
+	await _start(NAMED)
+	_scene._process(0)
+	_expect("the line of a market whose name has {price}", _readout("Market"), "near, at Gantry {price} Depot: ration-pack, stock 4000, price 1500")
 
 
 ## `mistake` is what the second line of the file has.

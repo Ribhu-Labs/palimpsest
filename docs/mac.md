@@ -109,6 +109,18 @@ cargo build --locked --target aarch64-apple-darwin --target-dir target -p palimp
 Close Godot before you build: on macOS it can fail to load a rebuilt library while it is open
 (read: Godot issues 112202 and 120617).
 
+## The editors on your save
+
+After you have saved with F5, in the clone (not run on a Mac):
+
+```sh
+cargo run -p palimpsest-editors -- --setting settings/demo/setting.toml \
+  --saves "$HOME/Library/Application Support/Godot/app_userdata/palimpsest/saves"
+```
+
+The path has a space, so it stands in quotes, with `$HOME`: the shell expands no `~` there.
+[README.md](../README.md#run-the-editors), "Run the editors", says what the editors show.
+
 ## Run one session by hand
 
 ```sh
@@ -145,7 +157,7 @@ Do not test the whole workspace: some tests fail on a Mac for reasons of the pla
 at 576fec7). The browser tests of the editors want the Linux browser, and
 `a_record_file_whose_name_is_not_utf_8_is_reported` in `crates/core/tests/packs.rs` makes a file
 name that macOS refuses. Those of `crates/narrator-http` use `/proc` and the address
-127.0.0.2 as Linux has them (read, not run on a Mac).
+127.0.0.2 as Linux has them, and those of `crates/godot` use `/proc` (read, not run on a Mac).
 
 **CI does not check macOS.** It has no macOS runner, so a green gate says nothing about macOS.
 The gate runs the core on Linux only: all of its tests on aarch64, and the test target
@@ -174,8 +186,11 @@ Only somebody on the Mac can see these. Report them in a new Issue on the forge,
 - whether `ls "$run/Library/Application Support/Godot/app_userdata"` lists `palimpsest` after the
   session block;
 - whether the window draws, the keys work, and F5 and F9 save and load;
-- whether a game controller, if there is one, walks, looks, jumps, takes, drops, waits, saves and
-  loads;
+- whether [the editors on your save](#the-editors-on-your-save) list `demo.jsonl` under "Saves";
+- whether a game controller, if there is one, walks, looks, jumps, takes, drops, waits, saves, loads,
+  asks for news and uses the anomaly, and whether it opens and closes the travel panel, moves the mark
+  there and goes to the marked place, each with the control that
+  [README.md](../README.md#open-the-client), "Open the client", names;
 - whether the controller does nothing while another program is in front: save once with F5 first;
   then, with another program in front, press Start there and look whether the line `Saved` has
   changed;
