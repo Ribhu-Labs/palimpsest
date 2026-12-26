@@ -750,6 +750,8 @@ mod tests {
 
     /// The log need not name markets that a pack has, so a small save can have a shift for each of
     /// very many on one day. What the game and the load ask of the log grows with its length only.
+    /// It counts the looks through `Fact::time` and `Fact::kind`. A scan inside `fact.rs` is not
+    /// seen.
     #[test]
     fn no_shift_of_the_narrator_looks_back_over_the_log() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/saves/v1-narrator");

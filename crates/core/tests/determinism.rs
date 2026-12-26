@@ -196,16 +196,37 @@ fn a_month_of_macro_ticks_gives_the_recorded_facts() {
     let mut core = Core::new_game(setting, 7).unwrap();
     let duration = GameTime(30 * GameTime::DAY.0);
     core.command(Command::Wait { duration }).unwrap();
+    // The wait, and one for each tick.
+    assert_eq!(hash_of_facts(&core), (721, "de3875c4d02bae86".to_owned()));
+}
+
+/// R7 of issue 232, in the setting of the other sample save. Without a provider the fallback runs at
+/// once, and the ticks after it use its shift.
+#[test]
+fn consults_without_a_provider_give_the_recorded_facts() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-narrator/setting.toml"));
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let site = "auth:/rim/lode/pebble/r0-3-3/site-1";
+    let lamp = core.entity(&format!("{site}/lamp").parse().unwrap());
+    let to = lamp.unwrap().unwrap().position;
+    core.command(Command::Teleport { to }).unwrap();
+    for _ in 0..24 {
+        let market = format!("{site}/market").parse().unwrap();
+        core.command(Command::ConsultNarrator { market }).unwrap();
+        let duration = GameTime(2 * GameTime::HOUR.0);
+        core.command(Command::Wait { duration }).unwrap();
+    }
+    // The teleport, and for each round the consult, the fallback, the wait and two ticks.
+    assert_eq!(hash_of_facts(&core), (121, "8c768da5b77d8757".to_owned()));
+}
+
+/// How many facts the log has, and one hash of their lines in a save.
+fn hash_of_facts(core: &Core) -> (usize, String) {
     let save = String::from_utf8(core.save().unwrap()).unwrap();
     let mut hasher = ContentHasher::default();
-    let facts: Vec<_> = save
-        .lines()
-        .filter(|line| line.starts_with(r#"{"fact":"#))
-        .collect();
-    // The wait, and one for each tick.
-    assert_eq!(facts.len(), 721);
-    for fact in facts {
-        hasher.str(fact);
-    }
-    assert_eq!(hasher.finish(), "de3875c4d02bae86");
+    let facts = save.lines().filter(|line| line.starts_with(r#"{"fact":"#));
+    let count = facts.inspect(|fact| hasher.str(fact)).count();
+    (count, hasher.finish())
 }

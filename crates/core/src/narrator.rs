@@ -156,7 +156,8 @@ pub(crate) fn can_be_fallback(shift: &ShiftDemand, consult: &Consult) -> bool {
 
 /// Whoever answers for the narrator: an HTTP endpoint, or [`FakeProvider`]. Neither call may
 /// wait, because the game does. A provider does its waiting somewhere else, and has a time limit
-/// of its own for it.
+/// of its own for it. The core parses an answer whole, in the frame, so a provider also bounds its
+/// size.
 ///
 /// Requests can overlap: when the time for an answer is over, the player can ask again while the
 /// provider still works on the first request. The core drops an answer that comes too late, by its
@@ -172,7 +173,7 @@ pub trait Provider: Send {
 }
 
 /// What the core asks a provider.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
     /// The number of the consult's fact. The answer has to have it too.
@@ -203,8 +204,8 @@ pub struct ShiftDemand {
     pub text: String,
 }
 
-/// A proposal of the narrator that the validator took. Only the validator makes one, so there is
-/// no fact of the narrator without it:
+/// A proposal of the narrator that the validator took. Only the validator makes one of a proposal,
+/// so there is no fact of the narrator without it:
 ///
 /// ```compile_fail,E0423
 /// use palimpsest_core::narrator::{AcceptedShift, ShiftDemand};
@@ -247,7 +248,8 @@ pub enum ShiftSource {
 pub enum NoAnswer {
     /// The game has no provider.
     NoProvider,
-    /// The provider said this. The text can be anything; [`fmt::Display`] cuts and escapes it.
+    /// The provider said this. The text can be anything; [`fmt::Display`] cuts it and escapes its
+    /// control characters, and no others.
     Failed(String),
     Rejected(Rejection),
     /// There was no answer within [`ANSWER_TIME`].
@@ -259,14 +261,14 @@ pub enum NoAnswer {
 #[non_exhaustive]
 pub enum Rejection {
     /// It is not the JSON of a [`ShiftDemand`]. The text says why, and can quote the answer;
-    /// [`fmt::Display`] cuts and escapes it.
+    /// [`fmt::Display`] cuts it and escapes its control characters, and no others.
     NoProposal(String),
     /// It is about another market than the one that the player asked about.
     OtherMarket(PathId),
     /// The percentage is more than [`MOST_PERCENT`], up or down.
     Percent(i32),
-    /// The text is longer than [`MOST_TEXT`], or has no letter or digit, or has a control, line
-    /// break, direction or invisible character.
+    /// The text breaks rule 4 of D3 in ADR 0011: it is empty or longer than [`MOST_TEXT`], has no
+    /// letter or digit, or has a character that the rule refuses.
     Text,
     /// The narrator has already changed this market on this standard day.
     SameDay,
@@ -294,8 +296,8 @@ impl fmt::Display for Rejection {
             ),
             Self::Text => write!(
                 f,
-                "a text has 1 to {MOST_TEXT} characters with a letter or a digit among them, and no \
-                 control, line break, direction or invisible character"
+                "a text has 1 to {MOST_TEXT} characters with a letter or a digit among them, and \
+                 {REFUSED}"
             ),
             Self::SameDay => {
                 f.write_str("the narrator has already changed this market on this standard day")
@@ -404,10 +406,14 @@ fn is_text(text: &str) -> bool {
         && !text.contains(is_refused)
 }
 
+/// The characters that [`is_text`] refuses, for a message.
+pub(crate) const REFUSED: &str = "no control character, and none of U+061C, U+200B, U+200E, \
+     U+200F, U+2028 to U+202E, U+2060 to U+206F, U+FEFF and U+E0000 to U+E007F";
+
 /// Whether the text of a fallback made from `template` is always one that a shift can have.
 pub(crate) fn is_template(template: &str) -> bool {
     // A good is a plain name.
-    is_text(template) && is_text(&fill(template, &"x".repeat(MOST_SEGMENT), MOST_FALLBACK))
+    is_text(&fill(template, &"x".repeat(MOST_SEGMENT), MOST_FALLBACK))
 }
 
 /// Fills in a template of the fallback.

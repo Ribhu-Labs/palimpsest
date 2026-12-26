@@ -231,6 +231,6 @@ of the player hold do not matter to it.
 
 ## Not verified
 
-- Ticks on x86_64 beyond the test of D6.
+- Ticks on x86_64 beyond the tests in `crates/core/tests/determinism.rs`.
 - How long the ticks take on the CI machine, beyond the limit in A9.
 - The limit of a line in P17 is worked out: no game had that many markets.
