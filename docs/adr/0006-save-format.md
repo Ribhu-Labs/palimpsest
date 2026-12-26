@@ -201,12 +201,15 @@ but a promoted item. Its D2 has one exception, which D8 here names: `LoadError::
   the hash of a changed pack no longer fits the save. Once on `main`, the files there do not
   change. The content hash (D14) guards `pack/pack.toml` and `pack/records/world.toml`: with one
   changed byte in either, the sample still loads since #30, but its load report has a line for
-  the pack, and `the_sample_save_loads_and_holds_the_session` asserts that the report is empty.
-  So does `the_sample_save_has_the_recorded_state_hash` in `crates/core/tests/determinism.rs`.
-  A PR that gives a generator a new version, or adds a generator, can change the expected load
-  report of any test that loads a sample save or an edited copy of one, these two among them. The
-  new expectation has the lines that this gives, each with its reason in the PR, which is no
-  weakening.
+  the pack, which the tests that load a sample file as it is in its own setting do not expect
+  (`crates/core/tests/saves.rs` and, for x86_64 too, `crates/core/tests/determinism.rs`). For a
+  generator that the standard set has and the header of a sample file does not name, the tests there
+  expect a line of the report, and an entry in the header of a written save that they compare with
+  the file (#270). So a PR that adds a generator changes no expectation there.
+  A PR that gives a generator a new version can change the expected load report of any test that
+  loads a sample save or an edited copy of one, and what a test expects that compares a written
+  save with a sample file. The new expectation has the lines that this gives, each with its reason
+  in the PR, which is no weakening.
   The comment at the top of `world.toml` still says that the save no longer loads then; the file
   does not change, so the comment stays. `setting.toml` is in no hash: with a changed
   comment there, the sample loads and every test of the core passes. The setting of

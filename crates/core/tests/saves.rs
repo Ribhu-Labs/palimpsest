@@ -647,6 +647,55 @@ fn good_place(facts: &[Fact]) -> Position {
 
 // -- the sample save ---------------------------------------------------------------
 
+/// A save up to the entries of the generators in its header, these entries, and all after them.
+fn around_generators(save: &str) -> (&str, &str, &str) {
+    let (before, rest) = save.split_once(r#""generators":{"#).unwrap();
+    let (entries, after) = rest.split_once('}').unwrap();
+    (before, entries, after)
+}
+
+/// The generators of the standard set that the header of this sample file does not name, by name,
+/// each with its version. It reads the text of the file, so that no load decides what a load is
+/// expected to report (ADR 0006, D15).
+fn added_generators(sample: &str) -> Vec<(&'static str, u32)> {
+    let (_, entries, _) = around_generators(sample);
+    let set = GeneratorSet::standard();
+    let all = set.iter().map(|g| (g.name(), g.version()));
+    all.filter(|(name, _)| !entries.contains(&format!("\"{name}\":")))
+        .collect()
+}
+
+/// The report of a load of this sample file, or of an edited copy of it: `lines`, and one for each
+/// added generator, by name among the generators in `lines`.
+fn with_added(sample: &str, mut lines: Vec<Difference>) -> Vec<Difference> {
+    for (name, version) in added_generators(sample) {
+        let before = |line: &&Difference| match line {
+            Difference::Generator { name: other, .. } => **other < *name,
+            _ => false,
+        };
+        let at = lines.iter().take_while(before).count();
+        let line = Difference::Generator {
+            name: name.to_owned(),
+            saved: None,
+            here: Some(version),
+        };
+        lines.insert(at, line);
+    }
+    lines
+}
+
+/// This sample file as its session writes it now: the same bytes, and in the header an entry for
+/// each added generator.
+fn written_now(sample: &str) -> String {
+    let (before, entries, after) = around_generators(sample);
+    let added = added_generators(sample).into_iter();
+    let added = added.map(|(name, version)| format!("\"{name}\":{version}"));
+    let mut entries: Vec<_> = entries.split(',').map(str::to_owned).chain(added).collect();
+    entries.sort();
+    let entries = entries.join(",");
+    format!("{before}\"generators\":{{{entries}}}{after}")
+}
+
 const BUILDING: &str = "gen:/rim/lode/pebble/r5-0-2/site-1/house-4";
 
 /// Where the player is at the end of the session.
@@ -684,8 +733,8 @@ fn in_locker() -> [PathId; 2] {
 #[test]
 fn the_sample_save_loads_and_holds_the_session() {
     let (mut core, report) = Core::load(SAMPLE.clone(), GOLDEN.as_bytes()).unwrap();
-    // With one changed byte in a file of its pack this has a line (ADR 0006, D15).
-    assert_eq!(report.differences, []);
+    // With one changed byte in a file of its pack this has another line (ADR 0006, D15).
+    assert_eq!(report.differences, with_added(GOLDEN, vec![]));
     let month = GameTime(155_520_000);
     assert_eq!(core.time(), month);
 
@@ -742,10 +791,11 @@ fn the_sample_save_loads_and_holds_the_session() {
 }
 
 /// Unlike the test above, this one goes when the core writes a later format or a generator
-/// has a new version: then nobody can make this save any more.
+/// has a new version: then nobody can make this save any more. An added generator does not make it
+/// go.
 #[test]
 fn the_session_makes_the_sample_save() {
-    assert_eq!(text(&sample_session()), GOLDEN);
+    assert_eq!(text(&sample_session()), written_now(GOLDEN));
 }
 
 /// The session that made `golden/saves/v1-market.jsonl`: a new game, a wait, two live steps at
@@ -780,7 +830,7 @@ fn ticked(seq: u64, hour: u64, (stock, price): (u32, u32)) -> Fact {
 fn the_sample_save_with_a_market_loads_and_holds_the_session() {
     let load = Core::load(WITH_MARKET.clone(), MARKET_GOLDEN.as_bytes());
     let (mut core, report) = load.unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(report.differences, []);
+    assert_eq!(report.differences, with_added(MARKET_GOLDEN, vec![]));
     let end = HOUR + 10;
     assert_eq!(core.time(), GameTime(end + 2 * HOUR));
     // 250 * 9000 / 2048 is 1098.6.
@@ -815,7 +865,7 @@ fn the_sample_save_with_a_market_loads_and_holds_the_session() {
 /// As `the_session_makes_the_sample_save`.
 #[test]
 fn the_session_makes_the_sample_save_with_a_market() {
-    assert_eq!(text(&market_session()), MARKET_GOLDEN);
+    assert_eq!(text(&market_session()), written_now(MARKET_GOLDEN));
 }
 
 /// The session that made `golden/saves/v1-narrator.jsonl`: the player asks for news at the market
@@ -844,7 +894,7 @@ fn narrator_session() -> Core {
 fn the_sample_save_with_a_narrator_loads_and_holds_the_session() {
     let load = Core::load(WITH_NARRATOR.clone(), NARRATOR_GOLDEN.as_bytes());
     let (mut core, report) = load.unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(report.differences, []);
+    assert_eq!(report.differences, with_added(NARRATOR_GOLDEN, vec![]));
     assert_eq!(core.time(), GameTime(2 * HOUR));
     assert_eq!(market(&core), Some((5_070, 443)));
 
@@ -894,9 +944,9 @@ fn the_sample_save_with_a_narrator_loads_and_holds_the_session() {
 #[test]
 fn the_session_makes_the_sample_save_with_a_narrator() {
     let core = narrator_session();
-    assert_eq!(text(&core), NARRATOR_GOLDEN);
+    assert_eq!(text(&core), written_now(NARRATOR_GOLDEN));
     let replayed = Core::replay(WITH_NARRATOR.clone(), 7, core.facts()).unwrap();
-    assert_eq!(text(&replayed), NARRATOR_GOLDEN);
+    assert_eq!(text(&replayed), written_now(NARRATOR_GOLDEN));
 }
 
 // -- what loads though no new game writes it --------------------------------------------
@@ -1047,10 +1097,11 @@ fn a_changed_file_of_a_pack_is_another_content_hash() {
         let setting = setting_of("changed", manifest, files);
         assert_ne!(hash(&setting), hash(&SAMPLE));
         let (_, report) = Core::load(setting, GOLDEN.as_bytes()).unwrap();
-        assert_eq!(report.differences, [content("pack")]);
+        let expected = with_added(GOLDEN, vec![content("pack")]);
+        assert_eq!(report.differences, expected);
     }
     let (_, report) = Core::load(same, GOLDEN.as_bytes()).unwrap();
-    assert_eq!(report.differences, []);
+    assert_eq!(report.differences, with_added(GOLDEN, vec![]));
 }
 
 /// An editor checks a text before it writes it, and gets the hash that the pack will have.
@@ -1854,10 +1905,10 @@ fn other_generators_or_packs_are_in_the_report() {
     ] {
         let save = sample_with(from, to);
         let (core, found) = load_changed(&SAMPLE, GeneratorSet::standard(), &save);
-        assert_eq!(found, expected, "{from} {to}");
+        assert_eq!(found, with_added(GOLDEN, expected), "{from} {to}");
         assert_eq!(core.state_hash(), loaded(GOLDEN.as_bytes()).state_hash());
         // The next save is of this world.
-        assert_eq!(text(&core), GOLDEN);
+        assert_eq!(text(&core), written_now(GOLDEN));
     }
 }
 
@@ -2112,6 +2163,10 @@ fn an_item_whose_building_is_gone_is_in_what_is_left_around_it() {
             expected.push(content("pack"));
         }
         expected.push(item_parent(item, saved, here));
+        // The header of the other save names every generator: this run wrote it.
+        if *save == GOLDEN {
+            expected = with_added(GOLDEN, expected);
+        }
         let setting = setting_of(
             &format!("gone-{name}"),
             MANIFEST,
@@ -2333,7 +2388,8 @@ fn a_save_keeps_its_player() {
         let (mut core, found) = load_changed(&setting, GeneratorSet::standard(), GOLDEN);
         let saved = id(PLAYER);
         let player = Difference::Player { saved, here };
-        assert_eq!(found, [content("pack"), player.clone()]);
+        let expected = vec![content("pack"), player.clone()];
+        assert_eq!(found, with_added(GOLDEN, expected));
         assert_eq!(core.player(), loaded(GOLDEN.as_bytes()).player());
         assert_eq!(core.contents(&id(PLAYER)).unwrap().len(), 1);
         put(&mut core, &in_locker()[1]).unwrap();
@@ -2375,10 +2431,10 @@ fn a_player_with_the_id_of_an_item_does_not_load() {
 /// have (a parent, the body of the player, a generator or a pack). Each of these has a test above.
 #[test]
 fn what_a_load_does_not_check_is_not_in_the_report() {
+    let report = |save: &str| load_changed(&SAMPLE, GeneratorSet::standard(), save).1;
     for save in [
-        // A parent that the world has, though it is not there; a start elsewhere.
+        // A parent that the world has, though it is not there.
         with_a_wrong_parent(),
-        with_another_start(),
         // An item that is not in the world, and a kind of item that no pack has.
         sample_with("locker-2/item-2", "locker-2/item-9"),
         sample_with(r#""wire""#, r#""rope""#),
@@ -2386,9 +2442,10 @@ fn what_a_load_does_not_check_is_not_in_the_report() {
         sample_changed(5, "[-", "[-1"),
         sample_changed(5, r#"pebble""#, r#"gone""#),
     ] {
-        let (_, found) = load_changed(&SAMPLE, GeneratorSet::standard(), &save);
-        assert_eq!(found, []);
+        assert_eq!(report(&save), with_added(GOLDEN, vec![]));
     }
+    // A start elsewhere, in a save that this run wrote.
+    assert_eq!(report(&with_another_start()), []);
 }
 
 /// Such a save is no game's: two items on two moons in one place, and a building with a name
@@ -2675,7 +2732,8 @@ fn a_stored_market_waits_for_its_record_to_come_back() {
     let (mut core, found) = load_changed(&SAMPLE, set(), MARKET_GOLDEN);
     let version = "1.0.0".parse().unwrap();
     let id = "market".to_owned();
-    assert_eq!(found, [Difference::PackMissing { id, version }]);
+    let missing = Difference::PackMissing { id, version };
+    assert_eq!(found, with_added(MARKET_GOLDEN, vec![missing]));
     assert_eq!(market(&core), None);
     let facts = core.facts().len();
     wait(&mut core, 2 * HOUR);
