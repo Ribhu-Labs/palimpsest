@@ -44,19 +44,22 @@ the window larger.
    That is right. U takes you back.
 10. **See residents.** Nothing generated is at Gantry Nine Depot, so nobody lives there. The nearest
     settlement to The Margin is about 390 m east and 600 m south of it, and nothing shows it before
-    you are within 200 m. Go to The Margin and face north, as at the start: a load makes you face
-    north again. Hold D for 98 seconds and then S for 150. The residents are figures with an orange
+    you are within 200 m. Go to The Margin and press F5 and then F9: after a load you face north, as
+    at the start. Hold D for 98 seconds and then S for 150. The residents are figures with an orange
     band. Press T a few times, and they are somewhere else.
 11. **Save and load.** Drop something, press F5, walk away, press T, and press F9. You are where you
     saved, at that time, and the item lies where you dropped it. Do it on Stennick too. If the line
     `Loaded` comes, a pack or a generator has changed since the save, or something that the save
     needs is missing.
 12. **The editors on the demo.** [README.md, "Run the editors"](../README.md#run-the-editors), on a
-    copy of the packs as it says there. Open `demo`, open a record, change a field through "Edit in
-    demo-addon", and save. The record shows the new value and the pack that it came from. Then open
-    "Generators" and preview one with two seeds.
-13. **The editors on your save.** The last command of the same section, after step 11. "Saves" lists
-    `demo.jsonl`. Its page has the facts of your game, each with its cause.
+    copy of the packs as it says there. Open `demo-addon`, and there its site, whose ID ends in
+    `r2-1100-960/site-0`. Choose "Edit in demo-addon", change `name` to `"Gantry Ten Depot"`, with the
+    quotes, and save. The record shows the new name, set by `demo-addon`. Then open "Generators" and
+    preview one with two seeds.
+13. **The editors on your save.** The last command of the same section, after step 11. On a Mac its
+    last part is `--saves ~/"Library/Application Support/Godot/app_userdata/palimpsest/saves"` (not
+    run; [mac.md](mac.md#troubles-known-from-reading) has the path). "Saves" lists `demo.jsonl`. Its
+    page has the facts of your game, each with its cause.
 
 ## Checklist
 
@@ -66,9 +69,10 @@ What you can see yourself. The tests of the gate check each of these more closel
   the same preview each time, and another seed gives another.
 - [ ] **A2 Persistence.** An item that you dropped still lies there when you come back after many
   presses of T.
-- [ ] **A3 Bounded saves.** Save, travel and walk through places without touching anything, and save
-  again. In the editors the second save has a few facts more, of your moves and waits, and none of
-  the places that you saw.
+- [ ] **A3 Bounded saves.** Save, and look at the facts of the save in the editors (step 13). Travel
+  and walk through places without touching anything, save again, and reload the page: the client has
+  one save, and the second takes the place of the first. It has a few facts more, of your moves and
+  waits and of the market, and none of the places that you saw.
 - [ ] **A4 Generator drift.** Not to be seen in play: no generator changes while you play. The line
   `Loaded` would say that a load found differences.
 - [ ] **A5 Content packs and mods.** In the editors, the site of the start is named by `demo-addon`,
