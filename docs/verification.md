@@ -23,8 +23,9 @@ that.
   command API, the headless client run, the editors in a browser. It asserts
   on what that surface shows (queries, the fact log, files written), so a
   refactor that keeps behaviour keeps it green.
-- It checks everything its criterion says. One that checks less is a `major`
-  review finding.
+- It names the part of its criterion that it proves, and checks all of that part. The
+  tests of a criterion together check everything it says. A test that checks less than its
+  part, and a part that no test has, are `major` review findings.
 - It lands in the PR that makes it pass, and that PR shows it red without the
   change.
 - The gate runs it by name, so a change that stops it from building fails
