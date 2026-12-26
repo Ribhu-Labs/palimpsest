@@ -309,7 +309,8 @@ What a person needs in the client to check A15. The research team decided M1 to 
   under `godot/tests/` calls `read_narrator`.
   - In `godot/tests/session_*.gd` the rule that a session tests is never all that keeps it from the HTTP
     provider. A session is also run with its rule broken, to see it red, and then that rule keeps
-    nothing. So `session_travel_realms.gd`, `session_play.gd` and `session_save.gd` play in
+    nothing. So `session_travel_realms.gd`, `session_play.gd`, `session_save.gd` and, in the gate,
+    `session_package.gd` ([ADR 0017](0017-release-package.md), D6) play in
     `godot/tests/fixtures/setting.toml`, which has no such file beside it, and
     `session_market_narrator.gd` consults only in a game that it made itself.
   - The A12 session plays the demo's setting, so its game has the HTTP provider, and it presses the keys

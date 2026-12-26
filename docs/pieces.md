@@ -181,7 +181,10 @@ because no diff shows what is in a `.glb`:
 }
 ```
 
-The file has just these four texts, and none is empty.
+The file has just these four texts, and none is empty. Any `inputs` but `none`, also that of a piece
+shaped by hand, stops `scripts/release.sh` (its case is "a piece with inputs, which may need a licence" in
+`scripts/test-gate-tests.sh`), and the Issue that adds the first such piece has to decide what the script
+does then ([ADR 0017](adr/0017-release-package.md), D8).
 
 No name, account or path of a person in it or in the `.glb`: the mirror carries both. The script that
 makes the piece, if there is one, comes with it, as `art/<pack>/<ID>.py`. A `.blend` stays on the Mac.

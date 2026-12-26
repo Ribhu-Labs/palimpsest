@@ -26,7 +26,9 @@ const MARKET_NEAR := 60.0
 ## One game hour, in time units.
 const HOUR := 3600 * Core.SECOND
 
-var setting := "res://../settings/demo/setting.toml"
+## The core reads files and not the project, so an export has the settings and the packs beside the
+## program (docs/adr/0017-release-package.md, D7).
+var setting := ("res://.." if OS.has_feature("editor") else OS.get_executable_path().get_base_dir()).path_join("settings/demo/setting.toml")
 ## The one save of that setting. Another setting needs another file.
 var save_file := "user://saves/demo.jsonl"
 
