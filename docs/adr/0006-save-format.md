@@ -374,6 +374,10 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
     `crates/core/tests/saves.rs` counts. `Parents` in `crates/core/src/lookup.rs` holds one site at
     a time, because a save can name hundreds of thousands ("Limits"), and what is in them would take
     far more memory than the save (worked out, not run).
+  - **`Parents::new` keeps its call of the generator `terrain`, though it uses nothing of what that
+    makes** (#250, D2; read). Without the call, a replaced `terrain` that fails would no longer stop
+    a load whose items it does not concern, against the ruling on #224 of 2026-12-25. The test named
+    above counts the call.
   - 20,000 items, in a save of 11 MB. If they lie in one building: 0.06 s for the load, and 3.3 to
     3.7 ms for a `nearby` that gives them all. If each names another missing thing in one site: 0.08
     to 0.09 s, and 10 to 11 ms. If each names another real site: 1.74 to 1.76 s, and 1.68 to 1.69 s
@@ -426,7 +430,9 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
 - **Time** has no limit of its own. The generators run for each different site, region and body
   that the items name, and not for each item (W7). Their number has no limit now, because a limit
   would refuse an honest save or leave lines out of its report: whoever lets the client load the
-  save of another person decides on this again (#224, D3). Two saves just under 256 MiB:
+  save of another person decides on this again (#224, D3). An authored site runs no generator for
+  what is in it, and costs a pass over the buildings and items of all packs instead
+  (`World::in_site` in `crates/core/src/lookup.rs`). Two saves just under 256 MiB:
   - 488,265 items that each name another missing thing in one site of the demo,
     `gen:/corrowan/dassery/pellerby/r4-2-4/site-1`: 1.9 s, and 55 s with the code before #224.
   - 488,412 items that each name another real site of Tannerow, each in another region: 39 s. This
@@ -494,6 +500,8 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
 - The first ID counts between a generated and an authored place (D1): no test. With
   `.next()` in place of `.min()` for sites in `World::building_or_site`, every test of
   `saves` stayed green (a reviewer of PR #144, in a scratch clone).
+- That `Parents::new` in `crates/core/src/lookup.rs` empties `things` between two sites: no test.
+  It bounds memory, which no test of the core sees, and changes no answer (#250, D3; read).
 - Loads into a changed world ran on aarch64 only.
 - The memory of a load into a changed world was measured once, by a reviewer of PR #163: at
   most 1.03 GB at the greatest size, with the 264 MB held before the load.

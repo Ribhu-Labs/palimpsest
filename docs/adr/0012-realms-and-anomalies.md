@@ -35,6 +35,8 @@ and "anomaly" are in [CONTEXT.md](../../CONTEXT.md), and the fields of the recor
     ([ADR 0006](0006-save-format.md), D1).
   - Without ground at the far side the command gives `NoSuchPlace` and changes nothing of its own,
     as a teleport there does.
+  - An open consult stays open on the way, because its deadline is a time of the one clock (D1)
+    (`a_consult_ends_at_its_deadline_in_the_other_realm_too` in `crates/core/tests/anomalies.rs`).
   - The ID of the player does not change. An ID says where an entity was made, not where it is.
   - Where an anomaly is comes from the packs, and no save can move it. A save can have an item under
     the ID of an anomaly. A load does not refuse it, because what a load refuses does not depend on the
