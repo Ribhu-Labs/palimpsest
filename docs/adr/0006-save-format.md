@@ -11,7 +11,7 @@ to D15 on 2026-12-23 (R8 to R12 in its comments, where R14 and R15 changed D9 an
 comment there, for the rework of PR #112, rewrote D8 and D13 (what it adds to R10, and R16).
 W1 to W8 are D1 to D8 of #30, with its rulings of 2026-12-23 and 2026-12-24, which also changed
 D8, D13 and D15 here. #32 added the markets and the facts of a rule on 2026-12-24, and #33 the
-shifts and the facts of a consult on the same day.
+shifts and the facts of a consult on that day and on 2026-12-25.
 The points marked "implementer" were left open there and settled while building it. "Run" and
 "read" mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
@@ -365,13 +365,19 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   - A query works out a parent only for the promoted items that pass every test that needs no
     parent (carried, body, distance; for `contents`, whether the ID asked for is a step of the
     saved parent, or the body). So `contents` of a site also works out that of an item in a
-    building there, and then leaves it out. A query and a load do it once for each pair of
-    saved parent and body. Nothing is kept between two queries.
-  - 20,000 items that lie in one building, in a save of 15.5 MB: 72 ms for the load, and 4 ms for
-    a `nearby` that gives them all. If each was dropped in a building of its own that is gone,
-    0.8 s for each of the two, about 40 µs for each building. A `nearby` far from them takes 1 ms
-    in both cases (run, in a release build on the development host). The worst case known is in
-    "Limits".
+    building there, and then leaves it out. Nothing is kept between two queries.
+  - **A load or a query makes a site at most once for the items** (#224, D1 and D2), however many
+    things in it they name. For them the generator `site` runs at most once for each different
+    site, `region` for each different region and `terrain` for each different body, beside what the
+    query itself asks of the world. The bound is a count, because no wall-clock time is in the
+    core (AGENTS.md, rule 4), and `a_site_is_made_once_however_many_things_in_it_the_items_name` in
+    `crates/core/tests/saves.rs` counts. `Parents` in `crates/core/src/lookup.rs` holds one site at
+    a time, because a save can name hundreds of thousands ("Limits"), and what is in them would take
+    far more memory than the save (worked out, not run).
+  - 20,000 items, in a save of 11 MB. If they lie in one building: 0.06 s for the load, and 4 ms for
+    a `nearby` that gives them all. If each names another missing thing in one site: 0.08 s and
+    11 ms. If each names another real site: 1.7 s for each of the two (run on 2026-12-25, in a
+    release build on the development host). The worst case known is in "Limits".
 - **W8. A save of another setting stays an error.** A setting has its own saves.
 
 Implementer:
@@ -413,23 +419,19 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
   A save of 243 MB with 1.2 million carried items under the shortest IDs that tell them apart
   took 1.1 GB beside its own bytes, and 2.2 seconds, in a release build on the development host
   (run).
-- **Time** has no limit of its own. A load works out what an item is in once for each pair of
-  parent and body, and makes the whole site again for each. The worst save known is just under
-  256 MiB, with 469,874 items that each name another missing thing in one site of the demo: 50 s.
-  That site is `gen:/corrowan/dassery/pellerby/r4-2-4/site-1`. With 300 items it was one of the two
-  slowest of 900 IDs of sites that we tried on Pellerby and Tannerow, and the other
-  one took 45 s in a full save. A reviewer of PR #163 had 26.8 s with 531,555
-  items in another save, and 1.6 s if they share one parent. A shift of the narrator looks up the
-  last one of its market, and does not read the log. So 80,000 consults with an answer, each about
-  another market that no pack has, in a save of 24.4 MB, took 0.16 s, and 872,317 of them in one just
-  under 256 MiB 1.8 s. Before it was looked up, the first of these took 20 s (#33). All in a
-  release build on the development host; a program that is not in the repository wrote the lines and
-  timed `Core::load`. For an
-  authored site it reads every building and item that the packs have, each time, so a large
-  pack makes it longer (read, not measured). The same cost comes back at every query that gives
-  those items, because nothing is kept between two queries (W7): with 40,000 items that each name
-  another missing thing, a load took 1.67 s, and one `nearby` and one `contents` 1.62 s each (run
-  by a reviewer of PR #163).
+- **Time** has no limit of its own. The generators run for each different site, region and body
+  that the items name, and not for each item (W7). Their number has no limit now, because a limit
+  would refuse an honest save or leave lines out of its report: whoever lets the client load the
+  save of another person decides on this again (#224, D3). Two saves just under 256 MiB:
+  - 488,265 items that each name another missing thing in one site of the demo,
+    `gen:/corrowan/dassery/pellerby/r4-2-4/site-1`: 1.9 s, and 55 s with the code before #224.
+  - 488,412 items that each name another real site of Tannerow, each in another region: 39 s. This
+    is the worst save known, and not much better than the first one was. The sites are the ones with
+    the most in them that we found there.
+
+  All run on 2026-12-25, in a release build on the development host (aarch64). A program that is not
+  in the repository made the saves and timed `Core::load`. A shift of the narrator looks up the last
+  one of its market, and does not read the log.
 - **Nesting.** No type of a line holds itself, and what a first pass over a line skips, it skips
   without recursion. A line with 131,072 open brackets is an error and not a stack overflow
   (run, in a test).
