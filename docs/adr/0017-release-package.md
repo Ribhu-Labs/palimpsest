@@ -38,10 +38,12 @@ does is in the script; this file has what was decided and why.
     that commit, and the gate, the builds and the export could each leave a file that is then packed. The
     script does not look at `target/` and `godot/.godot/`, where cargo and Godot write.
   - *The builder's paths* are taken out by the compiler (`--remap-path-prefix`), because the research
-    team found the home directory in a library built without that. The search at the end
-    looks for the text of `HOME` and of the temporary directory in each file. It does not see into what is
-    compressed, such as the scripts in the pck, or where a link leads, and it does not look for a
-    `CARGO_HOME` outside both.
+    team found the home directory in a library built without that. `CARGO_HOME` is one of them: the cut of
+    the environment lets it through, and it can lie outside `HOME`. Built without its remap, the editors and
+    the library held such a path 57 and 163 times, and with it 0 times (run). The search at the end looks for
+    the text of `HOME`, `CARGO_HOME` and the temporary directory in the bytes of each file. It does not see
+    into what is compressed, such as the scripts in the pck, or where a link leads, and it looks for no other
+    path. The last lines of the script say so.
   - *It does not run where `HOME` is a text of the engine itself,* such as `/root`: the search would
     report a leak that is none, after the whole build. So root cannot build a package with that `HOME`.
   - *The archive is checked in the temporary directory and only then moved to `dist/`,* so what the
@@ -54,10 +56,12 @@ does is in the script; this file has what was decided and why.
   - *The session is started by `override.cfg`,* which the game of an export reads beside itself. An export
     template ignores `--script` (research team). The script stops if the package has such a file.
   - *`godot/tests/session_package.gd` extends the session of A12 by its path* and overrides three of its
-    functions: `_initialize`, to look for a `narrator.toml` before the first key; `_open_the_client`, to
-    take the scene that the package has made already, and another setting in the gate; and `_check`, to end
-    at a wrong value. A12's own file changes only by the owner's decision, so no part of it could be moved
-    out to share.
+    functions. A12's `_initialize` starts a game from its constant `DEMO`, a path of the project that does
+    not lead to the settings in an export: without this override the session passed in the gate and failed in
+    the package (run in the review of #85). The override takes the setting of the main scene, and it also
+    looks for a `narrator.toml` before the first key. `_open_the_client` takes the scene that the package has
+    made already, and another setting in the gate. `_check` ends at a wrong value. A12's own file changes
+    only by the owner's decision, so no part of it could be moved out to share.
     - *What follows a change of A12:* what is inside the functions that it takes over as they are, such as
       `_walk`, `_take`, `_drop` and `_save_and_load` (read). With a check inside `_drop` broken in A12's
       file, this session failed (run).
@@ -78,6 +82,10 @@ does is in the script; this file has what was decided and why.
     script takes the file out of the copy that it checks, the session expects no such file before its first
     key ([ADR 0016](0016-client-rendering-and-floating-origin.md), M6), and the keys that it presses are
     not that of a consult (read).
+  - *What ships has the file, and what is checked has not.* The script compares the archive's `narrator.toml`
+    with the commit's, takes it out of the copy, and stops if it is still there. So nothing checks the
+    packaged game beside the file. No agent starts that by hand either, in a container or not: a consult
+    goes to whatever answers at that port, and that can be the owner's model.
   - *The editors* have to answer with the link to the demo pack's page. The status alone does not
     tell: the page for a setting that does not load has the same one (read).
 - **D7. The client looks for its data beside the program** in an export (`setting` in `godot/main.gd`):
@@ -109,9 +117,17 @@ does is in the script; this file has what was decided and why.
   `scripts/release.sh` in `scripts/test-gate-tests.sh`, with stand-ins for the gate, cargo, rustc,
   Godot, the game, the editors and curl.
 - **D11. The owner publishes.** No archive is committed, because it would stay in the history. Agents
-  create no tag and no release, and push neither. The package for the owner is built after the merge, in
-  a clean clone at the merge commit, by the host's normal user. The owner then, on Forgejo (read in its
-  source at `v15.0.14`, not clicked through):
+  create no tag and no release, and push neither.
+
+  The package for the owner is built after the merge, by the host's normal user, in a clean clone whose
+  `HEAD` is the merge commit and `origin/main`: `scripts/ci-install.sh`, then `scripts/release.sh`. A clone
+  and not a worktree, because a worktree in a scratch directory leaves an entry in the repository when the
+  directory is cleared, and no agent may remove that. The owner gets the last lines of the script as it
+  printed them: the paths, the size, the SHA-256, the version, the commit, the tag's name, and what was
+  checked, searched and not. The agent adds what the script cannot know: that the commit is the PR's merge
+  commit, that the directory can be cleared, and that a package built again has another SHA-256.
+
+  The owner then, on Forgejo (read in its source at `v15.0.14`, not clicked through):
   1. checks the file with `sha256sum -c`, unpacks it and plays it;
   2. opens the commit that the script named, and creates the tag `v<version>` from its menu;
   3. makes a release on that tag, and attaches the archive and the `.sha256`;
@@ -133,7 +149,7 @@ tried. It is not shown to be whole.
   commit; the form of `VERSION`; that an installed file is not empty; that what needs no build is checked
   before the gate.
 - **What cargo and Godot are told:** `--locked`, no network, no toolchain that installs itself, cargo's
-  place in `PATH`, the target, the packages, the path that the compiler takes out; the debug library, the
+  place in `PATH`, the target, the packages, the paths that the compiler takes out; the debug library, the
   extension's path and the link to the template before the export; that the export is a release of the
   preset.
 - **The export's files:** that the program or the pck is missing, and that any of the three is empty.
@@ -144,10 +160,11 @@ tried. It is not shown to be whole.
 - **The list of crates:** which crates `cargo tree` is asked for, and what is taken out of its answer; the
   stops for no crate at all and for a crate without a directory; the names of a licence file other than
   `LICENSE`.
-- **The search for the builder's paths:** that one which could not run counts as a failure.
+- **The search for the builder's paths:** that one which could not run counts as a failure; where
+  `CARGO_HOME` is if it is not set.
 - **The checked copy:** that it comes out of the archive; that its `narrator.toml` is compared by content.
-- **The packaged session:** what it is judged by, its fixed frame rate, that its output is not held back,
-  and that it starts from another directory. The judge has its cases in `scripts/test-godot-session.sh`.
+- **The packaged session:** its fixed frame rate, that its output is not held back, and that it starts from
+  another directory.
 - **The editors:** their own `HOME`, setting and port; the stops for no address and for no answer; the
   status of the answer; how long the script waits; that it stops them.
 - **The end:** that `dist/` is made; a move that fails; the text of the hand-over.

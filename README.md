@@ -45,6 +45,8 @@ a foundation on which other people build their own settings and mods. See
 - [godot/](godot/): the client, a Godot project. It starts a game in the demo setting and
   shows the world around the player, who can walk, jump, look around, take and drop items,
   wait, ask for news at a market, travel, use an anomaly, save and load.
+- [VERSION](VERSION): the version of the release package. [packaging/](packaging/): what goes into it
+  as it is, which is its README, its copyright file and the text of a licence.
 - [ADR 0004](docs/adr/0004-content-pack-format.md): the reference for the format of
   packs and settings.
 
@@ -182,7 +184,8 @@ start on Linux arm64 without a build:
 ```
 
 It runs the gate first. It stops if `HOME` is `/root`, so root cannot run it with that `HOME`. Its last
-lines name the archive and the checksum, both in `dist/`. The owner publishes them.
+lines name the archive and the checksum, both in `dist/`. The owner publishes them. A version that was
+published is not built again: raise the number in `VERSION` first.
 [ADR 0017](docs/adr/0017-release-package.md) has the steps for that, and why the package is as it is.
 
 Copyright (c) 2026 Ashish Kansara
