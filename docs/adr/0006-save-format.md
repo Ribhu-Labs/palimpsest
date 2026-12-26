@@ -484,7 +484,7 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
 ## Not verified
 
 - That a save loads on x86_64 is checked for `v1.jsonl` only, in the test target `determinism`. That
-  target also compares the fact lines of one save that is written there, and no other line.
+  target also compares the fact lines of saves that are written there, and none of their other lines.
 - The first ID counts between a generated and an authored place (D1): no test. With
   `.next()` in place of `.min()` for sites in `World::building_or_site`, every test of
   `saves` stayed green (a reviewer of PR #144, in a scratch clone).
