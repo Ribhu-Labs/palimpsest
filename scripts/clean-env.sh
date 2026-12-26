@@ -7,8 +7,10 @@
 unset -v allowed || return # a variable of the caller stays exported when it is set
 allowed='@(HOME|PATH|TMPDIR|CARGO_HOME|RUSTUP_HOME|PWD|OLDPWD|SHLVL)'
 
-# The loops split at IFS, which a BASH_ENV file can have set.
+# The loops split at IFS, and nocasematch would let `home` pass for HOME. A BASH_ENV file
+# can have set both.
 IFS=$' \t\n'
+shopt -u nocasematch
 # No script has defined a function yet, so each one here is the caller's. They go first and
 # by `builtin`, because one called unset or compgen would run in place of the command.
 for name in $(builtin compgen -A function); do

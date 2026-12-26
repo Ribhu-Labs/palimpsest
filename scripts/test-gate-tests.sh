@@ -272,6 +272,9 @@ check "an exported function called unset does not stop the cut" absent PALIMPSES
 echo "IFS=$'\n_'" > "$tmp/startup"
 gate_env PALIMPSEST_CANARY=x BASH_ENV="$tmp/startup"
 check "an IFS that splits names does not stop the cut" absent PALIMPSEST_CANARY
+echo 'shopt -s nocasematch' > "$tmp/startup"
+gate_env Home=x BASH_ENV="$tmp/startup"
+check "a comparison that takes home for HOME does not stop the cut" absent Home
 
 # People keep credentials in this file, and it could be read after the cut.
 echo 'PALIMPSEST_CANARY=x' > "$r/.env"
