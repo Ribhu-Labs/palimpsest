@@ -252,6 +252,7 @@ runner <<< 'echo "ran $1"; [ ! -f "godot/${1#res://}" ] || echo SESSION-OK'
 expect "pass pass pass pass pass pass pass pass pass pass pass" "two acceptance sessions that pass"
 says "ran res://tests/acceptance/a15_one.gd" "the first of them ran"
 says "ran res://tests/acceptance/a16_two.gd" "the last of them ran"
+says "gate: running godot/tests/acceptance/a16_two.gd" "the gate names a session that passes too"
 
 # The environment. This cargo writes the names of the variables and functions it was
 # given, never a value, and does nothing else.

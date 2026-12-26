@@ -160,6 +160,7 @@ client_sessions() {
     for s in "$@"; do
         [ -f "$s" ] || continue
         n=$((n + 1))
+        echo "gate: running $s"
         client_session "res://${s#godot/}" || { echo "gate: $s did not pass" >&2; rc=1; }
     done
     [ "$n" -gt 0 ] || { echo "gate: no $*, so no session ran" >&2; return 1; }
