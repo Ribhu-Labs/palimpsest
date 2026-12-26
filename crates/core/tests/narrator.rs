@@ -1262,8 +1262,9 @@ fn a_reason_says_what_is_wrong() {
         ),
         (
             NoAnswer::Rejected(Rejection::Text),
-            "a text has 1 to 280 characters with a letter or a digit among them, and no control, \
-             line break, direction or invisible character",
+            "a text has 1 to 280 characters with a letter or a digit among them, and no control \
+             character, and none of U+061C, U+200B, U+200E, U+200F, U+2028 to U+202E, U+2060 to \
+             U+206F, U+FEFF and U+E0000 to U+E007F",
         ),
         (
             NoAnswer::Rejected(Rejection::SameDay),

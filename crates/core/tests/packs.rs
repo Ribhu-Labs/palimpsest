@@ -570,7 +570,15 @@ fn every_field_takes_its_values_and_refuses_others() {
     let [longest, too_long] = [280, 281].map(|length| quoted("\u{e9}".repeat(length)));
     let [full, too_full] =
         [214, 215].map(|length| quoted("{good}{percent}".to_owned() + &"x".repeat(length)));
-    let templates: &[&str] = &["'x'", "'{good} by {percent}, {other}'", longest, full].map(|x| x);
+    // 288 characters as it is written, and 64 with the percentage in it.
+    let braces = quoted("{percent}".repeat(32));
+    let templates: &[&str] = &[
+        "'x'",
+        "'{good} by {percent}, {other}'",
+        longest,
+        full,
+        braces,
+    ];
     let no_templates: &[&str] = &[
         "''",
         too_long,
@@ -580,12 +588,12 @@ fn every_field_takes_its_values_and_refuses_others() {
         "\"a\\u202Eb\"",
         "' '",
         "1",
-    ]
-    .map(|x| x);
+    ];
     let template = |field| {
-        let what = "must be a string of 1 to 280 characters with a letter or a digit among them, \
-                    and no control, line break, direction or invisible character, also with the \
-                    longest good and percentage in it";
+        let what = "must be a string of 1 to 280 characters, counted with the longest good and \
+                    percentage in it, with a letter or a digit among them, and no control \
+                    character, and none of U+061C, U+200B, U+200E, U+200F, U+2028 to U+202E, \
+                    U+2060 to U+206F, U+FEFF and U+E0000 to U+E007F, not ";
         (field, templates, no_templates, what)
     };
     // Metres, from the centre of the site.

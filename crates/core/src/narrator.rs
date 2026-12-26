@@ -265,8 +265,8 @@ pub enum Rejection {
     OtherMarket(PathId),
     /// The percentage is more than [`MOST_PERCENT`], up or down.
     Percent(i32),
-    /// The text is longer than [`MOST_TEXT`], or has no letter or digit, or has a control, line
-    /// break, direction or invisible character.
+    /// The text breaks rule 4 of D3 in ADR 0011: it is empty or longer than [`MOST_TEXT`], has no
+    /// letter or digit, or has a character that the rule refuses.
     Text,
     /// The narrator has already changed this market on this standard day.
     SameDay,
@@ -294,8 +294,8 @@ impl fmt::Display for Rejection {
             ),
             Self::Text => write!(
                 f,
-                "a text has 1 to {MOST_TEXT} characters with a letter or a digit among them, and no \
-                 control, line break, direction or invisible character"
+                "a text has 1 to {MOST_TEXT} characters with a letter or a digit among them, and \
+                 {REFUSED}"
             ),
             Self::SameDay => {
                 f.write_str("the narrator has already changed this market on this standard day")
@@ -404,10 +404,14 @@ fn is_text(text: &str) -> bool {
         && !text.contains(is_refused)
 }
 
+/// The characters that [`is_text`] refuses, for a message.
+pub(crate) const REFUSED: &str = "no control character, and none of U+061C, U+200B, U+200E, \
+     U+200F, U+2028 to U+202E, U+2060 to U+206F, U+FEFF and U+E0000 to U+E007F";
+
 /// Whether the text of a fallback made from `template` is always one that a shift can have.
 pub(crate) fn is_template(template: &str) -> bool {
     // A good is a plain name.
-    is_text(template) && is_text(&fill(template, &"x".repeat(MOST_SEGMENT), MOST_FALLBACK))
+    is_text(&fill(template, &"x".repeat(MOST_SEGMENT), MOST_FALLBACK))
 }
 
 /// Fills in a template of the fallback.
