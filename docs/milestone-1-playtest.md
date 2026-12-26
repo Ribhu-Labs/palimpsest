@@ -36,9 +36,10 @@ the window larger.
      `settings/demo/narrator.toml`.
    - While a model thinks, the line says "no answer yet", and you can walk on.
    - The narrator changes a market at most once in a standard day. After that the fallback answers.
-   - A line `Narrator` means a mistake in `settings/demo/narrator.toml`. It says in which line of the
-     file, and a long message is cut. What each field takes is in
-     [ADR 0013](adr/0013-http-narrator-provider.md), D5 and D6. The game goes on with the fallback.
+   - A line `Narrator` means a mistake in `settings/demo/narrator.toml`, or that it could not be read.
+     For a mistake in the text it says in which line of the file. A long message is cut. What each
+     field takes is in [ADR 0013](adr/0013-http-narrator-provider.md), D5 and D6. The game goes on
+     with the fallback.
 8. **Travel to the moon.** Press M. The up and down arrow keys move the mark, and Enter or Space goes
    to the marked place: choose Pellerby. `Gravity` is 1.49 and no longer 6.38 m/s². Jump: it goes
    higher and takes longer than on the planet. You walk as fast as there. It is day there while `Time`
