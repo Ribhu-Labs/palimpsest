@@ -1,4 +1,4 @@
-//! The sky over the player.
+//! The sky around the player.
 
 use godot::prelude::*;
 use palimpsest_core::{record::RecordType, sky};

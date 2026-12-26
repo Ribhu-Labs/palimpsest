@@ -1,11 +1,10 @@
 //! Regions, the ground, and places seen from an origin.
 
 use godot::prelude::*;
-use palimpsest_core::{fact::Position, frame::Frame, path_id::PathId, region::Region};
 
 use crate::{
     Core,
-    shared::{answer, coordinates, place, to_godot},
+    shared::{answer, place},
 };
 
 #[godot_api(secondary)]
@@ -64,55 +63,5 @@ impl Core {
             }
             Ok(places)
         }))
-    }
-}
-
-impl Core {
-    pub(crate) fn view(&self, origin: &PackedFloat64Array) -> Result<View, String> {
-        let origin = Position {
-            body: self.game.player().position.body.clone(),
-            coordinates: coordinates(origin)?,
-        };
-        let shape = self.game.setting().body(origin.body.as_str());
-        let shape = shape.filter(|_| self.game.region(&origin).is_some());
-        let frame = shape.and_then(|shape| {
-            Frame::surface(Region::at(origin.coordinates, shape.region_grid), shape)
-        });
-        let frame = frame.ok_or("the origin is in no region of the player's body")?;
-        let start = frame.to_child(origin.coordinates);
-        if !start.iter().all(|part| part.is_finite()) {
-            return Err("the origin is too far away for a number".to_owned());
-        }
-        Ok(View {
-            frame,
-            start,
-            body: origin.body,
-        })
-    }
-}
-
-/// The player's body from an origin.
-pub(crate) struct View {
-    body: PathId,
-    /// Of the region that the origin is in.
-    frame: Frame,
-    /// The origin in that frame.
-    start: [f64; 3],
-}
-
-impl View {
-    /// The place of these coordinates of the body. Only the difference goes into 32 bits.
-    pub(crate) fn place(&self, coordinates: [f64; 3]) -> Vector3 {
-        let place = self.frame.to_child(coordinates);
-        to_godot([0, 1, 2].map(|k| place[k] - self.start[k]))
-    }
-
-    /// The position at the height of the origin, so many metres east and north of it.
-    fn position(&self, east: f64, north: f64) -> Position {
-        let [x, y, up] = self.start;
-        Position {
-            body: self.body.clone(),
-            coordinates: self.frame.to_parent([x + east, y + north, up]),
-        }
     }
 }
