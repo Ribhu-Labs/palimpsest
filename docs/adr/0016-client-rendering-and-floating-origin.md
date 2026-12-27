@@ -12,7 +12,10 @@ team read them before the PR and let them stand (#158, comment of 2026-12-24). "
 run by the implementer of #158 on 2026-12-24, on the aarch64 development host, "seen" means
 looked at in a frame of such a run, and "read" means read, not run. D1, K1 to K4 and the keys of
 D8 but for saving and loading came with #159, and D9 with #40. For each of these "run", "seen" and
-"read" are the implementer's of that Issue.
+"read" are the implementer's of that Issue. The pad of D8 came with #191, and its rule for the focus
+with #206, where "read" is the research team's. [Pieces from a pack](#pieces-from-a-pack) came with
+#190, and says there whose "run" is meant. [The rest of milestone 1](#the-rest-of-milestone-1), M1 to
+M8, came with #41, with the number of differences in D9 and the new keys of D8.
 
 ## Decisions
 
@@ -20,7 +23,9 @@ D8 but for saving and loading came with #159, and D9 with #40. For each of these
   to, turns the view, loads or saves if one of these keys was pressed, gives the commands of the
   other keys, gives the core the move input, and asks for one live step
   ([ADR 0008](0008-live-level-and-gravity.md)). A load that works ends the frame (D9). Godot's
-  physics moves nothing. The scene is read on every drawn frame, as before.
+  physics moves nothing. The scene is read on every drawn frame, as before. Before the step the
+  client asks once for an answer of the narrator (M3), and while the travel panel is open the frame
+  has no key of play (M4).
   - Nothing measures how long a frame took. When one is late, Godot runs at most 8 physics
     frames before the next and drops the rest (read). So the game falls behind the clock on
     the wall and loses no state. The stop when the origin moves (D4) is such a frame.
@@ -60,8 +65,8 @@ D8 but for saving and loading came with #159, and D9 with #40. For each of these
   - If only the wider query has no answer, because it would read more than 1,000 regions, the
     narrower one stands for both, and the overlay has the reason.
   - Every entity gets a node, also one of a kind that the client does not know. `EntityKind` can
-    gain kinds. The binding calls such a kind `other`, and it is shown as a plain box. Today that
-    is a resident ([ADR 0009](0009-lazy-resident-schedules.md)); a piece for them comes with #41.
+    gain kinds. The binding calls such a kind `other`, and it is shown as a plain box. Today there
+    is none: a resident is a `resident` (M1).
 - **D4. The terrain** is one mesh of the ground on a grid around the origin (`Core.ground`).
   Implementer:
   - The grid has 89 lines each way, so 7,921 places. They are 32 m apart up to 1,056 m from the
@@ -80,8 +85,8 @@ D8 but for saving and loading came with #159, and D9 with #40. For each of these
     | 64 m | 0.70 m |
     | 128 m | 1.20 m |
 
-    So an item, which is 0.4 m high, can be half buried in the middle of a square, however near
-    the origin that is. The origin itself is on the grid.
+    So an item of the kit, which is 0.4 m high, can be half buried in the middle of a square,
+    however near the origin that is. The origin itself is on the grid.
   - One patch took about 260 ms in the debug build, which is the one that the client opens with
     today, and 9.5 ms in a release build, with 3.3 ms and 3.1 ms more for the mesh (run, one
     patch each). So a move of the origin stops the debug client for a quarter of a second.
@@ -107,10 +112,13 @@ D8 but for saving and loading came with #159, and D9 with #40. For each of these
     so that a night is not wholly black.
   - Without a sky (the error of the query, ADR 0007, Consequences) there is no light from a star,
     no disc and a black background, and the overlay has the reason.
+  - The demo's second realm has a sky without a star ([ADR 0012](0012-realms-and-anomalies.md), D5).
+    `godot/tests/session_travel_realms.gd` goes there.
 - **D6. The kit** (`godot/kit.gd`): each piece is a list of boxes, with a colour, a size and a
   place. Its ID is the `kind` of an entity, such as `building/house`, or the part before the
-  slash, for every kind with that part. Today there are `site`, `building`, `container` and
-  `item`. So a later piece for one kind is one more entry. Implementer: a building is open at the
+  slash, for every kind with that part. Today there are `site`, `building`, `container`,
+  `item` and `resident`. So a later piece for one kind is one more entry. A file of a pack goes before the boxes:
+  [Pieces from a pack](#pieces-from-a-pack). Implementer: a building is open at the
   sides, because the items in it are entities of their own and would be hidden. Its size is the
   same for every building: the core reports no footprint and no direction of a building.
 - **D7. The palette** is `godot/palette.gd`: warm white `#F2EFE6`, light grey `#C9CCCF`, graphite
@@ -123,19 +131,81 @@ D8 but for saving and loading came with #159, and D9 with #40. For each of these
   themselves. The time is in standard days. The face is the operating system's monospaced one
   (`SystemFont`), so the client has no font of its own.
   - The keys are actions in `godot/project.godot`, by physical key: W, A, S and D walk, the
-    arrow keys look, Space jumps, E takes, Q drops, T waits one game hour, F5 saves and F9
-    loads. There is no mouse look, and no key for a teleport.
-  - More lines: `Carried`, with the kinds of all items that the player carries, and `In reach`,
-    with that of the item that E would take; `Step` and `Refused`, with the reason why the last
-    step was refused, or the last command, save or load; and `Saved`, with the game time of the
-    last save of this run, in the form of `Time`.
+    arrow keys look, Space jumps, E takes, Q drops, T waits one game hour, N asks for news at a
+    market, U uses an anomaly, M opens the travel panel, F5 saves and F9 loads. There is no mouse
+    look. In the panel the client reads Godot's own `ui_up`, `ui_down`, `ui_accept` and `ui_cancel`.
+  - Each action also has one control on a game controller, a pad, as an event after that of its key
+    (#191; "run" in the next point is by its implementer). `"device":-1` is every pad.
+    Where this document says what a key does, the control of the same action does it too. Godot
+    names the buttons by their place, whatever is printed on them: A is the lower one, B the right
+    one, X the left one and Y the upper one. No real pad was tried: a session makes the events.
+
+    | Action | Control | Godot's number |
+    | --- | --- | --- |
+    | `move_forward`, `move_back` | left stick up, down | axis 1, -1.0 and 1.0 |
+    | `move_left`, `move_right` | left stick left, right | axis 0, -1.0 and 1.0 |
+    | `look_up`, `look_down` | right stick up, down | axis 3, -1.0 and 1.0 |
+    | `look_left`, `look_right` | right stick left, right | axis 2, -1.0 and 1.0 |
+    | `jump` | A | button 0 |
+    | `drop` | B | button 1 |
+    | `take` | X | button 2 |
+    | `wait` | Y | button 3 |
+    | `load` | Back (View, Share) | button 4 |
+    | `save` | Start (Menu, Options) | button 6 |
+    | `use_anomaly` | right stick pressed | button 8 |
+    | `consult` | left shoulder | button 9 |
+    | `travel` | right shoulder | button 10 |
+    | `ui_accept` | A | button 0 |
+    | `ui_cancel` | B | button 1 |
+
+    Godot 4.8 gives the last two no button of its own (run by the research team), so
+    `godot/project.godot` has them again with the keys that Godot gives them.
+
+    Save and load are away from the thumbs, as F5 and F9 are away from the keys of play (D9). The
+    overlay names no button, as it names no key: `README.md` has both.
+  - The sticks have a dead zone of 0.2. At 0.2 the player stands and the view stays. At 0.5 the
+    player walks 1.5 m in a second, at 0.6 2.0 m, and at 1.0 4.0 m, also between two ways. The view
+    turns 0.59 radians a second at 0.5, and 1.57 at 1.0 (run).
+    There is no curve, no setting for the speed and no inverted axis.
+  - A pad plays only while the window has the focus (#206), but for the case that ends this point:
+    `input_devices/joypads/ignore_joypad_on_unfocused_application` is on. Godot has it off, and
+    hears a pad also while another program is in front (read), so Start, pressed there, would write
+    over the save. When the focus goes, the client lets go of what is held. The exception: a client
+    that starts behind another program and never had the focus counts as focused until the first
+    change of focus, so Start can still write over the save there, until the window is clicked once
+    (read).
+  - Left for later: ship flight and all that comes with it gets its controls in milestone 2, with
+    the axes that it needs, and nothing is reserved for it now. Also not made: a menu to change the
+    controls, names of buttons on the screen, vibration, and a dead zone or a speed that the player
+    sets.
+  - More lines: `Carried`, with the number of items that the player carries and then their kinds, and
+    `In reach`, with that of the item that E would take; `Step` and `Refused`, with the reason why the last
+    step was refused, or the last command, save or load; `Saved`, with the game time of the
+    last save of this run, in the form of `Time`; and `Pieces`, with the first file of a pack that
+    was refused as a piece, and why. `Market` and `News` (M2, M3), `Anomaly` (M5), `Narrator` (M6)
+    and `Loaded` (D9) came with #41.
+  - **The height** (#41). The overlay stays in the window of 1152 by 648 with all the lines of a game and
+    one file with a mistake, `narrator.toml` or a piece. So `Carried` has one row, and `Pieces` and
+    `Narrator` have at most 3; the rest is cut (`ROWS` in `godot/overlay.gd`, `_show_all_lines` in
+    `godot/tests/session_market_narrator.gd`). Nothing limits what a player carries, and a take and a
+    drop still show in the number. The first kind is that of the item that the drop key takes (K3).
+    The other lines for a fault have no bound, nor has a long reason in `Refused` (D9), and nothing
+    clips the overlay: a clipped line is as unseen as one below the window.
+  - **The loader bounds a name from a pack, and the overlay does not** (#250, D1), because a bound in
+    the loader holds for every reader of a setting ([ADR 0004](0004-content-pack-format.md), "The first
+    record types"; `a_name_that_is_too_long_or_has_a_refused_character_is_reported` in
+    `crates/core/tests/packs.rs`). `_show_all_lines` shows the fit with the demo's names,
+    `Gantry Nine Depot` in `News` and `The Far Margin` in `Anomaly`. `Market` has the scene's own line
+    there and is only checked for being there; `_look_at_the_market` checks that it has the name.
+    Nothing shows the fit for a longer name that still loads.
 - **D9. Saving and loading.** F5 and F9 are away from the keys of play, so that nobody loads by a
   slip. Each press counts once, and they are read in the physics frame, before the commands.
   Neither is a command (`CONTEXT.md`): a save changes nothing in the game, and a load puts
   another game in its place.
   - The file is `user://saves/demo.jsonl` (`save_file` in `godot/main.gd`). It has a directory of
-    its own, because the editors are to list a directory of saves (#38). `VISION.md` gives each
-    setting its own saves, and the client opens one setting. Whoever adds a choice of setting
+    its own, because the editors list a directory of saves
+    ([ADR 0014](0014-editors-front-end-and-browser-test.md), Previews and saves). `VISION.md` gives
+    each setting its own saves, and the client opens one setting. Whoever adds a choice of setting
     makes the file go with it. There is one save, and it is overwritten without a question.
   - `Core.save` makes the directory if it is missing, writes the bytes to `<path>.new`, syncs that
     file, and renames it over `path`. So a write that fails keeps the old save (run, with a
@@ -149,18 +219,22 @@ D8 but for saving and loading came with #159, and D9 with #40. For each of these
     Implementer: the load comes before the commands. So if it works, the other keys that were
     pressed in the same frame do nothing, F5 too (read).
   - What a load clears: `start` frees all nodes, empties the origin, sets the heading and the pitch
-    to 0, and clears `Refused`, for every game that it takes. The angles go because they are the
-    client's own, and the axes at the loaded place are others. The ground, the sky and the other
-    lines follow from the first `_process(0)` and the next step. The core starts the player at
-    rest, so a player who was saved in a fall falls anew from there
+    to 0, and clears `Refused`, for every game that it takes. It also drops the pieces that were
+    read, and with them the line `Pieces`, so the next game reads the files anew. The angles go
+    because they are the client's own, and the axes at the loaded place are others. The ground, the
+    sky and the other lines follow from the first `_process(0)` and the next step. The core starts
+    the player at rest, so a player who was saved in a fall falls anew from there
     ([ADR 0008](0008-live-level-and-gravity.md), Consequences).
   - With no game (P2), or after a stop (K4), the two keys do nothing, because the scene takes no
     frames then. A game after a failed call is not saved: the player starts the client again and
     loads.
-  - The load report is dropped in the binding, also when it has lines. The game that the core gives
-    is the right one to play: what the player dropped stays at its place (ADR 0006, W2), and the
-    lines say it when their body is gone. `VISION.md` wants a load to report a changed pack, and the
-    core does. The overlay is to say it with #41.
+  - Of the load report the binding keeps the number of differences (`Core.differences`), and the line
+    `Loaded` shows it if it is not 0. `VISION.md` wants a load to report a changed pack. The game that
+    the core gives is the right one to play all the same: what the player dropped stays at its place
+    (ADR 0006, W2). Only the number, because the names in a report are whole texts of the save, which
+    whoever shows them has to cut and escape; the editors show the report itself. The line does not
+    say "changed since", because some differences come back at every load
+    ([ADR 0006](0006-save-format.md), "A save in a changed world").
   - A load can give a player in no region: the pack with their body is gone, or the body has no
     regions now (ADR 0006, W6). It can also give one too far away for a number: at 1.7e308 on each
     axis the binding refuses the origin. The client treats the two alike. `ground` and `nearby`
@@ -168,8 +242,8 @@ D8 but for saving and loading came with #159, and D9 with #40. For each of these
     lines `Ground`, `Near`, `In reach`, `Step` and `Sky` say why, and so does `Gravity` where the
     player is in no region. The player can still wait, save and load (run, for both). At 1.7e308
     the line `Position` has 939 characters, and pushes `Near`, `Ground` and `Sky` out of the
-    window (run).
-- **P1.** The scene gives a command only for a key (K2).
+    window (run), and `Pieces` with them if it is there (read).
+- **P1.** The scene gives a command only for a key or its control on a pad (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
   takes no step either.
@@ -190,6 +264,155 @@ D8 but for saving and loading came with #159, and D9 with #40. For each of these
   stops the game and says so. The sky goes, and the other lines, the pieces and the ground stay
   as they were last shown.
 
+## The rest of milestone 1
+
+What a person needs in the client to check A15. The research team decided M1 to M8 on 2026-12-22 to
+2026-12-25 (#41, D1 to D6 there, and its comments). What the client does is in `godot/main.gd`.
+
+- **M1. A resident** is hydrated and moved like every other entity, so it is where the core's schedule
+  has it now ([ADR 0009](0009-lazy-resident-schedules.md)). The kit has a figure for it. The game turns
+  no piece, so every resident looks south. `godot/tests/session_residents.gd`.
+- **M2. The market** that is shown is the first by the ID of its site among those whose site has its
+  centre within 60 m, by `Core::nearby`. The line says "near", and never that the player is at the
+  market. The 60 m is no rule: they choose what is shown and whom the key asks, and the core decides
+  about each consult. The two can differ, high above the ground and where sites overlap. The worst is
+  a refusal that the player can read, so there is no query of the core for it.
+  `godot/tests/session_market_narrator.gd`.
+- **M3. The consult.** A key sends `ConsultNarrator`. `pump` is called once in a physics frame and only
+  polls, so no call of the narrator is on the frame path (AGENTS.md, rule 9).
+  - `Core.news` reads the last consult or outcome in the fact log. The outcome can come from the
+    consult, from `pump`, from a step or from a wait ([ADR 0011](0011-narrator-interface.md), D5), and
+    the log has all of them, after a load too. The binding stores nothing for it.
+  - The client does not say why the fallback ran. A reason can have text of the endpoint in it, and
+    no fact has a reason. The text of an outcome is plain text in a `Label`, and it never stands alone:
+    it can be blank to the eye, so the line also names the market and the source.
+- **M4. Travel** is a panel (`godot/travel.gd`) that lists the bodies and the authored sites of the
+  realm that the player is in, and sends `Teleport`. Milestone 1 has no ships and A15 needs two bodies;
+  real travel replaces the panel in milestone 2.
+  - A body has no place of its own. The panel offers the ground at the equator on the body's +X axis,
+    because near a pole each piece turns when the origin moves (Consequences). A body without regions
+    is not offered, and an authored site only if `Core::entity` gives a site for its ID: a save that
+    somebody edited can have an item there.
+  - While the panel is open the client gives the core no move input and no command of a key, because
+    the stick, A and B and Space also walk, jump and drop. The live steps go on. The press that closes it
+    does nothing else. Implementer: so `main.gd` reads the panel's keys in the physics frame, and the
+    list has no focus, or Godot would read some of them too.
+- **M5. An anomaly** has no look of its own: it is shown as a site. The line `Anomaly` and the names in the
+  travel panel are how a player finds one. The line shows what is within the core's `ANOMALY_REACH`.
+- **M6. The narrator of `narrator.toml`.** `Core.read_narrator` sets the HTTP provider
+  ([ADR 0013](0013-http-narrator-provider.md)) if the file is beside the setting. The main script calls
+  it after its own new game and after a load with F9, and not in `start`, so a game that a session makes
+  has none. Without the file there is no provider and no line. With a mistake in it the line
+  `Narrator` has the message of `Config::load`, and the fallback answers. A provider opens no connection
+  before its first request, so a session may open the main scene. A session consults only with the
+  recorded fake (`Core.set_recorded_narrator`) or with no provider, and no script
+  under `godot/tests/` calls `read_narrator`.
+  - In `godot/tests/session_*.gd` the rule that a session tests is never all that keeps it from the HTTP
+    provider. A session is also run with its rule broken, to see it red, and then that rule keeps
+    nothing. So `session_travel_realms.gd`, `session_play.gd`, `session_save.gd` and, in the gate,
+    `session_package.gd` ([ADR 0017](0017-release-package.md), D6) play in
+    `godot/tests/fixtures/setting.toml`, which has no such file beside it, and
+    `session_market_narrator.gd` consults only in a game that it made itself.
+  - The A12 session plays the demo's setting, so its game has the HTTP provider, and it presses the keys
+    to walk, take, drop, wait, save and load. No rule that it tests leads to a consult, but a consult
+    bound to one of those keys as well would send one. That is accepted for milestone 1 and left to
+    review (#41, comment of 2026-12-25, 19:23; [verification.md](../verification.md#review)).
+  - The line is cut (D8) and names the file without its path. A message can have the name of an unknown
+    field, so what bounds it is the bound of the file, 64 KiB
+    ([ADR 0013](0013-http-narrator-provider.md), D5). That is far more than the rows hold, and a path
+    can fill them by itself. The cut line is enough for milestone 1: for a mistake in the text of the
+    file it says in which line to look.
+- **M7. The start stays as it was:** the main scene goes straight into the demo's game, every panel is
+  closed, and nothing pauses. The A12 session rests on that (ADR 0015, D8).
+- **M8. The guide** for the check of A15 is [milestone-1-playtest.md](../milestone-1-playtest.md). It has
+  no command of its own and points to `README.md`, so that each command stands in one place.
+
+## Pieces from a pack
+
+`VISION.md` gives each visual piece an ID, "so that art made later, by people or by tools, replaces
+it through a content pack without code changes". `godot/pieces.gd` does this. The research team made
+the decisions of this section on 2026-12-24 (#190, D1 to D11 there). In it "run" means run on that
+day with the pinned headless Godot on the aarch64 development host, by the research team, or by the
+implementer of #190 where a point is marked so. What a person who makes a piece has to know is in
+[docs/pieces.md](../pieces.md).
+
+- **The place** is `<pack directory>/pieces/<ID>.glb`, outside the Godot project. The core ignores
+  other files in a pack ([ADR 0004](0004-content-pack-format.md), D2), so it knows nothing of art,
+  and a piece changes no save. Godot's importer does not see the file.
+- **Which one wins.** For a kind such as `building/house`: `building/house.glb` from the last pack
+  in load order that has one, then `building.glb` in the same way, then the boxes of the kit. So the
+  more exact name wins over the later pack. Implementer: only for the kinds that the kit has. An
+  entity that the binding calls `other` stays a plain box (D3).
+- **Where the packs are** says `Core.pack_directories`. The client does not write down `packs/`: the
+  setting says which packs there are.
+- **Loading** is `GLTFDocument.append_from_buffer(bytes, "", state)` and `generate_scene`. The base
+  path is always empty. With one, a `.glb` whose image names a `.tres` beside it ran the script in
+  that file, and with an empty one every path to the outside was refused (run).
+- **Our own check comes before Godot's parser,** because a pack may come from anyone and the parser
+  does not survive a hostile file. Files of 1 to 2 KB made it crash (a `byteOffset` below 0, a node
+  that is not there), go round for ever (a node in itself) or take 7.7 GB of memory (an accessor
+  without a bufferView) (run). The check asks, and only for its last point does it read the data:
+  1. at most 4 MiB; magic, version 2 and length right; one chunk of JSON, of at most 64 KiB, in
+     plain ASCII, without a zero byte and without the escape `\u0000` (#223), and one of data, which
+     is not empty; the two fill the file;
+  2. at the top only `asset`, `scene`, `scenes`, `nodes`, `meshes`, `materials`, `accessors`,
+     `bufferViews` and `buffers`; nowhere a key `uri`, `extensions`, `extras`, `sparse` or
+     `targets`, nor one for a camera, a skin or a texture of a material. So a piece has plain colours
+     only. No image comes back in milestone 2 ([ADR 0018](0018-assets-of-milestone-2.md), D5), and one
+     that comes back later needs a limit on what it unpacks to;
+  3. each list has only objects, and at most 1 scene, 1 buffer, 64 nodes, 64 meshes, 16 primitives
+     in all, 8 materials, 512 accessors and 512 bufferViews. Implementer: nothing is nested more than
+     16 deep (#219). A good file needs 7, and Godot logs an error when it makes a text of a value that
+     is nested about 100 deep (run by the implementer of #219 on 2026-12-25);
+  4. each bufferView lies in the data, and each accessor in its bufferView. Implementer: an accessor
+     has 1 to 65,536 entries. All parts together have at most 65,536 corners and as many `indices`
+     (#219);
+  5. the one scene reaches every node exactly once;
+  6. each entry of `indices` is a whole number and names a corner that is there.
+- **Where our check ends.** `pieces.gd` lets through only what a piece of today needs, and refuses
+  the rest by name. Beyond the limits of #190 it has a rule for each thing that crashed Godot's
+  parser, kept it busy, filled the memory, made it log an error or gave a wrong picture in our
+  trials: the bytes of the JSON, the type and range of each index, the length of each list of
+  numbers, the kind and count of what a corner has, whole triangles, at most 65,536 entries in an
+  accessor, at most 65,536 corners and as many `indices` in all parts together, how deep values are
+  nested, and data that is not empty. What passes is read by Godot, and we do not check its result
+  beyond the kinds of nodes and finite numbers. So we do not say that the parser is safe with every
+  file. No tool watched its memory. A new fault gets a rule here, or the thing that has it leaves the
+  format, whichever is less code. Images left for that reason: a PNG of 4 MB can unpack to 4 GB.
+  The JSON has to be plain ASCII, although glTF allows every letter in UTF-8 (#223): the game shows no
+  name of an object or a material, and a letter can still come as an escape such as `\u00e4`. Rejected:
+  to decode the text and compare it with the bytes, because the decoding itself logs the error.
+- **After the parser** the scene has only `Node3D` and `MeshInstance3D`, with finite transforms and
+  finite boxes, or the file is refused. The box of a mesh hides a corner that is no number (run), so
+  the client can show a file with one. The check of the repository's own pieces looks at each
+  corner.
+- **A file that is refused is not shown.** The client goes on to the next choice, the line `Pieces`
+  has the first reason (D8), and the game goes on. The name of a key in the file and the name of a
+  pack's directory are cut to 40 characters there, and have a `?` for each one that is not printable
+  ASCII. The kind of an item is a plain name of at most 64 bytes already.
+- **Links are refused** at `pieces`, at the directory below it and at the file, as ADR 0004, D2,
+  does for records: Godot follows them (run).
+- **Each file is read once for a game,** kept as a `PackedScene`, and instantiated for each entity.
+  A new game or a load reads it anew. The game stops while it is read: at the start for the kinds
+  near the player, and in play when the first entity of another kind comes near (read). It took 27
+  to 49 ms for a file near all of these limits: 4,184,048 bytes, 64 nodes, 65,536 corners and 65,535
+  `indices` (run by the implementer of #219 on 2026-12-25, without a display and while other builds
+  ran, so it can be less). There is no limit over all the files of a game. A pack with very many
+  pieces can fill the memory, which is one more reason to install a pack only from somebody you trust
+  ([ADR 0004](0004-content-pack-format.md), D2).
+- **The corners stay** where the file has them: `IMPORT_FLAG_FORCE_DISABLE_MESH_COMPRESSION` turns
+  off a compression that moves them (run).
+- **The repository's own pieces** are checked by a client session, `godot/tests/session_pieces.gd`.
+  It also asks for what the client does not: the box and the number of triangles of the kind, at least
+  one triangle, and the `.json`. The gate runs every session, so its scripts did not change, and
+  [docs/pieces.md](../pieces.md) has how to run the same file by hand. Rejected: a step of its own in
+  `scripts/gate.sh`, and a checker in Rust, which would be a second reader of glTF.
+- **How pieces are kept** ([docs/pieces.md](../pieces.md); research team, #203). Nobody keeps a list of
+  them: what there is lies in the packs, and what is missing shows boxes. A piece is changed by a new
+  file at the same path, and git has the old one. Its source is the script that makes it,
+  `art/<pack>/<ID>.py`, outside `packs/`; a `.blend` is not kept, and a piece that was shaped by hand
+  says so in its `inputs`.
+
 ## The binding's read side
 
 What a script writes for each method that this part added. ADR 0015, D8, has the rule: each
@@ -203,12 +426,18 @@ argument is given as exactly that type.
 | `ground` | `origin: PackedFloat64Array`, `offsets: PackedFloat64Array` | a `PackedVector3Array`, empty if a place has no ground |
 | `sky` | none | an `Array[Dictionary]`: `id` (`String`), `kind` (`String`), `direction` (`Vector3`), `angular_radius` (`float`) |
 | `gravity` | none | a `float` |
+| `pack_directories` | none | a `PackedStringArray`: the directory of each pack, in load order, as a path of the operating system |
+| `differences` | none | an `int`: how many differences the load found, 0 for a new game |
+| `markets_near` | `radius: float` | an `Array[Dictionary]`: `id`, `name` of the site and `good` (`String`), `stock` and `price` (`int`) |
+| `news` | none | a `Dictionary`: `market`, `name` of its site, `source` and `text` (`String`), `open` (`bool`); empty if the player never asked |
+| `anomalies_in_reach` | none | a `PackedStringArray` of names |
+| `destinations` | none | an `Array[Dictionary]`: `name` and `body` (`String`), `position` (`PackedFloat64Array`) |
 
-- Implementer: all but `region` are declared to give a `Variant`, because they give a `String`
-  with the reason where there is no answer. That is the form of `Core.new_game`. The core says
-  why for `nearby`, `ground`, `sky` and `gravity`; the binding does for an origin that is in no
-  region of the player's body, or too far away for a number. A script asks for the type that it
-  wants (`is Array`, `is float`) and shows a `String` as the reason.
+- Implementer: all but `region`, `pack_directories`, `differences` and `news` are declared to give a
+  `Variant`, because they give a `String` with the reason where there is no answer. That is the form
+  of `Core.new_game`. The core says why for all of them but `player_place`; the binding does
+  for an origin that is in no region of the player's body, or too far away for a number. A script
+  asks for the type that it wants (`is Array`, `is float`) and shows a `String` as the reason.
 - `nearby` has the binding's first `float` argument. A script gives it a `float`, not an `int`
   variable (ADR 0015, D8). Godot loads and runs a script that gives the `int` variable (run by a
   reviewer of PR #165).
@@ -240,6 +469,11 @@ argument is given as exactly that type.
 | `in_reach` | `origin: PackedFloat64Array` | as `nearby` |
 | `carried` | none | an `Array[Dictionary]`: `id` and `kind` (`String`), in the order of the IDs |
 | `turn` | `from: PackedFloat64Array`, `to: PackedFloat64Array` | a `float`, in radians |
+| `consult` | `market: String` | a `String`: `ok`, or the reason |
+| `use_anomaly` | none | a `String`: `ok`, or the reason |
+| `pump` | none | a `String`: `ok` |
+| `read_narrator` | `setting: String` | a `String`: `ok`, also without a file, or the reason |
+| `set_recorded_narrator` | `transcript: String` | a `String`: `ok`, or the reason |
 | `save` | `path: String` | a `String`: `ok`, or the reason |
 | `load`, static | `setting: String`, `path: String` | a `Core`, or a `String` with the reason |
 
@@ -269,14 +503,33 @@ the vertices themselves, where their node puts them. It also checks that the cam
 ground, each piece and each disc: they are visible in the tree and on a layer of the camera. What
 only a frame shows is written with `.claude/skills/verify/SKILL.md`.
 
-`godot/tests/session_play.gd` presses the keys and checks what the core then says.
+`godot/tests/session_play.gd` plays the same game twice, with events of a pad and then with those
+of the keys, and checks what the core then says. It holds the one key and the one control of each
+action against its tables, so an action without a control on a pad fails it. It holds the events of
+`ui_accept` and `ui_cancel` too, because `README.md` names them.
 `session_world.gd` stops the scene's live steps, so that it can compare exactly.
 
-`godot/tests/session_save.gd` saves and loads with the keys, and also gives the scene saves of
-games that it made itself: of another seed, of a player too far away, and of one in no region.
+`godot/tests/session_pieces.gd` checks the pieces of every pack in `packs/` against
+[docs/pieces.md](../pieces.md), and proves the loader and its own rules with files that it makes itself:
+for each rule of the check in [Pieces from a pack](#pieces-from-a-pack), a file that breaks it, and
+the reason that the client then gives. It has no file that makes another class of node, because the
+check lets nothing through that would. Then it holds a row of all pieces for its last frames, and
+prints which file the client shows for each kind ([docs/pieces.md](../pieces.md), "What there is and
+what is missing"). The fronts stand in one line, or a large piece would hide what stands beside it from the
+camera. The session checks the row by numbers. Whether the picture is right, only somebody who looks at
+it can say.
+
+`godot/tests/session_save.gd` saves and loads with the keys, and once with a pad, and also gives the
+scene saves of games that it made itself: of another seed, of a player too far away, and of one in
+no region.
 `godot/tests/acceptance/a12_client_session.gd` is the acceptance test of A12: it plays the main
 scene from the start with the keys alone, saves twice, loads in a scene made anew, and puts the
 first save back.
+
+`session_residents.gd`, `session_market_narrator.gd` and `session_travel_realms.gd` came with #41 and
+check M1 to M6, but for what [Not verified](#not-verified) names. The second one plays in settings
+that it writes itself, with copies of the demo's packs, so that no `narrator.toml` but its own is
+beside them.
 
 ## Considered options
 
@@ -286,7 +539,12 @@ first save back.
   took 2.1 ms in the debug build and 0.13 ms in a release build (run, the mean of 200 frames at
   the start). Two calls of `nearby` at 1.0 ms are nearly all of the 2.1 ms. A frame at 60 a second
   has 16.7 ms. With `in_reach`, `carried` and the new lines a frame took 3.1 ms in the debug build,
-  and a physics frame less than 0.1 ms (run for #159, in the same way).
+  and a physics frame less than 0.1 ms (run for #159, in the same way). `Core.markets_near` and
+  `Core.anomalies_in_reach`, each one more `nearby` of the core, came into `_show_readouts` of
+  `godot/main.gd` after that. The one figure from after them is of a reviewer of PR #243 (finding 6 of
+  round 1), and the implementer of #249 did not run it: with the debug library, in the settlement of
+  `session_residents.gd`, `_process` took 14.3 ms, of which `markets_near` 2.75 ms,
+  `anomalies_in_reach` 2.72 ms and `_hydrate` 6.0 ms. That finding has no release build.
 - **A shader for the sky (rejected).** Balls and one colour do it, and a wrong shader fails only
   when it is loaded.
 
@@ -296,9 +554,9 @@ first save back.
   D4, has how much that can be.
 - `VISION.md` says that the client dehydrates objects back into the core when they leave. Here
   nothing is written back, because a node holds nothing that the core does not have. The research
-  team reads the two as one (#158): by the same section of `VISION.md` the client changes game
-  state only by commands, so what goes back into the core is nothing new.
-- A pack cannot replace a piece yet: the kit is in the client's code.
+  team reads the two as one (#158): the client changes game state only through the core's API
+  (`VISION.md`, A13), by commands and live steps ([ADR 0005](0005-core-api-facts-and-state.md), D1),
+  so what goes back into the core is nothing new.
 - The camera moves 60 times a second, also on a display that draws more often.
 - A piece stands along the axes of the origin's region, because the core reports no direction for
   it. So when the origin goes to another region each piece turns on its place by the angle that
@@ -310,9 +568,33 @@ first save back.
 
 ## Not verified
 
-- The client with a graphics card, and on a machine with a display: every frame was drawn by a
-  software renderer in a container.
+- The client with a graphics card, and on a machine with a display: every frame that we looked at was
+  drawn by a software renderer in a container. On a Mac it ran in a window and saved screenshots
+  (2026-12-24, the owner's report), which does not say what they show or what drew them.
 - How long a frame takes with many entities near.
-- That the scene gives no command that changes nothing, such as a wait of 0: the binding does not
-  give the fact log, so no session sees one. The scripts give a command only for a key (read).
-- How the keys, the walk and the stop at a move of the origin feel to a person (A15).
+- That the main scene's own game has the HTTP provider beside a good `narrator.toml`: read, in
+  `_read_narrator` of `godot/main.gd`. Sessions open the main scene beside the demo's, and none looks
+  which provider it has.
+  - What `read_narrator` sets with a file, without one and beside a broken one is held by the Rust
+    tests at the end of `crates/godot/src/lib.rs` ([ADR 0015](0015-godot-binding-and-headless-tests.md),
+    D7). The one with a file can miss a provider that was dropped and not set, if its thread takes more
+    than 0.5 s to end.
+  - That the main scene calls it at its start and after a load, and shows its answer, is held by
+    `_start_beside_a_broken_file` and `_load_beside_a_broken_file` in
+    `godot/tests/session_market_narrator.gd`.
+- How the travel panel, the lines `News`, `Anomaly`, `Loaded` and `Narrator`, and the second realm
+  look: no frame of them was looked at for #41. Sessions read the texts of the lines, the size of the
+  panel and that no light and no disc is there. A resident and the line `Market` were seen in frames.
+- That the overlay fits (D8) with other fonts than those of the Linux host, such as those of a Mac. With
+  the fonts of that host it has 4 px to spare.
+- How the overlay looks with several faults at once. Its last lines can then be below the window.
+- A piece from a pack on a Mac, with a graphics card, or in an exported client.
+- Whether Godot's parser reads outside its memory without a crash, for a file that the check lets
+  through: no tool that watches memory was used.
+- That the scene gives no command that changes nothing, such as a wait of 0: of the fact log the
+  binding gives only the last consult and its outcome (`Core.news`, M3), so no session sees one. The
+  scripts give a command only for a key or its control on a pad (read).
+- A real pad: that Godot knows it and by which numbers, and that it does nothing while another
+  program has the focus. A session makes the events itself, and those do not pass the filter for
+  the focus.
+- How the keys, a pad, the walk and the stop at a move of the origin feel to a person (A15).

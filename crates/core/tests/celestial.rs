@@ -25,6 +25,8 @@ const STAR: &str = "auth:/corrowan/dassery/dassery-prime";
 const PLANET: &str = "auth:/corrowan/dassery/tannerow";
 const MOON: &str = "auth:/corrowan/dassery/pellerby";
 const OUTER: &str = "auth:/corrowan/dassery/outer-planet";
+/// The one body of the second realm.
+const STENNICK: &str = "auth:/ullendry/cawdry/stennick";
 
 fn demo() -> Setting {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -47,6 +49,7 @@ fn every_body_of_the_demo_has_the_motion_that_it_can_have() {
         (OUTER, Some(STAR)),
         (MOON, Some(PLANET)),
         (PLANET, Some(STAR)),
+        (STENNICK, None),
     ];
     assert_eq!(parents.collect::<Vec<_>>(), expected);
 
@@ -82,13 +85,15 @@ fn every_body_of_the_demo_has_the_motion_that_it_can_have() {
 }
 
 #[test]
-fn the_planet_and_the_moon_of_the_demo_differ_in_gravity() {
+fn the_bodies_of_the_demo_with_a_surface_differ_in_gravity() {
     let setting = demo();
-    let [planet, moon] = [PLANET, MOON].map(|id| {
+    let [planet, moon, stennick] = [PLANET, MOON, STENNICK].map(|id| {
         let body = setting.record(RecordType::Body, id).unwrap();
         float(body, "gm") / (float(body, "radius") * float(body, "radius"))
     });
     assert!(planet > 2.0 * moon, "{planet} {moon}");
+    assert!(planet > 1.5 * stennick, "{planet} {stennick}");
+    assert!(stennick > 1.5 * moon, "{stennick} {moon}");
 }
 
 // -- the queries --------------------------------------------------------------

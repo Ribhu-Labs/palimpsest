@@ -55,7 +55,7 @@ fn demo_with(market: &str) -> Setting {
 /// The demo without its market, for tests of what the player leaves in the log.
 static QUIET: LazyLock<Setting> = LazyLock::new(|| demo_with(""));
 
-/// A market in the authored site of the demo. The numbers are its stock, target stock, capacity,
+/// The record of a market with this ID. The numbers are its stock, target stock, capacity,
 /// production and consumption, and its base, least and largest price.
 fn market_text(id: &str, numbers: [u32; 8]) -> String {
     let [stock, target, capacity, made, used, base, min, max] = numbers;
@@ -1678,7 +1678,7 @@ fn a_step_puts_a_player_below_the_ground_on_it() {
 }
 
 #[test]
-fn a_teleport_ends_a_fall_and_no_other_command_does() {
+fn a_teleport_ends_a_fall_and_a_wait_or_a_refused_command_does_not() {
     let high = above(&ground(7, PLANET, [1.0, 2.0, 3.0]), 10.0);
     let alone = fall(&mut game_at(&high));
 
@@ -2822,6 +2822,10 @@ fn a_shift_is_at_the_same_height_of_the_star_all_year() {
 #[test]
 fn without_a_day_of_its_own_a_body_has_the_standard_day() {
     let round_first = format!("{}\n", orbit(PEBBLE));
+    let round_second = format!("{}\n{ROTATION}", orbit(PEBBLE_2));
+    let star = "auth:/rim/lode/star";
+    let star_record =
+        format!("[[body]]\nid = '{star}'\nname = 'Star'\nkind = 'star'\nradius = 1.0e8\n");
     for (name, records, body) in [
         // No rotation.
         ("no-turn", round_a_star(50_000.0), PEBBLE_2),
@@ -2831,6 +2835,18 @@ fn without_a_day_of_its_own_a_body_has_the_standard_day() {
         (
             "origin",
             small_with(&format!("{ROTATION}\ngm = 9.1e19"), &round_first),
+            PEBBLE,
+        ),
+        // A parent, and no orbit.
+        (
+            "no-orbit",
+            small_with(&format!("{ROTATION}\nparent = '{PEBBLE_2}'"), ""),
+            PEBBLE,
+        ),
+        // An orbit round a body that has a parent and no orbit.
+        (
+            "no-orbit-of-the-parent",
+            small_with(&round_second, &format!("gm = 9.1e19\nparent = '{star}'")) + &star_record,
             PEBBLE,
         ),
     ] {
@@ -3090,6 +3106,25 @@ fn a_resident_whose_home_or_work_is_not_there_is_left_out() {
     for slot in ["house-99", "workshop-99"] {
         assert_eq!(core.contents(&site.id.child(slot).unwrap()), Ok(vec![]));
     }
+}
+
+/// R5 of issue 250.
+#[test]
+fn the_use_of_an_anomaly_where_a_generator_fails_is_refused() {
+    fn no_id() -> GenerateError {
+        "".parse::<PathId>().unwrap_err().into()
+    }
+    let mut core = new_game(&DEMO, 7);
+    let anomaly = id("auth:/corrowan/dassery/tannerow/r2-1088-951/anomaly");
+    let there = entity(&core, &anomaly).unwrap().position;
+    teleport(&mut core, &there);
+    let mut broken = with_other(&core, "region", |_, _, _| Err(no_id()));
+    let before = (broken.player().clone(), broken.facts().to_vec());
+    let error = CommandError::Lookup(LookupError::Generate(no_id()));
+    assert_eq!(broken.command(Command::UseAnomaly), Err(error));
+    assert_eq!((broken.player().clone(), broken.facts().to_vec()), before);
+    // With the standard one it works from there.
+    assert!(core.command(Command::UseAnomaly).is_ok());
 }
 
 /// S5 of #31, for a site with the buildings of a settlement that is none.

@@ -1,5 +1,6 @@
-## The pieces that show the entities, made of boxes. A piece has an ID, which is a kind of
-## entity as `Core.nearby` gives it, or the part before its `/`, for all of those kinds.
+## The pieces of the client itself, made of boxes. A piece has an ID, which is a kind of entity as
+## `Core.nearby` gives it, or the part before its `/`, for all of those kinds. A file of a pack goes
+## before them (`pieces.gd`).
 
 const Palette := preload("res://palette.gd")
 
@@ -26,6 +27,14 @@ const PIECES: Dictionary[String, Array] = {
 	],
 	"item": [
 		[Palette.SAFETY_ORANGE, Vector3(0.3, 0.4, 0.3), Vector3(0, 0.2, 0)],
+	],
+	# A person of 1.8 m in work clothes, with the front at +Z.
+	"resident": [
+		[Palette.GRAPHITE, Vector3(0.32, 0.86, 0.22), Vector3(0, 0.43, 0)],
+		[Palette.WARM_WHITE, Vector3(0.46, 0.64, 0.28), Vector3(0, 1.18, 0)],
+		[Palette.SAFETY_ORANGE, Vector3(0.48, 0.08, 0.3), Vector3(0, 1.3, 0)],
+		[Palette.LIGHT_GREY, Vector3(0.24, 0.3, 0.26), Vector3(0, 1.65, 0)],
+		[Palette.DEEP_BLUE, Vector3(0.18, 0.1, 0.28), Vector3(0, 1.68, 0.01)],
 	],
 }
 ## For a kind that has no piece.

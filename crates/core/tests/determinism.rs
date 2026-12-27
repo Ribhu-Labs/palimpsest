@@ -8,8 +8,10 @@ use palimpsest_core::{
     command::{Command, Core},
     determinism::{ContentHasher, Rng, SplitMix64, child_seed, siphash24},
     fact::Position,
+    generators::GeneratorSet,
     path_id::PathId,
     record::RecordType,
+    save::Difference,
     setting::Setting,
     sky,
 };
@@ -120,19 +122,35 @@ fn libm_gives_the_recorded_results() {
     assert_eq!(hasher.finish(), "0acf1a8c01cba4d1");
 }
 
-/// Where the bodies of the demo are, how they are turned, and the sky over a place on the
-/// planet. A change here means that a game shows another sky than before, and other values in
+/// Where the bodies of a realm of the demo are, how they are turned, and the sky over a place on
+/// one of them. A change here means that a game shows another sky than before, and other values in
 /// the demo pack change it too.
 #[test]
 fn the_bodies_of_the_demo_are_at_the_recorded_places() {
+    let tannerow = "auth:/corrowan/dassery/tannerow";
+    let hash = hash_of_bodies("corrowan", tannerow, [-189_247.0, 3_888_720.0, 228_133.0]);
+    assert_eq!(hash, "fb26f6767b89aabd");
+}
+
+/// The same of the second realm. Each has a hash of its own, so that a change of one realm does not
+/// hide one of the other.
+#[test]
+fn the_bodies_of_the_second_realm_are_at_the_recorded_places() {
+    let stennick = "auth:/ullendry/cawdry/stennick";
+    let hash = hash_of_bodies("ullendry", stennick, [0.0, 2_400_000.0, 0.0]);
+    assert_eq!(hash, "8313d861481471f0");
+}
+
+fn hash_of_bodies(realm: &str, body: &str, coordinates: [f64; 3]) -> String {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let setting = Setting::load(&root.join("settings/demo/setting.toml"));
     let setting = setting.unwrap_or_else(|error| panic!("{error}"));
     let bodies = setting.records(RecordType::Body);
+    let bodies = bodies.filter(|(id, _)| id.starts_with(&format!("auth:/{realm}/")));
     let bodies: Vec<PathId> = bodies.map(|(id, _)| id.parse().unwrap()).collect();
     let here = Position {
-        body: "auth:/corrowan/dassery/tannerow".parse().unwrap(),
-        coordinates: [-189_247.0, 3_888_720.0, 228_133.0],
+        body: body.parse().unwrap(),
+        coordinates,
     };
     let mut hasher = ContentHasher::default();
     // The last one is 10,000 years of 365.25 standard days.
@@ -154,19 +172,32 @@ fn the_bodies_of_the_demo_are_at_the_recorded_places() {
             }
         }
     }
-    assert_eq!(hasher.finish(), "fb26f6767b89aabd");
+    hasher.finish()
 }
 
-/// `saves.rs` checks what the sample save holds. This also checks that its load report is
-/// empty, which fails first if a pack hash or a generator version is another one.
+/// `saves.rs` checks what the sample save holds. This also checks that its load report has only the
+/// generators that its header does not name, which fails first if a pack hash or the version of a
+/// generator that it names is another one.
 #[test]
 fn the_sample_save_has_the_recorded_state_hash() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let setting = Setting::load(&fixtures.join("saves/v1/setting.toml"));
     let setting = setting.unwrap_or_else(|error| panic!("{error}"));
-    let save = include_bytes!("../../../golden/saves/v1.jsonl");
-    let (core, report) = Core::load(setting, save).unwrap_or_else(|error| panic!("{error}"));
-    assert_eq!(report.differences, []);
+    let save = include_str!("../../../golden/saves/v1.jsonl");
+    let load = Core::load(setting, save.as_bytes());
+    let (core, report) = load.unwrap_or_else(|error| panic!("{error}"));
+    let (_, named) = save.split_once(r#""generators":{"#).unwrap();
+    let (named, _) = named.split_once('}').unwrap();
+    let set = GeneratorSet::standard();
+    let added = set
+        .iter()
+        .filter(|g| !named.contains(&format!("\"{}\":", g.name())));
+    let added = added.map(|g| Difference::Generator {
+        name: g.name().to_owned(),
+        saved: None,
+        here: Some(g.version()),
+    });
+    assert_eq!(report.differences, Vec::from_iter(added));
     assert_eq!(core.state_hash(), "e823d25be53480b7");
 }
 
@@ -180,16 +211,37 @@ fn a_month_of_macro_ticks_gives_the_recorded_facts() {
     let mut core = Core::new_game(setting, 7).unwrap();
     let duration = GameTime(30 * GameTime::DAY.0);
     core.command(Command::Wait { duration }).unwrap();
+    // The wait, and one for each tick.
+    assert_eq!(hash_of_facts(&core), (721, "de3875c4d02bae86".to_owned()));
+}
+
+/// R7 of issue 232, in the setting of the other sample save. Without a provider the fallback runs at
+/// once, and the ticks after it use its shift.
+#[test]
+fn consults_without_a_provider_give_the_recorded_facts() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-narrator/setting.toml"));
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let site = "auth:/rim/lode/pebble/r0-3-3/site-1";
+    let lamp = core.entity(&format!("{site}/lamp").parse().unwrap());
+    let to = lamp.unwrap().unwrap().position;
+    core.command(Command::Teleport { to }).unwrap();
+    for _ in 0..24 {
+        let market = format!("{site}/market").parse().unwrap();
+        core.command(Command::ConsultNarrator { market }).unwrap();
+        let duration = GameTime(2 * GameTime::HOUR.0);
+        core.command(Command::Wait { duration }).unwrap();
+    }
+    // The teleport, and for each round the consult, the fallback, the wait and two ticks.
+    assert_eq!(hash_of_facts(&core), (121, "8c768da5b77d8757".to_owned()));
+}
+
+/// How many facts the log has, and one hash of their lines in a save.
+fn hash_of_facts(core: &Core) -> (usize, String) {
     let save = String::from_utf8(core.save().unwrap()).unwrap();
     let mut hasher = ContentHasher::default();
-    let facts: Vec<_> = save
-        .lines()
-        .filter(|line| line.starts_with(r#"{"fact":"#))
-        .collect();
-    // The wait, and one for each tick.
-    assert_eq!(facts.len(), 721);
-    for fact in facts {
-        hasher.str(fact);
-    }
-    assert_eq!(hasher.finish(), "de3875c4d02bae86");
+    let facts = save.lines().filter(|line| line.starts_with(r#"{"fact":"#));
+    let count = facts.inspect(|fact| hasher.str(fact)).count();
+    (count, hasher.finish())
 }

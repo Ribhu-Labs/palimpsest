@@ -272,7 +272,7 @@ fn each_mistake_in_a_pack_is_reported_with_its_place() {
             "unknown-choice.toml",
             r#"site "auth:/rim/lode/anvil/r0-0-0/site-0""#,
             "kind",
-            "must be one of settlement, ruin, cave, wild",
+            "must be one of settlement, ruin, cave, wild, anomaly",
         ],
         [
             "unknown-field.toml",
@@ -542,8 +542,6 @@ const MARKET_NUMBERS: [&str; 8] = [
 
 #[test]
 fn every_field_takes_its_values_and_refuses_others() {
-    const NAME: (&str, &[&str], &[&str], &str) =
-        ("name", &["''", "'Any text'"], &["1"], "must be a string");
     const INTEGER: (&[&str], &[&str]) = (
         &["0", "4294967295"],
         &["-1", "4294967296", "9223372036854775807", "1.0"],
@@ -563,6 +561,49 @@ fn every_field_takes_its_values_and_refuses_others() {
         let what = "must be an integer from 0 to 4294967295";
         (field, INTEGER.0, INTEGER.1, what)
     };
+    // Longer than a name, and with characters that a name may not have.
+    let any_text: &str = format!(r#""a\nb\u202Ec{}""#, "d".repeat(64)).leak();
+    let texts: &[&str] = &["''", "'Any text'", any_text];
+    let text = |field| (field, texts, &["1"][..], "must be a string, not ");
+    // A character can have more than one byte.
+    let quoted = |text: String| -> &str { format!("'{text}'").leak() };
+    let [longest, too_long] = [64, 65].map(|length| quoted("\u{e9}".repeat(length)));
+    let names: &[&str] = &["''", "'Any name'", longest];
+    let no_names: &[&str] = &[too_long, "\"a\\nb\"", "\"a\\u007Fb\"", "\"a\\u202Eb\"", "1"];
+    let what = "must be a string of at most 64 characters, with no control character, and none of \
+                U+061C, U+200B, U+200E, U+200F, U+2028 to U+202E, U+2060 to U+206F, U+FEFF and \
+                U+E0000 to U+E007F, not ";
+    let a_name = ("name", names, no_names, what);
+    // Of 280 characters, and with what stands for the longest good and percentage.
+    let [longest, too_long] = [280, 281].map(|length| quoted("\u{e9}".repeat(length)));
+    let [full, too_full] =
+        [214, 215].map(|length| quoted("{good}{percent}".to_owned() + &"x".repeat(length)));
+    // 288 characters as it is written, and 64 with the percentage in it.
+    let braces = quoted("{percent}".repeat(32));
+    let templates: &[&str] = &[
+        "'x'",
+        "'{good} by {percent}, {other}'",
+        longest,
+        full,
+        braces,
+    ];
+    let no_templates: &[&str] = &[
+        "''",
+        too_long,
+        too_full,
+        "\"a\\nb\"",
+        "\"a\\u007Fb\"",
+        "\"a\\u202Eb\"",
+        "' '",
+        "1",
+    ];
+    let template = |field| {
+        let what = "must be a string of 1 to 280 characters, counted with the longest good and \
+                    percentage in it, with a letter or a digit among them, and no control \
+                    character, and none of U+061C, U+200B, U+200E, U+200F, U+2028 to U+202E, \
+                    U+2060 to U+206F, U+FEFF and U+E0000 to U+E007F, not ";
+        (field, templates, no_templates, what)
+    };
     // Metres, from the centre of the site.
     let position = (
         "position",
@@ -577,13 +618,13 @@ fn every_field_takes_its_values_and_refuses_others() {
         "must be two of these in brackets: a finite float, such as 1.0",
     );
     let fields = [
-        ("realm", "auth:/a", vec![NAME]),
-        ("system", "auth:/a", vec![NAME]),
+        ("realm", "auth:/a", vec![a_name]),
+        ("system", "auth:/a", vec![a_name]),
         (
             "body",
             "auth:/a",
             vec![
-                NAME,
+                a_name,
                 (
                     "kind",
                     &["'star'", "'planet'", "'moon'"],
@@ -676,12 +717,12 @@ fn every_field_takes_its_values_and_refuses_others() {
             "site",
             "auth:/a",
             vec![
-                NAME,
+                a_name,
                 (
                     "kind",
-                    &["'settlement'", "'ruin'", "'cave'", "'wild'"],
+                    &["'settlement'", "'ruin'", "'cave'", "'wild'", "'anomaly'"],
                     &["'house'", "1"],
-                    "must be one of settlement, ruin, cave, wild",
+                    "must be one of settlement, ruin, cave, wild, anomaly",
                 ),
                 (
                     "position",
@@ -696,6 +737,12 @@ fn every_field_takes_its_values_and_refuses_others() {
                         "0.5",
                     ],
                     "must be two of these in brackets: a float from 0.001 to 0.999",
+                ),
+                (
+                    "leads_to",
+                    &["'auth:/a/b/c/r0-0-0/d'"],
+                    &["'gen:/a/b/c/r0-0-0/d'", "'a/b'", "1"],
+                    "must be a path ID in the auth layer",
                 ),
             ],
         ),
@@ -778,7 +825,7 @@ fn every_field_takes_its_values_and_refuses_others() {
                 ),
             ],
         ),
-        ("item_kind", "a", vec![NAME]),
+        ("item_kind", "a", vec![a_name]),
         (
             "generator_params",
             "region",
@@ -796,6 +843,14 @@ fn every_field_takes_its_values_and_refuses_others() {
             "generator_params",
             "terrain",
             vec![finite("amplitude"), finite("wavelength"), count("octaves")],
+        ),
+        (
+            "narrator_prompt",
+            "market-news",
+            [text("system"), text("request")]
+                .into_iter()
+                .chain(["fallback_more", "fallback_less", "fallback_same"].map(template))
+                .collect(),
         ),
     ];
     for (record_type, id, fields) in fields {
@@ -826,13 +881,14 @@ fn every_field_takes_its_values_and_refuses_others() {
 fn every_type_of_record_takes_only_its_ids() {
     let types = RecordType::ALL.map(RecordType::name);
     for record_type in types {
-        let takes: Vec<_> = ["auth:/a", "gen:/a", "a", "terrain"]
+        let takes: Vec<_> = ["auth:/a", "gen:/a", "a", "terrain", "market-news"]
             .into_iter()
             .filter(|id| parse_field(record_type, id, "").is_ok())
             .collect();
         let expected: &[_] = match record_type {
-            "item_kind" => &["a", "terrain"],
+            "item_kind" => &["a", "terrain", "market-news"],
             "generator_params" => &["terrain"],
+            "narrator_prompt" => &["market-news"],
             _ => &["auth:/a"],
         };
         assert_eq!(takes, expected, "{record_type}");
@@ -858,12 +914,25 @@ fn the_field_paths_are_the_fields_that_the_loader_takes() {
         "orbit.mean_anomaly_at_epoch",
     ];
     assert_eq!(RecordType::Body.field_paths("auth:/a/b/c"), body);
+    let site = ["name", "kind", "position", "leads_to"];
+    assert_eq!(RecordType::Site.field_paths("auth:/a/b"), site);
     let terrain = ["params.amplitude", "params.wavelength", "params.octaves"];
     let params = RecordType::GeneratorParams;
     assert_eq!(params.field_paths("terrain"), terrain);
     assert!(params.field_paths("weather").is_empty());
     let market = [&["good"][..], &MARKET_NUMBERS].concat();
     assert_eq!(RecordType::Market.field_paths("auth:/a/b"), market);
+    let prompt = [
+        "system",
+        "request",
+        "fallback_more",
+        "fallback_less",
+        "fallback_same",
+    ];
+    assert_eq!(
+        RecordType::NarratorPrompt.field_paths("market-news"),
+        prompt
+    );
 
     let setting = demo();
     let report = setting.conflict_report();
@@ -922,6 +991,18 @@ id = 'auth:/rim/lode/anvil/r0-0-0/camp'
 name = 'Camp' # required
 kind = 'ruin' # required
 position = [0.5, 0.5] # required
+[[site]]
+id = 'auth:/rim/lode/anvil/r0-0-0/anomaly'
+name = 'Near' # required
+kind = 'anomaly'
+position = [0.2, 0.2] # required
+leads_to = 'auth:/rim/lode/anvil/r0-0-1/anomaly' # together
+[[site]]
+id = 'auth:/rim/lode/anvil/r0-0-1/anomaly'
+name = 'Far' # required
+kind = 'anomaly'
+position = [0.2, 0.2] # required
+leads_to = 'auth:/rim/lode/anvil/r0-0-0/anomaly' # together
 [[building]]
 id = 'auth:/rim/lode/anvil/r0-0-0/camp/hut'
 kind = 'ruin' # required
@@ -972,6 +1053,13 @@ id = 'terrain'
 params.amplitude = 500.0 # optional
 params.wavelength = 90_000.0 # optional
 params.octaves = 6 # optional
+[[narrator_prompt]]
+id = 'market-news'
+system = 'Be brief.' # required
+request = 'What is new?' # required
+fallback_more = 'More.' # required
+fallback_less = 'Less.' # required
+fallback_same = 'The same.' # required
 ";
 
 #[test]
@@ -1384,6 +1472,150 @@ fn a_market_that_cannot_be_is_reported() {
     }
 }
 
+/// Point 6 of the comment on issue 34 of 2026-12-24, 19:43.
+#[test]
+fn an_anomaly_that_leads_nowhere_is_reported() {
+    let dir = scratch("anomaly");
+    let [camp, near, far, gone] = [
+        "r0-0-0/camp",
+        "r0-0-0/anomaly",
+        "r0-0-1/anomaly",
+        "r0-0-2/gone",
+    ]
+    .map(|site| format!("auth:/rim/lode/anvil/{site}"));
+    let line = |to: &str| format!("leads_to = '{to}' # together\n");
+    let of_the_camp = "name = 'Camp' # required\n";
+    for (from, to, site, message) in [
+        (
+            &*line(&far),
+            String::new(),
+            &near,
+            "is missing, and an anomaly needs it".to_owned(),
+        ),
+        (
+            of_the_camp,
+            of_the_camp.to_owned() + &line(&near),
+            &camp,
+            "only a site of the kind anomaly has it".to_owned(),
+        ),
+        (
+            &line(&far),
+            line(&near),
+            &near,
+            "must be another anomaly".to_owned(),
+        ),
+        (
+            &line(&far),
+            line(&gone),
+            &near,
+            format!("no anomaly has the ID {gone}"),
+        ),
+        // A site, but of another kind.
+        (
+            &line(&far),
+            line(&camp),
+            &near,
+            format!("no anomaly has the ID {camp}"),
+        ),
+    ] {
+        assert_eq!(WHOLE.matches(from).count(), 1, "{from}");
+        let (place, found) = only_problem(load_records(&dir, &WHOLE.replace(from, &to)));
+        let record = format!("site {site:?}");
+        assert_eq!(place, ["pack", "records/a.toml", &record, "leads_to"]);
+        assert_eq!(found, message);
+    }
+}
+
+/// The way back is another record's, and a pack can leave it out.
+#[test]
+fn an_anomaly_can_lead_one_way() {
+    let dir = scratch("one-way");
+    let beyond = "[[site]]\nid = 'auth:/rim/lode/anvil/r0-0-2/anomaly'\nname = 'Beyond'\n\
+                  kind = 'anomaly'\nposition = [0.5, 0.5]\n\
+                  leads_to = 'auth:/rim/lode/anvil/r0-0-1/anomaly'\n";
+    load_records(&dir, &format!("{WHOLE}{beyond}")).unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// What an anomaly needs is asked for after the merge.
+#[test]
+fn a_later_pack_can_say_where_an_anomaly_leads() {
+    let dir = two_packs("later-leads-to");
+    let line = "leads_to = 'auth:/rim/lode/anvil/r0-0-1/anomaly' # together\n";
+    fs::write(dir.join("mods/addon/records/changes.toml"), "").unwrap();
+    assert!(load_records(&dir, &WHOLE.replace(line, "")).is_err());
+    let later = format!("[[site]]\nid = 'auth:/rim/lode/anvil/r0-0-0/anomaly'\n{line}");
+    fs::write(dir.join("mods/addon/records/changes.toml"), later).unwrap();
+    Setting::load(&dir.join("setting.toml")).unwrap_or_else(|e| panic!("{e}"));
+
+    // It can also lead elsewhere than the first pack says.
+    let near = "auth:/rim/lode/anvil/r0-0-0/anomaly";
+    let beyond = "auth:/rim/lode/anvil/r0-0-2/anomaly";
+    let later = format!(
+        "[[site]]\nid = '{near}'\nleads_to = '{beyond}'\n\
+         [[site]]\nid = '{beyond}'\nname = 'Beyond'\nkind = 'anomaly'\n\
+         position = [0.5, 0.5]\nleads_to = '{near}'\n"
+    );
+    fs::write(dir.join("mods/addon/records/changes.toml"), later).unwrap();
+    let setting = load_records(&dir, WHOLE).unwrap_or_else(|e| panic!("{e}"));
+    let leads_to = setting.record(RecordType::Site, near).unwrap();
+    let leads_to = leads_to.get("leads_to").and_then(Value::as_str);
+    assert_eq!(leads_to, Some(beyond));
+}
+
+/// The merge has no way to take `leads_to` out.
+#[test]
+fn a_later_pack_cannot_make_an_anomaly_another_kind_of_site() {
+    let dir = two_packs("later-kind");
+    let near = "auth:/rim/lode/anvil/r0-0-0/anomaly";
+    let later = format!("[[site]]\nid = '{near}'\nkind = 'wild'\n");
+    fs::write(dir.join("mods/addon/records/changes.toml"), later).unwrap();
+    let mut problems = problems_of(&dir);
+    let site = format!("site {near:?}");
+    problems.retain(|problem| problem.record.as_ref() == Some(&site));
+    let (place, message) = only_problem(Err(Problems(problems)));
+    assert_eq!(place, ["addon", "records/changes.toml", &site, "kind"]);
+    assert_eq!(
+        message,
+        "must be anomaly, because the site has the field leads_to"
+    );
+}
+
+#[test]
+fn of_three_packs_the_one_that_broke_the_anomaly_is_reported() {
+    let dir = two_packs("three-kinds");
+    fs::create_dir_all(dir.join("third/records")).unwrap();
+    let third =
+        "id = 'third'\nversion = '1.0.0'\n[[dependencies]]\nid = 'addon'\nversion = '1.0.0'";
+    fs::write(dir.join("third/pack.toml"), third).unwrap();
+    let packs = "id = 'scratch'\npacks = ['third', 'mods/addon', 'pack']";
+    fs::write(dir.join("setting.toml"), packs).unwrap();
+
+    let [camp, near] = ["camp", "anomaly"].map(|s| format!("auth:/rim/lode/anvil/r0-0-0/{s}"));
+    let line = "leads_to = 'auth:/rim/lode/anvil/r0-0-1/anomaly' # together\n";
+    let without = WHOLE.replace(line, "");
+    let addon = "mods/addon/records/changes.toml";
+    let (wild, cave) = ("kind = 'wild'\n", "kind = 'cave'\n");
+    for (whole, site, second, third, expected) in [
+        // It never was an anomaly.
+        (WHOLE, &camp, line, cave, ["addon", "leads_to"]),
+        // Nor since it has the field.
+        (&*without, &near, wild, line, ["third", "leads_to"]),
+        (WHOLE, &near, wild, line, ["addon", "kind"]),
+        (&without, &near, line, wild, ["third", "kind"]),
+    ] {
+        fs::write(dir.join("pack/records/a.toml"), whole).unwrap();
+        for (file, fields) in [(addon, second), ("third/records/a.toml", third)] {
+            let text = format!("[[site]]\nid = '{site}'\n{fields}");
+            fs::write(dir.join(file), text).unwrap();
+        }
+        let mut problems = problems_of(&dir);
+        let record = format!("site {site:?}");
+        problems.retain(|problem| problem.record.as_ref() == Some(&record));
+        let ([pack, _, _, field], _) = only_problem(Err(Problems(problems)));
+        assert_eq!([&*pack, &*field], expected, "{second}{third}");
+    }
+}
+
 #[test]
 fn a_refused_terrain_is_reported_where_a_pack_set_it() {
     let dir = scratch("terrain");
@@ -1519,6 +1751,24 @@ fn an_id_or_a_name_that_is_too_long_is_reported_with_the_maximum() {
     // The ID is refused, so the pack goes by its directory.
     let place = [Some("pack"), Some("pack.toml"), None, Some("id")];
     check(&load(&long_pack, &whole), place, PLAIN, &long_pack);
+}
+
+/// D1 of issue 250.
+#[test]
+fn a_name_that_is_too_long_or_has_a_refused_character_is_reported() {
+    let dir = scratch("names");
+    let load = |name: &str| load_records(&dir, &WHOLE.replace("'Camp'", name));
+    let [longest, too_long] = [64, 65].map(|length| format!("'{}'", "\u{e9}".repeat(length)));
+    for name in ["''", &longest] {
+        load(name).unwrap_or_else(|e| panic!("{name}: {e}"));
+    }
+    for name in [&too_long, "\"a\\nb\"", "\"a\\u202Eb\""] {
+        let (place, message) = only_problem(load(name));
+        let camp = r#"site "auth:/rim/lode/anvil/r0-0-0/camp""#;
+        assert_eq!(place, ["pack", "records/a.toml", camp, "name"]);
+        let what = "must be a string of at most 64 characters, with no control character";
+        assert!(message.starts_with(what), "{message}");
+    }
 }
 
 /// A directory of one test in one process, removed at the end of the test.
@@ -1926,7 +2176,7 @@ fn a_long_value_is_shown_up_to_the_bound() {
     let problem = problem_in(&format!("[[realm]]\nid = 'auth:/a'\nname = ['{long}']"));
     let shown = problem.to_string();
     assert!(shown.ends_with(CUT), "{} bytes", shown.len());
-    let start = shown.find("must be a string, not").unwrap();
+    let start = shown.find("must be a string of at most").unwrap();
     let line = &shown[start..];
     assert!(line.len() <= MOST_SHOWN, "{} bytes", line.len());
     // A program that reads the fields has all of it.
@@ -2398,11 +2648,12 @@ fn the_demo_setting_loads() {
     assert_eq!(setting.id(), "demo");
     assert_eq!(load_order(&setting), ["demo", "demo-addon"]);
     let count = |record_type| setting.records(record_type).count();
-    assert_eq!(count(RecordType::Realm), 1);
-    assert_eq!(count(RecordType::System), 1);
-    assert_eq!(count(RecordType::Body), 4);
-    assert_eq!(count(RecordType::Site), 1);
+    assert_eq!(count(RecordType::Realm), 2);
+    assert_eq!(count(RecordType::System), 2);
+    assert_eq!(count(RecordType::Body), 5);
+    assert_eq!(count(RecordType::Site), 3);
     assert_eq!(count(RecordType::Player), 1);
+    assert_eq!(count(RecordType::NarratorPrompt), 1);
     let body = setting.body("auth:/corrowan/dassery/tannerow");
     let expected = Body {
         radius: 3_900_000.0,
@@ -2424,6 +2675,16 @@ fn the_demo_setting_loads() {
     assert_eq!(addon, expected);
     let items = &setting.generator_params().site.item_kinds;
     assert!(items.contains(&"seal-gauge".to_owned()), "{items:?}");
+}
+
+/// D5 of ADR 0012: the poles are in the middle of the faces 4 and 5.
+#[test]
+fn every_site_of_the_demo_is_on_a_face_without_a_pole() {
+    for (id, _) in demo().records(RecordType::Site) {
+        let region = id.split('/').nth(4).unwrap();
+        let face = region.split('-').next().unwrap();
+        assert!(["r0", "r1", "r2", "r3"].contains(&face), "{id}");
+    }
 }
 
 #[test]
@@ -2470,6 +2731,11 @@ fn positive() -> impl Strategy<Value = f64> {
         .prop_filter("above 0", |x| *x >= f64::MIN_POSITIVE && x.is_finite())
 }
 
+/// Of up to 32 characters. `String` makes no other character that a name may not have.
+fn any_name() -> impl Strategy<Value = String> {
+    any::<String>().prop_map(|name| name.replace(['\u{2028}', '\u{2029}'], ""))
+}
+
 /// A field that may be left out.
 fn field<T: Into<Value>>(
     name: &'static str,
@@ -2492,7 +2758,7 @@ fn any_record() -> impl Strategy<Value = (&'static str, Table)> {
         .prop_map(move |(a, b, c, d, e, f)| -> Table { table(vec![a, b, c, d, e, f]) });
     let body = (
         AUTHORED,
-        field("name", any::<String>()),
+        field("name", any_name()),
         field("radius", positive()),
         field("region_grid", 1..=u32::MAX),
         field("parent", AUTHORED),
@@ -2528,8 +2794,17 @@ fn any_record() -> impl Strategy<Value = (&'static str, Table)> {
             let id = Some(("id".into(), id.into()));
             ("market", table(vec![id, a, b, c, d]))
         });
-    let item_kind = (SEGMENT, field("name", any::<String>()))
+    let item_kind = (SEGMENT, field("name", any_name()))
         .prop_map(move |(id, a)| ("item_kind", table(vec![Some(("id".into(), id.into())), a])));
+    let prompt = (
+        field("system", any::<String>()),
+        // A text that a shift can have: with a letter, and no line end of Unicode's own.
+        field("fallback_same", "[a-z][^\\pC\\x{2028}\\x{2029}]{0,279}"),
+    )
+        .prop_map(move |(a, b)| {
+            let id = Some(("id".to_owned(), "market-news".into()));
+            ("narrator_prompt", table(vec![id, a, b]))
+        });
     let terrain = (
         field("amplitude", finite()),
         field("wavelength", finite()),
@@ -2543,7 +2818,7 @@ fn any_record() -> impl Strategy<Value = (&'static str, Table)> {
                 table(vec![Some(id), Some(("params".into(), params.into()))]),
             )
         });
-    prop_oneof![body, building, market, item_kind, terrain]
+    prop_oneof![body, building, market, item_kind, prompt, terrain]
 }
 
 proptest! {

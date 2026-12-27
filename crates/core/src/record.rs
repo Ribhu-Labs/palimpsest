@@ -7,6 +7,7 @@ use toml::Value;
 
 use crate::{
     generators::{BuildingKind, SiteKind},
+    narrator::{self, MOST_TEXT, PROMPT, REFUSED},
     path_id::{Layer, MOST_SEGMENT, PathId, is_segment},
 };
 
@@ -27,10 +28,12 @@ pub enum RecordType {
     ItemKind,
     /// Its ID is the name of a generator.
     GeneratorParams,
+    /// What the narrator is told, and what the fallback says. Its ID is the name of the use.
+    NarratorPrompt,
 }
 
 impl RecordType {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Realm,
         Self::System,
         Self::Body,
@@ -41,6 +44,7 @@ impl RecordType {
         Self::Player,
         Self::ItemKind,
         Self::GeneratorParams,
+        Self::NarratorPrompt,
     ];
 
     /// Its name in a pack file.
@@ -56,6 +60,7 @@ impl RecordType {
             Self::Player => "player",
             Self::ItemKind => "item_kind",
             Self::GeneratorParams => "generator_params",
+            Self::NarratorPrompt => "narrator_prompt",
         }
     }
 
@@ -64,6 +69,7 @@ impl RecordType {
         match self {
             Self::ItemKind => Kind::PlainName,
             Self::GeneratorParams => Kind::OneOf(|| vec!["region", "resident", "site", "terrain"]),
+            Self::NarratorPrompt => Kind::OneOf(|| vec![PROMPT]),
             _ => Kind::AuthoredId,
         }
     }
@@ -78,7 +84,7 @@ impl RecordType {
 
     /// Every field but the ID. The path of a field in a table is `<table>.<field>`.
     pub(crate) fn fields(self, id: &str) -> &'static [FieldType] {
-        const NAME: FieldType = required("name", Kind::Text);
+        const NAME: FieldType = required("name", Kind::Name);
         match self {
             Self::Realm | Self::System | Self::ItemKind => const { &[NAME] },
             Self::Body => {
@@ -113,6 +119,8 @@ impl RecordType {
                         ),
                         // How far across its region it is, along `i` and along `j`.
                         required("position", Kind::Pair(ACROSS)),
+                        // Of an anomaly alone, which needs it: `Setting::incomplete` checks it.
+                        optional("leads_to", Kind::AuthoredId),
                     ]
                 }
             }
@@ -197,15 +205,28 @@ impl RecordType {
                 }
                 _ => &[],
             },
+            // What stands in braces is filled in: `narrator` says how.
+            Self::NarratorPrompt => {
+                const {
+                    &[
+                        required("system", Kind::Text),
+                        required("request", Kind::Text),
+                        required("fallback_more", Kind::Template),
+                        required("fallback_less", Kind::Template),
+                        required("fallback_same", Kind::Template),
+                    ]
+                }
+            }
         }
     }
 }
 
-pub(crate) const SITE_KINDS: [SiteKind; 4] = [
+pub(crate) const SITE_KINDS: [SiteKind; 5] = [
     SiteKind::Settlement,
     SiteKind::Ruin,
     SiteKind::Cave,
     SiteKind::Wild,
+    SiteKind::Anomaly,
 ];
 
 pub(crate) const BUILDING_KINDS: [BuildingKind; 5] = [
@@ -259,9 +280,16 @@ const HALF_TURN: Floats = ("a float from 0.0 to 3.141592653589793", 0.0..=PI);
 const AXIS: Floats = ("a float from 1.0 to 1.0e18", 1.0..=1.0e18);
 const ECCENTRICITY: Floats = ("a float from 0.0 to below 1.0", 0.0..=1.0f64.next_down());
 
+/// The most characters of the `name` of a record. The ADR, "The first record types", says why.
+const MOST_NAME: usize = 64;
+
 /// The values that a field takes. A TOML integer is not a float.
 pub(crate) enum Kind {
     Text,
+    /// The `name` of a record. It can be empty.
+    Name,
+    /// What the fallback says: a text that keeps to rule 4 of D3 in ADR 0011 when it is filled in.
+    Template,
     PlainName,
     AuthoredId,
     OneOf(fn() -> Vec<&'static str>),
@@ -290,6 +318,19 @@ impl Kind {
         let text = value.as_str();
         let (fits, what) = match self {
             Self::Text => (text.is_some(), "a string".to_owned()),
+            Self::Name => (
+                text.is_some_and(|text| {
+                    text.chars().count() <= MOST_NAME && !text.contains(narrator::is_refused)
+                }),
+                format!("a string of at most {MOST_NAME} characters, with {REFUSED}"),
+            ),
+            Self::Template => (
+                text.is_some_and(narrator::is_template),
+                format!(
+                    "a string of 1 to {MOST_TEXT} characters, counted with the longest good and \
+                     percentage in it, with a letter or a digit among them, and {REFUSED}"
+                ),
+            ),
             Self::PlainName => (
                 text.is_some_and(is_segment),
                 format!("a plain name of at most {MOST_SEGMENT} bytes, such as hand-lamp"),

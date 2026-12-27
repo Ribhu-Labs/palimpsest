@@ -38,9 +38,12 @@ what #134 added, it means run by the implementer of #134.
     There is no line without an architecture: on an Intel Mac it would pick the arm64 library.
     The client opens there in the same Godot, 4.8-stable, from
     `https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_macos.arm64.zip`,
-    SHA-256 `dfeed8673bc0795672fd895cec7ec0b0a7fe11185b1bff75cfe9883af6f1868a`.
+    SHA-256 `dfeed8673bc0795672fd895cec7ec0b0a7fe11185b1bff75cfe9883af6f1868a`, which is also what
+    Homebrew's cask `godot` gave on 2026-12-24.
     [docs/mac.md](../mac.md) has the commands. There is no script for them, because nobody here
-    could run it, and `scripts/` stays for aarch64 Linux only.
+    could run it, and `scripts/` stays for aarch64 Linux only. The release package has no macOS part
+    (#189): an app that others download needs Apple's notarization, and so a paid developer account,
+    which is the owner's to decide.
 - **D3. Install.** `scripts/ci-install.sh` puts the official build that AGENTS.md pins at
   `$HOME/.cache/palimpsest/godot/godot`, by the same swap and lock as the other installs
   (ADR 0002, D9). It checks the SHA-256 of the archive before it unpacks it. With another
@@ -72,9 +75,9 @@ what #134 added, it means run by the implementer of #134.
     the lock after that, until it ends (seen).
   - No option, and no variable of its own, changes what it runs or how it judges.
 - **D5. The judge.** The import and the session each pass only if Godot exits with 0 in
-  time and the log has none of the texts `ERROR:`, `Error loading extension` and
-  `leaked at exit`, anywhere in a line. The log of the session must also have the line
-  `SESSION-OK` once. The exit code is not enough:
+  time and the log has none of the texts `ERROR:`, `Error loading extension`,
+  `leaked at exit` and `Unicode parsing error`, anywhere in a line. The log of the session must
+  also have the line `SESSION-OK` once. The exit code is not enough:
   - a script error in a function that a frame calls, and then `quit(0)`, exits with 0
     (seen). An error in `_initialize` itself, before its `quit`, aborted that function, and
     the session ran into the limit of 120 s (seen);
@@ -136,11 +139,11 @@ what #134 added, it means run by the implementer of #134.
     does log the last one: when a `ShaderMaterial` was given a shader with invalid code, it
     logged a line `SHADER ERROR: ...` and a line `ERROR: Shader compilation failed.` (seen by
     the implementer of #124);
-  - a session may not print one of the three texts itself, whatever it means by it.
+  - a session may not print one of these texts itself, whatever it means by it.
 
   `ERROR:` has three red sessions in `godot/tests/judge/`: at the start of a line, in
-  `SCRIPT ERROR:`, and after other text. `Error loading extension` and `leaked at exit` have
-  none.
+  `SCRIPT ERROR:`, and after other text. `Unicode parsing error` has no `ERROR:` before it (#223),
+  and has a red session of its own. `Error loading extension` and `leaked at exit` have none.
 
   A session ends by `quit`, never by `--quit-after`, which exits with 0 whatever happened
   (run).
@@ -149,11 +152,15 @@ what #134 added, it means run by the implementer of #134.
   fails. A later session needs no change under `scripts/`, but an acceptance session has a step
   of its own, by name. `docs/verification.md`, "Skipped is not passed", says how this is
   proven and what it leaves to review.
-- **D7. The binding is tested in a headless session only.** Under plain `cargo test`, a
-  test that touches a Godot type panics or aborts the test binary (run). So `crates/godot`
-  has no unit test.
+- **D7. The binding is tested in a headless session, but for one question.** Under plain
+  `cargo test`, a test that touches a Godot type panics or aborts the test binary (run).
+  - The exception (research team, #249): which provider the game of a setting gets is held by the
+    Rust tests at the end of `crates/godot/src/lib.rs`. A session is kept from the HTTP provider
+    ([ADR 0016](0016-client-rendering-and-floating-origin.md), M6), and a Rust test that sends no
+    request is not. It calls a function that takes no Godot type.
 - **D8. The binding's shape.** One Godot class, `Core`, which owns one game. Each method
-  calls the core's public API and converts values. It keeps no other state, and GDScript
+  calls the core's public API and converts values. Beside the game it keeps only how many differences
+  the load that made it found ([ADR 0016](0016-client-rendering-and-floating-origin.md), D9). GDScript
   keeps none that a save needs (AGENTS.md, rule 2). How a script tells that a call worked,
   and how it holds the game, are decisions of the research team (#120), made before an
   acceptance test rests on them, and so are the four warnings set to error and what they leave
@@ -198,8 +205,11 @@ what #134 added, it means run by the implementer of #134.
     `Core.load`, which takes the path of the setting and that of the save. GDScript has a
     function `load` of its own, and takes `Core.load` as the static method (run for #40).
   - `save` and `load` also write and read the file of a save
-    ([ADR 0016](0016-client-rendering-and-floating-origin.md), D9). Every other method only calls
-    the core and converts values.
+    ([ADR 0016](0016-client-rendering-and-floating-origin.md), D9). `read_narrator` reads the
+    `narrator.toml` beside a setting and sets the HTTP provider, and `set_recorded_narrator` reads a
+    transcript for the recorded fake (M6 there). `new_game` and `load` set none. Every other method
+    only calls the core and converts values, but for the queries that put an answer together from
+    several calls or from the fact log. What those choose is decided in ADR 0016, M2 to M4.
   - A command answers `"ok"` if it was done, and else the reason, and then it changed
     nothing. An empty answer means that the call failed inside the binding, by a panic that
     gdext caught, and does not say whether anything changed. A script tests `== "ok"` and
@@ -323,17 +333,20 @@ what #134 added, it means run by the implementer of #134.
     variable (D5 for an `int`; read in Godot's `variant_internal.h` for both); a
     `Dictionary`, whose content has no types and which every caller would have to take
     apart; and an empty text for "done", which a panic gives too.
-  - A command's events do not reach Godot yet: `Core` drops those that the core returns.
+  - The events of a command, a step or a `pump` do not reach Godot: `Core` drops them. What came of a
+    consult is read in the fact log (`Core.news`), which has it after a load too.
   - A position is a body's path ID and a `PackedFloat64Array` of three coordinates. A
     `Vector3` of the standard Godot build has 32 bits for each.
   - An `int` of Godot is signed and the core's numbers are not. A negative seed stands for
     the unsigned number with the same bits. A negative wait is refused. A time too large
     for an `int` reads as the largest `int`; at 60 time units a second that is some
     4.9 billion years. That was seen with a check that is not committed: it needs a wait
-    longer than #32 is to let the core take.
+    longer than the core takes ([ADR 0010](0010-macro-tick-and-market.md), D8).
 - **D9. Frames.** `.claude/skills/verify/SKILL.md` has the commands that write the frames
   of a session, in a container with a virtual display. `--headless --write-movie` crashed,
-  with the main scene and with a session (both seen).
+  with the main scene and with a session (both seen). For a Mac,
+  `.claude/skills/mac-client/SKILL.md` has a script that saves pictures of the window.
+  `docs/mac.md`, "Run one session by hand", has a block that writes the frames of a session there.
 
 ## Licence
 
@@ -346,9 +359,12 @@ the source of those crates. This is the research team's reading, not legal advic
 - The x86_64 lines of `godot/palimpsest.gdextension`.
 - The macOS lines of `godot/palimpsest.gdextension`, and the archive of D2 for macOS beyond its
   hash. CI has no macOS runner. [docs/mac.md](../mac.md) says what the first run on a Mac is to
-  report.
+  report. A library built on a Mac loaded there on 2026-12-24 (M4 Pro, macOS 26, commit 576fec7, by
+  the owner's report), through another line, `macos.debug` on `target/debug/`: the four sessions of
+  then and the A12 session passed headless. The two lines themselves and a release library were not
+  tried.
 - The client on a machine with a display: it was opened under a virtual one, with a
-  software renderer.
+  software renderer. On that Mac it ran in a window, and took keys that a script sent.
 - These rules of the runner have no case in `scripts/test-godot-session.sh`. The implementer
   of #124 broke each of them in a copy, some of them together, and every case stayed green:
   - the limit of 120 s, and the judging of the import. They were seen in trials only:

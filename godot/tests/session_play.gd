@@ -1,22 +1,43 @@
-## Plays the player in the main scene with key events, and checks what the core then says and what
-## the scene shows. It counts physics frames, not pictures: there can be more than one of them
-## before a picture. The teleports and the places where it turns the view itself only bring the
-## player to where a check starts.
+## Plays the player in the main scene, with the events of a pad and then with those of the keys, and
+## checks what the core then says and what the scene shows. It counts physics frames, not pictures:
+## there can be more than one of them before a picture. The teleports and the places where it turns
+## the view itself only bring the player to where a check starts.
 extends SceneTree
 
 const Main := preload("res://main.gd")
 
+## The demo with no `narrator.toml` beside it: a key or a panel that breaks then reaches no narrator
+## (ADR 0016, M6).
+const SETTING := "res://tests/fixtures/setting.toml"
 const PLANET := "auth:/corrowan/dassery/tannerow"
 ## Every action of the client, with its key by where it lies on the keyboard.
 const KEYS: Dictionary[String, Key] = {
 	"move_forward": KEY_W, "move_left": KEY_A, "move_back": KEY_S, "move_right": KEY_D,
 	"look_left": KEY_LEFT, "look_right": KEY_RIGHT, "look_up": KEY_UP, "look_down": KEY_DOWN,
 	"jump": KEY_SPACE, "take": KEY_E, "drop": KEY_Q, "wait": KEY_T,
-	"save": KEY_F5, "load": KEY_F9,
+	"travel": KEY_M, "consult": KEY_N, "use_anomaly": KEY_U, "save": KEY_F5, "load": KEY_F9,
+}
+## Every action again, with its control on a pad: a button, or an axis and which end of it.
+const PAD: Dictionary[String, Array] = {
+	"move_forward": ["axis", JOY_AXIS_LEFT_Y, -1.0], "move_back": ["axis", JOY_AXIS_LEFT_Y, 1.0],
+	"move_left": ["axis", JOY_AXIS_LEFT_X, -1.0], "move_right": ["axis", JOY_AXIS_LEFT_X, 1.0],
+	"look_up": ["axis", JOY_AXIS_RIGHT_Y, -1.0], "look_down": ["axis", JOY_AXIS_RIGHT_Y, 1.0],
+	"look_left": ["axis", JOY_AXIS_RIGHT_X, -1.0], "look_right": ["axis", JOY_AXIS_RIGHT_X, 1.0],
+	"jump": ["button", JOY_BUTTON_A], "drop": ["button", JOY_BUTTON_B],
+	"take": ["button", JOY_BUTTON_X], "wait": ["button", JOY_BUTTON_Y],
+	"load": ["button", JOY_BUTTON_BACK], "save": ["button", JOY_BUTTON_START],
+	"travel": ["button", JOY_BUTTON_RIGHT_SHOULDER], "consult": ["button", JOY_BUTTON_LEFT_SHOULDER],
+	"use_anomaly": ["button", JOY_BUTTON_RIGHT_STICK],
+}
+## The events of Godot's two actions that the travel panel reads. `README.md`, "Open the client", names
+## these keys and buttons, so a change here is a change there.
+const PANEL: Dictionary[String, Array] = {
+	"ui_accept": [["keycode", KEY_ENTER, -1], ["keycode", KEY_KP_ENTER, -1], ["keycode", KEY_SPACE, -1], ["button", JOY_BUTTON_A, -1]],
+	"ui_cancel": [["keycode", KEY_ESCAPE, -1], ["button", JOY_BUTTON_B, -1]],
 }
 const LINES: Array[String] = [
-	"NO GAME", "TIME", "BODY", "GRAVITY", "POSITION", "CARRIED", "IN REACH", "STEP", "REFUSED", "SAVED",
-	"NEAR", "GROUND", "SKY",
+	"NO GAME", "TIME", "BODY", "GRAVITY", "POSITION", "CARRIED", "IN REACH", "MARKET", "NEWS",
+	"ANOMALY", "STEP", "REFUSED", "SAVED", "LOADED", "NEAR", "GROUND", "SKY", "PIECES", "NARRATOR",
 ]
 ## The time units of a live step, and of a game hour.
 const STEP := 24
@@ -27,17 +48,21 @@ const STRIDE := 4.0 / 60
 var _failed := false
 var _scene: Main
 var _core: Core
+## Whether the session plays with a pad now, and not with the keys.
+var _pad := false
 
 
 func _initialize() -> void:
 	await _start()
-	_look_at_the_keys()
-	await _stand()
-	await _walk()
-	await _turn_the_view()
-	await _jump()
-	await _take_and_drop()
-	await _refuse_and_wait()
+	_look_at_the_controls()
+	_pad = true
+	await _play()
+	await _push_a_stick_halfway()
+	await _lose_the_focus()
+	_pad = false
+	_scene.start(_new_game())
+	_core = _scene.core
+	await _play()
 	await _walk_over_an_edge()
 	await _stop()
 	if _failed:
@@ -47,14 +72,25 @@ func _initialize() -> void:
 	quit(0)
 
 
+func _play() -> void:
+	await _stand()
+	await _walk()
+	await _turn_the_view()
+	await _jump()
+	await _take_and_drop()
+	await _refuse_and_wait()
+
+
 func _start() -> void:
 	var path: String = ProjectSettings.get_setting("application/run/main_scene")
 	var main_scene: PackedScene = load(path)
 	_scene = main_scene.instantiate()
+	_scene.setting = SETTING
 	root.add_child(_scene)
 	# From here on the session is always where a physics frame begins, before the scene's part.
 	await physics_frame
 	_core = _scene.core
+	_expect("no narrator.toml is beside the setting", FileAccess.file_exists(ProjectSettings.globalize_path(_scene.setting).get_base_dir().path_join("narrator.toml")), false)
 	_expect("the time before the first step", _core.time(), 0)
 	var lines: Array[String] = []
 	for line: Label in _scene.overlay.find_children("*", "Label", true, false):
@@ -62,19 +98,34 @@ func _start() -> void:
 	_expect("the lines of the overlay, in their order", lines, LINES)
 
 
-func _look_at_the_keys() -> void:
-	var keys: Dictionary[String, Key] = {}
+## Each action of the client has one key, and after it one control on a pad, both from any device, and
+## the two of the panel have the events of `PANEL`. A pad plays only while the window has the focus.
+func _look_at_the_controls() -> void:
+	var actions: Array[String] = []
 	for action: StringName in InputMap.get_actions():
 		if not action.begins_with("ui_"):
-			var events := InputMap.action_get_events(action)
-			_expect("the events of " + action, events.size(), 1)
-			for event: InputEvent in events:
-				var key := event as InputEventKey
-				keys[str(action)] = key.physical_keycode if key != null else KEY_NONE
-	keys.sort()
-	var wanted := KEYS.duplicate()
+			actions.append(str(action))
+			var events := InputMap.action_get_events(action).map(_control)
+			_expect("the events of " + action, events, [["key", KEYS.get(action), -1], PAD.get(action, []) + [-1]])
+			_expect("the dead zone of " + action, is_equal_approx(InputMap.action_get_deadzone(action), 0.2), true)
+	actions.sort()
+	var wanted := KEYS.keys()
 	wanted.sort()
-	_expect("the actions and their keys", keys, wanted)
+	_expect("the actions", actions, wanted)
+	for action: String in PANEL:
+		_expect("the events of " + action, InputMap.action_get_events(action).map(_control), PANEL[action])
+	_expect("a pad is not heard without the focus", Input.ignore_joypad_on_unfocused_application, true)
+
+
+## What an event is of, in the form of `PAD`, and its device.
+func _control(event: InputEvent) -> Array:
+	if event is InputEventKey:
+		return ["key", event.physical_keycode, event.device] if event.physical_keycode != KEY_NONE else ["keycode", event.keycode, event.device]
+	if event is InputEventJoypadMotion:
+		return ["axis", event.axis, event.axis_value, event.device]
+	if event is InputEventJoypadButton:
+		return ["button", event.button_index, event.device]
+	return [event]
 
 
 func _stand() -> void:
@@ -160,10 +211,10 @@ func _take_and_drop() -> void:
 
 	_scene.check_answer("Refused", "a reason")
 	await _hold("take", 10)
-	_look_at_the_items("after a take", [kit], "patch-kit", "")
+	_look_at_the_items("after a take", [kit], "1: patch-kit", "")
 	_expect("no node is left in the scene", _scene.get_node("Entities").get_child_count(), _scene.nodes.size())
 	await _hold("take", 2)
-	_look_at_the_items("after a take of nothing", [kit], "patch-kit", "")
+	_look_at_the_items("after a take of nothing", [kit], "1: patch-kit", "")
 
 	await _hold("move_forward", 45)
 	_scene.check_answer("Refused", "a reason")
@@ -191,15 +242,57 @@ func _take_and_drop() -> void:
 	await _hold("drop", 2)
 	_look_at_the_items("with two in reach", [], "", "patch-kit")
 	await _hold("take", 10)
-	_look_at_the_items("after a take of the nearest", [kit], "patch-kit", "cable-spool")
+	_look_at_the_items("after a take of the nearest", [kit], "1: patch-kit", "cable-spool")
 	await _hold("take", 2)
-	_look_at_the_items("with both", [spool, kit], "cable-spool, patch-kit", "")
+	_look_at_the_items("with both", [spool, kit], "2: cable-spool, patch-kit", "")
 	await _hold("drop", 10)
-	_look_at_the_items("after a drop of the first", [kit], "patch-kit", "cable-spool")
+	_look_at_the_items("after a drop of the first", [kit], "1: patch-kit", "cable-spool")
 	await _hold("drop", 2)
 	_look_at_the_items("with both at one place", [], "", "cable-spool")
 	await _hold("take", 2)
-	_look_at_the_items("after a take of the first of them", [spool], "cable-spool", "patch-kit")
+	_look_at_the_items("after a take of the first of them", [spool], "1: cable-spool", "patch-kit")
+
+
+## The two sticks between the middle and the end: nothing up to the dead zone, and from there on
+## evenly more.
+func _push_a_stick_halfway() -> void:
+	_scene.heading = 0.0
+	_scene.pitch = 0.0
+	var start := _core.player_position()
+	_push("move_forward", 0.2)
+	_push("look_right", 0.2)
+	await _steps(60)
+	_push("look_right", 0)
+	_expect("the player whose sticks are in the dead zone", _core.player_position(), start)
+	_expect("the heading with the stick in the dead zone", _scene.heading, 0.0)
+	_push("move_forward", 0.5)
+	await _steps(60)
+	_expect_way("a walk at half", _way(start), Vector2(0, 1.5))
+	start = _core.player_position()
+	_push("move_forward", 0.6)
+	await _steps(60)
+	_push("move_forward", 0)
+	_expect_way("a walk at 0.6", _way(start), Vector2(0, 2))
+	_push("look_right", 0.5)
+	await _steps(60)
+	_push("look_right", 0)
+	_expect_view("0.59 radians to the right at half", Vector3(sin(0.589), 0, -cos(0.589)))
+
+
+## With the left stick held when another program comes to the front. The events of a session go
+## in behind Godot's filter for the focus, so only the letting go shows here.
+func _lose_the_focus() -> void:
+	_scene.heading = 0.0
+	var start := _core.player_position()
+	_push("move_forward", 1)
+	await _steps(15)
+	_expect_way("a walk before the focus goes", _way(start), Vector2(0, 1))
+	start = _core.player_position()
+	notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	await _steps(15)
+	_expect("the player whose window lost the focus", _core.player_position(), start)
+	notification(NOTIFICATION_APPLICATION_FOCUS_IN)
+	_expect_way("a walk after the focus is back", await _hold("move_forward", 15), Vector2(0, 1))
 
 
 ## No key leads to a refusal here, so the session gives the scene one that the core gave.
@@ -295,9 +388,9 @@ func _steps(count: int, waited: int = 0) -> void:
 	_expect("the units that pass in %d steps" % count, _core.time() - before, count * STEP + waited)
 
 
-## Holds the key of an action down for so many steps, and gives the way that the player went: the
-## metres to the east and to the north. What a press does once, it does in the second of them,
-## because the session presses where a physics frame has begun.
+## Holds the key of an action, or its control on the pad, for so many steps, and gives the way that
+## the player went: the metres to the east and to the north. What a press does once, it does in the
+## second of them, because the session presses where a physics frame has begun.
 func _hold(action: String, count: int, waited: int = 0) -> Vector2:
 	var start := _core.player_position()
 	_press(action)
@@ -307,9 +400,29 @@ func _hold(action: String, count: int, waited: int = 0) -> Vector2:
 
 
 func _press(action: String, pressed: bool = true) -> void:
+	if _pad:
+		_push(action, float(pressed))
+		return
 	var event := InputEventKey.new()
 	event.physical_keycode = KEYS[action]
 	event.pressed = pressed
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+## Puts the control of an action on a pad so far towards its end: 0 lets go of it. The pad is not
+## the first one, because any pad plays.
+func _push(action: String, how_far: float) -> void:
+	var event: InputEvent
+	if PAD[action][0] == "axis":
+		event = InputEventJoypadMotion.new()
+		event.axis = PAD[action][1]
+		event.axis_value = PAD[action][2] * how_far
+	else:
+		event = InputEventJoypadButton.new()
+		event.button_index = PAD[action][1]
+		event.pressed = how_far > 0
+	event.device = 1
 	Input.parse_input_event(event)
 	Input.flush_buffered_events()
 
@@ -423,5 +536,5 @@ func _new_game() -> Core:
 
 func _expect(what: String, got: Variant, want: Variant) -> void:
 	if got != want:
-		print("%s: got %s, not %s" % [what, got, want])
+		print("%s%s: got %s, not %s" % ["with a pad: " if _pad else "", what, got, want])
 		_failed = true

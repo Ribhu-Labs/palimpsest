@@ -1,11 +1,13 @@
-## Saves and loads with the keys of the main scene, and checks the file, what the core then says and
-## what the scene shows. Some saves are of games that this session makes itself, to give the scene
-## a player that no key leads to.
+## Saves and loads with the keys of the main scene, and once with the buttons of a pad, and checks
+## the file, what the core then says and what the scene shows. Some saves are of games that this
+## session makes itself, to give the scene a player that no key leads to.
 extends SceneTree
 
 const Main := preload("res://main.gd")
 
-const DEMO := "res://../settings/demo/setting.toml"
+## The demo with no `narrator.toml` beside it: a key or a panel that breaks then reaches no narrator
+## (ADR 0016, M6).
+const DEMO := "res://tests/fixtures/setting.toml"
 const PLANET := "auth:/corrowan/dassery/tannerow"
 ## A setting that this session writes. Its one body gets another name between a save and a load.
 const STILL := "user://still/setting.toml"
@@ -18,6 +20,7 @@ player = [{ id = "auth:/still/player", body = "auth:/still/air/%s", position = [
 const KEYS: Dictionary[String, Key] = {
 	"move_forward": KEY_W, "wait": KEY_T, "save": KEY_F5, "load": KEY_F9,
 }
+const BUTTONS: Dictionary[String, JoyButton] = {"save": JOY_BUTTON_START, "load": JOY_BUTTON_BACK}
 ## The time units of a live step, and of a game hour.
 const STEP := 24
 const HOUR := 3600 * 60
@@ -26,6 +29,8 @@ var _failed := false
 var _scene: Main
 ## Where the scene has its save, as a path of the operating system.
 var _file := ""
+## Whether the session presses the buttons of a pad now, and not the keys.
+var _pad := false
 
 
 func _initialize() -> void:
@@ -37,6 +42,7 @@ func _initialize() -> void:
 	await _start()
 	await _load_nothing()
 	await _save_and_load()
+	await _save_and_load_with_a_pad()
 	await _refuse_a_save()
 	await _refuse_a_cut_save()
 	await _load_another_world()
@@ -54,9 +60,12 @@ func _start() -> void:
 	var path: String = ProjectSettings.get_setting("application/run/main_scene")
 	var main_scene: PackedScene = load(path)
 	_scene = main_scene.instantiate()
+	_scene.setting = DEMO
 	root.add_child(_scene)
 	# From here on the session is always where a physics frame begins, before the scene's part.
 	await physics_frame
+	_expect("no narrator.toml is beside the setting", FileAccess.file_exists(ProjectSettings.globalize_path(_scene.setting).get_base_dir().path_join("narrator.toml")), false)
+	_expect("the ID and the packs of the setting are the demo's", _id_and_packs(DEMO), _id_and_packs("res://../settings/demo/setting.toml"))
 	_expect("the file of the save", _scene.save_file, "user://saves/demo.jsonl")
 	_file = ProjectSettings.globalize_path(_scene.save_file)
 
@@ -73,6 +82,7 @@ func _load_nothing() -> void:
 func _save_and_load() -> void:
 	_expect("there is no directory of saves before the first", DirAccess.dir_exists_absolute(_file.get_base_dir()), false)
 	_expect("no line of a save before the first", _readout("Saved"), "")
+	_expect("no line of differences in a new game", _readout("Loaded"), "")
 	_press("move_forward")
 	await _steps(30)
 	_press("save")
@@ -98,11 +108,36 @@ func _save_and_load() -> void:
 	_expect("the heading and the pitch", [_scene.heading, _scene.pitch], [0.0, 0.0])
 	_expect("the camera after a load", _scene.camera.rotation, Vector3.ZERO)
 	_expect("the line of the save after a load", _readout("Saved"), _clock(time))
+	_expect("no line of differences after a load with none", _readout("Loaded"), "")
 	_look("after a load")
 	# The key stays down.
 	await _steps(28)
 	_expect("a press loads once", _scene.core.time(), time + 28 * STEP)
 	_press("load", false)
+
+
+## The keys play on in between.
+func _save_and_load_with_a_pad() -> void:
+	var bytes := FileAccess.get_file_as_bytes(_file)
+	_pad = true
+	_press("save")
+	await _steps(1)
+	var time := _scene.core.time()
+	var place := _scene.core.player_position()
+	await _steps(9)
+	_press("save", false)
+	_expect("the pad writes a save", FileAccess.get_file_as_bytes(_file) != bytes, true)
+	_expect("the line of the pad's save", _readout("Saved"), _clock(time))
+	_pad = false
+	await _hold("move_forward", 30)
+	await _hold("wait", 10, HOUR)
+	_expect("the keys walked on", _scene.core.player_position() != place, true)
+	_pad = true
+	await _load_the_save("a save of the pad", time, place)
+	await _steps(10)
+	_expect("a press of the pad loads once", _scene.core.time(), time + 10 * STEP)
+	_press("load", false)
+	_pad = false
 
 
 func _refuse_a_save() -> void:
@@ -178,7 +213,8 @@ func _load_a_player_too_far_away() -> void:
 	await _expect_no_world("too far away", why)
 
 
-## The report of this load has a line for the pack and one for the body (ADR 0006, W3 and W6).
+## The report of this load has a line for the pack and one for the body (ADR 0006, W3 and W6). The one
+## for the pack is gone from the next save.
 func _load_a_player_in_no_region() -> void:
 	DirAccess.make_dir_recursive_absolute("user://still/pack/records")
 	_write(STILL, 'id = "still"\npacks = ["pack"]'.to_utf8_buffer())
@@ -192,9 +228,11 @@ func _load_a_player_in_no_region() -> void:
 
 	await _load_the_save("a player in no region", 0, place)
 	_press("load", false)
+	_expect("the line of the differences", _readout("Loaded"), "differences between this save and this world: 2")
 	_expect("the body is that of the save", _scene.core.player_body(), "auth:/still/air/stone")
 	_expect("the player is in no region", _scene.core.region("auth:/still/air/stone", place), "")
 	await _expect_no_world("in no region", "the origin is in no region of the player's body")
+	_expect("the line after a load of the next save", _readout("Loaded"), "differences between this save and this world: 1")
 
 
 ## After what only a panic in the binding gives (ADR 0015, D8).
@@ -204,6 +242,7 @@ func _stop() -> void:
 	_expect("a last game is saved", game.save(_file), "ok")
 	await _load_the_save("the last game", 0, game.player_position())
 	_press("load", false)
+	_expect("the line of the differences goes with a load that has none", _readout("Loaded"), "")
 	await _steps(10)
 	var bytes := FileAccess.get_file_as_bytes(_file)
 	var core := _scene.core
@@ -219,7 +258,8 @@ func _stop() -> void:
 		_expect("the time after a stop and " + action, core.time(), time)
 
 
-## Presses the key and looks at the game right after the frame that loads it. The key stays down.
+## Presses the key, or the button of the pad, and looks at the game right after the frame that loads
+## it. It stays down.
 func _load_the_save(what: String, time: int, place: PackedFloat64Array) -> void:
 	var core := _scene.core
 	_press("load")
@@ -278,8 +318,13 @@ func _hold(action: String, count: int, waited: int = 0) -> void:
 
 
 func _press(action: String, pressed: bool = true) -> void:
-	var event := InputEventKey.new()
-	event.physical_keycode = KEYS[action]
+	var event: InputEvent
+	if _pad:
+		event = InputEventJoypadButton.new()
+		event.button_index = BUTTONS[action]
+	else:
+		event = InputEventKey.new()
+		event.physical_keycode = KEYS[action]
 	event.pressed = pressed
 	Input.parse_input_event(event)
 	Input.flush_buffered_events()
@@ -324,6 +369,18 @@ func _write(path: String, bytes: PackedByteArray) -> void:
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	file.store_buffer(bytes)
 	file.close()
+
+
+## What the file of a setting has, in its own order: the core gives the packs in load order.
+func _id_and_packs(setting: String) -> Array:
+	var path := ProjectSettings.globalize_path(setting)
+	var values: Dictionary[String, Variant] = {}
+	for line: String in FileAccess.get_file_as_string(path).split("\n"):
+		var sides := line.split(" = ")
+		if sides.size() == 2:
+			values[sides[0]] = JSON.parse_string(sides[1])
+	var packs: Array = values["packs"]
+	return [values["id"], packs.map(func(pack: String) -> String: return path.get_base_dir().path_join(pack).simplify_path())]
 
 
 func _new_game(setting: String, world_seed: int) -> Core:

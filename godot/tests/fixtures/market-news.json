@@ -1,0 +1,8 @@
+[
+  { "reply": "never" },
+  {
+    "reply": {
+      "answer": "{\"market\": \"auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/market\", \"percent\": 10, \"text\": \"A survey crew is packing for the far ridge, and it buys rations by the crate.\"}"
+    }
+  }
+]

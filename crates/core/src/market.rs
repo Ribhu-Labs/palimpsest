@@ -73,10 +73,12 @@ impl Rates {
         self.with_stock(self.stock)
     }
 
-    /// The market after a tick that found this stock.
-    fn next(&self, stock: u32) -> StoredMarket {
+    /// The market after a tick that found this stock, with this shift in percent, which is not
+    /// below -100.
+    fn next(&self, stock: u32, percent: i32) -> StoredMarket {
         let all = u64::from(stock) + u64::from(self.production);
-        let left = all.saturating_sub(self.consumption.into());
+        let part = u64::from(100_u32.saturating_add_signed(percent));
+        let left = all.saturating_sub(u64::from(self.consumption) * part / 100);
         self.with_stock(left.min(self.capacity.into()) as u32)
     }
 
@@ -111,12 +113,15 @@ pub(crate) fn run_ticks(
         return (0, 0);
     }
     let markets = Rates::all(setting);
+    let mut visits = 0;
     for tick in from.0 / hour + 1..=to.0 / hour {
         let mut changed = Vec::new();
         for (id, rates) in &markets {
             let before = state.markets().get(id).copied();
             let before = before.unwrap_or_else(|| rates.start());
-            let after = rates.next(before.stock);
+            let percent = state.demand().get(id).map_or(0, |shift| shift.percent);
+            let after = rates.next(before.stock, percent);
+            visits += 1;
             if after != before {
                 let (id, StoredMarket { stock, price }) = (id.clone(), after);
                 changed.push(ChangedMarket { id, stock, price });
@@ -126,7 +131,7 @@ pub(crate) fn run_ticks(
             state.tick(GameTime(tick * hour), MacroFact::Markets(changed));
         }
     }
-    (ticks, ticks * markets.len() as u64)
+    (ticks, visits)
 }
 
 #[cfg(test)]
@@ -142,6 +147,7 @@ mod tests {
             stock: u32,
             small in 0..4u32,
             bounds: [u32; 2],
+            percent in prop_oneof![Just(0), -20..=20i32],
         ) {
             let [at_start, target_stock, capacity, production, consumption, base_price] = numbers;
             let [min_price, max_price] = [bounds[0].min(bounds[1]), bounds[0].max(bounds[1])];
@@ -163,9 +169,12 @@ mod tests {
                     price.clamp(wide(min_price), wide(max_price))
                 };
                 let all = wide(stock) + wide(production);
-                let left = if all > wide(consumption) { all - wide(consumption) } else { 0 };
+                // Point 1 of the ruling on issue 33. Without a shift it is what the record gives.
+                let used = wide(consumption) * (100 + percent) as u128 / 100;
+                prop_assert!(percent != 0 || used == wide(consumption));
+                let left = all.saturating_sub(used);
                 let expected = left.min(wide(capacity));
-                let next = rates.next(stock);
+                let next = rates.next(stock, percent);
                 prop_assert_eq!(wide(next.stock), expected);
                 prop_assert_eq!(wide(next.price), price(expected));
                 prop_assert!(next.stock <= capacity);

@@ -413,7 +413,8 @@ impl Setting {
                 RecordType::Realm
                 | RecordType::Site
                 | RecordType::ItemKind
-                | RecordType::GeneratorParams => &[],
+                | RecordType::GeneratorParams
+                | RecordType::NarratorPrompt => &[],
             };
             let parent = id.rsplit_once('/').map_or("", |(parent, _)| parent);
             if record_type == RecordType::Realm && parent != "auth:" {
@@ -441,6 +442,42 @@ impl Setting {
                 if let Some(first) = first_player.filter(|first| first != id) {
                     let message = format!("a setting has one player, and {first} is one too");
                     add("id", message);
+                }
+            }
+            if record_type == RecordType::Site {
+                let anomaly = SiteKind::Anomaly.name();
+                let is_anomaly =
+                    |site: &Record| site.get("kind").and_then(Value::as_str) == Some(anomaly);
+                let leads_to = record.get("leads_to").and_then(Value::as_str);
+                let other = leads_to.and_then(|id| self.record(RecordType::Site, id));
+                // Whether some pack left it an anomaly with the field `leads_to`.
+                let was_whole = || {
+                    let (mut kind, mut leads) = (None, false);
+                    let of_packs = self.packs.iter().filter_map(|pack| pack.records.get(key));
+                    of_packs.map(|record| &record.fields).any(|fields| {
+                        kind = fields.get("kind").and_then(Value::as_str).or(kind);
+                        leads |= fields.contains_key("leads_to");
+                        leads && kind == Some(anomaly)
+                    })
+                };
+                let mut wrong = |message: String| add("leads_to", message);
+                match leads_to {
+                    None if is_anomaly(record) => {
+                        wrong("is missing, and an anomaly needs it".into())
+                    }
+                    // A later pack made it another kind, and no pack can take `leads_to` out.
+                    Some(_) if !is_anomaly(record) && was_whole() => {
+                        let why = "because the site has the field leads_to";
+                        add("kind", format!("must be {anomaly}, {why}"));
+                    }
+                    Some(_) if !is_anomaly(record) => {
+                        wrong(format!("only a site of the kind {anomaly} has it"));
+                    }
+                    Some(other) if other == id => wrong("must be another anomaly".into()),
+                    Some(id) if !other.is_some_and(is_anomaly) => {
+                        wrong(format!("no anomaly has the ID {id}"));
+                    }
+                    _ => {}
                 }
             }
             let named = match record_type {

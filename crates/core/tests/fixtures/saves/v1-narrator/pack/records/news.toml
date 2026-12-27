@@ -1,0 +1,29 @@
+# What the sample save golden/saves/v1-narrator.jsonl has and v1.jsonl does not. That save has the
+# hash of the files of this pack, so one changed byte, here or in pack.toml, and its load report
+# is no longer empty. The acceptance test of A10 plays here too.
+
+# For live steps.
+[[body]]
+id = "auth:/rim/lode/pebble"
+gm = 1.0e7
+
+# One percent of what it uses is one unit, so each shift shows in the stock.
+[[market]]
+id = "auth:/rim/lode/pebble/r0-3-3/site-1/market"
+good = "wire"
+stock = 5000
+target_stock = 9000
+capacity = 60000
+production_per_tick = 150
+consumption_per_tick = 100
+base_price = 250
+min_price = 20
+max_price = 5000
+
+[[narrator_prompt]]
+id = "market-news"
+system = "You are the voice of a camp. Answer with one JSON object of the schema."
+request = "News of {good} at {market}, please: {stock} in stock, {price} each."
+fallback_more = "They say {good} goes faster now, by {percent} percent."
+fallback_less = "They say {good} goes slower now, by {percent} percent."
+fallback_same = "No news of {good}."

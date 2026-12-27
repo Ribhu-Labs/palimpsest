@@ -11,3 +11,4 @@ crate-type = ["cdylib"]
 godot.workspace = true
 libm.workspace = true
 palimpsest-core = { path = "../core" }
+palimpsest-narrator-http = { path = "../narrator-http" }

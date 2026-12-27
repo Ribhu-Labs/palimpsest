@@ -1,0 +1,50 @@
+The licence files beside this one are of parts of the prebuilt Rust standard library. The notice
+file of the Rust toolchain (RUST-STD-COPYRIGHT.html in the release package) has no entry for these
+parts in these versions. That was found by a comparison by hand, for the toolchain whose
+"rustc --version" prints this line:
+
+rustc 1.100.1 (20ddd0171 2026-11-25)
+
+The files are copies, unchanged. Those of a crate are from its .crate file on crates.io, whose
+SHA-256 is given here. Whether other parts lack a notice is not known.
+
+addr2line 0.27.1
+  licence:    Apache-2.0 OR MIT
+  crate:      https://crates.io/crates/addr2line/0.27.1
+  repository: https://github.com/gimli-rs/addr2line
+  commit:     61b28a49f14eb4d14ba631ba5e8e4ab3cbedf932
+  SHA-256:    e567177890eb1617b1f774005b66b26b2377afd138a2ca37aae7d8f0c81429d4
+
+adler2 2.0.1
+  licence:    0BSD OR MIT OR Apache-2.0
+  crate:      https://crates.io/crates/adler2/2.0.1
+  repository: https://github.com/oyvindln/adler2
+  commit:     89a031a0f42eeff31c70dc598b398cbf31f1680f
+  SHA-256:    320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa
+
+memchr 2.8.3
+  licence:    Unlicense OR MIT
+  crate:      https://crates.io/crates/memchr/2.8.3
+  repository: https://github.com/BurntSushi/memchr
+  commit:     5fdb40c054e1fff359a2f7bdf7f87a13b34b465d
+  SHA-256:    cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98
+
+miniz_oxide 0.9.1
+  licence:    MIT OR Zlib OR Apache-2.0
+  crate:      https://crates.io/crates/miniz_oxide/0.9.1
+  repository: https://github.com/Frommi/miniz_oxide, directory miniz_oxide
+  commit:     4e582392df3a739d2b0dfd2c537dc33e8942be38
+  SHA-256:    b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c
+
+object 0.39.1
+  licence:    Apache-2.0 OR MIT
+  crate:      https://crates.io/crates/object/0.39.1
+  repository: https://github.com/gimli-rs/object
+  commit:     e5ffee99b041b9fe12b9b203da587fccecdd72a1
+  SHA-256:    2e5a6c098c7a3b6547378093f5cc30bc54fd361ce711e05293a5cc589562739b
+
+compiler-builtins, of the Rust repository at the tag 1.100.1
+  licence:    MIT AND Apache-2.0 WITH LLVM-exception, by its LICENSE.txt
+  files:      https://raw.githubusercontent.com/rust-lang/rust/1.100.1/library/compiler-builtins/LICENSE.txt
+              https://raw.githubusercontent.com/rust-lang/rust/1.100.1/library/compiler-builtins/libm/LICENSE.txt
+  commit:     20ddd01716a87c0fcf06ae4752d85a4abc15bcdf

@@ -1,0 +1,3 @@
+# The narrator of the demo: a language model on the machine that runs the game, behind an endpoint
+# that speaks the OpenAI chat API. docs/adr/0013-http-narrator-provider.md has every field.
+endpoint = "http://127.0.0.1:8000/v1"

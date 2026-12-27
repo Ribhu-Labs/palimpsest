@@ -1,0 +1,74 @@
+[
+  {
+    "request": {
+      "consult": 1,
+      "system": "You are the voice of a camp. Answer with one JSON object of the schema.",
+      "prompt": "News of wire at auth:/rim/lode/pebble/r0-3-3/site-1/market, please: 5000 in stock, 450 each.",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "market",
+          "percent",
+          "text"
+        ],
+        "properties": {
+          "market": {
+            "type": "string",
+            "enum": [
+              "auth:/rim/lode/pebble/r0-3-3/site-1/market"
+            ]
+          },
+          "percent": {
+            "type": "integer",
+            "minimum": -20,
+            "maximum": 20
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 280
+          }
+        }
+      }
+    },
+    "reply": {
+      "answer": "{\"market\": \"auth:/rim/lode/pebble/r0-3-3/site-1/market\", \"percent\": 20, \"text\": \"A crew came in, and every roof needs wire.\"}"
+    }
+  },
+  {
+    "request": {
+      "consult": 7,
+      "system": "You are the voice of a camp. Answer with one JSON object of the schema.",
+      "prompt": "News of wire at auth:/rim/lode/pebble/r0-3-3/site-1/market, please: 5030 in stock, 447 each.",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "market",
+          "percent",
+          "text"
+        ],
+        "properties": {
+          "market": {
+            "type": "string",
+            "enum": [
+              "auth:/rim/lode/pebble/r0-3-3/site-1/market"
+            ]
+          },
+          "percent": {
+            "type": "integer",
+            "minimum": -20,
+            "maximum": 20
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 280
+          }
+        }
+      }
+    },
+    "reply": "never"
+  }
+]

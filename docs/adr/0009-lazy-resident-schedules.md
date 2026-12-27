@@ -68,8 +68,10 @@ is in `crates/core/src/schedule.rs`, and in `World::with_residents` in `lookup.r
 - **S6. Nothing is in a resident.** The code that looks for what an item or the player is in does
   not see them. If a save names one as the parent of an item, the item is in the site after the
   load ([ADR 0006](0006-save-format.md), W7).
-- **S7. A query runs the `site` generator once for each site.** The residents take the buildings
-  that it has made.
+- **S7. The residents are made from the buildings that the query has made of their site.** The `site`
+  generator does not run again for them: `a_query_makes_the_buildings_of_a_site_once` in
+  `crates/core/tests/core_api.rs`. What a query runs for promoted items is in
+  [ADR 0006](0006-save-format.md), W7.
 - **D5. No command targets a resident** in milestone 1. S9: a take of one gives `NoSuchItem`, as
   that of a building does.
 - **Implementer: a query evaluates only the schedules that can matter.** `entity` evaluates that

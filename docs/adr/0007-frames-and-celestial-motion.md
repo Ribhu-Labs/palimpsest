@@ -191,7 +191,7 @@ D10 say where the ranges of a radius, a period and a `gm` begin. On 2026-12-24 #
   steps are enough there (the table in D3). Near 1 a place is still only known as well as its
   time: near the parent a body moves sqrt((1 + e) / (1 - e)) times as fast as on a circle.
 
-One constant for the places, the axes and the sky of the demo, the same on both platforms, is in
+Each realm of the demo has one constant for its places, axes and sky, the same on both platforms, in
 `crates/core/tests/determinism.rs`. D6, D11, D17, D18 and D21 are about the Issue, the order of
 the work and the other documents.
 
@@ -203,7 +203,8 @@ the work and the other documents.
 - An error of `sky` is a state for the client to show, and not a fault. A teleport takes any
   finite place, so it can put the player beyond the 1e18 m of D4, and a setting whose bodies have
   no motion has no sky.
-- Other values for a demo body change the constant in `determinism.rs`.
+- A change to where a demo body is, how it is turned or what the sky there shows changes the
+  constant of its realm in `determinism.rs`.
 - A later field for the direction of the lean, or for the turn at the epoch, has today's
   direction and 0 as its default, and no pack that loads changes.
 - `sky` reads every body of the setting and works out each chain of parents again. A system
