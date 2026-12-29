@@ -3119,3 +3119,45 @@ fn a_save_that_cannot_run_forward_says_why() {
         "{html}"
     );
 }
+
+#[test]
+fn the_environment_of_a_body_is_shown_and_changed() {
+    let copy = Directory::new("body-environment");
+    let mut cp = Command::new("cp");
+    let from = fixture("environment").with_file_name(".");
+    assert!(
+        cp.arg("-r")
+            .args([&from, &copy.0])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let file = copy.0.join("pack/records/world.toml");
+    let before = fs::read_to_string(&file).unwrap();
+    let editors = Editors::start(&copy.0.join("setting.toml"));
+    let body = "type=body&id=auth:/place/system/planet";
+    let has = |row: [&str; 3]| {
+        let html = page(&editors, &format!("/record?{body}"));
+        assert!(
+            text(&html).windows(3).any(|cells| cells == row),
+            "{row:?}: {html}"
+        );
+    };
+    for (field, value) in [
+        ("environment.pressure", "101325.0"),
+        ("environment.oxygen", "0.21"),
+        ("environment.temperature", "288.0"),
+        ("environment.radiation", "0.0"),
+        ("environment.toxicity", "0.0"),
+    ] {
+        has([field, value, "pack"]);
+    }
+
+    let edit = format!("/edit?pack=pack&{body}");
+    let change = [("environment.temperature", "250.0")];
+    assert_saved(&post(&editors, &edit, &form(&change)));
+    let after = before.replace("temperature = 288.0", "temperature = 250.0");
+    assert_ne!(after, before);
+    assert_eq!(fs::read_to_string(&file).unwrap(), after);
+    has(["environment.temperature", "250.0", "pack"]);
+}

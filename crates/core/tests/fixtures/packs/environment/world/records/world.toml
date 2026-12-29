@@ -1,0 +1,33 @@
+# A planet with an environment, a moon without one, and a player so that a game starts.
+[[realm]]
+id = "auth:/rim"
+name = "Rim"
+
+[[system]]
+id = "auth:/rim/lode"
+name = "Lode"
+
+[[body]]
+id = "auth:/rim/lode/anvil"
+name = "Anvil"
+kind = "planet"
+radius = 3_000_000.0
+region_grid = 1000
+
+[body.environment]
+pressure = 60_000.0
+oxygen = 0.1
+temperature = 280.0
+radiation = 0.002
+toxicity = 0.3
+
+[[body]]
+id = "auth:/rim/lode/pebble"
+name = "Pebble"
+kind = "moon"
+radius = 500_000.0
+
+[[player]]
+id = "auth:/rim/player"
+body = "auth:/rim/lode/anvil"
+position = [3_000_000.0, 0.0, 0.0]
