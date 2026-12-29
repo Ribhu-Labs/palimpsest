@@ -374,8 +374,9 @@ and the narrator read it.
 ## Milestones
 
 The game is built in four milestones. Each one is its own teamflow run with
-the goal "Build milestone N of VISION.md". The owner approves the run's first
-plan; everything after that runs unattended. Each milestone ends with
+the goal "Build milestone N of VISION.md". The owner approves only a plan with
+a `severity:high` Issue, or another that the teamflow settings do not cover, and
+answers escalations; everything else runs unattended. Each milestone ends with
 something the owner plays before the next one starts. Agents build only the
 milestone the goal names.
 
