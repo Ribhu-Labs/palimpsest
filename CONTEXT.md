@@ -26,6 +26,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | realm | A separate universe within one setting, with the shared timeline and save. The root of the path ID hierarchy. |
 | system | A star system within a realm. |
 | body | A star, planet, moon, station or asteroid field within a system. |
+| environment | What a body is like at its surface, for life: pressure, oxygen, temperature, radiation and toxicity. A pack gives it to a body, and a body without one is harmless ([ADR 0022](docs/adr/0022-life-wildlife-and-combat.md)). |
 | region | A part of a body's surface. |
 | region grid | How many regions a body has along each side of each of its six faces. |
 | site | A place within a region: a settlement, ruin, cave, wild area or anomaly. |

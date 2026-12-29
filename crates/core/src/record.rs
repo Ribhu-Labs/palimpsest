@@ -106,6 +106,12 @@ impl RecordType {
                         optional("orbit.ascending_node", Kind::Float(FINITE)),
                         optional("orbit.argument_of_periapsis", Kind::Float(FINITE)),
                         optional("orbit.mean_anomaly_at_epoch", Kind::Float(FINITE)),
+                        // `environment` says what each one means.
+                        optional("environment.pressure", Kind::Float(PRESSURE)),
+                        optional("environment.oxygen", Kind::Float(SHARE)),
+                        optional("environment.temperature", Kind::Float(TEMPERATURE)),
+                        optional("environment.radiation", Kind::Float(RADIATION)),
+                        optional("environment.toxicity", Kind::Float(SHARE)),
                     ]
                 }
             }
@@ -279,6 +285,13 @@ const HALF_TURN: Floats = ("a float from 0.0 to 3.141592653589793", 0.0..=PI);
 /// In metres.
 const AXIS: Floats = ("a float from 1.0 to 1.0e18", 1.0..=1.0e18);
 const ECCENTRICITY: Floats = ("a float from 0.0 to below 1.0", 0.0..=1.0f64.next_down());
+
+/// The ranges of an environment. Why they end where they do is in
+/// `docs/adr/0022-life-wildlife-and-combat.md`.
+const PRESSURE: Floats = ("a float from 0.0 to 1.0e9", 0.0..=1.0e9);
+const SHARE: Floats = ("a float from 0.0 to 1.0", 0.0..=1.0);
+const TEMPERATURE: Floats = ("a float from 0.0 to 1.0e5", 0.0..=1.0e5);
+const RADIATION: Floats = ("a float from 0.0 to 1.0e3", 0.0..=1.0e3);
 
 /// The most characters of the `name` of a record. The ADR, "The first record types", says why.
 const MOST_NAME: usize = 64;

@@ -15,6 +15,7 @@ use toml::Value;
 use crate::{
     celestial::{Orbit, Rotation},
     clock::GameTime,
+    environment::Environment,
     fact::Position,
     generators::{
         self, Content, GenerateError, GeneratorSet, Params, RegionParams, ResidentParams, Site,
@@ -279,6 +280,19 @@ impl Setting {
         })
     }
 
+    /// The environment of a body, if packs give it one.
+    pub(crate) fn environment(&self, body: &str) -> Option<Environment> {
+        let record = self.record(RecordType::Body, body)?;
+        // All or none: `incomplete` checks it.
+        Some(Environment {
+            pressure: record.float("environment.pressure")?,
+            oxygen: record.float("environment.oxygen")?,
+            temperature: record.float("environment.temperature")?,
+            radiation: record.float("environment.radiation")?,
+            toxicity: record.float("environment.toxicity")?,
+        })
+    }
+
     /// The sites of a region, in the order of their paths: the generated ones, and in
     /// place of them the authored ones at their paths. There is nothing generated in
     /// an authored site. `None` if the setting has no such body with regions.
@@ -383,11 +397,18 @@ impl Setting {
             if record_type == RecordType::Body {
                 // A pack may set any part of a body, but its motion needs these together.
                 let paths = record_type.field_paths(id);
-                let orbit: Vec<_> = paths
-                    .into_iter()
-                    .filter(|p| p.starts_with("orbit."))
-                    .collect();
+                let table = |prefix| {
+                    let fields = paths.iter().copied();
+                    fields.filter(|p| p.starts_with(prefix)).collect::<Vec<_>>()
+                };
+                let orbit = table("orbit.");
                 let has = |path: &&str| record.get(path).is_some();
+                let environment = table("environment.");
+                if environment.iter().any(has) {
+                    for path in environment.iter().filter(|p| !has(p)) {
+                        add(path, "is missing, and an environment needs it".to_owned());
+                    }
+                }
                 let mut lacks: Vec<&str> = Vec::new();
                 if orbit.iter().any(has) {
                     lacks.push("parent");
