@@ -2,7 +2,8 @@
 
 Stated on 2026-12-22 by the human owner of the project. The design below was
 worked out with the owner in conversation; the decisions in it are made, and
-are not for the research team to reopen.
+the research team reopens one only by deciding a `needs-discussion` Issue (see
+"Precedence").
 
 ## In the owner's words
 
@@ -374,8 +375,9 @@ and the narrator read it.
 ## Milestones
 
 The game is built in four milestones. Each one is its own teamflow run with
-the goal "Build milestone N of VISION.md". The owner approves the run's first
-plan; everything after that runs unattended. Each milestone ends with
+the goal "Build milestone N of VISION.md". The owner approves only a plan with
+a `severity:high` Issue, or another that the teamflow settings do not cover, and
+answers escalations; everything else runs unattended. Each milestone ends with
 something the owner plays before the next one starts. Agents build only the
 milestone the goal names.
 
@@ -466,6 +468,9 @@ client is tested headless.
 
 ## Precedence
 
-Where another document differs from this vision, the vision governs. An agent
-that finds a difference does not resolve it on its own: it files a teamflow
-Issue labelled `needs-discussion`.
+Where another document differs from this vision, the vision governs, unless a
+recorded decision on a `needs-discussion` Issue says otherwise. An agent that
+finds a difference does not resolve it on its own: it files a teamflow Issue
+labelled `needs-discussion`. The research team may decide that Issue on the
+owner's behalf, also when it conflicts with this vision, except a
+`severity:high` Issue, which the owner decides.

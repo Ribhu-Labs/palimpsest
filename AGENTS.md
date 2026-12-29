@@ -22,8 +22,12 @@ apply on top. Read `VISION.md` first and use the words in `CONTEXT.md`.
 - Forgejo is the forge: Issues, PRs, CI and merges. GitHub is a mirror only:
   Forgejo pushes every change to it. Agents never push to GitHub, and never
   use its Issues, PRs or CI.
-- The run is unattended. The human approves the first plan and answers
-  escalations; nothing else.
+- The run is unattended. The owner approves only the plans that
+  `teamflow_auto_approve` in `.claude/teamflow.json` does not cover, such as one
+  with a `severity:high` Issue, and answers escalations; nothing else.
+- The research team decides `needs-discussion` Issues on the owner's behalf. Its
+  recorded decision counts as the owner's decision wherever these documents ask
+  for one, except on `severity:high` Issues.
 - Verification is in `docs/verification.md`: which tests prove a change, and
   how the checks stay honest. Read it before you write or review a test, or
   change a check (`scripts/`, `tests/acceptance/`, `golden/`, lint
