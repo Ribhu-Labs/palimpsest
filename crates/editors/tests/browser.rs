@@ -79,7 +79,16 @@ fn a_changed_field_is_written_to_its_pack_and_shown_in_the_merged_record() {
 /// gives the text of the save that is written.
 fn with_save(test: &str, change: fn(String) -> String) -> (Directory, Core, Editors) {
     let (copy, setting) = Directory::with_demo(test);
-    let mut game = Core::new_game(Setting::load(&setting).unwrap(), 7).unwrap();
+    with_save_of(copy, &setting, change)
+}
+
+/// As [`with_save`], on this setting, with the save in `copy`.
+fn with_save_of(
+    copy: Directory,
+    setting: &Path,
+    change: fn(String) -> String,
+) -> (Directory, Core, Editors) {
+    let mut game = Core::new_game(Setting::load(setting).unwrap(), 7).unwrap();
     wait(&mut game, 2);
     let saves = copy.0.join("saves");
     fs::create_dir(&saves).unwrap();
@@ -96,17 +105,21 @@ fn wait(game: &mut Core, hours: u64) {
     game.command(Command::Wait { duration }).unwrap();
 }
 
-/// The stock and the price of the one market of the demo.
+/// The stock and the price of the one market of the setting.
 fn market(game: &Core) -> [String; 2] {
     let (id, _) = game.setting().records(RecordType::Market).next().unwrap();
     let market = game.market(&id.parse().unwrap()).unwrap();
     [market.stock, market.price].map(|number| number.to_string())
 }
 
-/// A3: the run is in memory, and the save stays as it is.
+/// A3: the run is in memory, and the save stays as it is. The setting is a small one with one
+/// market, so that the facts of the run can be counted.
 #[test]
 fn a_save_runs_forward_and_stays_as_it_is() {
-    let (copy, mut game, editors) = with_save("browser-forward", |save| save);
+    let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let setting = manifest.join("tests/fixtures/one-market/setting.toml");
+    let copy = Directory::new("browser-forward");
+    let (copy, mut game, editors) = with_save_of(copy, &setting, |save| save);
     let file = copy.0.join("saves/one.jsonl");
     let save = fs::read(&file).unwrap();
     let browser = Browser::start();
@@ -127,6 +140,14 @@ fn a_save_runs_forward_and_stays_as_it_is() {
             &format!("//tr[th[contains(., '/market')]]/td[{}]", at + 2),
             number,
         );
+    }
+    // A3 of #273: the line of the market is among the changed entities.
+    let row = "//h2[.='Changed entities']/following-sibling::table[1]\
+               //tr[th[contains(., '/market')]]";
+    browser.see(&format!("{row}/td[1]"), "market");
+    for (column, [stock, price]) in [(2, &old), (3, &new)] {
+        let state = format!("{{\"price\":{price},\"stock\":{stock}}}");
+        browser.see(&format!("{row}/td[{column}]"), &state);
     }
     // One wait of the player and one fact for each tick.
     let added = &game.facts()[first..];
