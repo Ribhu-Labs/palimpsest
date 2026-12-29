@@ -1,0 +1,108 @@
+# How the new kinds of milestone 2 become assets
+
+Milestone 2 shows what no piece of milestone 1 is like: ships made of modules, vehicles, drones and
+animals. Before the first of them is built, this document says for each kind whether it is made in code
+or as a file, in which form, what the core has to report, and what is shown until a file exists.
+
+The research team made the decisions on 2026-12-26 under AGENTS.md rule 12 (#204, and #265 with the
+ruling in its comment of that day). None of them is the owner's decision. Three were put to the owner in
+the plan of milestone 2 (#331, section 1, points 1 to 3), who had not answered when this was written:
+D2, D3 and the work orders of D9. The owner can overrule each.
+
+These are decisions about what is to be built, and no description of the client. The Issue that shows a
+kind builds its row, and adds here what it decides itself. What the client shows today is in
+`godot/kit.gd` and `godot/pieces.gd`, and why is in
+[ADR 0016](0016-client-rendering-and-floating-origin.md).
+
+## Decisions
+
+- **D1. The kinds.** A file where somebody designs the shape, code where the shape follows from the
+  numbers or the texts of the world. The core reports what it knows of a thing and never which piece
+  shows it (AGENTS.md, rules 2 and 3).
+
+  | Kind | Code or file | Form and limits | The core reports | Until a file exists |
+  | --- | --- | --- | --- | --- |
+  | Module of a ship | file | a rigid `.glb`, inside the box of its record | kind, place, direction; the box of each module kind | one box of the record's size |
+  | Vehicle of the transport network | file | one rigid piece per kind | kind, place, direction | boxes |
+  | Drone | file | one rigid piece per kind, like a vehicle | kind, place, direction (#316, R2) | the kit's box (#327) |
+  | Stop and landing place | code | a flat mark made by the client | the place, and for a stop the name of its line | the same |
+  | Wildlife | a file for each part of an animal, moved by code | rigid parts, scaled and coloured from the numbers of the species | the animal with its place and direction, and the numbers of its species | a box for each part |
+  | Weapons, the suit and survival items | file | the limits of an `item` | as for every item | the kit's box for an item |
+  | Labels and hazard stripes | code | text and boxes made by the client | the text | the same |
+  | Shots and engine glow | code | made by the client | shots and thrust | the same |
+
+  - *Vehicles and drones* are seen from outside and move as a whole, so one rigid piece does.
+  - *The drone* has no way to a file yet. The client reads a file only for a kind that the kit has
+    (`make` in `godot/pieces.gd`). By the ruling on #265 no Issue of the plan makes the drone such a kind,
+    and the plan orders no piece for it (#331, section 6). The Issue that makes it one comes before any
+    work order.
+  - *Stops and landing places* are built by #318, whose criteria are written for marks made by code, and
+    the plan orders no file for either.
+  - *Wildlife:* species are generated, so no file can exist for each. A part is made for a body plan and
+    not for a species, and code turns the limbs (#319).
+  - *Weapons, the suit and survival items* are item kinds (#310, #286), and an item kind has an ID for a
+    piece already.
+  - *Labels and stripes:* a text differs from thing to thing, and a piece has no image (D5).
+  - *Shots and engine glow* last for a moment and follow from what the core reports then. The row is the
+    decision for when one is drawn, and claims no Issue that draws it.
+- **D2. Modules of ships are pieces from the start.** This is research's recommendation and not the
+  owner's decision. The shape of a module is what the player buys and builds, so it is worth a design.
+  Nothing waits for it, because a labelled box stands in (#312).
+- **D3. No ship has an inside to walk in during milestone 2.** This too is research's recommendation and
+  not the owner's decision. Aboard means flying there (#283), so nobody would stand inside.
+- **D4. A file stays rigid, and the check stays as it is.** No skin, no animation, no image, no extension
+  of glTF and no `extras`. What is refused, and how a file from outside is checked before Godot's parser
+  gets it, is in `godot/pieces.gd` and in ADR 0016,
+  "[Pieces from a pack](0016-client-rendering-and-floating-origin.md#pieces-from-a-pack)". Whatever else
+  the check let through would need rules of its own, and no kind above needs it: what moves is moved by
+  code.
+  - The joints, sizes and roles of modules are fields of pack records (#272), never data inside a `.glb`.
+    The check refuses `extras` and extensions, where such data would go, and the core, which needs it,
+    reads records and no pieces.
+- **D5. No image comes back in milestone 2.** Labels and stripes are made in code, and the colour of a
+  species is a number, so no pieces need to share one. What an image needs first is under
+  [What stays undecided](#what-stays-undecided).
+- **D6. The limits.** Those of a file stay ([pieces.md](../pieces.md#the-rules-of-a-piece), "Limits of a
+  file", and `godot/pieces.gd`). The box and the triangles of a new kind are set by the Issue that makes
+  the kind replaceable by a file (#312, #318, #319; for the drone see D1), in one PR: in `LIMITS` and
+  `TABLE` of `godot/tests/session_pieces.gd`, and in the table of `docs/pieces.md`. The box of a module is
+  that of its record. The numbers are first values, which the owner can change. None is given here, because
+  that Issue is the first to see the kind in the client.
+  - No work order for a kind before its row is on `main`: whoever makes the file could not know its limits.
+- **D7. The core reports the kinds that a setting can have,** so that a file for a kind that does not exist
+  can be refused, and no misspelt name is merged and never seen. #280 builds it.
+- **D8. 64 MiB for all pieces, and scripts as their source, stay.**
+  - On 2026-12-26 `main` at `e161406` had no `.glb` (`git ls-tree -r --name-only`). The one made so far, the
+    locker of the open PR #205, has 52,932 bytes at `a5282d1` (`git cat-file -s`). More than a thousand
+    files of that size fit.
+  - Nothing above needs a binary source: no skeleton, no animation in a file, no image. So none is kept,
+    and [pieces.md](../pieces.md#the-script), "The script", holds as it is. If a later kind needs one, the
+    owner decides where it is kept (#204, R3).
+- **D9. No Issue of the run waits for a file.** The last column of D1 stands in, also in the headless run,
+  because the files come from the owner's Mac, which is no part of the run. A file is made as
+  [pieces.md](../pieces.md) has it, and code by the Issue that shows the kind.
+  - *Work orders.* Research recommends that the run files them itself, one for each set of pieces, once D6
+    allows it. This is not the owner's decision, and it does not hold before the owner says yes. Until then
+    the owner asks for each piece ([pieces.md](../pieces.md#order-a-piece), "Order a piece").
+
+## What stays undecided
+
+Named and not designed (AGENTS.md, rule 1). #204, R5, asks for an Issue on the kinds of milestones 3 and 4
+at the end of the run of milestone 2, and that Issue starts from here.
+
+- **Stations and asteroid fields,** which are no kinds of milestone 2.
+- **Buildings with a direction and a size of their own,** and with them **where lockers and items stand in
+  a building**. #204, second comment of 2026-12-24, has the question, and says that the answer is a new
+  version of the generator `site`.
+- **Residents that move and wear clothes** (milestone 3).
+- **Sounds and music, interface art and type** (milestone 4).
+- **Images in a piece.** Before one comes back, whoever brings it decides the check on what it unpacks to,
+  the check for a wrong byte in it, where images lie that many pieces share, and their mipmaps. The numbers
+  behind this are in #204, first comment of 2026-12-24.
+- **The kinds of a setting** (D7) in milestones 3 and 4: which there are is decided when they are built.
+
+## Not verified
+
+- Nothing was built or run for this document but the two `git` commands of D8. No file of a new kind was
+  made or tried.
+- That a `Label3D` draws in the headless Godot of CI. #312, which shows the labels of modules, checks it.

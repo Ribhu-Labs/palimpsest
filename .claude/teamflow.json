@@ -1,5 +1,7 @@
 {
   "forge": "forgejo",
   "remote": "origin",
-  "forgejo_url": "https://git.kansara.ca"
+  "forgejo_url": "https://git.kansara.ca",
+  "teamflow_auto_approve": "medium",
+  "needs_discussion": "research"
 }

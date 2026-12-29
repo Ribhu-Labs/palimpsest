@@ -8,8 +8,10 @@ use palimpsest_core::{
     command::{Command, Core},
     determinism::{ContentHasher, Rng, SplitMix64, child_seed, siphash24},
     fact::Position,
+    generators::GeneratorSet,
     path_id::PathId,
     record::RecordType,
+    save::Difference,
     setting::Setting,
     sky,
 };
@@ -173,16 +175,29 @@ fn hash_of_bodies(realm: &str, body: &str, coordinates: [f64; 3]) -> String {
     hasher.finish()
 }
 
-/// `saves.rs` checks what the sample save holds. This also checks that its load report is
-/// empty, which fails first if a pack hash or a generator version is another one.
+/// `saves.rs` checks what the sample save holds. This also checks that its load report has only the
+/// generators that its header does not name, which fails first if a pack hash or the version of a
+/// generator that it names is another one.
 #[test]
 fn the_sample_save_has_the_recorded_state_hash() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let setting = Setting::load(&fixtures.join("saves/v1/setting.toml"));
     let setting = setting.unwrap_or_else(|error| panic!("{error}"));
-    let save = include_bytes!("../../../golden/saves/v1.jsonl");
-    let (core, report) = Core::load(setting, save).unwrap_or_else(|error| panic!("{error}"));
-    assert_eq!(report.differences, []);
+    let save = include_str!("../../../golden/saves/v1.jsonl");
+    let load = Core::load(setting, save.as_bytes());
+    let (core, report) = load.unwrap_or_else(|error| panic!("{error}"));
+    let (_, named) = save.split_once(r#""generators":{"#).unwrap();
+    let (named, _) = named.split_once('}').unwrap();
+    let set = GeneratorSet::standard();
+    let added = set
+        .iter()
+        .filter(|g| !named.contains(&format!("\"{}\":", g.name())));
+    let added = added.map(|g| Difference::Generator {
+        name: g.name().to_owned(),
+        saved: None,
+        here: Some(g.version()),
+    });
+    assert_eq!(report.differences, Vec::from_iter(added));
     assert_eq!(core.state_hash(), "e823d25be53480b7");
 }
 
