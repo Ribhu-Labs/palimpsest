@@ -1299,6 +1299,10 @@ const OTHER: &str = "auth:/corrowan/dassery/pellerby";
 /// How long a step is in game time.
 const STEP: u64 = 24;
 
+/// The walking speed on the demo's moon, in metres per second, worked out by hand from its
+/// record: 4 * sqrt(1.4876 / 6).
+const MOON_SPEED: f64 = 1.9917;
+
 /// The ground of a body of the demo in the game of `seed`, in any direction.
 fn ground(seed: u64, body: &str, direction: [f64; 3]) -> Position {
     let direction = unit(direction);
@@ -1591,8 +1595,8 @@ fn the_input_moves_the_player_in_the_air_too() {
     let there = core.player().position.clone();
     let below = ground(7, OTHER, there.coordinates);
     assert!(from_centre(&there) - from_centre(&below) > 1.0);
-    let off = distance(start.coordinates, below.coordinates) - 8.0;
-    assert!(off.abs() < 0.08, "{off}");
+    let off = distance(start.coordinates, below.coordinates) - 2.0 * MOON_SPEED;
+    assert!(off.abs() < 0.04, "{off}");
     // The ground there ends the jump, and not that at its start.
     fall(&mut core);
     let there = &core.player().position;
@@ -1629,7 +1633,8 @@ fn walking_is_as_fast_far_from_the_middle_of_a_region() {
         teleport(&mut core, &at("auth:/rim/lode/pebble", start));
         core.set_move_input([0.0, 1.0], f64::from(heading) * 0.8);
         quiet_steps(&mut core, 60);
-        let off = distance(core.player().position.coordinates, start) - 4.0;
+        // So little gravity gives the least walking speed.
+        let off = distance(core.player().position.coordinates, start) - 1.5;
         assert!(off.abs() < 1e-3, "{heading}: {off}");
     }
 }
@@ -1708,7 +1713,7 @@ fn the_input_stays_after_a_teleport() {
     teleport(&mut core, &start);
     quiet_steps(&mut core, 60);
     let walked = distance(core.player().position.coordinates, start.coordinates);
-    assert!((walked - 4.0).abs() < 0.04, "{walked}");
+    assert!((walked - MOON_SPEED).abs() < 0.02, "{walked}");
 
     // A jump that waits, too.
     core.jump();
@@ -1990,7 +1995,7 @@ fn act(core: &mut Core, act: Act) -> bool {
 proptest! {
     /// R4 of issue 29.
     #[test]
-    fn a_player_walks_four_metres_in_a_second(
+    fn a_player_walks_at_the_speed_of_the_body(
         on_moon: bool,
         direction in [-1.0..1.0, -1.0..1.0, -1.0..1.0],
         heading in -4.0..4.0,
@@ -2009,7 +2014,8 @@ proptest! {
         }
         let end = &core.player().position;
         // Along the ground, and on it, and straight on.
-        let expected = steps as f64 * 4.0 / 60.0;
+        let speed = if on_moon { MOON_SPEED } else { 4.0 };
+        let expected = steps as f64 * speed / 60.0;
         prop_assert!((way / expected - 1.0).abs() < 0.01, "{way} {expected}");
         let below = ground(7, body, end.coordinates);
         prop_assert!(distance(end.coordinates, below.coordinates) < 1e-3);
@@ -2936,7 +2942,7 @@ fn a_resident_walks_beside_the_player_in_live_steps() {
         );
         let found = entity(&core, &resident.id).unwrap();
         let by_id = distance(found.position.coordinates, start.position.coordinates);
-        assert!(walked > 3.0 && (by_id - walked).abs() < 0.01, "{by_id}");
+        assert!(walked > 1.0 && (by_id - walked).abs() < 0.01, "{by_id}");
         assert!(core.nearby(20.0).unwrap().contains(&found));
         assert!(core.contents(&found.parent).unwrap().contains(&found));
     }
@@ -3431,5 +3437,40 @@ proptest! {
         }
         // At home, at work and on the way.
         prop_assert!(compared.iter().all(|n| *n > 0), "{compared:?}");
+    }
+}
+
+proptest! {
+    /// "Lazy equals stepped" on a body with low gravity, where a resident is slower: asked at
+    /// once or after many short waits, they are as far along the way to work as that speed
+    /// brings them.
+    #[test]
+    fn a_slow_resident_is_at_the_same_place_after_one_wait_and_after_many(
+        // The `gm` of the small moon, and the walking speed that it gives, worked out by hand.
+        (gm, speed) in prop::sample::select(vec![(1.0e6, 1.5), (3.375e6, 2.0), (7.593_75e6, 3.0)]),
+        one in 0..12usize,
+        // In game seconds: since the start of the shift, and the length of a short wait.
+        since in 0..1_800u64,
+        short in 5..30u64,
+    ) {
+        let setting = setting_of("slow", &small_with(&format!("gm = {gm:?}"), ""));
+        let Settlement { body, site, buildings, residents } = settlement(&setting, 7, PEBBLE);
+        let resident = &residents[one];
+        let start = u64::from(resident.shift_start) * HOUR;
+        let end = start + since * GameTime::SECOND.0;
+
+        let at_once = entity(&game_from(&setting, end), &resident.id).unwrap();
+        let mut core = game_from(&setting, start);
+        while core.time().0 < end {
+            let left = end - core.time().0;
+            wait(&mut core, left.min(short * GameTime::SECOND.0));
+        }
+        prop_assert_eq!(&entity(&core, &resident.id).unwrap(), &at_once);
+
+        let (home, work) = home_and_work(&buildings, resident);
+        let part = (since as f64 * speed / 24.0 / way(home, work)).min(1.0);
+        let terrain = terrain(&setting, 7, &body);
+        let position = placed(&setting, &terrain, &body, &site, between(home, work, part));
+        assert_entity(&at_once, &resident.id, &EntityKind::Resident, &position);
     }
 }
