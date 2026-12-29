@@ -13,7 +13,9 @@ before the PR and let them stand (#29, comment of 2026-12-24). #152 changed on 2
 what the opening says of A8, and added `Core::gravity` to D3, the axes of the region of the
 step to D2, the jump that waits to the point on a teleport, and the point on the test of A8
 to Consequences. #32 changed the opening, D8, D10, D11 and one point of Consequences on 2026-12-24
-for the macro tick, and #33 the opening, D6, D8, D10, D11 and that point for the narrator. "Run" and
+for the macro tick, and #33 the opening, D6, D8, D10, D11 and that point for the narrator. #267
+made walking follow gravity in D5 on 2026-12-29, as the research team had decided there and the
+owner confirmed (criterion B23 of milestone 2). "Run" and
 "read" mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
 The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The code is in
@@ -67,6 +69,15 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
     rising ground in the air has landed there.
 - **D5. First values:** walking 4 m/s, and 3 m/s upwards at the start of a jump. A jump goes
   0.68 m high on the demo's planet and 3.0 m on its moon (run).
+  - **Walking follows gravity.** The walking speed of a body is `4 m/s * sqrt(min(g, g0) / g0)`,
+    with `g0 = 6 m/s^2` and `g` that of D3, and never below 1.5 m/s. A body without `gm` gives
+    4 m/s. So on the demo's planet it stays 4 m/s, bit for bit, and on its moon it is about
+    2.0 m/s (worked out). A resident on their way has the same speed
+    ([ADR 0009](0009-lazy-resident-schedules.md), S3). The function is `walk_speed` in
+    `crates/core/src/live.rs`. The tests are `crates/core/tests/acceptance/b23_gravity_and_walking.rs`
+    and, in `crates/core/tests/core_api.rs`, `a_player_walks_at_the_speed_of_the_body`, for the
+    least speed `walking_is_as_fast_far_from_the_middle_of_a_region`, and for a body without `gm`
+    `a_resident_is_at_home_at_work_or_on_the_straight_way`.
 - **D6. Events.** `step` gives what happened in it. So far that is `Event::Landed`: the player
   was in the air and is on the ground. And it is `Event::DemandShifted`, if the step reaches the
   deadline of a consult ([ADR 0011](0011-narrator-interface.md)). `nearby` and the other queries of the game follow the
@@ -135,6 +146,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
 - **A loader that asks for `gm` on every body with regions (rejected).** The files of the sample
   save may not change ([ADR 0006](0006-save-format.md), D15), and their bodies have none.
 - **A physics engine (rejected).** #29 rules it out, and one point over a height needs none.
+- **A walking speed above 4 m/s in higher gravity (rejected).** It would change every recorded
+  walk on the demo's planet (#267).
 
 ## Consequences
 
@@ -142,9 +155,11 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   is at rest, and falls again from there. The research team accepts that for milestone 1
   (#29, comment of 2026-12-24): the speed in a save would be another save format (AGENTS.md,
   rule 7), and no acceptance criterion of milestone 1 saves in a fall.
-- Gravity does not change walking yet: the walking speed is the same on every body (D5), and
-  only jumping and falling differ. `VISION.md`, Celestial simulation and gravity, names walking
-  too; A8 asks for the fall.
+- The test of B23 relies on the demo's planet and moon giving walking speeds that differ by
+  more than a tenth: it is red otherwise, so whoever changes the `gm` or `radius` of one of the
+  two runs it. It also relies on a walk of 600 steps from the start of a game having no event,
+  and on the distances of the two walks over the ground, as seen from above (D4), being in the
+  ratio of the speeds to within 1 in 1,000.
 - **Another time scale** is one constant, and no other save format.
 - The macro tick runs in the step in which the clock reaches a whole game hour, and the commit comes
   first ([ADR 0010](0010-macro-tick-and-market.md), P3). So the log has the move of that step before

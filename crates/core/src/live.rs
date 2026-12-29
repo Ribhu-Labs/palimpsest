@@ -18,8 +18,11 @@ const SECONDS: f64 = 1.0 / 60.0;
 /// The time units of one live step: 24 times as long as its motion.
 pub(crate) const STEP: u64 = 24;
 
-/// In metres per second.
-pub(crate) const WALK_SPEED: f64 = 4.0;
+/// In metres per second, as is [`LEAST_WALK_SPEED`].
+const WALK_SPEED: f64 = 4.0;
+const LEAST_WALK_SPEED: f64 = 1.5;
+/// From this gravity on, in metres per second squared, walking is at [`WALK_SPEED`].
+const FULL_WALK_GRAVITY: f64 = 6.0;
 const JUMP_SPEED: f64 = 3.0;
 
 /// A player at rest is on the ground up to this height above it, and a fall ends there. In
@@ -38,6 +41,25 @@ pub(crate) fn gravity(setting: &Setting, body: &PathId) -> Result<f64, CommandEr
     })?;
     // Not by the square of the radius, which can be no number.
     Ok(gm / shape.radius / shape.radius)
+}
+
+/// The walking speed on a body, in metres per second (ADR 0008, D5).
+pub(crate) fn walk_speed(setting: &Setting, body: &PathId) -> f64 {
+    let Ok(gravity) = gravity(setting, body) else {
+        return WALK_SPEED;
+    };
+    // By comparing: `f64::min` and `f64::max` are banned in the core.
+    let gravity = if gravity < FULL_WALK_GRAVITY {
+        gravity
+    } else {
+        FULL_WALK_GRAVITY
+    };
+    let speed = WALK_SPEED * libm::sqrt(gravity / FULL_WALK_GRAVITY);
+    if speed > LEAST_WALK_SPEED {
+        speed
+    } else {
+        LEAST_WALK_SPEED
+    }
 }
 
 /// What the steps since the last commit made, and what the next one does. None of it is stored
@@ -161,7 +183,7 @@ impl Live {
             // Along the horizon of the player, not that of the middle of the region.
             let along = dot(way, up);
             let level = unit([0, 1, 2].map(|k| way[k] - along * up[k]));
-            let far = libm::hypot(east, north) * WALK_SPEED * SECONDS;
+            let far = libm::hypot(east, north) * walk_speed(world.setting, body) * SECONDS;
             up = unit([0, 1, 2].map(|k| up[k] + level[k] * (far / height)));
             floor = ground.radius_at(up);
         }
