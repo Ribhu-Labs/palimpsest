@@ -6,17 +6,13 @@ use std::{cell::Cell, f64::consts::PI};
 use crate::{
     clock::GameTime,
     generators::Resident,
-    live::{STEP, WALK_SPEED},
+    live::{STEP, walk_speed},
     lookup::dot,
     path_id::PathId,
     record::RecordType,
     setting::Setting,
     sky,
 };
-
-/// How fast a resident walks, in metres per game second. A live step has a sixtieth of a second
-/// of motion, and a time unit is a sixtieth of a game second, so the sixtieths cancel out.
-const SPEED: f64 = WALK_SPEED / STEP as f64;
 
 /// The game that asks: its time, and how many schedules it has evaluated.
 #[derive(Clone, Copy)]
@@ -31,6 +27,8 @@ pub(crate) struct LocalHour<'a> {
     hour: f64,
     /// How many game seconds an hour lasts.
     seconds: f64,
+    /// How fast a resident walks there, in metres per game second.
+    speed: f64,
     evaluations: &'a Cell<u64>,
 }
 
@@ -43,9 +41,13 @@ impl<'a> LocalHour<'a> {
             let seconds = hour / GameTime::SECOND.0;
             (today as f64 / hour as f64, seconds as f64)
         });
+        // A live step has a sixtieth of a second of motion, and a time unit is a sixtieth of a
+        // game second, so the sixtieths cancel out.
+        let speed = walk_speed(setting, body) / STEP as f64;
         Self {
             hour,
             seconds,
+            speed,
             evaluations: now.evaluations,
         }
     }
@@ -65,7 +67,7 @@ impl<'a> LocalHour<'a> {
         // They are back when the shift ends.
         let (since, left) = (self.hour - start, end - self.hour);
         let away = if since < left { since } else { left };
-        let walked = away * self.seconds * SPEED;
+        let walked = away * self.seconds * self.speed;
         let way = [0, 1].map(|k| work[k] - home[k]);
         let length = libm::hypot(way[0], way[1]);
         if away <= 0.0 {

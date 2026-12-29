@@ -7,7 +7,8 @@ it, and nothing of it is stored.
 
 The research team made decisions D1 to D5 under AGENTS.md rule 12 (#31), and the rulings S1 to
 S9 on what they leave open on 2026-12-24, in a comment there. The points marked "implementer"
-were left open there and settled while building it. "Run" and "read" mean what they mean in
+were left open there and settled while building it. #267 changed S3 on 2026-12-29: the speed
+follows gravity. "Run" and "read" mean what they mean in
 [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md), and "worked out" is arithmetic.
 
 The words "resident", "schedule" and "local hour" are in [CONTEXT.md](../../CONTEXT.md). The code
@@ -48,10 +49,12 @@ is in `crates/core/src/schedule.rs`, and in `World::with_residents` in `lookup.r
     work building, on the plane of the site. If that is the whole way or more, they are at the
     centre of the work building, exactly.
   - So a day that is too short for the way needs no case of its own: they turn back halfway.
-- **S3. The speed is that of the player,** worked out from `WALK_SPEED` and `STEP` in
-  `crates/core/src/live.rs`: 4 m in a second of motion, which is 24 game seconds
-  ([ADR 0008](0008-live-level-and-gravity.md), D1 and D5). The longest way in a settlement is
-  about 100 m, 10 game minutes (worked out).
+- **S3. The speed is that of the player** on the body, from the same function, `walk_speed` in
+  `crates/core/src/live.rs` ([ADR 0008](0008-live-level-and-gravity.md), D5). A second of motion
+  is 24 game seconds (ADR 0008, D1). The longest way in a settlement is about 100 m: 10 game
+  minutes at 4 m/s, and about 27 at the least speed (worked out). The test of a low-gravity
+  body is `a_slow_resident_is_at_the_same_place_after_one_wait_and_after_many` in
+  `crates/core/tests/core_api.rs`.
 - **D3. The cost of asking does not depend on how much time has passed.** S8:
   `Core::schedule_evaluations()` gives how many times the place of a resident was worked out in
   this game since it was made or loaded. It is in no save, no state hash and no fact. A wait and
