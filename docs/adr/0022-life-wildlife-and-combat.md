@@ -18,8 +18,8 @@ settled while building it.
     to be made up. `a_setting_needs_every_required_field_and_no_other` in
     `crates/core/tests/packs.rs`.
 - **D2. A body without the table is harmless,** so a world without the fields behaves as it did.
-- **D3. The demo's planet and moon, Tannerow and Pellerby, get none.** The acceptance test of A3 visits both and fails on
-  any fact but a move and a wait (`of_visits` in
+- **D3. The demo's planet and moon, Tannerow and Pellerby, get none.** The acceptance test of A3
+  visits both and fails on any fact but a move and a wait (`of_visits` in
   `crates/core/tests/acceptance/a3_bounded_saves.rs`), so a hazard there would need the owner.
   Hazards are for other bodies.
 - **D4. One public type, `Environment` in `crates/core/src/environment.rs`,** is what
