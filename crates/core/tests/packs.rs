@@ -18,6 +18,8 @@ use std::{
 };
 
 use palimpsest_core::{
+    command::Core,
+    environment::Environment,
     generators::{
         Body, Content, GeneratorSet, Params, RegionParams, Site, SiteKind, SiteParams,
         TerrainParams,
@@ -201,6 +203,27 @@ fn the_conflict_report_names_the_pack_of_every_field() {
         "generator_params terrain params.wavelength: third []",
     ];
     assert_eq!(report, expected);
+}
+
+#[test]
+fn a_game_gives_the_environment_of_a_body_as_the_packs_merge_it() {
+    let setting = load("environment/setting.toml").unwrap_or_else(|e| panic!("{e}"));
+    let core = Core::new_game(setting, 0).unwrap();
+    // The temperature is that of the later pack, and the rest that of the first.
+    let expected = Environment {
+        pressure: 60_000.0,
+        oxygen: 0.1,
+        temperature: 250.0,
+        radiation: 0.002,
+        toxicity: 0.3,
+    };
+    assert_eq!(
+        core.environment(&id("auth:/rim/lode/anvil")),
+        Some(expected)
+    );
+    // A body without the table, and an ID that is no body.
+    assert_eq!(core.environment(&id("auth:/rim/lode/pebble")), None);
+    assert_eq!(core.environment(&id("auth:/rim/lode")), None);
 }
 
 // -- mistakes -----------------------------------------------------------------
@@ -711,6 +734,36 @@ fn every_field_takes_its_values_and_refuses_others() {
                 finite("orbit.ascending_node"),
                 finite("orbit.argument_of_periapsis"),
                 finite("orbit.mean_anomaly_at_epoch"),
+                (
+                    "environment.pressure",
+                    &["0.0", "1.0e9"],
+                    &["-5.0e-324", "1000000000.0000001", "1", "inf", "nan"],
+                    "must be a float from 0.0 to 1.0e9",
+                ),
+                (
+                    "environment.oxygen",
+                    &["0.0", "1.0"],
+                    &["-5.0e-324", "1.0000000000000002", "1", "inf", "nan"],
+                    "must be a float from 0.0 to 1.0",
+                ),
+                (
+                    "environment.temperature",
+                    &["0.0", "1.0e5"],
+                    &["-5.0e-324", "100000.00000000001", "1", "inf", "nan"],
+                    "must be a float from 0.0 to 1.0e5",
+                ),
+                (
+                    "environment.radiation",
+                    &["0.0", "1.0e3"],
+                    &["-5.0e-324", "1000.0000000000001", "1", "inf", "nan"],
+                    "must be a float from 0.0 to 1.0e3",
+                ),
+                (
+                    "environment.toxicity",
+                    &["0.0", "1.0"],
+                    &["-5.0e-324", "1.0000000000000002", "1", "inf", "nan"],
+                    "must be a float from 0.0 to 1.0",
+                ),
             ],
         ),
         (
@@ -912,6 +965,11 @@ fn the_field_paths_are_the_fields_that_the_loader_takes() {
         "orbit.ascending_node",
         "orbit.argument_of_periapsis",
         "orbit.mean_anomaly_at_epoch",
+        "environment.pressure",
+        "environment.oxygen",
+        "environment.temperature",
+        "environment.radiation",
+        "environment.toxicity",
     ];
     assert_eq!(RecordType::Body.field_paths("auth:/a/b/c"), body);
     let site = ["name", "kind", "position", "leads_to"];
@@ -958,6 +1016,11 @@ name = 'Anvil' # required
 kind = 'planet' # required
 radius = 3_000_000.0 # required
 region_grid = 1000
+environment.pressure = 1.0e5 # together
+environment.oxygen = 0.2 # together
+environment.temperature = 290.0 # together
+environment.radiation = 0.001 # together
+environment.toxicity = 0.0 # together
 [[body]]
 id = 'auth:/rim/lode/pebble'
 name = 'Pebble' # required
@@ -1088,6 +1151,23 @@ fn a_setting_needs_every_required_field_and_no_other() {
         let field = line.split(' ').next();
         assert_eq!(problems[0].field.as_deref(), field, "{line}");
         assert!(problems[0].message.starts_with("is missing"), "{line}");
+    }
+}
+
+#[test]
+fn an_environment_value_out_of_range_is_reported_with_its_place() {
+    let dir = scratch("environment");
+    for field in ["pressure", "oxygen", "temperature", "radiation", "toxicity"] {
+        let field = format!("environment.{field}");
+        // What was there is then a comment.
+        let text = WHOLE.replace(&format!("{field} = "), &format!("{field} = -1.0 # "));
+        let (place, message) = only_problem(load_records(&dir, &text));
+        let record = r#"body "auth:/rim/lode/anvil""#;
+        assert_eq!(place, ["pack", "records/a.toml", record, &field]);
+        assert!(
+            message.starts_with("must be a float from 0.0 to "),
+            "{message}"
+        );
     }
 }
 

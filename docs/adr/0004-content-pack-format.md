@@ -110,6 +110,9 @@ settled while building it. "Run" and "read" mean what they mean in
 
 ## The first record types
 
+The table lists the types of milestone 1: the list of types is `RecordType::ALL`, with the doc
+comments in `crates/core/src/record.rs`, and later record Issues do not extend this table.
+
 | Type | ID | Fields (* can be left out) |
 | --- | --- | --- |
 | `realm` | one segment | `name` |

@@ -7,6 +7,7 @@ use std::{cell::Cell, fmt, iter};
 
 use crate::{
     clock::GameTime,
+    environment::Environment,
     fact::{Fact, FactKind, MacroFact, Place, Player, PlayerFact, Position, State, StoredItem},
     generators::{GenerateError, GeneratorSet},
     live::{self, Live},
@@ -647,6 +648,12 @@ impl Core {
     /// with which it is infinite or 0.
     pub fn gravity(&self) -> Result<f64, CommandError> {
         live::gravity(&self.setting, &self.player().position.body)
+    }
+
+    /// The environment of the body with this ID. `None` if no pack gives the body one, which
+    /// means that the body is harmless, and for an ID that is no body of the setting.
+    pub fn environment(&self, body: &PathId) -> Option<Environment> {
+        self.setting.environment(body.as_str())
     }
 
     /// How often the game has worked out where a resident is, since it was made or loaded. Only
