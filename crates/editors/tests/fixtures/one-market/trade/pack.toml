@@ -1,0 +1,6 @@
+id = "trade"
+version = "0.1.0"
+
+[[dependencies]]
+id = "base"
+version = "0.1.0"

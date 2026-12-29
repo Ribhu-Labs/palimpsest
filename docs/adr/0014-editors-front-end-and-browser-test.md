@@ -163,7 +163,7 @@ mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-install
 - `/saves` has the names of the files in the directory of the saves.
 - `/save?name=<name>` has all of one save: header, load report, macro state, stored entities and
   fact log.
-- `/forward?save=<name>&ticks=<n>` has what a run forward adds to that save.
+- `/forward?save=<name>&ticks=<n>` has what a run forward changes in that save and adds to it.
 - Implementer: if the setting does not load, each of these shows the loader's report
   instead, with status 200: the report is what the author came for. A post gets 422.
 
@@ -306,7 +306,12 @@ and saved after another save, sets the old value of every field that it has agai
 
 The research team made D1 to D6 of #38 on 2026-12-22 under AGENTS.md rule 12, and changed them in
 its comments up to 2026-12-24. The D-numbers in this section are those of #38, unless it says
-otherwise. "Save" is again the word of [CONTEXT.md](../../CONTEXT.md).
+otherwise. "Save" is again the word of [CONTEXT.md](../../CONTEXT.md). For what milestone 2
+adds to a save, the research team decided in #273 (AGENTS.md rule 12): the page of a save and a
+run forward read their lines from `Core::save`, as D2, D3 and D4 below now say. State that is
+computed when asked for, such as a condition or a wildlife count, needs a public query of the core
+and a later Issue: there is no general interface for it. In milestone 2 the editors change records
+and create none.
 
 - **Both forms are GETs.** They write nothing, and the server keeps nothing between two
   requests. So each result has a URL, and no body is read. The fields travel in the request
@@ -345,12 +350,16 @@ otherwise. "Save" is again the word of [CONTEXT.md](../../CONTEXT.md).
   - The longest one that we tried, a terrain with the 32 octaves that the core allows, took 0.3 s
     in a debug build (seen).
 - **D2, D4. The page of a save.** `Core::load` decides whether a file is a save of this setting,
-  and gives the load report. Only then does the page show what the lines of the save hold. They are
-  read as plain JSON with no list of the kinds, so a new kind of fact or entity shows without a
-  change here. The names of the lines and of their parts are those of save format 1, and the page
-  reads the bytes of the file, which no migration has changed. A line with another name is left out
-  without a word. So a PR that brings a new format also changes `crates/editors/src/inspector.rs`,
-  and tests the page with a save of each older format. The page writes the values anew: the fields
+  and gives the load report. Only the header then comes from the file. The entity and fact lines are
+  those of `Core::save` of the loaded game (`load` in `crates/editors/src/inspector.rs`), so a new
+  save format needs no change here for these lines (#273). They are read as plain JSON with no list
+  of the kinds, so a new kind of fact or entity shows without a change here. The names of the lines
+  and of their parts are those of the format that the core writes, and a line with another name is
+  left out without a word, so a PR that changes these names also changes `inspector.rs`. With the
+  pack of its market, site and item taken out, a loaded game wrote the same entity and fact lines as
+  its file (`a_save_loaded_without_a_pack_shows_every_line_of_its_file` in `tests/inspector.rs`), so
+  the page has no list of lost lines. If the core cannot write the loaded game, the page says why
+  instead; no test reaches that. The page writes the values anew: the fields
   of an object are in the order of their names, and a name with one value to it reads
   `rule: market`. The macro state is `Core::market` for each `market` record of the setting. A
   demand shift is macro state too. `Core::market` does not give it
@@ -374,12 +383,16 @@ otherwise. "Save" is again the word of [CONTEXT.md](../../CONTEXT.md).
     `--saves`, the page of the saves says how to give a directory. A directory or a file that
     cannot be read gets 500 with the error.
 - **D3. Run forward.** One `Wait` of so many whole hours in a copy in memory, so exactly one macro
-  tick for each hour. The page has the facts that it added and each market before and after. If the
+  tick for each hour. The page has the facts that it added, each market before and after, and each
+  entity line that differs, of any kind (#273;
+  `a_run_forward_shows_each_entity_line_that_changed` in `tests/inspector.rs`). The table of the
+  markets stays, because it also has a market that no tick has changed and so has no line. If the
   save has an open consult, its deadline is at most 10 game minutes after the time of the save, and a
   loaded game has no provider. So if the run is not refused, the outcome of the rule
   `narrator-fallback` is among the facts added ([ADR 0011](0011-narrator-interface.md), D5 and D6).
-  The table of the markets has no column for the demand shift: it is in that fact, and the ticks
-  after it work out with it what the market uses. The file of the save is only read.
+  The table of the markets has no column for the demand shift: it is in that fact and in its entity
+  line, and the ticks after it work out with it what the market uses. The file of the save is only
+  read.
   - The most is `MOST_WAIT` of the core in hours, now 720, and the page states it. There is no
     second number in the editors. The number is compared before it is multiplied. 0, a larger
     number and what is no number get a 422 with a message, and nothing runs. 720 ticks from a save
@@ -487,6 +500,8 @@ the name of a rule, other rules, the order of the log, other pages, or columns a
 - What the page of a save near the core's limit of 256 MiB takes in general. The page and the lines
   are in memory at the same time as the game. One valid save of 253.8 MiB took 47 s and about
   1.45 GiB of memory, with about 2.2 GiB of address space, in a debug build (seen, #217). Another mix
-  of lines, and several such requests at once, were not tried.
+  of lines, and several such requests at once, were not tried. This was before the pages read their
+  lines from `Core::save` (#273), for which `load` holds that copy beside the file; not measured
+  since.
 - A crash or a power cut while a pack's file is written.
 - That the `.tmp` file is removed when writing it fails, for example on a full disk.

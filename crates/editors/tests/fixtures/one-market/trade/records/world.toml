@@ -1,0 +1,22 @@
+[[site]]
+id = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0"
+name = "Gantry Nine"
+kind = "settlement"
+position = [0.4, 0.6]
+
+[[item]]
+id = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/dropped-kit"
+kind = "patch-kit"
+position = [1.5, 1.0]
+
+[[market]]
+id = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/market"
+good = "ration-pack"
+stock = 4000
+target_stock = 5000
+capacity = 10000
+production_per_tick = 12
+consumption_per_tick = 15
+base_price = 1200
+min_price = 300
+max_price = 10000
