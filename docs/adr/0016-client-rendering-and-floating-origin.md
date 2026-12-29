@@ -20,7 +20,7 @@ M8, came with #41, with the number of differences in D9 and the new keys of D8.
 ## Decisions
 
 - **D1. The loop.** On every physics frame, 60 a second, the client moves the origin if it has
-  to, turns the view, loads or saves if one of these keys was pressed, gives the commands of the
+  to, loads or saves if one of these keys was pressed, turns the view, gives the commands of the
   other keys, gives the core the move input, and asks for one live step
   ([ADR 0008](0008-live-level-and-gravity.md)). A load that works ends the frame (D9). Godot's
   physics moves nothing. The scene is read on every drawn frame, as before. Before the step the
@@ -267,7 +267,7 @@ M8, came with #41, with the number of differences in D9 and the new keys of D8.
 ## The rest of milestone 1
 
 What a person needs in the client to check A15. The research team decided M1 to M8 on 2026-12-22 to
-2026-12-25 (#41, D1 to D6 there, and its comments). What the client does is in `godot/main.gd`.
+2026-12-25 (#41, D1 to D6 there, and its comments). What the client does is in the scripts directly under `godot/`.
 
 - **M1. A resident** is hydrated and moved like every other entity, so it is where the core's schedule
   has it now ([ADR 0009](0009-lazy-resident-schedules.md)). The kit has a figure for it. The game turns
