@@ -11,3 +11,4 @@ mod a6_lazy_schedules;
 mod a7_celestial_bodies;
 mod a8_gravity;
 mod a9_macro_tick;
+mod b23_gravity_and_walking;

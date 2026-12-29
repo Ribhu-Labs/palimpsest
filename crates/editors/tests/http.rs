@@ -38,57 +38,29 @@ use serde_json::Value;
 mod directory;
 #[path = "support/editors.rs"]
 mod editors;
+#[path = "support/pages.rs"]
+mod pages;
+#[path = "support/saves.rs"]
+mod saves;
 
 use directory::Directory;
 use editors::{Editors, PROGRAM};
-
-fn fixture(name: &str) -> PathBuf {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
-    fixtures.join(name).join("setting.toml")
-}
+use pages::{NOT_LOADED, cells, get, page, plain, rows_below, section, text};
+use saves::{DEPOT, HOUR, Saves, a_game, consult, fixture, new_game_of, text_of, wait};
 
 fn demo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/demo/setting.toml")
+}
+
+/// The setting of the tests that name exact facts: a small one with one market.
+fn one_market() -> PathBuf {
+    fixture("one-market")
 }
 
 /// The `Host` that the server wants.
 fn host(editors: &Editors) -> &str {
     let host = editors.url.strip_prefix("http://").unwrap();
     host.strip_suffix('/').unwrap()
-}
-
-/// The status and the text of a page.
-fn get(editors: &Editors, path: &str) -> (u16, String) {
-    let agent = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .proxy(None)
-        .timeout_global(Some(Duration::from_secs(30)))
-        .build();
-    let url = format!("{}{}", editors.url, path.trim_start_matches('/'));
-    let mut answer = ureq::Agent::from(agent).get(url).call().unwrap();
-    let html = answer.body_mut().read_to_string().unwrap();
-    (answer.status().as_u16(), html)
-}
-
-/// The title of the page that the server gives, also with status 200, when it cannot load
-/// the setting.
-const NOT_LOADED: &str = "The setting does not load";
-
-/// A page that shows something of the setting.
-#[track_caller]
-fn page(editors: &Editors, path: &str) -> String {
-    let (status, html) = get(editors, path);
-    assert_eq!(status, 200, "{path}: {html}");
-    assert_ne!(text(&html)[0], NOT_LOADED, "{path}: {html}");
-    html
-}
-
-/// Each piece of text in the main part of a page.
-fn text(html: &str) -> Vec<&str> {
-    let (_, main) = html.split_once("<main>").unwrap();
-    let pieces = main.split('<').filter_map(|part| part.split_once('>'));
-    let pieces = pieces.map(|(_, text)| text.trim());
-    pieces.filter(|text| !text.is_empty()).collect()
 }
 
 fn connect(editors: &Editors) -> TcpStream {
@@ -1834,19 +1806,6 @@ fn assert_hash(html: &str, hash: &str) {
     assert_eq!(shown[at + 1], hash);
 }
 
-/// The table of a page: its cells, row by row, without the head.
-fn cells(html: &str) -> Vec<Vec<String>> {
-    let body = html.split_once("<tbody>").map_or("", |(_, rest)| rest);
-    let body = body.split("</tbody>").next().unwrap();
-    let rows = body.split("<tr>").skip(1);
-    let cell = |cell: &str| cell.split_once('>').unwrap().1.trim().to_owned();
-    rows.map(|row| {
-        let cells = row.split("</t").map(|part| part.rsplit_once("<t"));
-        cells.flatten().map(|(_, text)| cell(text)).collect()
-    })
-    .collect()
-}
-
 fn debug(values: &[f64]) -> String {
     let values: Vec<_> = values.iter().map(|value| format!("{value:?}")).collect();
     values.join(", ")
@@ -2446,91 +2405,15 @@ fn a_setting_without_a_body_has_forms_with_no_parent() {
 
 // -- the saves ----------------------------------------------------------------
 
-/// Gantry Nine, an authored site of the demo.
-const DEPOT: &str = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0";
-const HOUR: u64 = GameTime::HOUR.0;
-
-/// The editors on the demo and a directory of saves.
-struct Saves {
-    editors: Editors,
-    saves: PathBuf,
-    copy: Directory,
-}
-
 impl Saves {
+    /// On the demo.
     fn start(test: &str) -> Self {
-        let copy = Directory::new(test);
-        let saves = copy.0.join("saves");
-        fs::create_dir(&saves).unwrap();
-        let demo = demo();
-        let arguments = ["--setting".as_ref(), demo.as_ref(), "--saves".as_ref()];
-        let editors = Editors::launch(&[&arguments[..], &[saves.as_ref()]].concat());
-        Self {
-            editors: editors.expect("the editors start"),
-            saves,
-            copy,
-        }
-    }
-
-    /// The page of a save with these bytes.
-    #[track_caller]
-    fn page_of(&self, save: impl AsRef<[u8]>) -> String {
-        fs::write(self.saves.join("one"), save).unwrap();
-        page(&self.editors, "/save?name=one")
+        Self::on(test, &demo())
     }
 }
 
 fn new_game() -> Core {
-    Core::new_game(Setting::load(&demo()).unwrap(), 7).unwrap()
-}
-
-fn wait(game: &mut Core, hours: u64) {
-    let duration = GameTime(hours * HOUR);
-    game.command(GameCommand::Wait { duration }).unwrap();
-}
-
-/// Asks for news at the market of the demo, where a new game starts.
-fn consult(game: &mut Core) {
-    let market = format!("{DEPOT}/market").parse().unwrap();
-    game.command(GameCommand::ConsultNarrator { market })
-        .unwrap();
-}
-
-/// A game in which each kind of fact happened but a shift of the narrator's own, and that has each
-/// kind of entity.
-fn a_game() -> Core {
-    let mut game = new_game();
-    let item: PathId = format!("{DEPOT}/dropped-kit").parse().unwrap();
-    wait(&mut game, 2);
-    let take = GameCommand::Take { item: item.clone() };
-    game.command(take).unwrap();
-    let to = game.player().position.clone();
-    game.command(GameCommand::Teleport { to }).unwrap();
-    game.command(GameCommand::Drop { item }).unwrap();
-    // It has no provider, so the fallback comes at once.
-    consult(&mut game);
-    wait(&mut game, 1);
-    game
-}
-
-fn text_of(save: Vec<u8>) -> String {
-    String::from_utf8(save).unwrap()
-}
-
-/// The part of a page below this heading, up to the next one.
-#[track_caller]
-fn section<'a>(html: &'a str, heading: &str) -> &'a str {
-    let (_, rest) = html
-        .split_once(&format!("<h2>{heading}</h2>"))
-        .unwrap_or_else(|| panic!("no {heading}: {html}"));
-    rest.split("<h2>").next().unwrap()
-}
-
-fn plain(html: &str) -> String {
-    let html = html.replace("&quot;", "\"").replace("&lt;", "<");
-    html.replace("&gt;", ">")
-        .replace("&#39;", "'")
-        .replace("&amp;", "&")
+    new_game_of(&demo())
 }
 
 fn links(html: &str) -> Vec<String> {
@@ -2644,8 +2527,8 @@ fn only_a_file_in_the_directory_of_the_saves_is_opened() {
 
 #[test]
 fn the_page_of_a_save_has_its_lines_and_its_markets() {
-    let saves = Saves::start("save-lines");
-    let game = a_game();
+    let saves = Saves::on("save-lines", &one_market());
+    let game = a_game(&one_market());
     let save = text_of(game.save().unwrap());
     let html = saves.page_of(&save);
     let lines: Vec<Value> = save
@@ -2767,7 +2650,7 @@ fn a_file_longer_than_any_save_is_not_read_to_its_end() {
 #[test]
 fn the_load_report_has_a_line_for_each_difference() {
     let saves = Saves::start("save-report");
-    let game = a_game();
+    let game = a_game(&demo());
     let item = format!("{DEPOT}/dropped-kit");
     let save = text_of(game.save().unwrap());
     let report = |change: &dyn Fn(&mut Value), texts: &[(&str, &str)]| {
@@ -2923,16 +2806,6 @@ fn a_wrong_directory_of_saves_on_the_command_line_is_refused() {
 /// The longest wait of the core, in macro ticks.
 const MOST_TICKS: u64 = MOST_WAIT.0 / HOUR;
 
-/// The rows below a heading, as text.
-#[track_caller]
-fn rows_below(html: &str, heading: &str) -> Vec<Vec<String>> {
-    let mut rows = cells(section(html, heading));
-    rows.iter_mut()
-        .flatten()
-        .for_each(|cell| *cell = plain(cell));
-    rows
-}
-
 /// The seq, the time and the cause of these facts, as a page shows them.
 fn starts(facts: &[Fact]) -> Vec<Vec<String>> {
     let cause = |cause: &Cause| match cause {
@@ -2963,20 +2836,25 @@ fn state(game: &Core) -> Vec<[String; 4]> {
 /// A3: a run forward leaves the save as it is.
 #[test]
 fn a_run_forward_shows_what_it_adds_and_writes_nothing() {
-    let saves = Saves::start("forward");
-    let mut half = new_game();
+    let saves = Saves::on("forward", &one_market());
+    let mut half = new_game_of(&one_market());
     let duration = GameTime(HOUR / 2);
     half.command(GameCommand::Wait { duration }).unwrap();
-    let mut long = new_game();
+    let mut long = new_game_of(&one_market());
     wait(&mut long, 2);
     // Its provider never answers, so its consult is still open.
-    let mut open = new_game();
+    let mut open = new_game_of(&one_market());
     let silent = FakeProvider::from_transcript(r#"[{"reply":"never"}]"#).unwrap();
     open.set_provider(Some(Box::new(silent)));
     consult(&mut open);
     // Where the logs before and after differ: the wait of the first save becomes longer, and the
     // others get a fact of their own.
-    for (mut game, ticks, from) in [(half, 1, 0), (long, 24, 3), (a_game(), 5, 10), (open, 1, 1)] {
+    for (mut game, ticks, from) in [
+        (half, 1, 0),
+        (long, 24, 3),
+        (a_game(&one_market()), 5, 10),
+        (open, 1, 1),
+    ] {
         let save = game.save().unwrap();
         fs::write(saves.saves.join("one"), &save).unwrap();
         let before = state(&game);
@@ -3060,10 +2938,10 @@ fn a_run_forward_of_too_many_ticks_or_none_is_refused() {
 
 #[test]
 fn a_run_forward_in_which_no_rule_changes_anything_says_so() {
-    let saves = Saves::start("forward-rest");
-    let mut game = new_game();
-    // Until the stock is used up, and with it the last thing that a tick changes. The demo needs
-    // two of these waits.
+    let saves = Saves::on("forward-rest", &one_market());
+    let mut game = new_game_of(&one_market());
+    // Until the stock is used up, and with it the last thing that a tick changes. The fixture
+    // needs two of these waits at most.
     let mut last = Vec::new();
     for _ in 0..10 {
         last = state(&game);
@@ -3072,7 +2950,7 @@ fn a_run_forward_in_which_no_rule_changes_anything_says_so() {
     assert_eq!(
         last,
         state(&game),
-        "the demo has no market at rest any more: give this test a setting of its own"
+        "the market of the fixture does not come to rest"
     );
     fs::write(saves.saves.join("one"), game.save().unwrap()).unwrap();
     let html = page(&saves.editors, "/forward?save=one&ticks=3");
@@ -3118,4 +2996,46 @@ fn a_save_that_cannot_run_forward_says_why() {
         section(&html, "Not run").contains("the clock cannot count so far"),
         "{html}"
     );
+}
+
+#[test]
+fn the_environment_of_a_body_is_shown_and_changed() {
+    let copy = Directory::new("body-environment");
+    let mut cp = Command::new("cp");
+    let from = fixture("environment").with_file_name(".");
+    assert!(
+        cp.arg("-r")
+            .args([&from, &copy.0])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let file = copy.0.join("pack/records/world.toml");
+    let before = fs::read_to_string(&file).unwrap();
+    let editors = Editors::start(&copy.0.join("setting.toml"));
+    let body = "type=body&id=auth:/place/system/planet";
+    let has = |row: [&str; 3]| {
+        let html = page(&editors, &format!("/record?{body}"));
+        assert!(
+            text(&html).windows(3).any(|cells| cells == row),
+            "{row:?}: {html}"
+        );
+    };
+    for (field, value) in [
+        ("environment.pressure", "101325.0"),
+        ("environment.oxygen", "0.21"),
+        ("environment.temperature", "288.0"),
+        ("environment.radiation", "0.0"),
+        ("environment.toxicity", "0.0"),
+    ] {
+        has([field, value, "pack"]);
+    }
+
+    let edit = format!("/edit?pack=pack&{body}");
+    let change = [("environment.temperature", "250.0")];
+    assert_saved(&post(&editors, &edit, &form(&change)));
+    let after = before.replace("temperature = 288.0", "temperature = 250.0");
+    assert_ne!(after, before);
+    assert_eq!(fs::read_to_string(&file).unwrap(), after);
+    has(["environment.temperature", "250.0", "pack"]);
 }

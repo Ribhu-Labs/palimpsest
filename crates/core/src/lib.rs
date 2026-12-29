@@ -11,6 +11,7 @@ pub mod celestial;
 pub mod clock;
 pub mod command;
 pub mod determinism;
+pub mod environment;
 pub mod fact;
 pub mod flight;
 pub mod frame;

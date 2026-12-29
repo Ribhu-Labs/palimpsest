@@ -42,7 +42,8 @@ the window larger.
      with the fallback.
 8. **Travel to the moon.** Press M. The up and down arrow keys move the mark, and Enter or Space goes
    to the marked place: choose Pellerby. `Gravity` is 1.49 and no longer 6.38 m/s². Jump: it goes
-   higher and takes longer than on the planet. You walk as fast as there. It is day there while `Time`
+   higher and takes longer than on the planet. You walk more slowly than there
+   ([ADR 0008](adr/0008-live-level-and-gravity.md), D5). It is day there while `Time`
    is between `0 d 16:00:00` and `4 d 04:00:00`. If it is dark, do not wait: go by the line `Gravity`.
 9. **Go through the anomaly.** Press M and choose The Margin. The line `Anomaly` names it. Press U:
    you are on Stennick, in the second realm. No star and no other body is in its sky, so it is dark.

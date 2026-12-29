@@ -1,0 +1,21 @@
+# A body with an environment, for the editors' test of its fields.
+[[realm]]
+id = "auth:/place"
+name = "Place"
+
+[[system]]
+id = "auth:/place/system"
+name = "System"
+
+[[body]]
+id = "auth:/place/system/planet"
+name = "Planet"
+kind = "planet"
+radius = 3_000_000.0
+
+[body.environment]
+pressure = 101_325.0
+oxygen = 0.21
+temperature = 288.0 # the mean at the surface
+radiation = 0.0
+toxicity = 0.0
