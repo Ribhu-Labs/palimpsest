@@ -2,7 +2,15 @@
 //! `docs/adr/0013-http-narrator-provider.md`. Nothing here makes a provider: the default endpoint
 //! is a real model on some machines.
 
-use std::{fs, path::Path, process, thread};
+use std::{
+    fs,
+    os::unix::fs::symlink,
+    path::{Path, PathBuf},
+    process::{self, Command},
+    sync::mpsc,
+    thread,
+    time::Duration,
+};
 
 use palimpsest_narrator_http::Config;
 
@@ -17,12 +25,16 @@ fn parse(text: &str) -> Config {
     toml::from_str(text).unwrap_or_else(|error| panic!("{error}"))
 }
 
+/// A path of this test and this run, because both can overlap with others.
+fn scratch(end: &str) -> PathBuf {
+    let test = thread::current();
+    let name = format!("{}-{}.{end}", test.name().unwrap(), process::id());
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join(name)
+}
+
 /// What is said of a file with this text, without the path. The file is gone afterwards.
 fn mistake(text: &str) -> String {
-    // Of this test and this run, because both can overlap with others.
-    let test = thread::current();
-    let name = format!("{}-{}.toml", test.name().unwrap(), process::id());
-    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let path = scratch("toml");
     fs::write(&path, text).unwrap();
     let loaded = Config::load(&path);
     fs::remove_file(&path).unwrap();
@@ -251,4 +263,46 @@ fn a_file_that_is_not_there_is_named() {
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-such-narrator.toml");
     let error = Config::load(&path).unwrap_err();
     assert!(error.contains("no-such-narrator.toml"), "{error}");
+}
+
+#[test]
+fn a_fifo_is_refused_and_so_is_a_link_to_one() {
+    let (fifo, link) = (scratch("fifo"), scratch("link"));
+    assert!(
+        Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    symlink(&fifo, &link).unwrap();
+    for path in [&fifo, &link] {
+        // Opening a FIFO waits for a writer that never comes, so the load has a bound here.
+        let (sender, receiver) = mpsc::channel();
+        let loaded = path.clone();
+        thread::spawn(move || sender.send(Config::load(&loaded)));
+        let loaded = receiver.recv_timeout(Duration::from_secs(10));
+        let refused = format!("{}: is not a regular file", path.display());
+        assert_eq!(loaded.expect("the load waits"), Err(refused));
+    }
+    fs::remove_file(link).unwrap();
+    fs::remove_file(fifo).unwrap();
+}
+
+#[test]
+fn a_directory_is_refused() {
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let refused = format!("{}: is not a regular file", directory.display());
+    assert_eq!(Config::load(directory), Err(refused));
+}
+
+#[test]
+fn a_link_to_a_regular_file_is_read() {
+    let (file, link) = (scratch("toml"), scratch("link"));
+    fs::write(&file, "model = \"linked\"").unwrap();
+    symlink(&file, &link).unwrap();
+    let loaded = Config::load(&link);
+    fs::remove_file(link).unwrap();
+    fs::remove_file(file).unwrap();
+    assert_eq!(loaded, Ok(parse("model = \"linked\"")));
 }

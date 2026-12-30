@@ -43,9 +43,9 @@ impl Default for Config {
 }
 
 impl Config {
-    /// Reads the file. An error has the file, the line, the field if the line starts with one, and
-    /// the reason. It quotes no line and no value, because a secret can be there, but it does quote
-    /// the name of a field that is not known.
+    /// Reads the file, which has to be a regular file or a link to one. An error has the file, the
+    /// line, the field if the line starts with one, and the reason. It quotes no line and no value,
+    /// because a secret can be there, but it does quote the name of a field that is not known.
     pub fn load(path: &Path) -> Result<Self, String> {
         let text = read(path).map_err(|error| error.to_string());
         let config = text.and_then(|text| parse(&text));
@@ -62,6 +62,10 @@ impl Config {
 }
 
 fn read(path: &Path) -> io::Result<String> {
+    // Opening a FIFO waits for a writer. `metadata` follows a link.
+    if !fs::metadata(path)?.is_file() {
+        return Err(io::Error::other("is not a regular file"));
+    }
     let mut text = Vec::new();
     let file = fs::File::open(path)?;
     file.take(MOST_TEXT + 1).read_to_end(&mut text)?;

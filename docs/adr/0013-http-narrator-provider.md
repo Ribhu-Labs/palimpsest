@@ -68,6 +68,11 @@ the tests of it are in `crates/narrator-http/tests/`. The names below are those 
     `no_more_of_a_file_is_read_than_the_bound` in `tests/config.rs`).
   - **The provider crate reads and checks the file with code of its own,** though the core has the
     like for a pack, because nothing of the core becomes public for it (#250, D6).
+  - **Only a regular file is read, or a link to one** (#252). Opening a FIFO waits for a writer that
+    may never come, and somebody else may have made the setting's directory. The kind is asked
+    before the file is opened, so a file that is swapped in between is not covered
+    (`a_fifo_is_refused_and_so_is_a_link_to_one`, `a_directory_is_refused` and
+    `a_link_to_a_regular_file_is_read` in `tests/config.rs`).
 - **D6. `http` only.** The first provider is on the same machine, and TLS would bring in a tree of
   crates for cryptography. An `https` endpoint is refused when the file is read, so that nobody
   takes it for a server that does not answer
