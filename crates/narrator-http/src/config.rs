@@ -43,10 +43,11 @@ impl Default for Config {
 }
 
 impl Config {
-    /// Reads the file, which has to be a regular file or a link to one. An error has the file, the
-    /// line, the field if the line starts with one, and the reason. It quotes no line and no value,
-    /// because a secret can be there, but it does quote the name of a field that is not known, with
-    /// control, bidirectional and invisible characters and combining marks escaped.
+    /// Reads the file, which has to be a regular file or a link to one. An error has the file and
+    /// the reason, and for a mistake in the text also the line, and the field if the line starts
+    /// with one. It quotes no line and no value, because a secret can be there, but it does quote
+    /// the name of a field that is not known, with control, bidirectional and invisible characters
+    /// and combining marks escaped.
     pub fn load(path: &Path) -> Result<Self, String> {
         let text = read(path).map_err(|error| error.to_string());
         let config = text.and_then(|text| parse(&text));
