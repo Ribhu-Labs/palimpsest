@@ -231,10 +231,12 @@ those.
   the percentage or the text of a fallback again. It can break the replay of an older log that has one
   (run).
 - An answer can be any text, and so can the message of a provider. `Display` of `NoAnswer` and
-  `Rejection` cuts them and escapes their control characters. U+202E and U+2028 can come out as they
-  are (run). So a client that shows a reason takes care of these itself. The text of an
-  accepted shift is short, stays on one line and
-  keeps to D3, rule 4, but it can have the markup of a client, so a client shows it as plain text.
+  `Rejection` cuts them and escapes what D3, rule 4, refuses (#253;
+  `a_reason_cannot_turn_break_or_hide_its_line` in `crates/core/tests/narrator.rs`). U+200C and
+  U+200D are not in that rule and are not escaped. The fields can hold any character, so a
+  client that shows a field takes care of it itself. The text of an accepted shift is short, stays
+  on one line and keeps to D3, rule 4, but it can have the markup of a client, so a client shows it
+  as plain text.
 
 ## Not verified
 

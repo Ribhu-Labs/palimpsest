@@ -164,6 +164,53 @@ fn setting_of(name: &str, records: &str) -> Setting {
     setting.unwrap_or_else(|e| panic!("{e}"))
 }
 
+/// Issue 280, R1 and A3.
+#[test]
+fn a_setting_with_one_more_item_kind_lists_one_more_kind() {
+    use BuildingKind::{House, Ruin as Fallen, Shelter, Store, Workshop};
+    use SiteKind::{Anomaly, Cave, Ruin, Settlement, Wild};
+    let listed = |items: &[&str]| {
+        let sites = [Settlement, Ruin, Cave, Wild, Anomaly].map(EntityKind::Site);
+        let buildings = [House, Workshop, Store, Fallen, Shelter].map(EntityKind::Building);
+        let items = items
+            .iter()
+            .map(|item| EntityKind::Item((*item).to_owned()));
+        let mut all: Vec<_> = sites.into_iter().chain(buildings).collect();
+        all.push(EntityKind::Container);
+        all.extend(items);
+        all.push(EntityKind::Resident);
+        all
+    };
+    assert_eq!(setting_of("kinds", SMALL).entity_kinds(), listed(&["wire"]));
+    let more = format!("{SMALL}[[item_kind]]\nid = 'rope'\nname = 'Rope'\n");
+    let found = setting_of("more-kinds", &more).entity_kinds();
+    assert_eq!(found, listed(&["rope", "wire"]));
+}
+
+/// Issue 277 on R1 of issue 280: a setting with a line has its vehicles.
+#[test]
+fn a_setting_with_a_line_lists_the_kind_of_its_vehicles() {
+    let records = "[[site]]
+id = 'auth:/rim/lode/pebble/r0-1-1/a'
+name = 'A'
+kind = 'wild'
+position = [0.5, 0.5]
+[[line]]
+id = 'auth:/rim/lode/pebble/ferry'
+name = 'Ferry'
+kind = 'ferry'
+stops = ['auth:/rim/lode/pebble/r0-1-1/a', 'auth:/rim/lode/pebble/r0-3-3/site-1']
+minutes = 1
+vehicles = 2
+capacity = 1
+fare = 1
+";
+    let without = setting_of("no-line", SMALL).entity_kinds();
+    let with = setting_of("line", &format!("{SMALL}{records}")).entity_kinds();
+    let vehicle = EntityKind::Vehicle(LineKind::Ferry);
+    assert_eq!(with, [without, vec![vehicle]].concat());
+}
+
 #[test]
 fn a_directory_left_by_an_earlier_process_does_not_reach_a_test() {
     let name = format!("core-api-leftover-{}", process::id());

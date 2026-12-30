@@ -61,8 +61,14 @@ func _init(directories: PackedStringArray) -> void:
 	_directories.reverse()
 
 
-## A piece for the exact kind goes before one for the part before its `/`, whichever pack has it.
 func make(kind: String) -> Node3D:
+	var path := file_for(kind)
+	return _pieces[path].instantiate() if path != "" else Kit.make(kind)
+
+
+## The file that shows a kind, by its path, or empty if the boxes of the kit do. A file for the exact
+## kind goes before one for the part before its `/`, whichever pack has it.
+func file_for(kind: String) -> String:
 	var group := kind.get_slice("/", 0)
 	if Kit.PIECES.has(group):
 		for id: String in [kind, group]:
@@ -71,8 +77,8 @@ func make(kind: String) -> Node3D:
 				if not _pieces.has(path):
 					_pieces[path] = _read(directory, "pieces/%s.glb" % id)
 				if _pieces[path] != null:
-					return _pieces[path].instantiate()
-	return Kit.make(kind)
+					return path
+	return ""
 
 
 ## The piece in a file of a pack, or `null` if there is none that can be shown.
