@@ -281,7 +281,7 @@ controls by mode in D8 and its rules are the research team's decision in #279.
     whoever shows them has to cut and escape; the editors show the report itself. The line does not
     say "changed since", because some differences come back at every load
     ([ADR 0006](0006-save-format.md), "A save in a changed world").
-  - A load can give a player in no region: the pack with their body is gone, or the body has no
+  - A load can give a player in no region: the world no longer has their body, or the body has no
     regions now (ADR 0006, W6). It can also give one too far away for a number: at 1.7e308 on each
     axis the binding refuses the origin. The client treats the two alike. `ground` and `nearby`
     give their reason, so there is no patch and no node, and the camera stays where it was. The
