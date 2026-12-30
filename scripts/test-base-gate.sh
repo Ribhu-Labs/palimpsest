@@ -230,6 +230,38 @@ echo 43 > "$r/core/src/value"
 echo 43 > "$r/core/tests/acceptance/expected"
 lands "code changed with a new test, once the old one is off the base branch, passes"
 
+# The same section: main keeps another acceptance test in the directory, and a file
+# outside it needs the test that changes, as a session that extends one does.
+outside() {
+    setup
+    in_both 'echo other > core/tests/acceptance/other; touch core/tests/outside
+        echo "[ ! -e core/tests/outside ] || [ -f core/tests/acceptance/expected ] || { echo outside lacks its test >&2; exit 1; }" >> scripts/gate.sh'
+}
+
+outside
+rm "$r/core/tests/acceptance/expected" "$r/core/tests/outside"
+lands "a test that an outside file needs, first PR: the test and the file go, passes"
+
+# <commands>: the base branch after the first PR, and a second PR, to which the commands add.
+second() {
+    outside
+    in_both 'rm core/tests/acceptance/expected core/tests/outside'
+    echo 43 > "$r/core/src/value"
+    echo 43 > "$r/core/tests/acceptance/expected"
+    (cd "$r" && eval "$1")
+}
+
+second 'touch core/tests/outside'
+expect 1 "a test that an outside file needs, the file back in the second PR fails" "outside lacks its test"
+
+second ''
+lands "a test that an outside file needs, second PR: the code and the new test come, passes"
+
+outside
+in_both 'echo 43 > core/src/value; echo 43 > core/tests/acceptance/expected; rm core/tests/outside'
+touch "$r/core/tests/outside"
+lands "a test that an outside file needs, third PR: the file comes back, passes"
+
 # docs/verification.md, "Changing a gate step or its configuration": a licence
 # list that has to grow before the code can use a new licence.
 licences() {
