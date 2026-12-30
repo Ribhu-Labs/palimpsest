@@ -79,6 +79,48 @@ the records of the demo named with it, and no run.
   | `TURN` | the cube of the angle of a step |
   | `PUSH` | the speed that the weakest thrust gives in a step |
 
+## Take-off and landing
+
+Decided in #283. What the body of the Issue and its comments decide is the research team's; D16
+also says what the Issue does not name, settled while it was built.
+
+- **D11. Where the ship is.** Aboard means flying: no command boards or leaves it. Its place is a
+  site and a position on that body, or flown, and then it is where the player is. The position is in
+  the body's turning frame, like the player's (D1), so neither `Position`, the fact of a move nor the
+  commit of live steps changes, and a save stays of format 1.
+- **D12. The `ship` line is planned whole:** place, modules, fuel and hull, because a field more
+  would be another save format ([ADR 0006](0006-save-format.md), D7). The hull is zero and nothing
+  changes it yet. The first take-off promotes the ship; until then it is what the packs give, at its
+  site, with full tanks. A module kind that no pack has now weighs and pushes nothing
+  (`a_promoted_ship_is_kept_in_a_changed_world` in `crates/core/tests/saves.rs`).
+- **D13. The places.** `TakeOff` needs the player within 15 m of the ship and puts it straight up at
+  the arrival radius (D8). `Land` takes any site of the body that the ship is at and puts ship and
+  player on the ground 50 m from its centre, along the second axis of its plane: along that one the
+  lots of a generated site end 34 m out, along the first 46 m (`building_slots` in
+  `crates/core/src/generators.rs`). The loader does not check that an authored site is clear there;
+  those of the demo are checked by a test. The fact stores the place and the fuel, as that of a drop
+  stores its place. Landing is at sites only.
+- **D14. Time.** Each takes 30 game minutes: a wait, with the macro ticks and the fallback that it
+  reaches, then the fact. The clock still moves only by a wait.
+- **D15. Lifting.** Both are refused where the ship could not push upwards with 1.5 times the gravity
+  at the surface, `thrust / 2 / mass` (D5), so nobody lands where they could not leave. A changed
+  pack can still make a landed ship too heavy.
+- **D16. Aboard,** `Take`, `Drop`, `UseAnomaly` and `ConsultNarrator` are refused, as the Issue
+  decides (a place high above a market counts as at it), and so are a throw and `TakeOff`. A live
+  step holds the ship still and moves the clock, whatever the input, until the ship is flown in live steps. `Teleport`
+  moves ship and player; `Wait`, `Sleep` and `Use` are as on foot. An item thrown before the
+  take-off flies on and lands as [ADR 0022](0022-life-wildlife-and-combat.md), T2, says, and until
+  then what T3 refuses of it is refused as that. The tests in `crates/core/tests/core_api.rs` are
+  `what_is_refused_aboard_changes_nothing`, `what_the_player_may_do_aboard` and
+  `an_item_thrown_before_a_take_off_lands_while_aboard`.
+- **D17. A changed world.** The load report has no line for a landed ship whose site the world no
+  longer has. What a load refuses is in ADR 0006, D13.
+- **D18. What the acceptance test of B6 relies on**
+  (`crates/core/tests/acceptance/b6_take_off_and_landing.rs`): the setting
+  `crates/core/tests/fixtures/saves/v1-ship`, that a teleport aboard takes the ship along (D16), the
+  30 minutes (D14), and a landing on the ground 45 to 60 m from the centre of the site (D13). It does
+  not ask where the steps aboard leave the ship.
+
 ## Considered options
 
 - **A second clock while flying (rejected).** Motion and game time would then go at another rate in a
@@ -89,6 +131,10 @@ the records of the demo named with it, and no run.
 - **Thrust along the axes that the step starts with (rejected)**, for the order in D3. A turn would
   then change the thrust one step after the input that asked for it, and nothing is gained for that.
 - **A second constant for the length of a step (rejected).** The two could drift apart.
+- **The ship's place in the frame of its system, or a field `aboard` on the player's line
+  (rejected),** for D11: either is a new save format.
+- **Commands to board and to leave (rejected):** nothing has a place inside a ship yet.
+- **A landing anywhere on a body (rejected)** by the Issue: at sites only.
 - **Bounds from paper alone, or from a measurement alone (rejected).** Paper does not see what the code
   does, and a measurement does not say what a bound should grow with.
 

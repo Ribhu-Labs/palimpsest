@@ -21,6 +21,7 @@ use crate::{
     save::{self, LoadError, LoadReport, SaveError},
     schedule::Now,
     setting::Setting,
+    ship::{self, SHIP_REACH},
 };
 
 /// How far the player reaches to take an item, in metres.
@@ -55,7 +56,8 @@ pub struct Core {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub enum Command {
-    /// Puts the player at `to`, in no time. It need not be on the ground.
+    /// Puts the player at `to`, in no time. It need not be on the ground. Aboard the ship, the
+    /// ship goes with them.
     Teleport { to: Position },
     /// Lets `duration` pass, at most [`MOST_WAIT`].
     Wait { duration: GameTime },
@@ -87,6 +89,22 @@ pub enum Command {
     /// Lets `duration` pass as [`Command::Wait`] does, and leaves the player rested. At least
     /// [`LEAST_SLEEP`], else refused with `SleepTooShort`.
     Sleep { duration: GameTime },
+    /// Takes off in the ship, which the player is at most [`SHIP_REACH`](crate::ship::SHIP_REACH)
+    /// from: lets 30 game minutes pass as [`Command::Wait`] does, and puts ship and player
+    /// straight up, at the [`arrival_radius`](crate::flight::arrival_radius) of the body. The
+    /// player is then aboard. Refused with `Aboard`, `NoShip`, `TooFarFromShip`, `TooHeavy`,
+    /// `Lacks`, `NoSuchBody`, `EndOfTime` or `Lookup`.
+    ///
+    /// While the player is aboard, a live step holds them still and moves the clock, and
+    /// [`Command::Take`], [`Command::Drop`], [`Command::ConsultNarrator`],
+    /// [`Command::UseAnomaly`] and [`Core::throw`] are refused with `Aboard`. An item that was
+    /// thrown before flies on, and until it lands it is refused as `InTheAir`.
+    TakeOff,
+    /// Lands the ship, with the player aboard, at `site`, which is one of the body that the
+    /// ship is at: lets 30 game minutes pass, and puts ship and player on the ground 50 m from
+    /// the centre of the site. Refused with `NotAboard`, `NoSuchSite`, `TooHeavy`, `Lacks`,
+    /// `EndOfTime` or `Lookup`.
+    Land { site: PathId },
 }
 
 /// What a command, a live step or a [`Core::pump`] made happen.
@@ -118,6 +136,12 @@ pub enum Event {
     /// The player asked for news at this market. The outcome comes behind it at once, or later.
     NarratorConsulted {
         market: PathId,
+    },
+    /// The player took off in the ship, and is aboard.
+    TookOff,
+    /// The player landed the ship at this site, and stands there.
+    SetDown {
+        site: PathId,
     },
     /// The outcome of a consult: what a market uses changed.
     DemandShifted {
@@ -165,6 +189,18 @@ pub enum CommandError {
     InTheAir(PathId),
     /// The heading or the pitch of a throw is not finite.
     NoAim,
+    /// The player is aboard the ship.
+    Aboard,
+    /// The player is not aboard the ship.
+    NotAboard,
+    /// The game has no ship.
+    NoShip,
+    /// The player is farther than [`SHIP_REACH`](crate::ship::SHIP_REACH) from the ship.
+    TooFarFromShip,
+    /// The body that the ship is at has no site with this ID.
+    NoSuchSite(PathId),
+    /// The ship cannot take off from this body.
+    TooHeavy(PathId),
     /// What the item of a take is, what is at the place of a drop or a consult, where an anomaly
     /// is, or the ground under a live step, cannot be told.
     Lookup(LookupError),
@@ -224,6 +260,12 @@ impl fmt::Display for CommandError {
             }
             Self::InTheAir(id) => write!(f, "{id} is in the air"),
             Self::NoAim => f.write_str("a throw needs a finite heading and pitch"),
+            Self::Aboard => f.write_str("the player is aboard the ship"),
+            Self::NotAboard => f.write_str("the player is not aboard the ship"),
+            Self::NoShip => f.write_str("there is no ship"),
+            Self::TooFarFromShip => write!(f, "the ship is more than {SHIP_REACH} m away"),
+            Self::NoSuchSite(id) => write!(f, "{id} is no site of the body that the ship is at"),
+            Self::TooHeavy(id) => write!(f, "the ship is too heavy to lift off from {id}"),
             Self::Lookup(error) => error.fmt(f),
             Self::Lacks { body, field } => write!(f, "{body} has no {field}"),
         }
@@ -323,6 +365,32 @@ impl Core {
                     PlayerFact::Used { item, .. } => core.command(Command::Use { item }).map(drop),
                     // Nor this: the command would have the outcome at once.
                     PlayerFact::Consulted { market } => core.consult(&market).map(drop),
+                    // Nor these: their wait is applied already, as that of a sleep. The
+                    // rest is checked as by the command.
+                    PlayerFact::TookOff { .. } => core.departure().and_then(|(to, found)| {
+                        if !core.state.waited(ship::SEQUENCE) {
+                            return Err(CommandError::NoShip);
+                        }
+                        let done = core.state.take_off(to, Some(found));
+                        core.live.follow(core.state.player());
+                        done
+                    }),
+                    PlayerFact::SetDown { ref site, .. } => {
+                        core.arrival(site).and_then(|(position, fuel)| {
+                            if !core.state.waited(ship::SEQUENCE) {
+                                return Err(CommandError::NoShip);
+                            }
+                            let site = site.clone();
+                            let kind = PlayerFact::SetDown {
+                                site,
+                                position,
+                                fuel,
+                            };
+                            let done = core.state.act(kind, None);
+                            core.live.follow(core.state.player());
+                            done
+                        })
+                    }
                     // Nor this: how it flew is not in the log. What it lies in is checked
                     // against the world, as for a drop.
                     PlayerFact::Threw {
@@ -428,6 +496,15 @@ impl Core {
         {
             return Err(CommandError::InTheAir(item.clone()));
         }
+        // What a player aboard the ship is not near.
+        if self.state.aboard()
+            && matches!(
+                command,
+                Command::Take { .. } | Command::Drop { .. } | Command::UseAnomaly
+            )
+        {
+            return Err(CommandError::Aboard);
+        }
         // The outcome of a consult, if this command brings one.
         let mut outcome = None;
         let event = match command {
@@ -498,6 +575,30 @@ impl Core {
                 let consulted = Event::NarratorConsulted { market };
                 return Ok([consulted].into_iter().chain(self.ask(request)).collect());
             }
+            Command::TakeOff => {
+                let (to, found) = self.departure()?;
+                outcome = self.wait(ship::SEQUENCE)?;
+                self.state.take_off(to, Some(found))?;
+                self.live.stop();
+                self.live.follow(self.state.player());
+                let passed = Event::TimePassed { now: self.time() };
+                let events = [passed, Event::TookOff];
+                return Ok(outcome.into_iter().chain(events).collect());
+            }
+            Command::Land { site } => {
+                let (position, fuel) = self.arrival(&site)?;
+                outcome = self.wait(ship::SEQUENCE)?;
+                let fact = PlayerFact::SetDown {
+                    site: site.clone(),
+                    position,
+                    fuel,
+                };
+                self.state.act(fact, None)?;
+                self.live.follow(self.state.player());
+                let passed = Event::TimePassed { now: self.time() };
+                let events = [passed, Event::SetDown { site }];
+                return Ok(outcome.into_iter().chain(events).collect());
+            }
             Command::UseAnomaly => {
                 let to = self.other_anomaly()?;
                 return self.command(Command::Teleport { to });
@@ -542,6 +643,9 @@ impl Core {
 
     /// Opens a consult about a market, if the player can ask there. Gives its request.
     fn consult(&mut self, id: &PathId) -> Result<Request, CommandError> {
+        if self.state.aboard() {
+            return Err(CommandError::Aboard);
+        }
         let market = self.market(id);
         let market = market.ok_or_else(|| CommandError::NoSuchMarket(id.clone()))?;
         let number = self.facts().len() as u64;
@@ -626,11 +730,14 @@ impl Core {
     /// above their horizon. Both are any finite number. This is input and no fact: the live
     /// steps move the item, and the one in which it lands writes [`PlayerFact::Threw`]. Until
     /// then it is not in [`Player::carried`], but a save has it as carried. Refused with
-    /// `InTheAir`, `NotCarried`, `NoAim`, `NoSuchPlace`, `Lookup` where a drop would be, and
-    /// with `Lacks` or `NoSuchBody` as a step.
+    /// `InTheAir`, `Aboard`, `NotCarried`, `NoAim`, `NoSuchPlace`, `Lookup` where a drop would
+    /// be, and with `Lacks` or `NoSuchBody` as a step on foot.
     pub fn throw(&mut self, item: PathId, heading: f64, pitch: f64) -> Result<(), CommandError> {
         if self.live.flight(&item).is_some() {
             return Err(CommandError::InTheAir(item));
+        }
+        if self.state.aboard() {
+            return Err(CommandError::Aboard);
         }
         if !self.player().carried.contains(&item) {
             return Err(CommandError::NotCarried(item));
@@ -651,7 +758,8 @@ impl Core {
     }
 
     /// Takes one live step, a sixtieth of a second of the player's motion, in which the game
-    /// clock moves 24 time units, and says what happened in it, or changes nothing. It is
+    /// clock moves 24 time units, and says what happened in it, or changes nothing. Aboard the
+    /// ship it moves the player nowhere, and asks nothing of their body for that. It is
     /// refused with `EndOfTime` at the end of time, with `Lacks` on a body without `gm`, with
     /// `NoSuchBody` or `Lookup` where the ground cannot be told, and with `NoSuchPlace` where
     /// it leads to no place. The next command, a save, a [`Core::pump`] with an outcome, or a step
@@ -665,7 +773,7 @@ impl Core {
             generators: &self.generators,
             seed: self.state.seed(),
         };
-        let (landed, threw) = self.live.step(&world, now)?;
+        let (landed, threw) = self.live.step(&world, now, self.state.aboard())?;
         let to = self.time();
         let consult = self.state.consult();
         let is_late = consult.is_some_and(|consult| consult.deadline <= to);
@@ -708,6 +816,10 @@ impl Core {
         };
         self.live.commit(&mut self.state);
         self.answered(answer.result).into_iter().collect()
+    }
+
+    pub(crate) fn state(&self) -> &State {
+        &self.state
     }
 
     pub(crate) fn world(&self) -> World<'_> {
@@ -762,8 +874,8 @@ impl Core {
         Ok(self.world().on_ground(position)?)
     }
 
-    /// The gravity under the player, in metres per second squared, as the next live step uses
-    /// it. It points at the centre of the body and is the same at every height. Where a step
+    /// The gravity under the player, in metres per second squared, as the next live step on foot
+    /// uses it. It points at the centre of the body and is the same at every height. Where a step
     /// is refused for want of it, this gives the same error. A pack can give a `gm` and a radius
     /// with which it is infinite or 0.
     pub fn gravity(&self) -> Result<f64, CommandError> {
@@ -814,8 +926,9 @@ impl Core {
         }
     }
 
-    /// The site, building, container, item, resident or vehicle with this ID, if it is in the
-    /// world. A promoted item is given as long as a pack has its body and it is not used up.
+    /// The site, building, container, item, resident, vehicle or ship with this ID, if it is in
+    /// the world. A promoted item or ship is given as long as a pack has its body, but for an item
+    /// that is used up.
     pub fn entity(&self, id: &PathId) -> Result<Option<Entity>, LookupError> {
         if self.state.used().contains_key(id) {
             return Ok(None);
@@ -826,12 +939,19 @@ impl Core {
             let parents = Parents::new(&self.world(), iter::once(item))?;
             return Ok(self.stored(id, item, &parents));
         }
+        if self.ship_id().as_ref() == Some(id) {
+            let Some((id, thing)) = self.ship_thing()? else {
+                return Ok(None);
+            };
+            let parents = Parents::new(&self.world(), iter::once(&thing))?;
+            return Ok(self.stored_ship(&id, &thing, &parents));
+        }
         Ok(self.world().entity(id, self.now())?)
     }
 
-    /// The sites, buildings, containers, items, residents and vehicles within `radius` metres of
-    /// the player, in a straight line, in the order of their IDs. The residents and the vehicles
-    /// are where they are at [`Core::time`]. What the player carries is not among them:
+    /// The sites, buildings, containers, items, residents, vehicles and the ship within `radius`
+    /// metres of the player, in a straight line, in the order of their IDs. The residents and the
+    /// vehicles are where they are at [`Core::time`]. What the player carries is not among them:
     /// [`Player::carried`] has it.
     pub fn nearby(&self, radius: f64) -> Result<Vec<Entity>, LookupError> {
         let here = &self.player().position;
@@ -887,6 +1007,15 @@ impl Core {
         })
     }
 
+    /// The ship as [`Core::stored`] gives an item.
+    fn stored_ship(&self, id: &PathId, ship: &StoredItem, parents: &Parents) -> Option<Entity> {
+        let entity = self.stored(id, ship, parents)?;
+        Some(Entity {
+            kind: EntityKind::Ship,
+            ..entity
+        })
+    }
+
     /// Puts the saved layer over what the layers below give: the promoted items go, and those
     /// in a `wanted` place come back as they are stored.
     /// shortcut: this looks at every promoted item; index them by region when a player has
@@ -907,8 +1036,13 @@ impl Core {
                 .map(|(id, item)| (id, flying.get(id).unwrap_or(item)));
             now.filter(|(_, item)| wanted(&item.place))
         };
-        let parents = Parents::new(&self.world(), stored().map(|(_, item)| item))?;
+        let ship = self.ship_thing()?.filter(|(_, ship)| wanted(&ship.place));
+        let things = stored().map(|(_, item)| item);
+        let things = things.chain(ship.iter().map(|(_, ship)| ship));
+        let parents = Parents::new(&self.world(), things)?;
         found.extend(stored().filter_map(|(id, item)| self.stored(id, item, &parents)));
+        let ship = ship.as_ref();
+        found.extend(ship.and_then(|(id, ship)| self.stored_ship(id, ship, &parents)));
         found.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(found)
     }

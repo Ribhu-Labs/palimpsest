@@ -12,16 +12,17 @@ use crate::{
     clock::GameTime,
     command::{CommandError, in_reach},
     fact::{
-        Cause, ChangedMarket, Fact, FactKind, MacroFact, Place, PlayerFact, Position, State,
-        StoredDemand, StoredItem, StoredMarket, UsedItem,
+        Cause, ChangedMarket, Fact, FactKind, MacroFact, Place, PlayerFact, Position, ShipPlace,
+        State, StoredDemand, StoredItem, StoredMarket, StoredShip, UsedItem,
     },
     generators::{GenerateError, GeneratorSet},
-    lookup::{Parents, World},
+    lookup::{Parents, World, within},
     market::before_last_hour,
     narrator::{self, ShiftDemand},
     pack::{Version, shown},
     path_id::{Layer, MOST_SEGMENT, PathId, is_segment},
     setting::Setting,
+    ship::{SEQUENCE, SHIP_REACH},
 };
 
 /// The format that this version writes, and the only one that it reads.
@@ -210,6 +211,7 @@ const DEMAND: &str = "demand";
 const ITEM: &str = "item";
 const MARKET: &str = "market";
 const PLAYER: &str = "player";
+const SHIP: &str = "ship";
 const USED: &str = "used";
 
 /// What the player carries is in the lines of the items.
@@ -227,6 +229,7 @@ enum AnyState<'a> {
     Market(&'a StoredMarket),
     Demand(&'a StoredDemand),
     Used(&'a UsedItem),
+    Ship(&'a StoredShip),
     Player(PlayerState),
 }
 
@@ -292,6 +295,8 @@ pub(crate) fn write(
     entities.extend(demand.map(|(id, demand)| (id, DEMAND, AnyState::Demand(demand))));
     let used = state.used().iter();
     entities.extend(used.map(|(id, used)| (id, USED, AnyState::Used(used))));
+    let ship = state.ship().into_iter();
+    entities.extend(ship.map(|(id, ship)| (id, SHIP, AnyState::Ship(ship))));
     entities.sort_by_key(|(id, kind, _)| (*id, *kind));
     for (id, kind, state) in entities {
         let (id, kind) = (id.clone(), kind.to_owned());
@@ -372,6 +377,7 @@ pub(crate) fn read(
     let mut markets = BTreeMap::new();
     let mut demand = BTreeMap::new();
     let mut used = BTreeMap::new();
+    let mut ship: Option<(PathId, StoredShip)> = None;
     // A tick of a rule can come next for the whole hours after the first of these and up to the
     // second.
     let mut hours: Option<(GameTime, GameTime)> = None;
@@ -406,7 +412,7 @@ pub(crate) fn read(
                         let PlayerState { position } = state_of(line, text)?;
                         // A player is directly under a realm, whose ID has one segment. If
                         // it could be the ID of an item, a take would give two lines one ID.
-                        if id.layer() != Layer::Auth || id.path().split('/').count() != 2 {
+                        if !in_a_realm(&id) {
                             return Err(wrong(line, format!("{id} is no ID of a player")));
                         }
                         check_centre(&position).map_err(|message| wrong(line, message))?;
@@ -418,12 +424,12 @@ pub(crate) fn read(
                     }
                     ITEM => {
                         let item: StoredItem = state_of(line, text)?;
-                        check_item_kind(&item.item_kind).map_err(|message| wrong(line, message))?;
+                        check_name(&item.item_kind).map_err(|message| wrong(line, message))?;
                         items.insert(id.clone(), item);
                     }
                     USED => {
                         let item: UsedItem = state_of(line, text)?;
-                        check_item_kind(&item.item_kind).map_err(|message| wrong(line, message))?;
+                        check_name(&item.item_kind).map_err(|message| wrong(line, message))?;
                         used.insert(id.clone(), item);
                     }
                     MARKET => {
@@ -433,6 +439,20 @@ pub(crate) fn read(
                     DEMAND => {
                         let shift: StoredDemand = state_of(line, text)?;
                         demand.insert(id.clone(), shift);
+                    }
+                    SHIP => {
+                        let stored: StoredShip = state_of(line, text)?;
+                        // As a player, a ship is directly under a realm.
+                        if !in_a_realm(&id) {
+                            return Err(wrong(line, format!("{id} is no ID of a ship")));
+                        }
+                        for module in &stored.modules {
+                            check_name(module).map_err(|message| wrong(line, message))?;
+                        }
+                        if ship.is_some() {
+                            return Err(wrong(line, "there is a second line of the ship"));
+                        }
+                        ship = Some((id.clone(), stored));
                     }
                     _ => {
                         let message = format!("there is no kind of entity {kind:?}");
@@ -484,7 +504,14 @@ pub(crate) fn read(
                 if late.is_some() && !stepped {
                     return Err(cannot_follow());
                 }
-                let done = state.act(kind.clone(), item_kind);
+                let done = match &kind {
+                    // The first take-off of the log promotes the ship as its line has it.
+                    PlayerFact::TookOff { to } => {
+                        let found = state.ship().is_none().then(|| ship.clone()).flatten();
+                        state.take_off(to.clone(), found)
+                    }
+                    _ => state.act(kind.clone(), item_kind),
+                };
                 done.map_err(|error: CommandError| wrong(line, error.to_string()))?;
                 let now = state.time();
                 hours = match (&kind, hours) {
@@ -550,6 +577,7 @@ pub(crate) fn read(
         ("markets", *state.markets() == markets),
         ("demand", *state.demand() == demand),
         ("used items", *state.used() == used),
+        ("ship", state.ship() == ship.as_ref()),
     ] {
         if !same {
             return Err(LoadError::Facts { what });
@@ -671,15 +699,24 @@ fn differences(saved: &Header, here: &Header) -> Vec<Difference> {
 
 const CANNOT_FOLLOW: &str = "the fact cannot follow those before it";
 
-/// Refuses a fact whose place is not what the facts before it lead to. In a game
-/// `Core::command` takes these places from the state, so [`State::act`] does not check them.
-/// What a command works out from the world is not checked: ADR 0006, D13. `last_place` is where
-/// the log has the player, from its first move or drop on.
+/// Refuses a fact whose place is not what the facts before it lead to, and what a player aboard
+/// the ship, or one on the ground, cannot do. In a game `Core::command` takes these from the
+/// state, so [`State::act`] does not check them. What a command works out from the world is not
+/// checked: ADR 0006, D13. `last_place` is where the log has the player, from its first move,
+/// drop, take-off or landing on.
 fn follow(
     last_place: &mut Option<Position>,
     state: &State,
     kind: &PlayerFact,
 ) -> Result<(), String> {
+    if state.aboard()
+        && matches!(
+            kind,
+            PlayerFact::Took { .. } | PlayerFact::Dropped { .. } | PlayerFact::Consulted { .. }
+        )
+    {
+        return Err(CommandError::Aboard.to_string());
+    }
     let place = match kind {
         PlayerFact::Moved { to } => to,
         PlayerFact::Dropped { position, .. } => {
@@ -710,6 +747,43 @@ fn follow(
         // Where the item landed is not where the player was.
         PlayerFact::Threw { position, .. } => return check_centre(position),
         PlayerFact::Waited { .. } | PlayerFact::Used { .. } | PlayerFact::Slept => return Ok(()),
+        PlayerFact::TookOff { to } => {
+            if state.aboard() {
+                return Err(CommandError::Aboard.to_string());
+            }
+            // Where the ship stands is in the log from its first landing on.
+            let stands = match state.ship() {
+                Some((_, ship)) => match &ship.place {
+                    ShipPlace::Landed { position, .. } => Some(position),
+                    ShipPlace::Flown => None,
+                },
+                None => None,
+            };
+            if let (Some(stands), Some(last)) = (stands, &last_place)
+                && !within(stands, last, SHIP_REACH)
+            {
+                return Err(CommandError::TooFarFromShip.to_string());
+            }
+            if !state.waited(SEQUENCE) || last_place.as_ref().is_some_and(|l| l.body != to.body) {
+                return Err(CANNOT_FOLLOW.into());
+            }
+            to
+        }
+        PlayerFact::SetDown { site, position, .. } => {
+            if !state.aboard() {
+                return Err(CommandError::NotAboard.to_string());
+            }
+            let body = last_place.as_ref().map(|last| &last.body);
+            if !state.waited(SEQUENCE) || body.is_some_and(|body| *body != position.body) {
+                return Err(CANNOT_FOLLOW.into());
+            }
+            // A site is a region and a slot under its body.
+            let below = site.path().strip_prefix(position.body.path());
+            if below.is_none_or(|rest| !rest.starts_with('/') || rest.split('/').count() != 3) {
+                return Err(CommandError::NoSuchSite(site.clone()).to_string());
+            }
+            position
+        }
     };
     check_centre(place)?;
     *last_place = Some(place.clone());
@@ -727,15 +801,21 @@ fn changes(state: &State, changed: &[ChangedMarket]) -> bool {
     !changed.is_empty() && changed.is_sorted_by(|a, b| a.id < b.id) && changed.iter().all(is_new)
 }
 
-/// Refuses an item kind that no pack can give.
-fn check_item_kind(kind: &str) -> Result<(), String> {
-    if is_segment(kind) {
+/// Refuses an item kind or a module kind that no pack can give.
+fn check_name(name: &str) -> Result<(), String> {
+    if is_segment(name) {
         Ok(())
     } else {
         Err(format!(
-            "{kind:?} is no plain name of at most {MOST_SEGMENT} bytes"
+            "{name:?} is no plain name of at most {MOST_SEGMENT} bytes"
         ))
     }
+}
+
+/// Whether this can be the ID of a player or a ship: a pack puts them directly under a realm,
+/// whose ID has one segment.
+fn in_a_realm(id: &PathId) -> bool {
+    id.layer() == Layer::Auth && id.path().split('/').count() == 2
 }
 
 /// Refuses the centre of a body, which is no place in any world.

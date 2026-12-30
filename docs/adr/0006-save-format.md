@@ -67,13 +67,15 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
 - **D5. The lines.** `golden/saves/v1.jsonl` has one of each kind but those of a market and of the
   rule `market`, which are in `golden/saves/v1-market.jsonl`, those of a consult, its outcomes and
   a shift, which are in `golden/saves/v1-narrator.jsonl`, those of a used item, a use and a
-  sleep, which are in `golden/saves/v1-use.jsonl`, and that of a throw, which is in
-  `golden/saves/v1-throw.jsonl`.
+  sleep, which are in `golden/saves/v1-use.jsonl`, that of a throw, which is in
+  `golden/saves/v1-throw.jsonl`, and those of a ship, a take-off and a landing, which are in
+  `golden/saves/v1-ship.jsonl`.
   1. The header: `format`, the ID of the `setting`, the `seed`, the `time`, the version of each
      of the `generators`, and of each of the `packs` in load order its `id`, `version` and
      content `hash` (D14).
   2. An `entity` line for the player, for each promoted item (of the kind `used` once it is used up,
-     [ADR 0022](0022-life-wildlife-and-combat.md), D8), for each stored market and for each shift,
+     [ADR 0022](0022-life-wildlife-and-combat.md), D8), for each stored market, for each shift and
+     for the ship from its first take-off on ([ADR 0020](0020-ships-flight-and-the-drive.md), D12),
      in the order of their IDs, with `id`, `kind` and `state`. The state of the player is the
      position. What they carry is in the lines of the items.
   3. A `fact` line for each fact, in the order of the log, with `seq`, `time`, `cause` and
@@ -96,7 +98,7 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
   kind of entity line or of fact to
   format 1 adds a new sample file under `golden/saves/` that holds it, with a test that loads it,
   and never adds a line to `v1.jsonl` (R15). `v1-market.jsonl` (#32), `v1-narrator.jsonl` (#33),
-  `v1-use.jsonl` (#278) and `v1-throw.jsonl` (#281) are such files.
+  `v1-use.jsonl` (#278), `v1-throw.jsonl` (#281) and `v1-ship.jsonl` (#283) are such files.
 - **D8. `Core::save()` gives bytes,** and `Core::load(setting, bytes)` gives the game and a load
   report. The caller decides where the bytes live. Neither calls the narrator. Implementer:
   - The report says what differs between the save and the world that it is loaded into
@@ -109,7 +111,7 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
     (`State::act`, and `State::tick` for a fact of a rule or of the narrator). It compares each
     fact, its `seq` and its time with what that code makes, and where a fact says that things are
     with where the lines before it put them (D13). At the end it compares the time, the place of the
-    player, the items, the markets and the shifts with the header and the entity lines.
+    player, the items, the markets, the shifts and the ship with the header and the entity lines.
   - A save that loads need not replay. `Core::replay` plays a log in the world as it is, and a
     load checks no fact against the world (D13). A replay to the same state is promised only for
     the log of a game from `Core::new_game`, with the same setting, seed and generators.
@@ -135,20 +137,24 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
   `v1-market.jsonl`. The core then made the same file. The session of
   `golden/saves/v1-throw.jsonl` is there too (#281): the lamp and the coil taken, the lamp thrown
   from where it lay, and after it landed the coil dropped there, so that a load that took the
-  landing for the player's place would refuse the drop. The core made that file.
+  landing for the player's place would refuse the drop. The core made that file. The session of
+  `golden/saves/v1-ship.jsonl` is there too (#283): a take-off from the camp, a teleport aboard to
+  the other moon, a wait of an hour, and a landing there. The core made that file.
 - **D10. Severity** medium, for the reasons in #27.
 - **D11. A replay checks a take and a drop as the game does** (R8). `Core::replay` turns each move,
   take and drop into its command and sends it through `Core::command`. It applies a wait itself,
   because the fact of one can be longer than the command allows, and a throw, which has no command
   ([ADR 0022](0022-life-wildlife-and-combat.md), T5), and makes the facts of the rule
-  `market` by running the ticks ([ADR 0010](0010-macro-tick-and-market.md), D9 and P4). A consult goes
+  `market` by running the ticks ([ADR 0010](0010-macro-tick-and-market.md), D9 and P4). A take-off and
+  a landing it applies itself too, because their wait is a fact before them: it asks for that wait,
+  and checks the rest as their commands do. A consult goes
   through the checks of its command, and its request goes to no provider. What becomes of it is in
   [ADR 0011](0011-narrator-interface.md), "Save, load and replay".
 - **D12. The state hash covers the promoted items** (R9): the ID, the kind and the place of
   each, and the ID and the item kind of one that is used up
   (`the_state_hash_covers_the_used_items` in `crates/core/tests/life.rs`). What the player carries
   follows from the places. It covers the stored markets
-  ([ADR 0010](0010-macro-tick-and-market.md), P12) and the shifts too.
+  ([ADR 0010](0010-macro-tick-and-market.md), P12), the shifts and the ship too.
 - **D13. A load refuses a log that no game can have, as far as the log alone shows it** (R10): a
   `seq` that is not the place of the fact, a time that is not that of the clock at that point,
   or moves and waits that ADR 0005, D13 would have joined or taken out. The error names the
@@ -170,12 +176,24 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
   - a use of an item that the player does not carry, a use that gives nothing, a take of an item
     that is used up, and a sleep without a wait of 6 standard hours or more before it
     ([ADR 0022](0022-life-wildlife-and-combat.md), D8 and D9);
+  - with the player aboard the ship, a take, a drop, a consult and a take-off, and on foot a
+    landing ([ADR 0020](0020-ships-flight-and-the-drive.md), D16);
+  - a take-off or a landing without a wait of 30 standard minutes or more before it, or one that
+    leaves the body that the log has the player on; a take-off from farther than 15 m from where the
+    ship stands, once the log has landed it; and a landing at what can be no site of that body
+    (`a_load_refuses_a_take_off_that_cannot_be` and `a_load_refuses_aboard_what_cannot_be`, in
+    `crates/core/tests/saves.rs`);
+  - a take-off without a line of the ship, a line of the ship without a take-off, and a ship's line
+    that the facts do not lead to, with a module that is no plain name, or, as for a player's line,
+    with anything but an ID in the `auth` layer with two segments; a second line of a ship; and,
+    through the order of the lines, one with the ID of the player
+    (`a_load_refuses_a_line_of_a_ship_that_cannot_be`, there);
   - a player's line with an ID that no player can have: anything but an ID in the `auth` layer
     with two segments, which is what "directly under a realm" comes to in every world. Else a
     save could give the player the ID of an item of the world, and after a take of that item
     the save had two lines with one ID and did not load again (run, #30);
   - a second line of a player, whatever its ID: a game has one, and the load would drop the other.
-    Two lines with one ID do not load, but for a shift, a market and an item, which can be used up
+    Two lines with one ID do not load, but for a shift, a market, a ship and an item, which can be used up
     ([below](#the-narrators-facts-and-the-shift)). Their order refuses them (D5), or, for an `item`
     and a `used` line, the facts;
   - a header that names one pack twice;
@@ -197,6 +215,8 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
   - the place where the game started. The log says it only with a drop before the first move,
     and with no move it is the place in the player's line;
   - the kind of an item, which is in its entity line;
+  - whether the world has the site of a landing, where a take-off or a landing put the ship, the
+    fuel that a landing left, and the modules and the hull in the ship's line;
   - what a use gave, which is in its fact (`a_load_takes_what_a_use_gave_from_its_fact` in
     `crates/core/tests/life.rs`), and how long a sleep was, where waits right before it are one fact
     with its wait;
@@ -247,7 +267,9 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
   `crates/core/tests/fixtures/saves/v1-use/`: the pack of `v1`, and one with things to use. The same
   holds for its files (#278). That of `v1-throw.jsonl` is in
   `crates/core/tests/fixtures/saves/v1-throw/`: the pack of `v1`, and one that gives a moon a `gm`.
-  The same holds for its files (#281).
+  The same holds for its files (#281). That of `v1-ship.jsonl` is in
+  `crates/core/tests/fixtures/saves/v1-ship/`: the pack of `v1`, and one with a ship, a `gm` for both
+  moons and a site on the other one. The same holds for its files (#283).
 
 ## Markets and the facts of a rule
 
@@ -308,9 +330,9 @@ does not know these kinds, or the cause `narrator`, stops and names them.
   line `market`, which would be a change to a line. A market without a shift has none.
 - **A save has no other sign of an open request.** The last `consulted` has no outcome behind it, and
   the load works out the deadline from its time.
-- **Lines with one ID** are in the order of their kinds: `demand`, `item`, `market`, `used`. Any two
-  or three of them can have one ID, no kind twice and never `item` with `used`, and the line of the
-  player shares its ID with none.
+- **Lines with one ID** are in the order of their kinds: `demand`, `item`, `market`, `ship`, `used`.
+  They can share one ID, no kind twice and never `item` with `used`, and the line of the player
+  shares its ID with none.
 - **A load asks the log alone,** with the validator that the game has. It refuses, as "the fact
   cannot follow those before it" or with the text of the `CommandError` or the `Rejection`:
   - a consult while one is open, at the largest `u64` of time, or about the player's own ID, which
@@ -371,9 +393,12 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `Wait` | works |
   | `Take` | asks reach only: `NoSuchItem` for an item whose body no pack has, else as anywhere |
   | `Drop` | `NoSuchBody` |
-  | `throw` | `NoSuchBody` for what is carried |
+  | `throw` | `NoSuchBody` for what is carried; aboard the ship `Aboard` |
   | `set_move_input`, `jump` | set the input, ask nothing |
-  | `step` | `NoSuchBody`, changes nothing, keeps the jump |
+  | `step` | `NoSuchBody`, changes nothing, keeps the jump; aboard the ship it works |
+  | `TakeOff` | `NoSuchBody` for a ship that stands on a body that no pack has |
+  | `Land` | `NoSuchSite` for a site of a body that no pack has |
+  | `ship`, `landing_sites` | give the ship; no sites over a body that no pack has |
   | `region` | `None` |
   | `ground` | `Ok(None)` |
   | `gravity` | `Err(NoSuchBody)` |
@@ -520,10 +545,11 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
 
 - The names of the facts and their fields in `crates/core/src/fact.rs` are the names in the
   save. Renaming one is a new format. So is renaming a field or a variant of `Cause`, `Position`,
-  `StoredItem`, `UsedItem`, `Place`, `StoredMarket`, `ChangedMarket` or `StoredDemand` there or of
+  `StoredItem`, `UsedItem`, `Place`, `StoredMarket`, `ChangedMarket`, `StoredDemand`, `StoredShip`
+  or `ShipPlace` there or of
   `ShiftDemand` in `narrator.rs`, or the rules `market` and `narrator-fallback`, or a field or a
   variant of the types of the lines in `crates/core/src/save.rs`, or a kind of entity there
-  (`demand`, `item`, `market`, `player` and `used`), and so is another way to write an
+  (`demand`, `item`, `market`, `player`, `ship` and `used`), and so is another way to write an
   `AcceptedShift`, a `GameTime`, a `PathId` or a `Version`. The name of a Rust type is in no line.
 - A new field of `State` goes into the save, the load, and `State::hash`. Three do not, because they
   follow from the facts: the open consult, when the narrator last changed each market, and what the

@@ -127,6 +127,9 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
 - **D14. A step on a body without `gm` is refused** and changes nothing. `gm` is optional in a
   record. Implementer: the error is `CommandError::Lacks`, and its text names the body and the
   field, as that of the sky query does.
+- **Aboard the ship a step moves the player nowhere,** whatever the input, and asks nothing of
+  their body, so D2 to D4 and D14 are for a player on foot
+  ([ADR 0020](0020-ships-flight-and-the-drive.md), D16).
 - **Implementer: a step to no place is refused** with `NoSuchPlace`, and changes nothing. A
   teleport takes any finite coordinates, and a pack nearly any radius, `gm` and ground, so a step
   can lead to a number that is not finite, or to the centre of the body. For example it is

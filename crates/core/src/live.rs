@@ -271,17 +271,23 @@ impl Live {
     }
 
     /// Takes one step at the time `now`, or changes nothing. Says whether the player landed,
-    /// and gives the facts of the items that did, in the order of their IDs.
+    /// and gives the facts of the items that did, in the order of their IDs. A player `aboard`
+    /// the ship is held still.
     pub fn step(
         &mut self,
         world: &World,
         now: GameTime,
+        aboard: bool,
     ) -> Result<(bool, Vec<PlayerFact>), CommandError> {
         if now.0.checked_add(STEP).is_none() {
             return Err(CommandError::EndOfTime);
         }
         // All of the step is worked out before any of it is kept.
-        let (to, speed, lands) = self.motion(world)?;
+        let (to, speed, lands) = if aboard {
+            (self.player.position.clone(), 0.0, false)
+        } else {
+            self.motion(world)?
+        };
         let mut thrown = BTreeMap::new();
         let mut threw = Vec::new();
         for (item, flight) in &self.thrown {

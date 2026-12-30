@@ -350,3 +350,48 @@ fn throws_land_at_the_recorded_places() {
     }
     assert_eq!(hash_of_facts(&core), (30, "d927ae52abba34b4".to_owned()));
 }
+
+/// B6 of milestone 2: where a ship lifts off to and comes down. The setting is that of a sample
+/// save. Each landing is at the last of the sites that can be landed at from one of several places
+/// above the two moons, the poles of one included.
+#[test]
+fn a_ship_takes_off_and_lands_at_the_recorded_places() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-ship/setting.toml"));
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let to = core.ship().unwrap().unwrap().position;
+    core.command(Command::Teleport { to }).unwrap();
+    core.command(Command::TakeOff).unwrap();
+    for (body, coordinates) in [
+        ("pebble", [1.0, 2.0, 3.0]),
+        ("pebble", [0.0, 0.0, 1.0]),
+        ("pebble", [0.0, 0.0, -1.0]),
+        ("pebble-2", [-3.0, 0.5, -0.2]),
+        ("pebble-2", [1.0, 1.0, 1.0]),
+        ("pebble-2", [0.2, -1.0, 0.1]),
+    ] {
+        let to = Position {
+            body: format!("auth:/rim/lode/{body}").parse().unwrap(),
+            coordinates: coordinates.map(|x: f64| x * 1_000.0),
+        };
+        core.command(Command::Teleport { to }).unwrap();
+        let site = core.landing_sites().unwrap().pop().expect("a site").id;
+        core.command(Command::Land { site }).unwrap();
+        core.command(Command::TakeOff).unwrap();
+    }
+    assert_eq!(hash_of_facts(&core), (33, "5ce5331b02eea58d".to_owned()));
+    assert_eq!(core.state_hash(), "bdaa141e08e1554b");
+}
+
+/// As `the_sample_save_has_the_recorded_state_hash`, for the line of a ship.
+#[test]
+fn the_sample_save_with_a_ship_has_the_recorded_state_hash() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-ship/setting.toml"));
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let save = include_str!("../../../golden/saves/v1-ship.jsonl");
+    let load = Core::load(setting, save.as_bytes());
+    let (core, _) = load.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(core.state_hash(), "1b10fc2d290b537b");
+}

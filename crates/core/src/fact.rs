@@ -63,6 +63,30 @@ pub(crate) struct UsedItem {
     pub item_kind: String,
 }
 
+/// The full state of the ship from its first take-off on, as [`StoredItem`] is that of an item.
+/// A field more would be another save format, so `hull` is here before anything changes it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StoredShip {
+    pub place: ShipPlace,
+    /// The IDs of its module kinds, in the order of the bays.
+    pub modules: Vec<String>,
+    /// In units of fuel.
+    pub fuel: u32,
+    /// The damage that it has taken.
+    pub hull: u32,
+}
+
+/// Where the ship is.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum ShipPlace {
+    /// Where the player is, who is aboard.
+    Flown,
+    /// Landed at a site.
+    Landed { site: PathId, position: Position },
+}
+
 /// Where a promoted item is.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -190,6 +214,17 @@ pub enum PlayerFact {
         parent: PathId,
         position: Position,
     },
+    /// The player took off in the ship, which is at `to` since the time of the fact, with the
+    /// player aboard. The time of the take-off passed in the `Waited` before it.
+    TookOff { to: Position },
+    /// The player landed the ship at `site`. It stands at `position` since the time of the fact,
+    /// with `fuel` left, and so does the player. The time of the landing passed in the `Waited`
+    /// before it.
+    SetDown {
+        site: PathId,
+        position: Position,
+        fuel: u32,
+    },
 }
 
 /// What changes macro state only. A save has these as they are here, as it has those of the
@@ -296,6 +331,8 @@ pub(crate) struct State {
     items: BTreeMap<PathId, StoredItem>,
     /// The items that the player has used up. None of them is in `items`.
     used: BTreeMap<PathId, UsedItem>,
+    /// The ship, from its first take-off on.
+    ship: Option<(PathId, StoredShip)>,
     /// The markets that a macro tick has changed.
     markets: BTreeMap<PathId, StoredMarket>,
     /// The shifts, by market. A pack need not have the market any more.
@@ -323,6 +360,7 @@ impl State {
             },
             items: BTreeMap::new(),
             used: BTreeMap::new(),
+            ship: None,
             markets: BTreeMap::new(),
             demand: BTreeMap::new(),
             facts: Vec::new(),
@@ -443,21 +481,68 @@ impl State {
                 self.life.used(time, *feeds, *waters, *heals);
             }
             PlayerFact::Slept => {
-                // The wait of a sleep is the last fact of the player, with at most the ticks and
-                // the fallback that it reached behind it.
-                let last = self.facts.iter().rev().find_map(|fact| match &fact.kind {
-                    FactKind::Player(kind) => Some(kind),
-                    FactKind::Macro(_) => None,
-                });
-                if !matches!(last, Some(PlayerFact::Waited { duration }) if *duration >= LEAST_SLEEP)
-                {
+                if !self.waited(LEAST_SLEEP) {
                     return Err(CommandError::SleepTooShort);
                 }
                 self.life.slept(time);
             }
+            // What else a take-off or a landing asks of the facts before it is in
+            // `save::follow`: a command and a replay have checked more.
+            PlayerFact::TookOff { to } => {
+                let (_, ship) = self.ship.as_mut().ok_or(CommandError::NoShip)?;
+                ship.place = ShipPlace::Flown;
+                self.player.position = to.clone();
+            }
+            PlayerFact::SetDown {
+                site,
+                position,
+                fuel,
+            } => {
+                let (_, ship) = self.ship.as_mut().ok_or(CommandError::NoShip)?;
+                ship.place = ShipPlace::Landed {
+                    site: site.clone(),
+                    position: position.clone(),
+                };
+                ship.fuel = *fuel;
+                self.player.position = position.clone();
+            }
         }
         self.log(time, kind);
         Ok(())
+    }
+
+    /// A take-off, to `to`. The first one promotes the ship: `found` is its ID and what it has
+    /// until then, for a command what the layers below say, and in a load what the entity line
+    /// of the ship says.
+    pub fn take_off(
+        &mut self,
+        to: Position,
+        found: Option<(PathId, StoredShip)>,
+    ) -> Result<(), CommandError> {
+        if self.ship.is_none() {
+            self.ship = Some(found.ok_or(CommandError::NoShip)?);
+        }
+        self.act(PlayerFact::TookOff { to }, None)
+    }
+
+    /// Whether the last fact of the player is a wait of `duration` or more, as before a sleep, a
+    /// take-off and a landing: behind it are at most the ticks and the fallback that it reached.
+    pub fn waited(&self, duration: GameTime) -> bool {
+        let last = self.facts.iter().rev().find_map(|fact| match &fact.kind {
+            FactKind::Player(kind) => Some(kind),
+            FactKind::Macro(_) => None,
+        });
+        matches!(last, Some(PlayerFact::Waited { duration: waited }) if *waited >= duration)
+    }
+
+    /// The ship, if it has ever taken off.
+    pub fn ship(&self) -> Option<&(PathId, StoredShip)> {
+        self.ship.as_ref()
+    }
+
+    /// Whether the player is aboard the ship, which is then flown.
+    pub fn aboard(&self) -> bool {
+        matches!(&self.ship, Some((_, ship)) if ship.place == ShipPlace::Flown)
     }
 
     /// Puts a fact of the player at the end of the log. A wait right after a wait makes
@@ -597,6 +682,31 @@ impl State {
         for (id, UsedItem { item_kind }) in &self.used {
             hasher.str(id.as_str());
             hasher.str(item_kind);
+        }
+        // Without one the hash is that of a game before there was a ship.
+        if let Some((id, ship)) = &self.ship {
+            let StoredShip {
+                place,
+                modules,
+                fuel,
+                hull,
+            } = ship;
+            hasher.str("ship");
+            hasher.str(id.as_str());
+            match place {
+                ShipPlace::Flown => hasher.u64(0),
+                ShipPlace::Landed { site, position } => {
+                    hasher.u64(1);
+                    hasher.str(site.as_str());
+                    hash_position(&mut hasher, position)?;
+                }
+            }
+            hasher.len(modules.len());
+            for module in modules {
+                hasher.str(module);
+            }
+            hasher.u64((*fuel).into());
+            hasher.u64((*hull).into());
         }
         // Without one the hash is that of a game before there were markets.
         if !self.markets.is_empty() {

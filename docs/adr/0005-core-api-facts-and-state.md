@@ -153,7 +153,8 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
   ([ADR 0008](0008-live-level-and-gravity.md), D12). So after a live step and before the
   next commit, a replay of `Core::facts()` reaches the state of the last commit, which has
   another hash (run). Implementer:
-  - The hash covers the seed, the time, the player's ID, body and coordinates, and the ID,
+  - The hash covers the seed, the time, the player's ID, body and coordinates, the ship from its
+    first take-off on ([ADR 0020](0020-ships-flight-and-the-drive.md), D12), and the ID,
     item kind and place of each promoted item ([ADR 0006](0006-save-format.md)), of one that is used
     up the ID and item kind alone ([ADR 0022](0022-life-wildlife-and-combat.md), D8), the ID, stock
     and price of each stored market ([ADR 0010](0010-macro-tick-and-market.md), P12), and the
@@ -184,8 +185,8 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
     generated is under that path, whichever layer an ID names.
   - `entity` gives `None` for an ID that is not in the world, and `nearby` lists no such
     entity. Without this rule it would answer: a generator is a pure function, and gives
-    buildings for a site that does not exist too (run, in the tests of A6). A promoted item is
-    the exception: `entity` and `nearby` give it as long as the resolver has its body
+    buildings for a site that does not exist too (run, in the tests of A6). A promoted item, or a
+    promoted ship, is the exception: `entity` and `nearby` give it as long as the resolver has its body
     ([ADR 0006](0006-save-format.md), W7) and it is not used up
     ([ADR 0022](0022-life-wildlife-and-combat.md), D8).
 - **D13. Moves and waits do not pile up** (2026-12-22, #84). `VISION.md` A3 says that visiting
@@ -231,8 +232,8 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
 
 ## What a query gives
 
-- **Six kinds of entity:** sites, buildings, containers, items, residents and vehicles, each with
-  its ID, kind and position. For any other ID `entity` gives `None`, also for that of a body, a
+- **Seven kinds of entity:** sites, buildings, containers, items, residents, vehicles and the ship
+  ([ADR 0020](0020-ships-flight-and-the-drive.md), D11), each with its ID, kind and position. For any other ID `entity` gives `None`, also for that of a body, a
   region, a market or the player, which exist. The player and a market have queries of their own
   (`Core::player`, and `Core::market` of [ADR 0010](0010-macro-tick-and-market.md), P11), and
   `sky::position` says where a body is ([ADR 0007](0007-frames-and-celestial-motion.md), D4). Where a
@@ -242,7 +243,8 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
   `a_vehicle_near_the_player_is_an_entity_under_its_line` and
   `between_two_bodies_a_vehicle_is_on_no_ground` in `crates/core/tests/transport.rs`).
 - **An entity is on the ground,** but for an item in the air
-  ([ADR 0022](0022-life-wildlife-and-combat.md), T3). Generators and packs give a place in a site in metres from
+  ([ADR 0022](0022-life-wildlife-and-combat.md), T3) and the ship while it is flown
+  ([ADR 0020](0020-ships-flight-and-the-drive.md), D11). Generators and packs give a place in a site in metres from
   its centre, on a plane without a height (ADR 0003, Consequences). The core puts that plane
   against the reference sphere at the centre of the site, and moves each place straight up or
   down to the ground. The first axis points the way that `i` of the region grows. The second
@@ -279,7 +281,7 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
   the setting does not have or that has no regions. Implementer: also where the ground is so
   far from the centre that `f64` has no number for it (D6).
 - **`Core::gravity` gives the gravity under the player** in m/s^2 (#152). It is the number that
-  a live step uses, from the same function ([ADR 0008](0008-live-level-and-gravity.md), D3).
+  a live step on foot uses, from the same function ([ADR 0008](0008-live-level-and-gravity.md), D3).
   Where a step is refused for want of it, the query gives the same error: `NoSuchBody` or
   `Lacks`. A pack can give a `gm` and a `radius` with which the number is infinite or 0 (run),
   since the loader takes each from the smallest normal `f64`, about 2.2e-308, to the largest.

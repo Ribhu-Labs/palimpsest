@@ -15,6 +15,7 @@ use palimpsest_core::{
     clock::GameTime,
     command::{Command, CommandError, Core, Event, MOST_WAIT, NewGameError, ReplayError},
     fact::{Cause, ChangedMarket, Fact, FactKind, MacroFact, PlayerFact, Position},
+    flight::arrival_radius,
     frame::Frame,
     generators::{
         Building, BuildingKind, Content, GenerateError, Generator, GeneratorSet, Item, Params,
@@ -27,6 +28,7 @@ use palimpsest_core::{
     region::Region,
     save::Difference,
     setting::Setting,
+    ship::ShipState,
     sky::{self, SkyError, sky},
     transport::LineKind,
 };
@@ -1050,10 +1052,12 @@ fn the_authored_site_has_what_the_packs_put_there() {
     let authored = sites.iter().find(|site| site.id == id(AUTHORED)).unwrap();
     let terrain = terrain(&DEMO, 7, &id(PLANET));
     let near = core.nearby(100.0).unwrap();
-    // And the vehicle of the demo's line that is at the centre of the site at the start (ADR
-    // 0021). Its ID comes after those of the site.
-    assert_eq!(near.len(), expected.len() + 1, "{near:?}");
-    let vehicle = &near[expected.len()];
+    // And the ship of the demo, and the vehicle of the demo's line that is at the centre of the
+    // site at the start (ADR 0021). Their IDs come after those of the site, in this order.
+    assert_eq!(near.len(), expected.len() + 2, "{near:?}");
+    let (ship, vehicle) = (&near[expected.len()], &near[expected.len() + 1]);
+    let stands = placed(&DEMO, &terrain, &id(PLANET), authored, [0.0, 40.0]);
+    assert_entity(ship, &id(WREN), &EntityKind::Ship, &stands);
     for (found, (under, kind, place)) in near.iter().zip(expected) {
         let id_of = id(&format!("{AUTHORED}{under}"));
         let position = placed(&DEMO, &terrain, &id(PLANET), authored, place);
@@ -1340,6 +1344,10 @@ proptest! {
                 let (parent, _) = found.id.as_str().rsplit_once('/').unwrap();
                 match found.kind {
                     EntityKind::Site(_) => {}
+                    // The ship is a pack's record under a realm, and stands in a site.
+                    EntityKind::Ship => {
+                        prop_assert!(entity(&core, &found.parent).is_some(), "{}", found.parent);
+                    }
                     // A vehicle is under its line, which is a record of a pack and no entity.
                     EntityKind::Vehicle(_) => {
                         let under = id(parent);
@@ -4259,4 +4267,732 @@ fn a_log_with_a_throw_that_did_not_happen_is_not_replayed() {
     twice.push(Fact::by_player(seq, time, kind));
     let again = replay(&QUIET, 7, &twice).map(drop);
     assert_eq!(again, Err(ReplayError::Fact { seq }));
+}
+
+// -- the ship: take-off and landing (ADR 0020, "Take-off and landing") --------------
+
+/// The ship of the demo, and the module kinds that it has.
+const WREN: &str = "auth:/corrowan/tallow-wren";
+const WREN_MODULES: [&str; 5] = [
+    "cockpit",
+    "landing-gear",
+    "fuel-tank",
+    "jump-drive",
+    "engine",
+];
+/// The anomaly of the demo's planet.
+const ANOMALY: &str = "auth:/corrowan/dassery/tannerow/r2-1088-951/anomaly";
+const DEMO_MOON: &str = "auth:/corrowan/dassery/pellerby";
+/// A take-off takes 30 game minutes, and a landing too.
+const SEQUENCE: u64 = HOUR / 2;
+
+fn region_of(setting: &Setting, position: &Position) -> Region {
+    let grid = setting.body(position.body.as_str()).unwrap().region_grid;
+    Region::at(position.coordinates, grid)
+}
+
+fn wren(core: &Core) -> ShipState {
+    core.ship().unwrap().expect("the setting has a ship")
+}
+
+/// Walks up to the ship, as far as that goes for a test, and takes off.
+fn take_off(core: &mut Core) -> Vec<Event> {
+    let to = wren(core).position;
+    teleport(core, &to);
+    core.command(Command::TakeOff).unwrap()
+}
+
+fn land(core: &mut Core, site: &str) -> Vec<Event> {
+    core.command(Command::Land { site: id(site) }).unwrap()
+}
+
+/// Everything that a caller can read of the game, the ship included.
+fn all(core: &Core) -> ((String, GameTime, Position, Vec<Fact>), Option<ShipState>) {
+    (state(core), core.ship().unwrap())
+}
+
+/// Checks that the command is refused with this and changes nothing.
+fn refused_unchanged(core: &mut Core, command: Command, error: CommandError) {
+    let before = all(core);
+    let carried = core.player().carried.clone();
+    assert_eq!(core.command(command.clone()), Err(error), "{command:?}");
+    assert_eq!(all(core), before, "{command:?}");
+    assert_eq!(core.player().carried, carried, "{command:?}");
+}
+
+/// The place straight up from `position`, at the arrival radius of its body.
+fn arrival(setting: &Setting, core: &Core, position: &Position) -> Position {
+    let body = core.body(&position.body).unwrap();
+    let height = arrival_radius(
+        body.gm.unwrap(),
+        setting.body(body.id.as_str()).unwrap().radius,
+    );
+    let coordinates = unit(position.coordinates).map(|x| x * height);
+    Position {
+        body: body.id,
+        coordinates,
+    }
+}
+
+#[test]
+fn a_take_off_and_a_landing_are_a_wait_and_a_fact_of_the_player_each() {
+    let mut core = new_game(&QUIET, 7);
+    let stands = wren(&core).position;
+    teleport(&mut core, &stands);
+    let now = GameTime(SEQUENCE);
+    let passed = Event::TimePassed { now };
+    let events = core.command(Command::TakeOff);
+    assert_eq!(events, Ok(vec![passed, Event::TookOff]));
+    let up = arrival(&QUIET, &core, &stands);
+    let ship = wren(&core);
+    assert!(ship.aboard());
+    assert_eq!(ship.site, None);
+    assert_eq!(&ship.position, &core.player().position);
+    assert!(distance(ship.position.coordinates, up.coordinates) < 1.0e-6);
+    // Well above the ground.
+    assert!(from_centre(&ship.position) > from_centre(&stands) + 100_000.0);
+    let took_off = PlayerFact::TookOff {
+        to: ship.position.clone(),
+    };
+    assert_log(
+        &core,
+        &[
+            (0, moved(&stands)),
+            (0, waited(SEQUENCE)),
+            (SEQUENCE, took_off),
+        ],
+    );
+
+    let now = GameTime(2 * SEQUENCE);
+    let passed = Event::TimePassed { now };
+    let site = id(ANOMALY);
+    let events = core.command(Command::Land { site: site.clone() });
+    let set_down = Event::SetDown { site: site.clone() };
+    assert_eq!(events, Ok(vec![passed, set_down]));
+    let ship = wren(&core);
+    assert!(!ship.aboard());
+    assert_eq!(ship.site, Some(site.clone()));
+    assert_eq!(&ship.position, &core.player().position);
+    let set_down = PlayerFact::SetDown {
+        site,
+        position: ship.position.clone(),
+        fuel: 40,
+    };
+    let facts = core.facts();
+    assert_eq!(facts.len(), 5);
+    let wait = Fact::by_player(3, GameTime(SEQUENCE), waited(SEQUENCE));
+    let landing = Fact::by_player(4, GameTime(2 * SEQUENCE), set_down);
+    assert_eq!(facts[3..], [wait, landing]);
+}
+
+/// The landing place: 50 m from the centre of the site, along the second axis of its plane.
+#[test]
+fn a_ship_lands_50_m_from_the_centre_of_the_site_on_the_ground() {
+    let mut core = new_game(&QUIET, 7);
+    take_off(&mut core);
+    let set = GeneratorSet::standard();
+    let sites = QUIET.sites(&set, 7, &id(PLANET), HOME).unwrap().unwrap();
+    let terrain = terrain(&QUIET, 7, &id(PLANET));
+    // An authored site, and each generated one of its region.
+    for site in &sites {
+        land(&mut core, site.id.as_str());
+        let expected = placed(&QUIET, &terrain, &id(PLANET), site, [0.0, 50.0]);
+        let found = wren(&core).position;
+        let off = distance(found.coordinates, expected.coordinates);
+        assert!(off < 1.0e-3, "{}: {off} m off", site.id);
+        core.command(Command::TakeOff).unwrap();
+    }
+    assert!(sites.iter().any(|site| site.id.layer() == Layer::Gen));
+}
+
+/// The sites of the demo's packs have no building where the ship comes down.
+#[test]
+fn a_ship_lands_clear_of_the_buildings_of_the_authored_sites() {
+    let sites = DEMO.records(RecordType::Site);
+    let sites: Vec<_> = sites.map(|(site, _)| site.to_owned()).collect();
+    assert!(sites.len() >= 3, "{sites:?}");
+    for site in sites {
+        let mut core = new_game(&QUIET, 7);
+        let item = take_one(&mut core);
+        take_off(&mut core);
+        // The body is above the region and the site in the ID. Aboard, a teleport goes to it.
+        let (body, _) = site.rsplit_once('/').unwrap().0.rsplit_once('/').unwrap();
+        teleport(&mut core, &at(body, [0.0, 0.0, 1.0e7]));
+        land(&mut core, &site);
+        core.command(Command::Drop { item: item.clone() }).unwrap();
+        assert_eq!(entity(&core, &item).unwrap().parent, id(&site));
+    }
+}
+
+#[test]
+fn the_ship_is_an_entity_where_the_packs_put_it_until_it_flies() {
+    let core = new_game(&QUIET, 7);
+    let set = GeneratorSet::standard();
+    let sites = QUIET.sites(&set, 7, &id(PLANET), HOME).unwrap().unwrap();
+    let site = sites.iter().find(|site| site.id == id(AUTHORED)).unwrap();
+    let terrain = terrain(&QUIET, 7, &id(PLANET));
+    let stands = placed(&QUIET, &terrain, &id(PLANET), site, [0.0, 40.0]);
+    let ship = wren(&core);
+    assert_eq!(ship.id, id(WREN));
+    assert!(!ship.aboard());
+    assert_eq!(ship.site, Some(id(AUTHORED)));
+    assert!(distance(ship.position.coordinates, stands.coordinates) < 1.0e-3);
+    assert_eq!(ship.modules, WREN_MODULES);
+    assert_eq!(ship.fuel, 40);
+
+    let found = entity(&core, &id(WREN)).unwrap();
+    assert_entity(&found, &id(WREN), &EntityKind::Ship, &stands);
+    assert_eq!(found.parent, id(AUTHORED));
+    assert!(core.contents(&id(AUTHORED)).unwrap().contains(&found));
+    let mut core = core;
+    teleport(&mut core, &stands);
+    assert!(core.nearby(1.0).unwrap().contains(&found));
+    // A query promotes nothing: the save has no line of the ship.
+    let saved = String::from_utf8(core.save().unwrap()).unwrap();
+    assert!(!saved.contains(WREN), "{saved}");
+}
+
+#[test]
+fn aboard_the_ship_is_an_entity_in_the_region_under_the_player() {
+    let mut core = new_game(&QUIET, 7);
+    take_off(&mut core);
+    let far = at(PLANET, [-3.0e6, -3.0e6, 3.0e6]);
+    teleport(&mut core, &far);
+    let region = core.region(&far).unwrap();
+    let found = entity(&core, &id(WREN)).unwrap();
+    assert_entity(&found, &id(WREN), &EntityKind::Ship, &far);
+    assert_eq!(found.parent, region);
+    assert_eq!(core.nearby(1.0).unwrap(), std::slice::from_ref(&found));
+    assert!(core.contents(&region).unwrap().contains(&found));
+    // It is in that region, and no longer where it stood.
+    assert!(!core.contents(&id(AUTHORED)).unwrap().contains(&found));
+    assert_eq!(wren(&core).position, far);
+}
+
+#[test]
+fn what_is_refused_aboard_changes_nothing() {
+    let mut core = new_game(&DEMO, 7);
+    let item = take_one(&mut core);
+    let lamp = id(&format!("{AUTHORED}/bunkhouse/lamp"));
+    let lamp_at = entity(&core, &lamp).unwrap().position;
+    take_off(&mut core);
+    let take = Command::Take { item: lamp.clone() };
+    teleport(&mut core, &lamp_at);
+    refused_unchanged(&mut core, take, CommandError::Aboard);
+    let drop = Command::Drop { item: item.clone() };
+    refused_unchanged(&mut core, drop, CommandError::Aboard);
+    refused_unchanged(&mut core, Command::TakeOff, CommandError::Aboard);
+    // High above the site of the market, which still counts as at it on foot.
+    let market = entity(&core, &id(AUTHORED)).unwrap().position;
+    teleport(&mut core, &above(&market, 100_000.0));
+    let consult = Command::ConsultNarrator { market: id(MARKET) };
+    refused_unchanged(&mut core, consult, CommandError::Aboard);
+    let anomaly = entity(&core, &id(ANOMALY)).unwrap().position;
+    teleport(&mut core, &anomaly);
+    refused_unchanged(&mut core, Command::UseAnomaly, CommandError::Aboard);
+    let before = all(&core);
+    assert_eq!(
+        core.throw(item.clone(), 1.0, 1.0),
+        Err(CommandError::Aboard)
+    );
+    assert_eq!(all(&core), before);
+    assert!(core.player().carried.contains(&item));
+}
+
+#[test]
+fn what_the_player_may_do_aboard() {
+    let mut core = new_game(&QUIET, 7);
+    let rations = id(&format!("{AUTHORED}/supply-counter/rations"));
+    let to = entity(&core, &rations).unwrap().position;
+    teleport(&mut core, &to);
+    core.command(Command::Take {
+        item: rations.clone(),
+    })
+    .unwrap();
+    take_off(&mut core);
+    let up = core.player().position.clone();
+
+    // A live step holds the ship still, whatever the input, and moves the clock.
+    core.set_move_input([1.0, 1.0], 1.0);
+    core.jump();
+    let time = core.time();
+    for _ in 0..600 {
+        assert_eq!(core.step(), Ok(vec![]));
+    }
+    assert_eq!(core.player().position, up);
+    assert_eq!(core.time(), GameTime(time.0 + 600 * STEP));
+    core.set_move_input([0.0, 0.0], 0.0);
+
+    wait(&mut core, HOUR);
+    core.command(Command::Sleep {
+        duration: GameTime(6 * HOUR),
+    })
+    .unwrap();
+    core.command(Command::Use { item: rations }).unwrap();
+    assert!(wren(&core).aboard());
+    assert_eq!(core.player().position, up);
+
+    // A teleport moves ship and player, also to another body.
+    let moon = at(DEMO_MOON, [2.0e6, 0.0, 0.0]);
+    teleport(&mut core, &moon);
+    assert_eq!(wren(&core).position, moon);
+    assert_eq!(wren(&core).site, None);
+}
+
+/// A thrown item flies on by the steps, whoever has taken off meanwhile (ADR 0022, T2).
+#[test]
+fn an_item_thrown_before_a_take_off_lands_while_aboard() {
+    let mut core = new_game(&QUIET, 7);
+    let item = take_one(&mut core);
+    let to = wren(&core).position;
+    teleport(&mut core, &to);
+    throw(&mut core, &item, 1.0, 0.8);
+    for _ in 0..30 {
+        assert_eq!(core.step(), Ok(vec![]));
+    }
+    let flying = place_of(&core, &item);
+    core.command(Command::TakeOff).unwrap();
+    // A wait takes no step: the item hangs where it was.
+    assert_eq!(place_of(&core, &item), flying);
+    refused_unchanged(
+        &mut core,
+        Command::Take { item: item.clone() },
+        CommandError::InTheAir(item.clone()),
+    );
+    flight(&mut core, &item);
+    assert!(wren(&core).aboard());
+    assert!(matches!(
+        core.facts().last().unwrap().kind(),
+        FactKind::Player(PlayerFact::Threw { .. })
+    ));
+    refused_unchanged(&mut core, Command::Take { item }, CommandError::Aboard);
+
+    let replayed = replay(&QUIET, 7, core.facts()).unwrap();
+    assert_eq!(replayed.state_hash(), core.state_hash());
+    assert_eq!(all(&replayed).1, all(&core).1);
+    let saved = core.save().unwrap();
+    let (loaded, _) = Core::load(QUIET.clone(), &saved).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(loaded.save().unwrap(), saved);
+}
+
+#[test]
+fn a_take_off_needs_the_player_within_15_m_of_the_ship() {
+    let mut core = new_game(&QUIET, 7);
+    let ship = wren(&core).position;
+    let up = unit(ship.coordinates);
+    let east = unit([-up[1], up[0], 0.0]);
+    for way in [up, up.map(|x| -x), east, east.map(|x| -x)] {
+        let by = |far: f64| {
+            at(
+                PLANET,
+                [0, 1, 2].map(|k| ship.coordinates[k] + far * way[k]),
+            )
+        };
+        teleport(&mut core, &by(15.01));
+        refused_unchanged(&mut core, Command::TakeOff, CommandError::TooFarFromShip);
+        let mut near = new_game(&QUIET, 7);
+        teleport(&mut near, &by(14.99));
+        near.command(Command::TakeOff).unwrap();
+    }
+    // The same coordinates on another body.
+    teleport(&mut core, &at(DEMO_MOON, ship.coordinates));
+    refused_unchanged(&mut core, Command::TakeOff, CommandError::TooFarFromShip);
+}
+
+/// [`SMALL`] with a ship at its camp: a hull of 1,000 kg, an engine of 1,000 kg with this thrust,
+/// and these `gm` for its two moons, if any.
+fn with_ship(name: &str, thrust: f64, gm: [Option<f64>; 2]) -> Setting {
+    let mut records = SMALL.to_owned();
+    for (moon, gm) in ["Pebble", "Pebble 2"].into_iter().zip(gm) {
+        let Some(gm) = gm else { continue };
+        let named = format!("name = '{moon}'\n");
+        records = records.replacen(&named, &format!("{named}gm = {gm:?}\n"), 1);
+    }
+    let records = format!(
+        "{records}[[ship]]
+id = 'auth:/rim/tern'
+name = 'Tern'
+site = 'auth:/rim/lode/pebble/r0-3-3/site-1'
+position = [-20.0, 0.0]
+mass = 1_000.0
+bays = 1
+modules = ['engine']
+[[module_kind]]
+id = 'engine'
+name = 'Engine'
+role = 'engine'
+mass = 1_000.0
+price = 1
+size = [1, 1, 1]
+joins = ['front']
+thrust = {thrust:?}
+"
+    );
+    setting_of(name, &records)
+}
+
+const MOONS: [&str; 2] = ["auth:/rim/lode/pebble", "auth:/rim/lode/pebble-2"];
+const CAMP: &str = "auth:/rim/lode/pebble/r0-3-3/site-1";
+const OTHER_CAMP: &str = "auth:/rim/lode/pebble-2/r0-3-3/site-2";
+/// A gravity of 1 m/s^2 on a moon of [`SMALL`].
+const G1: f64 = 2.25e6;
+
+/// With 2 t a thrust of 6 kN lifts 1.5 m/s^2, which is 1.5 times a gravity of 1 m/s^2.
+#[test]
+fn a_ship_lifts_off_and_lands_only_with_one_and_a_half_times_the_gravity() {
+    let heavy = CommandError::TooHeavy(id(MOONS[0]));
+    let lacks = |moon: &str| CommandError::Lacks {
+        body: id(moon),
+        field: "gm",
+    };
+    for (name, thrust, gm, error) in [
+        ("weak", 5_999.0, Some(G1), Some(heavy)),
+        ("no-gm", 6_000.0, None, Some(lacks(MOONS[0]))),
+        ("enough", 6_000.0, Some(G1), None),
+    ] {
+        let setting = with_ship(name, thrust, [gm, None]);
+        let mut core = new_game(&setting, 7);
+        let to = wren(&core).position;
+        teleport(&mut core, &to);
+        match error {
+            Some(error) => refused_unchanged(&mut core, Command::TakeOff, error),
+            None => {
+                core.command(Command::TakeOff).unwrap();
+                // The other moon has no `gm`.
+                let land = Command::Land {
+                    site: id(OTHER_CAMP),
+                };
+                teleport(&mut core, &at(MOONS[1], [0.0, 0.0, 2_000.0]));
+                refused_unchanged(&mut core, land, lacks(MOONS[1]));
+                // A step aboard asks for no gravity.
+                assert_eq!(core.step(), Ok(vec![]));
+            }
+        }
+    }
+    let setting = with_ship("heavy-moon", 6_000.0, [Some(G1), Some(G1 * 1.001)]);
+    let mut core = new_game(&setting, 7);
+    take_off(&mut core);
+    teleport(&mut core, &at(MOONS[1], [0.0, 0.0, 2_000.0]));
+    let land = Command::Land {
+        site: id(OTHER_CAMP),
+    };
+    refused_unchanged(&mut core, land, CommandError::TooHeavy(id(MOONS[1])));
+}
+
+#[test]
+fn a_landing_that_cannot_be_changes_nothing() {
+    let setting = with_ship("landing", 6_000.0, [Some(G1), Some(G1)]);
+    let mut core = new_game(&setting, 7);
+    let land = |site: &str| Command::Land { site: id(site) };
+    refused_unchanged(&mut core, land(CAMP), CommandError::NotAboard);
+    take_off(&mut core);
+    let generated = format!("gen:{}", &CAMP["auth:".len()..]);
+    for site in [
+        // On the other moon.
+        OTHER_CAMP,
+        // A region, a body, a building, the ship, and no site at all.
+        "gen:/rim/lode/pebble/r0-3-3",
+        MOONS[0],
+        "auth:/rim/lode/pebble/r0-3-3/site-1/hut",
+        "auth:/rim/tern",
+        "gen:/rim/lode/pebble/r0-3-3/site-9",
+        "gen:/rim/lode/pebble/r0-9-9/site-1",
+        // A pack has a site in its place.
+        generated.as_str(),
+    ] {
+        let error = CommandError::NoSuchSite(id(site));
+        refused_unchanged(&mut core, land(site), error);
+    }
+    core.command(land(CAMP)).unwrap();
+}
+
+#[test]
+fn a_setting_without_a_ship_has_none_and_lists_no_kind_for_one() {
+    let setting = setting_of("no-ship", SMALL);
+    let mut core = new_game(&setting, 7);
+    assert_eq!(core.ship(), Ok(None));
+    assert_eq!(core.landing_sites(), Ok(vec![]));
+    refused_unchanged(&mut core, Command::TakeOff, CommandError::NoShip);
+    let land = Command::Land { site: id(CAMP) };
+    refused_unchanged(&mut core, land, CommandError::NotAboard);
+    assert!(!setting.entity_kinds().contains(&EntityKind::Ship));
+
+    let setting = with_ship("kinds-ship", 6_000.0, [None, None]);
+    let kinds = setting.entity_kinds();
+    let ships = kinds.iter().filter(|kind| **kind == EntityKind::Ship);
+    assert_eq!(ships.count(), 1);
+}
+
+#[test]
+fn an_error_of_the_ship_says_what_is_wrong() {
+    let body = id(PLANET);
+    let site = id(AUTHORED);
+    for (error, text) in [
+        (
+            CommandError::Aboard,
+            "the player is aboard the ship".to_owned(),
+        ),
+        (
+            CommandError::NotAboard,
+            "the player is not aboard the ship".to_owned(),
+        ),
+        (CommandError::NoShip, "there is no ship".to_owned()),
+        (
+            CommandError::TooFarFromShip,
+            "the ship is more than 15 m away".to_owned(),
+        ),
+        (
+            CommandError::NoSuchSite(site.clone()),
+            format!("{site} is no site of the body that the ship is at"),
+        ),
+        (
+            CommandError::TooHeavy(body.clone()),
+            format!("the ship is too heavy to lift off from {body}"),
+        ),
+    ] {
+        assert_eq!(error.to_string(), text);
+    }
+}
+
+/// The authored sites of the body, and the sites of the region below the ship.
+#[test]
+fn the_landing_sites_are_the_authored_ones_and_those_below() {
+    let set = GeneratorSet::standard();
+    let expected = |core: &Core| {
+        let below = wren(core).position;
+        let region = region_of(&QUIET, &below);
+        let body = &below.body;
+        let mut ids: Vec<_> = QUIET
+            .sites(&set, 7, body, region)
+            .unwrap()
+            .unwrap()
+            .into_iter()
+            .map(|site| site.id)
+            .collect();
+        let prefix = format!("{body}/");
+        let authored = QUIET.records(RecordType::Site).map(|(site, _)| site);
+        ids.extend(authored.filter(|site| site.starts_with(&prefix)).map(id));
+        ids.sort();
+        ids.dedup();
+        ids
+    };
+    let mut core = new_game(&QUIET, 7);
+    let mut seen = BTreeSet::new();
+    let check = |core: &Core, seen: &mut BTreeSet<PathId>| {
+        let found = core.landing_sites().unwrap();
+        let ids: Vec<_> = found.iter().map(|site| site.id.clone()).collect();
+        assert_eq!(ids, expected(core));
+        for site in found {
+            assert!(matches!(site.kind, EntityKind::Site(_)));
+            assert_eq!(entity(core, &site.id), Some(site.clone()));
+            seen.insert(site.id);
+        }
+    };
+    check(&core, &mut seen);
+    take_off(&mut core);
+    check(&core, &mut seen);
+    // Over another region, a pole and another body.
+    for place in [
+        at(PLANET, [1.0e6, -2.0e6, -4.0e6]),
+        at(PLANET, [0.0, 0.0, 5.0e6]),
+        at(DEMO_MOON, [0.0, -2.0e6, 0.0]),
+    ] {
+        teleport(&mut core, &place);
+        check(&core, &mut seen);
+        for site in core.landing_sites().unwrap() {
+            let mut other = new_game(&QUIET, 7);
+            take_off(&mut other);
+            teleport(&mut other, &place);
+            land(&mut other, site.id.as_str());
+        }
+    }
+    assert!(
+        seen.iter().any(|site| site.layer() == Layer::Gen),
+        "{seen:?}"
+    );
+}
+
+proptest! {
+    /// From any place above a moon, the poles included: down to any site of the region below,
+    /// and straight up again from there.
+    #[test]
+    fn a_ship_lands_and_lifts_off_anywhere(
+        direction in prop_oneof![
+            any_direction(),
+            Just([0.0, 0.0, 1.0]),
+            Just([0.0, 0.0, -1.0]),
+            Just([1.0, 1.0, 1.0]),
+        ],
+        height in 1.0..20_000.0_f64,
+        pick in any::<prop::sample::Index>(),
+    ) {
+        static SETTING: LazyLock<Setting> =
+            LazyLock::new(|| with_ship("anywhere", 1.0e5, [Some(G1), Some(G1)]));
+        let mut core = new_game(&SETTING, 7);
+        take_off(&mut core);
+        let place = at(MOONS[0], unit(direction).map(|x| x * height));
+        teleport(&mut core, &place);
+        let below = region_of(&SETTING, &place);
+        let set = GeneratorSet::standard();
+        let sites = SETTING.sites(&set, 7, &id(MOONS[0]), below).unwrap().unwrap();
+        prop_assume!(!sites.is_empty());
+        let site = pick.get(&sites);
+        land(&mut core, site.id.as_str());
+        let stands = wren(&core).position;
+        let terrain = terrain(&SETTING, 7, &id(MOONS[0]));
+        let expected = placed(&SETTING, &terrain, &id(MOONS[0]), site, [0.0, 50.0]);
+        prop_assert!(distance(stands.coordinates, expected.coordinates) < 1.0e-6);
+        core.command(Command::TakeOff).unwrap();
+        let up = arrival(&SETTING, &core, &stands);
+        let found = wren(&core).position;
+        prop_assert!(distance(found.coordinates, up.coordinates) < 1.0e-9);
+
+        let replayed = replay(&SETTING, 7, core.facts()).unwrap();
+        prop_assert_eq!(replayed.facts(), core.facts());
+        prop_assert_eq!(replayed.state_hash(), core.state_hash());
+    }
+}
+
+/// The wait of a take-off reaches the deadline of an open consult and a whole hour, so their
+/// facts stand between it and the fact of the take-off.
+#[test]
+fn a_take_off_after_a_consult_replays_and_loads() {
+    let mut core = new_game(&DEMO, 7);
+    let market = entity(&core, &id(AUTHORED)).unwrap().position;
+    teleport(&mut core, &market);
+    let silent = FakeProvider::from_transcript(r#"[{"reply": "never"}]"#).unwrap();
+    core.set_provider(Some(Box::new(silent)));
+    wait(&mut core, HOUR - SEQUENCE);
+    let market = id(MARKET);
+    core.command(Command::ConsultNarrator { market }).unwrap();
+    take_off(&mut core);
+    let macros = |fact: &&Fact| matches!(fact.kind(), FactKind::Macro(_));
+    assert!(core.facts().iter().rev().skip(1).take_while(macros).count() >= 2);
+
+    let replayed = replay(&DEMO, 7, core.facts()).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(all(&replayed), all(&core));
+    let saved = core.save().unwrap();
+    let (loaded, _) = Core::load(DEMO.clone(), &saved).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(loaded.save().unwrap(), saved);
+}
+
+/// A log whose take-off or landing did not happen: without the wait before it, or with another
+/// place.
+#[test]
+fn a_log_with_a_take_off_or_a_landing_that_did_not_happen_is_not_replayed() {
+    let mut core = new_game(&QUIET, 7);
+    take_off(&mut core);
+    land(&mut core, AUTHORED);
+    let facts = core.facts().to_vec();
+    assert!(replay(&QUIET, 7, &facts).is_ok());
+    let [_, wait_up, took_off, wait_down, set_down] = &facts[..] else {
+        panic!("{facts:?}");
+    };
+    // The facts before `last`, and then these.
+    let with = |before: usize, last: &[PlayerFact]| {
+        let mut log = facts[..before].to_vec();
+        for kind in last {
+            let time = match log.last().map(Fact::kind) {
+                Some(FactKind::Player(PlayerFact::Waited { duration })) => {
+                    GameTime(log.last().unwrap().time().0 + duration.0)
+                }
+                _ => log.last().map_or(GameTime(0), Fact::time),
+            };
+            log.push(Fact::by_player(log.len() as u64, time, kind.clone()));
+        }
+        replay(&QUIET, 7, &log).map(drop)
+    };
+    let kind = |fact: &Fact| match fact.kind() {
+        FactKind::Player(kind) => kind.clone(),
+        other => panic!("{other:?}"),
+    };
+    let wrong = |seq: usize| Err(ReplayError::Fact { seq: seq as u64 });
+    let short = waited(SEQUENCE - 1);
+    let (up, down) = (kind(wait_up), kind(wait_down));
+    let (took_off, set_down) = (kind(took_off), kind(set_down));
+    assert_eq!(with(1, &[up.clone(), took_off.clone()]), Ok(()));
+    assert_eq!(with(1, std::slice::from_ref(&took_off)), wrong(1));
+    assert_eq!(with(1, &[short.clone(), took_off.clone()]), wrong(2));
+    let PlayerFact::TookOff { to } = &took_off else {
+        panic!("{took_off:?}");
+    };
+    let to = above(to, 1.0);
+    assert_eq!(with(1, &[up, PlayerFact::TookOff { to }]), wrong(2));
+    assert_eq!(with(3, &[down.clone(), set_down.clone()]), Ok(()));
+    assert_eq!(with(3, std::slice::from_ref(&set_down)), wrong(3));
+    assert_eq!(with(3, &[short, set_down.clone()]), wrong(4));
+    let PlayerFact::SetDown {
+        site,
+        position,
+        fuel,
+    } = set_down
+    else {
+        panic!("{set_down:?}");
+    };
+    for (site, position, fuel) in [
+        (site.clone(), above(&position, 1.0), fuel),
+        (site.clone(), position.clone(), fuel - 1),
+        (id(ANOMALY), position.clone(), fuel),
+    ] {
+        let other = PlayerFact::SetDown {
+            site,
+            position,
+            fuel,
+        };
+        assert_eq!(with(3, &[down.clone(), other]), wrong(4));
+    }
+}
+
+/// The tanks of a ship that the packs give are full.
+#[test]
+fn a_new_ship_has_the_fuel_of_all_its_tanks() {
+    let records = format!(
+        "{SMALL}[[ship]]
+id = 'auth:/rim/tern'
+name = 'Tern'
+site = 'auth:/rim/lode/pebble/r0-3-3/site-1'
+position = [-20.0, 0.0]
+mass = 1_000.0
+bays = 3
+modules = ['tank', 'small', 'tank']
+[[module_kind]]
+id = 'tank'
+name = 'Tank'
+role = 'fuel-tank'
+mass = 500.0
+price = 1
+size = [1, 1, 1]
+joins = ['front']
+fuel_capacity = 40
+[[module_kind]]
+id = 'small'
+name = 'Small tank'
+role = 'fuel-tank'
+mass = 100.0
+price = 1
+size = [1, 1, 1]
+joins = ['front']
+fuel_capacity = 7
+"
+    );
+    let core = new_game(&setting_of("tanks", &records), 7);
+    assert_eq!(wren(&core).fuel, 87);
+}
+
+/// Speed is of the player's own motion, which a take-off ends: aboard they are at rest.
+#[test]
+fn a_jump_under_way_at_a_take_off_does_not_go_on_after_the_landing() {
+    let mut core = new_game(&QUIET, 7);
+    let to = wren(&core).position;
+    teleport(&mut core, &to);
+    core.jump();
+    for _ in 0..10 {
+        assert_eq!(core.step(), Ok(vec![]));
+    }
+    assert!(from_centre(&core.player().position) > from_centre(&to) + 0.3);
+    core.command(Command::TakeOff).unwrap();
+    land(&mut core, AUTHORED);
+    let stands = core.player().position.clone();
+    assert_eq!(core.step(), Ok(vec![]));
+    assert_eq!(core.player().position, stands);
 }

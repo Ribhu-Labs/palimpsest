@@ -1,0 +1,9 @@
+{"format":1,"setting":"sample","seed":"7","time":432000,"generators":{"galaxy":1,"region":1,"resident":1,"site":1,"system":1,"terrain":1},"packs":[{"id":"pack","version":"1.0.0","hash":"d0cd3ce0f04f4b6b"},{"id":"ship","version":"1.0.0","hash":"f2c9a524e3e477ea"}]}
+{"entity":{"id":"auth:/rim/player","kind":"player","state":{"position":{"body":"auth:/rim/lode/pebble-2","coordinates":[1355.6335239226496,445.5224691479602,493.36088890493187]}}}}
+{"entity":{"id":"auth:/rim/tern","kind":"ship","state":{"place":{"landed":{"site":"auth:/rim/lode/pebble-2/r0-3-3/yard","position":{"body":"auth:/rim/lode/pebble-2","coordinates":[1355.6335239226496,445.5224691479602,493.36088890493187]}}},"modules":["engine","tank"],"fuel":40,"hull":0}}}
+{"fact":{"seq":0,"time":0,"cause":"player","kind":{"moved":{"to":{"body":"auth:/rim/lode/pebble","coordinates":[1402.062933474005,434.1130023669495,455.5578624437912]}}}}}
+{"fact":{"seq":1,"time":0,"cause":"player","kind":{"waited":{"duration":108000}}}}
+{"fact":{"seq":2,"time":108000,"cause":"player","kind":{"took_off":{"to":{"body":"auth:/rim/lode/pebble","coordinates":[1505.3340247276,466.08825997591237,489.1126740435501]}}}}}
+{"fact":{"seq":3,"time":108000,"cause":"player","kind":{"moved":{"to":{"body":"auth:/rim/lode/pebble-2","coordinates":[0.0,2500.0,0.0]}}}}}
+{"fact":{"seq":4,"time":108000,"cause":"player","kind":{"waited":{"duration":324000}}}}
+{"fact":{"seq":5,"time":432000,"cause":"player","kind":{"set_down":{"site":"auth:/rim/lode/pebble-2/r0-3-3/yard","position":{"body":"auth:/rim/lode/pebble-2","coordinates":[1355.6335239226496,445.5224691479602,493.36088890493187]},"fuel":40}}}}
