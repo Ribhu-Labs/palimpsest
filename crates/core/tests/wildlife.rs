@@ -326,7 +326,7 @@ proptest! {
 
 // -- the queries of a game ----------------------------------------------------
 
-/// The pack of the fixture `species` that has the world, or all three that add to it.
+/// A setting of the fixture `species`: the world alone, or with the packs that add to it.
 fn setting(name: &str) -> Setting {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/packs/species");
     Setting::load(&dir.join(name)).unwrap_or_else(|e| panic!("{e}"))
@@ -382,7 +382,7 @@ fn a_game_gives_the_biome_at_the_height_of_the_ground() {
     };
     let mut found = BTreeSet::new();
     let biomes = made(7, MILD, 0).biomes;
-    // All round a meridian, at places that are on no axis.
+    // All round a meridian that goes between the other two axes.
     for k in 0..400 {
         let turn = f64::from(k) / 400.0 * std::f64::consts::TAU;
         let way = [

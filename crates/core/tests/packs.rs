@@ -3172,7 +3172,7 @@ fn wildlife(setting: &str, seed: u64) -> Vec<Species> {
     core.species(&id("auth:/rim/lode/anvil")).unwrap()
 }
 
-/// The species that the pack `creatures` gives the slot.
+/// The species that the pack `creatures` gives at this name under the body.
 fn creature(slot: &str, body_plan: BodyPlan, size: f64) -> Species {
     Species {
         id: id(&format!("auth:/rim/lode/anvil/{slot}")),

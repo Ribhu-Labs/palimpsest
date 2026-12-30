@@ -21,9 +21,9 @@ const TEMPERATE: f64 = 0.5;
 const POLAR: f64 = 0.875;
 /// In metres above the reference radius: the highland is from this up.
 const HIGHLAND: f64 = 1_000.0;
-/// In pascals: nothing lives in less air.
+/// In pascals: no generated species lives in less air.
 const LEAST_PRESSURE: f64 = 1_000.0;
-/// In kelvin: nothing lives in a band that is colder or warmer.
+/// In kelvin: no generated species lives in a band that is colder or warmer.
 const LIVABLE: std::ops::RangeInclusive<f64> = 230.0..=320.0;
 /// How likely it is that a species also lives in a biome that is not its first.
 const SPREAD: f64 = 0.25;

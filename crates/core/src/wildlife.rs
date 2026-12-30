@@ -9,9 +9,10 @@ use crate::{
 };
 
 impl Core {
-    /// The species of the body with this ID, in the order of their paths: the generated ones,
-    /// and in place of them the authored ones at their paths. Empty for an ID that is no body
-    /// of the setting, and for a body without an environment or without regions.
+    /// The species of the body with this ID, in the order of their paths: the generated ones
+    /// and the authored ones, an authored one in place of the generated one at its path. Empty
+    /// for an ID that is no body of the setting, and for a body without an environment or
+    /// without regions.
     pub fn species(&self, body: &PathId) -> Result<Vec<Species>, GenerateError> {
         let world = self.world();
         let Some(environment) = world.setting.habitat(body.as_str()) else {
