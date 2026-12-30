@@ -31,6 +31,8 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | region grid | How many regions a body has along each side of each of its six faces. |
 | site | A place within a region: a settlement, ruin, cave, wild area or anomaly. |
 | anomaly | A site that leads to another anomaly, which can be in another realm. Made by packs, never by a generator. The other one need not lead back ([ADR 0012](docs/adr/0012-realms-and-anomalies.md)). |
+| ship | What the player flies, built of modules. A `ship` record of a pack describes it; its ID is directly under a realm, so it does not change when the ship moves. A setting has at most one in milestone 2 ([`record.rs`](crates/core/src/record.rs) has the fields). |
+| module | A part of a ship, in one of its bays. What a module is, such as an engine, is its module kind: a definition that a `module_kind` record gives, with a plain name as its ID. |
 | frame | A coordinate space (system, body or surface) with 64-bit coordinates, nested in its parent. The frame of a system holds that of every body in it, also of a moon, and the frame of a body holds the surface frames of its regions. |
 | on rails | Moving by a formula of game time (orbits, rotation), never by stepping a simulation. |
 | epoch | Game time 0, the start of the game. Where a body is then is part of its orbit. |

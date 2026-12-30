@@ -42,6 +42,40 @@ struct SettingFile {
 /// The most steps of `parent` from a body to one without a parent.
 pub const MOST_PARENTS: usize = 8;
 
+/// The furthest that the drive of a module kind reaches, in light years.
+pub const MOST_JUMP_RANGE: f64 = 100.0;
+
+/// The ship of a setting, as the packs together give it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AuthoredShip {
+    pub id: PathId,
+    pub name: String,
+    /// The authored site where it stands at the start.
+    pub site: PathId,
+    /// Where it stands there, as for a building.
+    pub position: [f64; 2],
+    /// Of the hull, in kg.
+    pub mass: f64,
+    pub bays: u32,
+    /// The IDs of its module kinds, in the order of the bays.
+    pub modules: Vec<String>,
+}
+
+/// What a module of a ship is, as the packs together give it. The units are those of its
+/// fields, in `record.rs`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModuleKind {
+    pub name: String,
+    pub role: String,
+    pub mass: f64,
+    pub price: u32,
+    pub size: [u32; 3],
+    pub joins: Vec<String>,
+    pub thrust: Option<f64>,
+    pub fuel_capacity: Option<u32>,
+    pub jump_range: Option<f64>,
+}
+
 /// One game: the authored layer of its world. `==` also compares the directory of each
 /// pack, as the path that was formed for it ([`Setting::directory`]), and the text of its
 /// files by its hash, but not the path of the setting's file.
@@ -97,6 +131,13 @@ impl Record {
 
     pub(crate) fn integer(&self, path: &str) -> Option<u32> {
         self.get(path)?.as_integer()?.try_into().ok()
+    }
+
+    /// The value of a field that is a list of strings.
+    pub(crate) fn strings(&self, path: &str) -> Option<Vec<String>> {
+        let list = self.get(path)?.as_array()?.iter();
+        list.map(|value| value.as_str().map(str::to_owned))
+            .collect()
     }
 }
 
@@ -327,6 +368,38 @@ impl Setting {
         Ok(Some(sites))
     }
 
+    /// The ship, if a pack has one.
+    pub fn ship(&self) -> Option<AuthoredShip> {
+        let (id, record) = self.records(RecordType::Ship).next()?;
+        Some(AuthoredShip {
+            id: id.parse().ok()?,
+            name: record.get("name")?.as_str()?.to_owned(),
+            site: record.get("site")?.as_str()?.parse().ok()?,
+            position: record.floats("position")?,
+            mass: record.float("mass")?,
+            bays: record.integer("bays")?,
+            modules: record.strings("modules")?,
+        })
+    }
+
+    /// The module kind with this ID, if a pack has it.
+    pub fn module_kind(&self, id: &str) -> Option<ModuleKind> {
+        let record = self.record(RecordType::ModuleKind, id)?;
+        let size = record.get("size")?.as_array()?.iter();
+        let size: Option<Vec<u32>> = size.map(|x| x.as_integer()?.try_into().ok()).collect();
+        Some(ModuleKind {
+            name: record.get("name")?.as_str()?.to_owned(),
+            role: record.get("role")?.as_str()?.to_owned(),
+            mass: record.float("mass")?,
+            price: record.integer("price")?,
+            size: size?.try_into().ok()?,
+            joins: record.strings("joins")?,
+            thrust: record.float("thrust"),
+            fuel_capacity: record.integer("fuel_capacity"),
+            jump_range: record.float("jump_range"),
+        })
+    }
+
     /// The player's ID and where the record puts the player, if a pack has one.
     pub(crate) fn player(&self) -> Option<(PathId, Position)> {
         let (id, record) = self.records(RecordType::Player).next()?;
@@ -384,6 +457,7 @@ impl Setting {
             .filter_map(|body| body.get("parent")?.as_str())
             .collect();
         let first_player = self.records(RecordType::Player).next().map(|(id, _)| id);
+        let first_ship = self.records(RecordType::Ship).next().map(|(id, _)| id);
         for (key, record) in &self.records {
             let (record_type, id) = (key.0, &key.1);
             let mut add = |field: &str, message: String| {
@@ -426,7 +500,7 @@ impl Setting {
                 }
             }
             let parents: &[_] = match record_type {
-                RecordType::System | RecordType::Player => &[RecordType::Realm],
+                RecordType::System | RecordType::Player | RecordType::Ship => &[RecordType::Realm],
                 RecordType::Body => &[RecordType::System],
                 RecordType::Building | RecordType::Market => &[RecordType::Site],
                 RecordType::Item => &[RecordType::Site, RecordType::Building],
@@ -435,7 +509,8 @@ impl Setting {
                 | RecordType::Site
                 | RecordType::ItemKind
                 | RecordType::GeneratorParams
-                | RecordType::NarratorPrompt => &[],
+                | RecordType::NarratorPrompt
+                | RecordType::ModuleKind => &[],
             };
             let parent = id.rsplit_once('/').map_or("", |(parent, _)| parent);
             if record_type == RecordType::Realm && parent != "auth:" {
@@ -456,13 +531,39 @@ impl Setting {
             if record_type == RecordType::Market && self.record(RecordType::Item, id).is_some() {
                 add("id", "an item has this ID".to_owned());
             }
-            if record_type == RecordType::Player {
-                if self.record(RecordType::System, id).is_some() {
-                    add("id", "a system has this ID".to_owned());
+            if matches!(record_type, RecordType::Player | RecordType::Ship)
+                && self.record(RecordType::System, id).is_some()
+            {
+                add("id", "a system has this ID".to_owned());
+            }
+            if record_type == RecordType::Player
+                && let Some(first) = first_player.filter(|first| first != id)
+            {
+                let message = format!("a setting has one player, and {first} is one too");
+                add("id", message);
+            }
+            if record_type == RecordType::Ship {
+                if self.record(RecordType::Player, id).is_some() {
+                    add("id", "the player has this ID".to_owned());
                 }
-                if let Some(first) = first_player.filter(|first| first != id) {
-                    let message = format!("a setting has one player, and {first} is one too");
-                    add("id", message);
+                if let Some(first) = first_ship.filter(|first| first != id) {
+                    add(
+                        "id",
+                        format!("a setting has one ship, and {first} is one too"),
+                    );
+                }
+                let modules = record.strings("modules").unwrap_or_default();
+                if let Some(bays) = record.integer("bays")
+                    && modules.len() > bays as usize
+                {
+                    let count = modules.len();
+                    let message = format!("has {count} modules, more than the {bays} of `bays`");
+                    add("modules", message);
+                }
+                for kind in modules {
+                    if self.record(RecordType::ModuleKind, &kind).is_none() {
+                        add("modules", format!("no module_kind has the ID {kind}"));
+                    }
                 }
             }
             if record_type == RecordType::Site {
@@ -505,6 +606,7 @@ impl Setting {
                 RecordType::Body => Some(("parent", RecordType::Body)),
                 RecordType::Item => Some(("kind", RecordType::ItemKind)),
                 RecordType::Player => Some(("body", RecordType::Body)),
+                RecordType::Ship => Some(("site", RecordType::Site)),
                 _ => None,
             };
             if let Some((field, named)) = named
@@ -633,6 +735,17 @@ impl Setting {
             if record.floats("position") == Some([0.0; 3]) {
                 let message = "must not be the centre of the body";
                 problems.push(self.problem(&key, "position", message));
+            }
+        }
+
+        for (id, record) in self.records(RecordType::ModuleKind) {
+            if record
+                .float("jump_range")
+                .is_some_and(|range| range > MOST_JUMP_RANGE)
+            {
+                let key = (RecordType::ModuleKind, id.to_owned());
+                let message = format!("must not be above {MOST_JUMP_RANGE} light years");
+                problems.push(self.problem(&key, "jump_range", message));
             }
         }
 
