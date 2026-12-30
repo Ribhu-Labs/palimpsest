@@ -23,7 +23,7 @@ use palimpsest_core::{
     fact::{Cause, Fact},
     generators::{
         Body, Cell, Content, GalaxyParams, GeneratorSet, Params, RegionParams, ResidentParams,
-        SiteKind, SiteParams, TerrainParams,
+        SiteKind, SiteParams, SystemParams, TerrainParams,
     },
     lookup::EntityKind,
     narrator::FakeProvider,
@@ -2073,6 +2073,86 @@ fn a_terrain_is_shown_as_the_heights_of_one_region() {
 }
 
 #[test]
+fn a_preview_of_the_system_shows_its_bodies() {
+    let editors = Editors::start(&demo());
+    let ours = Setting::load(&demo()).unwrap();
+    let params = Params::System {
+        params: ours.generator_params().system.clone(),
+    };
+    let form = page(&editors, &preview("system", &[]));
+    // The first system that a pack has.
+    assert_eq!(held(&form, "parent"), "auth:/corrowan/dassery");
+
+    let system = "gen:/corrowan/s3-4";
+    let (Content::System(bodies), hash) = made(7, system, params) else {
+        panic!("no bodies")
+    };
+    let slot = |id: &PathId| {
+        let slot = id.as_str().strip_prefix(&format!("{system}/"));
+        slot.unwrap().to_owned()
+    };
+    let rows = bodies.iter().map(|body| {
+        let orbit = body.orbit.map_or(String::new(), |orbit| {
+            debug(&[
+                orbit.semi_major_axis,
+                orbit.eccentricity,
+                orbit.inclination,
+                orbit.ascending_node,
+                orbit.argument_of_periapsis,
+                orbit.mean_anomaly_at_epoch,
+            ])
+        });
+        let at = body.environment;
+        vec![
+            slot(&body.id),
+            body.kind.name().to_owned(),
+            body.parent.as_ref().map_or(String::new(), slot),
+            debug(&[body.radius]),
+            body.region_grid
+                .map_or(String::new(), |grid| grid.to_string()),
+            debug(&[body.gm]),
+            debug(&[body.rotation.period, body.rotation.axial_tilt]),
+            orbit,
+            debug(&[
+                at.pressure,
+                at.oxygen,
+                at.temperature,
+                at.radiation,
+                at.toxicity,
+            ]),
+        ]
+    });
+    let rows: Vec<_> = rows.collect();
+    // A star, planets and moons, so that each kind of row is there.
+    for kind in ["star", "planet", "moon"] {
+        assert!(rows.iter().any(|row| row[1] == kind), "{rows:?}");
+    }
+    let html = page(
+        &editors,
+        &preview("system", &[("seed", "7"), ("parent", system)]),
+    );
+    assert_hash(&html, &hash);
+    assert_eq!(cells(&html), rows);
+}
+
+/// A request computes one system, which has a star, at most 8 planets and at most 4 moons of
+/// each, whatever is typed.
+#[test]
+fn a_preview_of_a_system_has_at_most_41_bodies() {
+    let editors = Editors::start(&demo());
+    for seed in ["0", "7", "18446744073709551615"] {
+        let fields = [
+            ("seed", seed),
+            ("params.planet_chance", "1.0"),
+            ("params.moon_chance", "1.0"),
+        ];
+        let rows = cells(&page(&editors, &preview("system", &fields))).len();
+        // Far more than with the chances of the setting, and no more than the bound.
+        assert!((30..=41).contains(&rows), "{seed}: {rows}");
+    }
+}
+
+#[test]
 fn what_is_typed_into_the_form_reaches_the_generator() {
     let editors = Editors::start(&demo());
     let setting = Setting::load(&demo()).unwrap();
@@ -2155,6 +2235,20 @@ fn what_is_typed_into_the_form_reaches_the_generator() {
                 params: ResidentParams { residents: 3 },
             },
         ),
+        (
+            "system",
+            "gen:/corrowan/s3-4",
+            &[
+                ("params.planet_chance", "0.9"),
+                ("params.moon_chance", "0.8"),
+            ],
+            Params::System {
+                params: SystemParams {
+                    planet_chance: 0.9,
+                    moon_chance: 0.8,
+                },
+            },
+        ),
     ] {
         let all = [&[("seed", "11"), ("parent", parent)], fields].concat();
         let html = page(&editors, &preview(generator, &all));
@@ -2222,6 +2316,19 @@ fn what_a_generator_cannot_take_is_refused_with_its_reason() {
             "params.residents",
             "1001",
             "at most 1000 residents",
+        ),
+        ("system", "parent", "nowhere", "the path ID of a system"),
+        (
+            "system",
+            "params.planet_chance",
+            "1.5",
+            "a chance is from 0 to 1",
+        ),
+        (
+            "system",
+            "params.moon_chance",
+            "many",
+            "a number from 0 to 1",
         ),
     ] {
         let mut fields = vec![("seed", "7")];
