@@ -3952,6 +3952,31 @@ fn header_of(save: &str) -> &str {
     save.lines().next().unwrap()
 }
 
+/// No save has a player's line and another with that ID. So where a changed pack gives the ID
+/// that the saved player has to a ship, the game has no ship.
+#[test]
+fn a_ship_with_the_id_of_the_saved_player_is_none() {
+    let mut core = ship_game();
+    let ship = core.ship().unwrap().unwrap();
+    go(&mut core, &ship.position);
+    let save = text(&core);
+    // The player record has another ID now, and the ship has the old one of the player.
+    let world = PACK.replace(PLAYER, "auth:/rim/other");
+    let pack = SHIP_PACK.replace(SHIP, PLAYER);
+    let setting = changed_ship("ship-as-player", &world, &pack);
+    let (mut core, _) = load_changed(&setting, GeneratorSet::standard(), &save);
+    let taken = core.command(Command::TakeOff);
+    let written = text(&core);
+    assert_eq!(Core::load(setting, written.as_bytes()).err(), None);
+    assert_eq!(taken, Err(CommandError::NoShip));
+    assert_eq!(core.ship(), Ok(None));
+    assert_eq!(core.landing_sites(), Ok(vec![]));
+    assert_eq!(core.entity(&id(PLAYER)), Ok(None));
+    let camp = core.contents(&id(CAMP)).unwrap();
+    let near = core.nearby(100.0).unwrap();
+    assert!(camp.iter().chain(&near).all(|e| e.kind != EntityKind::Ship));
+}
+
 /// ADR 0006, W6, for the ship: the game loads over a moon that is gone.
 #[test]
 fn a_ship_can_be_where_the_world_has_no_body() {

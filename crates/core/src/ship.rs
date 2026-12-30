@@ -89,7 +89,9 @@ impl Core {
         if let Some(stored) = self.state().ship() {
             return Ok(Some(stored.clone()));
         }
-        let Some(ship) = self.setting().ship() else {
+        // A changed pack can give it the ID of the saved player, which no save can have twice.
+        let ship = self.setting().ship();
+        let Some(ship) = ship.filter(|ship| ship.id != self.player().id) else {
             return Ok(None);
         };
         let Some(position) = self.world().on_site(&ship.site, ship.position)? else {
