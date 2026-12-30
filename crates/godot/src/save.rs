@@ -2,7 +2,7 @@
 
 use std::{
     fs::{self, File},
-    io::{self, Read, Write},
+    io::{self, Read},
     path::Path,
 };
 
@@ -37,6 +37,20 @@ impl Core {
         }))
     }
 
+    /// The game of the save that was at `path` before the last one was written there, as `load`
+    /// gives it.
+    #[func]
+    fn load_earlier(setting: GString, path: GString) -> Variant {
+        let path = earlier(&path.to_string());
+        Self::load(setting, GString::from(&path))
+    }
+
+    /// Whether there is a save before the one at `path`.
+    #[func]
+    fn has_earlier_save(path: GString) -> bool {
+        Path::new(&earlier(&path.to_string())).is_file()
+    }
+
     /// How many differences between the save and the world the load that made this game found, and 0
     /// for a new game. What they are is not given: their names are texts of the save.
     #[func]
@@ -45,8 +59,9 @@ impl Core {
     }
 
     /// Writes a save of this game to a file, in place of what is there, and makes its directory if
-    /// it is missing. It answers as a command does, but it is none and logs no fact. If it does not
-    /// work, an older save there is as it was. `path` is a path of the operating system.
+    /// it is missing. What is there it keeps under a second name first, for `load_earlier`. It
+    /// answers as a command does, but it is none and logs no fact. If it does not work, an older save
+    /// there is as it was. `path` is a path of the operating system.
     #[func]
     fn save(&self, path: GString) -> GString {
         let bytes = self.game.save().map_err(|error| error.to_string());
@@ -57,16 +72,37 @@ impl Core {
     }
 }
 
-/// Writes a file beside it first, so that `path` has the old bytes or all of the new ones.
-fn write(path: &str, bytes: &[u8]) -> io::Result<()> {
+/// The second name, of the save before the one at `path`.
+fn earlier(path: &str) -> String {
+    format!("{path}.earlier")
+}
+
+/// Puts the new bytes in place only when they are written and the old ones are kept, so that `path`
+/// has the old bytes or all of the new ones. The old ones are copied, not moved: `path` is never
+/// missing.
+fn write(path: &str, mut bytes: &[u8]) -> io::Result<()> {
     if let Some(directory) = Path::new(path).parent() {
         fs::create_dir_all(directory)?;
     }
+    let new = beside(path, &mut bytes)?;
+    match File::open(path) {
+        Ok(mut old) => {
+            let kept = earlier(path);
+            fs::rename(beside(&kept, &mut old)?, kept)?;
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    fs::rename(new, path)
+}
+
+/// Writes all of `bytes` to a file beside `path` and syncs it. Gives its name.
+fn beside(path: &str, bytes: &mut impl Read) -> io::Result<String> {
     let new = format!("{path}.new");
     let mut file = File::create(&new)?;
-    file.write_all(bytes)?;
+    io::copy(bytes, &mut file)?;
     file.sync_all()?;
-    fs::rename(new, path)
+    Ok(new)
 }
 
 /// No more than the core needs to see that it is too long: anyone can have written the file.

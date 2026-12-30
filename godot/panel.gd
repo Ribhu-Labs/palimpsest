@@ -21,7 +21,7 @@ class Page extends ItemList:
 		return true
 
 
-	## Does what the choice of a row asks. Says whether the game goes on.
+	## Does what the choice of a row asks. Says whether the frame goes on.
 	func choose(_row: int) -> bool:
 		return true
 
@@ -65,7 +65,7 @@ func move(rows: int) -> void:
 		list.ensure_current_is_visible()
 
 
-## Closes the panel and does what the marked row asks. Says whether the game goes on.
+## Closes the panel and does what the marked row asks. Says whether the frame goes on.
 func choose() -> bool:
 	hide()
 	var list := page()
