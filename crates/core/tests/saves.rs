@@ -4208,6 +4208,8 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
             assert_eq!(core.region(&here), None);
             assert_eq!(core.ground(&here), Ok(None));
             assert_eq!(core.gravity(), Err(no_body()));
+            let height = core.flight().unwrap().map(|flight| flight.height);
+            assert_eq!(height, aboard.then_some(None));
             let error = if has_body {
                 SkyError::NoOrigin(id("auth:/rim/lode"))
             } else {
@@ -4307,6 +4309,8 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
             core.jump();
             if aboard {
                 assert_eq!(core.step(), Ok(vec![]));
+                // The ship holds still.
+                assert_eq!(core.player().position, here);
             } else {
                 assert_eq!(core.step(), Err(no_body()));
                 assert_eq!(text(&core), before);

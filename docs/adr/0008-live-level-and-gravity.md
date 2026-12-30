@@ -15,7 +15,9 @@ step to D2, the jump that waits to the point on a teleport, and the point on the
 to Consequences. #32 changed the opening, D8, D10, D11 and one point of Consequences on 2026-12-24
 for the macro tick, and #33 the opening, D6, D8, D10, D11 and that point for the narrator. #267
 made walking follow gravity in D5 on 2026-12-29, as the research team had decided there and the
-owner confirmed (criterion B23 of milestone 2). "Run" and
+owner confirmed (criterion B23 of milestone 2). #291 brought D2, D3, D4, D8, D11, the points after
+D14 and on a teleport, one point of Consequences and one of "Not verified" in line with the flight
+of the ship on 2026-12-30. "Run" and
 "read" mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
 The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The code is in
@@ -31,7 +33,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   took.
 - **D2. Input is transient.** `Core::set_move_input(direction, heading)` and `Core::jump()` set
   what the next steps do, and are no facts. So does `Core::throw`, which came later
-  ([ADR 0022](0022-life-wildlife-and-combat.md), T1). Implementer:
+  ([ADR 0022](0022-life-wildlife-and-combat.md), T1), and so does `Core::set_flight_input`, for the
+  steps aboard ([ADR 0020](0020-ships-flight-and-the-drive.md), D20). Implementer:
   - `direction` is `[right, forward]`, as seen from the heading. A length of 1 is walking
     speed, a shorter one is slower, and a longer one is no faster, so nobody is faster along a
     diagonal. It stays until the next call.
@@ -49,10 +52,12 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
     nothing, and is not kept for the landing.
 - **D3. Gravity** is `gm / radius^2` of the body that the player is on, from its record or, for a
   generated body, from the generator `system` ([ADR 0019](0019-generated-systems.md), D16), and
-  points at the centre of the body. It is the same at every height, and `Core::gravity` gives
-  it. A step is semi-implicit Euler: the speed changes first, and the new speed moves the
-  player. In the game of seed 7 a fall from 10 m took 106 steps on the demo's planet and 220 on
-  its moon, where `sqrt(2 h / g)` is 106.3 and 220.0 steps (run).
+  points at the centre of the body. On foot it is the same at every height, and `Core::gravity`
+  gives it; aboard the ship it is that at the ship's height
+  ([ADR 0020](0020-ships-flight-and-the-drive.md), D21). A step is semi-implicit Euler: the speed
+  changes first, and the new speed moves the player. In the game of seed 7 a fall from 10 m took 106
+  steps on the demo's planet and 220 on its moon, where `sqrt(2 h / g)` is 106.3 and 220.0 steps
+  (run).
 - **D4. The ground** is the radius of the body plus the height of the `terrain` generator under
   the player. Nothing else is solid in milestone 1, so a player walks through buildings.
   Implementer:
@@ -66,8 +71,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   - **A step puts a player who is below the ground on it,** straight above. That is no landing
     and gives no event. A teleport can put a player there. A game does not start there (ADR
     0005, D6).
-  - The input moves the player in the air as on the ground. The live state has no speed but the
-    vertical one (D8), so without that a jump could only go straight up. Whoever meets a
+  - The input moves the player in the air as on the ground. On foot the live state has no speed but
+    the vertical one (D8), so without that a jump could only go straight up. Whoever meets a
     rising ground in the air has landed there.
 - **D5. First values:** walking 4 m/s, and 3 m/s upwards at the start of a jump. A jump goes
   0.68 m high on the demo's planet and 3.0 m on its moon (run).
@@ -87,10 +92,10 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   player and the clock (D12). Nothing is kept for them.
 - **D7. Severity** medium, for the reasons in #29.
 - **D8. The time of live steps is live state until the commit.** A step does not move the
-  stored clock. The steps since the last commit are counted beside the live position and the
-  vertical speed, outside the state, and no save has the count. So the fields of the state
-  still change only in `State::act`, in `State::take_off`, which applies the fact of a take-off,
-  and in `State::tick` for a macro tick or the outcome of a consult
+  stored clock. The steps since the last commit are counted beside the live position, the
+  vertical speed and the flight of the ship, outside the state, and no save has the count. So the
+  fields of the state still change only in `State::act`, in `State::take_off`, which applies the
+  fact of a take-off, and in `State::tick` for a macro tick or the outcome of a consult
   ([ADR 0005](0005-core-api-facts-and-state.md), D5).
 - **D9. The commit is two facts of the player,** in this order, if there was a step since the
   last commit, and else none:
@@ -119,7 +124,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   out. So a player who walks for hours, touches nothing and asks for no news leaves at most two facts
   before each fact of a rule in that time and two after the last
   ([ADR 0010](0010-macro-tick-and-market.md), D11). A commit changes
-  nothing in the motion: a fall goes on after it (run, in a test, with a wait in the middle).
+  nothing in the motion: a fall goes on after it (run, in a test, with a wait in the middle), and
+  so does a flight (`the_log_of_a_flight_does_not_depend_on_where_the_commits_fell`).
 - **D12. Queries read the live game.** `Core::time` has the steps in it, `Core::player` is where
   the steps brought the player, and `Core::state_hash` is that of the state as a commit now
   would store it. So a commit changes the answer of no query but `Core::facts`.
@@ -129,9 +135,10 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
 - **D14. A step on a body without `gm` is refused** and changes nothing. `gm` is optional in a
   record. Implementer: the error is `CommandError::Lacks`, and its text names the body and the
   field, as that of the sky query does.
-- **Aboard the ship a step moves the player nowhere,** whatever the input, and asks nothing of
-  their body, so D2 to D4 and D14 are for a player on foot
-  ([ADR 0020](0020-ships-flight-and-the-drive.md), D16).
+- **Aboard the ship a step flies the ship,** and the player with it
+  ([ADR 0020](0020-ships-flight-and-the-drive.md), D19). The walking and the jump of D2, and the
+  falling of D3 and D4, are for a player on foot, and so is D14: over a body without `gm` the ship
+  holds still (ADR 0020, D22).
 - **Implementer: a step to no place is refused** with `NoSuchPlace`, and changes nothing. A
   teleport takes any finite coordinates, and a pack nearly any radius, `gm` and ground, so a step
   can lead to a number that is not finite, or to the centre of the body. For example it is
@@ -141,7 +148,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   anomaly is a teleport too ([ADR 0012](0012-realms-and-anomalies.md), D3). A take-off ends a
   fall too: aboard the player is at rest
   (`a_jump_under_way_at_a_take_off_does_not_go_on_after_the_landing` in
-  `crates/core/tests/core_api.rs`). A command that does not
+  `crates/core/tests/core_api.rs`). Aboard, both leave the ship at rest and level, and the flight
+  input stays (ADR 0020, D20). A command that does not
   move the player leaves the motion alone: while a wait passes, a player in the air stays where they
   are, and falls on with the next step.
 
@@ -166,6 +174,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   is at rest, and falls again from there. The research team accepts that for milestone 1
   (#29, comment of 2026-12-24): the speed in a save would be another save format (AGENTS.md,
   rule 7), and no acceptance criterion of milestone 1 saves in a fall.
+- The same holds for a flight: a save has neither the ship's velocity nor its attitude nor the
+  flight input ([ADR 0020](0020-ships-flight-and-the-drive.md), D20).
 - The test of B23 relies on the demo's planet and moon giving walking speeds that differ by
   more than a tenth: it is red otherwise, so whoever changes the `gm` or `radius` of one of the
   two runs it. It also relies on a walk of 600 steps from the start of a game having no event,
@@ -192,7 +202,7 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
 
 ## Not verified
 
-- Steps on x86_64. They use only what ADR 0002, D6, allows (the gate checks the bans), but the
-  tests that step run on aarch64 only.
+- Steps on x86_64 beyond the scripted walk and the scripted flight of
+  `crates/core/tests/determinism.rs`, which the gate runs there too, under qemu.
 - How the speeds, the time scale and the jump feel to a player (A15).
 - How long a save takes after a step in a game with a very long log.
