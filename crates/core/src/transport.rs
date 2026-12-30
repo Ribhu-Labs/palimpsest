@@ -116,11 +116,8 @@ impl Core {
                 if line.stops[from] != *stop {
                     continue;
                 }
-                // Every headway a vehicle starts this leg, this long after one starts a round.
                 let offset = leg * table.leg;
-                let first = now.checked_add((offset % headway + headway - now % headway) % headway);
-                let times = iter::successors(first, |time| time.checked_add(headway));
-                found.extend(times.take(count).map(|time| Departure {
+                found.extend(table.starts(leg, now).take(count).map(|time| Departure {
                     line: line.id.clone(),
                     // Below the vehicles of the line, which are a `u32`.
                     vehicle: ((time % cycle + cycle - offset) % cycle / headway) as u32,
@@ -170,7 +167,7 @@ fn body_path(stop: &PathId) -> &str {
 }
 
 /// How many seats of a departure are taken: there are no passengers yet, so it is drawn.
-fn seats_taken(seed: u64, line: &Line, leg: u64, time: u64) -> u32 {
+pub(crate) fn seats_taken(seed: u64, line: &Line, leg: u64, time: u64) -> u32 {
     let slot = format!("departure-{leg}-{time}");
     let mut rng = Rng::from_seed(child_seed(seed, line.id.as_str(), "seats", &slot));
     // At most the capacity, which is a `u32`.
@@ -178,11 +175,11 @@ fn seats_taken(seed: u64, line: &Line, leg: u64, time: u64) -> u32 {
 }
 
 /// The timetable of a line. All times are in time units.
-struct Timetable {
+pub(crate) struct Timetable {
     /// How long each leg takes.
-    leg: u64,
+    pub(crate) leg: u64,
     /// The legs of a round: from the first stop to the last and back.
-    legs: u64,
+    pub(crate) legs: u64,
     /// The time between departures.
     headway: u64,
     vehicles: u64,
@@ -191,7 +188,7 @@ struct Timetable {
 impl Timetable {
     /// No number here is too large: `minutes` is a `u32`, and the stops of a record fit in the
     /// text of a pack.
-    fn of(line: &Line) -> Self {
+    pub(crate) fn of(line: &Line) -> Self {
         let leg = u64::from(line.minutes) * 60 * GameTime::SECOND.0;
         let legs = 2 * (line.stops.len() as u64 - 1);
         let vehicles = u64::from(line.vehicles);
@@ -210,13 +207,22 @@ impl Timetable {
     }
 
     /// The places in the stops of the line that a leg goes from and to.
-    fn ends(&self, leg: u64) -> (usize, usize) {
+    pub(crate) fn ends(&self, leg: u64) -> (usize, usize) {
         let (leg, legs) = (leg as usize, self.legs as usize);
         if leg < legs / 2 {
             (leg, leg + 1)
         } else {
             (legs - leg, legs - leg - 1)
         }
+    }
+
+    /// The times from `from` on at which a vehicle starts this leg, in order.
+    pub(crate) fn starts(&self, leg: u64, from: u64) -> impl Iterator<Item = u64> + use<> {
+        let headway = self.headway;
+        // Every headway a vehicle starts this leg, this long after one starts a round.
+        let offset = leg * self.leg;
+        let first = from.checked_add((offset % headway + headway - from % headway) % headway);
+        iter::successors(first, move |time| time.checked_add(headway))
     }
 
     /// The stops that the vehicle with this number is between at a time, and how much of the leg
