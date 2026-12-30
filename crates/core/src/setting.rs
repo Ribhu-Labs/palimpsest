@@ -18,8 +18,8 @@ use crate::{
     environment::Environment,
     fact::Position,
     generators::{
-        self, Building, Content, GenerateError, GeneratorSet, Params, RegionParams, ResidentParams,
-        Site, SiteKind, SiteParams, TerrainParams,
+        self, Building, Cell, Content, GalaxyParams, GenerateError, GeneratorSet, Params,
+        RegionParams, ResidentParams, Site, SiteKind, SiteParams, TerrainParams,
     },
     pack::{
         MOST_TEXT, NewText, Pack, PackRecord, Problem, Problems, RecordKey, read_text, record_name,
@@ -94,6 +94,7 @@ pub struct Setting {
 /// The parameters of the generators: what the packs set, and the defaults.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GeneratorParams {
+    pub galaxy: GalaxyParams,
     pub region: RegionParams,
     pub resident: ResidentParams,
     pub site: SiteParams,
@@ -319,6 +320,12 @@ impl Setting {
             radius: record.float("radius")?,
             region_grid: NonZeroU32::new(record.integer("region_grid")?)?,
         })
+    }
+
+    /// How many cells of generated systems the realm has along each side, if packs give it any.
+    pub fn system_grid(&self, realm: &str) -> Option<NonZeroU32> {
+        let record = self.record(RecordType::Realm, realm)?;
+        NonZeroU32::new(record.integer("system_grid")?)
     }
 
     /// The environment of a body, if packs give it one.
@@ -777,6 +784,15 @@ impl Setting {
         };
         let mut runs = vec![
             (
+                of("galaxy"),
+                "params",
+                Params::Galaxy {
+                    grid: NonZeroU32::MIN,
+                    cell: Cell { i: 0, j: 0 },
+                    params: params.galaxy,
+                },
+            ),
+            (
                 of("region"),
                 "params",
                 Params::Region {
@@ -934,14 +950,19 @@ fn generator_params(records: &BTreeMap<RecordKey, Record>) -> GeneratorParams {
         records.get(&key).cloned().unwrap_or_default()
     };
     let GeneratorParams {
+        galaxy,
         region,
         resident,
         site,
         terrain,
     } = GeneratorParams::default();
-    let (r, h, s, t) = (get("region"), get("resident"), get("site"), get("terrain"));
+    let (g, r, h) = (get("galaxy"), get("region"), get("resident"));
+    let (s, t) = (get("site"), get("terrain"));
     let kinds = records.keys().filter(|(t, _)| *t == RecordType::ItemKind);
     GeneratorParams {
+        galaxy: GalaxyParams {
+            cell_size: g.float("params.cell_size").unwrap_or(galaxy.cell_size),
+        },
         region: RegionParams {
             settlement: r.float("params.settlement").unwrap_or(region.settlement),
             ruin: r.float("params.ruin").unwrap_or(region.ruin),
