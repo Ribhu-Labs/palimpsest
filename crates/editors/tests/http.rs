@@ -25,8 +25,9 @@ use palimpsest_core::{
         Body, Content, GeneratorSet, Params, RegionParams, ResidentParams, SiteKind, SiteParams,
         TerrainParams,
     },
+    lookup::EntityKind,
     narrator::FakeProvider,
-    path_id::PathId,
+    path_id::{Layer, PathId},
     record::RecordType,
     region::Region,
     save::MOST_BYTES,
@@ -1968,6 +1969,51 @@ fn a_preview_shows_what_the_core_makes_of_the_values_of_the_setting() {
     }
 }
 
+/// The expected homes and works are what the game shows over a day, not a second run of the
+/// generators. So a change of the game that gives a resident of this settlement another home or
+/// work shows here (#214).
+#[test]
+fn a_preview_of_residents_has_the_homes_and_works_of_the_game() {
+    let editors = Editors::start(&demo());
+    let mut game = new_game();
+    // A generated settlement that the game has.
+    let site = (1100..1200)
+        .find_map(|i| {
+            let region = format!("gen:/corrowan/dassery/tannerow/r2-{i}-960");
+            let sites = game.contents(&region.parse().unwrap()).unwrap();
+            sites.into_iter().find(|site| {
+                site.kind == EntityKind::Site(SiteKind::Settlement) && site.id.layer() == Layer::Gen
+            })
+        })
+        .expect("a settlement")
+        .id;
+
+    let query = preview("resident", &[("seed", "7"), ("parent", site.as_str())]);
+    let rows = cells(&page(&editors, &query)).into_iter();
+    let shown: BTreeMap<_, _> = rows
+        .map(|row| {
+            let buildings = BTreeSet::from([row[1].clone(), row[2].clone()]);
+            (row[0].clone(), buildings)
+        })
+        .collect();
+
+    let mut seen = BTreeMap::<String, BTreeSet<String>>::new();
+    // A day of the planet is less than 30 hours, so each resident is at home and at work.
+    for _ in 0..30 {
+        for building in game.contents(&site).unwrap() {
+            for inside in game.contents(&building.id).unwrap() {
+                if inside.kind == EntityKind::Resident {
+                    let buildings = seen.entry(inside.id.slot().to_owned()).or_default();
+                    buildings.insert(building.id.slot().to_owned());
+                }
+            }
+        }
+        wait(&mut game, 1);
+    }
+    assert!(!seen.is_empty());
+    assert_eq!(shown, seen);
+}
+
 /// A map of one region, whose lightest cell is the highest one.
 #[test]
 fn a_terrain_is_shown_as_the_heights_of_one_region() {
@@ -2315,8 +2361,8 @@ fn a_preview_in_a_site_says_how_to_see_whether_the_game_has_it() {
     }
 }
 
-/// The limits are the core's, and it has no constants for them. So each one that the form states
-/// is tried here, and what is beyond it.
+/// Each limit that the form states is written out here and tried against the core, with what is
+/// beyond it. So a changed constant of the core shows, and a check that lets more through.
 #[test]
 fn the_form_states_the_ranges_that_the_core_takes() {
     let editors = Editors::start(&demo());
