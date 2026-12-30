@@ -460,7 +460,7 @@ argument is given as exactly that type.
 | `anomalies_in_reach` | none | a `PackedStringArray` of names |
 | `destinations` | none | an `Array[Dictionary]`: `name` and `body` (`String`), `position` (`PackedFloat64Array`) |
 
-- Implementer: all but `region`, `pack_directories`, `differences` and `news` are declared to give a
+- Implementer: all but `region`, `pack_directories`, `entity_kinds`, `differences` and `news` are declared to give a
   `Variant`, because they give a `String` with the reason where there is no answer. That is the form
   of `Core.new_game`. The core says why for all of them but `player_place`; the binding does
   for an origin that is in no region of the player's body, or too far away for a number. A script
