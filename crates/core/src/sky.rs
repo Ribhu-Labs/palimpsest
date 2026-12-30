@@ -4,13 +4,14 @@
 use std::{f64::consts::PI, fmt};
 
 use crate::{
+    celestial::Rotation,
     clock::GameTime,
     fact::Position,
     frame::Frame,
     path_id::PathId,
     region::Region,
     setting::Setting,
-    system::{Bodies, Body, system_of},
+    system::{Bodies, system_of},
 };
 
 /// The farthest that a coordinate of the player may be from the centre of the body, in
@@ -101,7 +102,7 @@ pub(crate) fn orientation_of(
     body: &PathId,
     time: GameTime,
 ) -> Result<[[f64; 3]; 3], SkyError> {
-    let rotation = found(bodies, body)?.rotation;
+    let rotation = found(bodies, body)?;
     let axes = rotation.and_then(|rotation| rotation.axes(time));
     axes.ok_or_else(|| lacks(body, "rotation_period"))
 }
@@ -122,7 +123,7 @@ pub(crate) fn sky_of(
     here: &Position,
     time: GameTime,
 ) -> Result<Vec<InSky>, SkyError> {
-    let own = found(bodies, &here.body)?;
+    let rotation = found(bodies, &here.body)?;
     let id = &here.body;
     let near = |x: &f64| (-FARTHEST..=FARTHEST).contains(x);
     if !here.coordinates.iter().all(near) || here.coordinates == [0.0; 3] {
@@ -132,22 +133,22 @@ pub(crate) fn sky_of(
     let shape = bodies.shape(id).ok_or_else(|| lacks(id, "region_grid"))?;
     let region = Region::at(here.coordinates, shape.region_grid);
     let surface = Frame::surface(region, shape).ok_or_else(|| lacks(id, "radius"))?;
-    let rotation = own.rotation.ok_or_else(|| lacks(id, "rotation_period"))?;
+    let rotation = rotation.ok_or_else(|| lacks(id, "rotation_period"))?;
     let centre = place(bodies, id, time)?.position;
     let turning = Frame::body(centre, rotation, time);
     let turning = turning.ok_or_else(|| lacks(id, "rotation_period"))?;
 
-    let others = neighbours.into_iter().filter(|other| other.id != *id);
-    let seen = others.map(|other| {
-        let at = place(bodies, &other.id, time)?.position;
+    let others = neighbours.into_iter().filter(|(other, ..)| other != id);
+    let seen = others.map(|(other, _, radius)| {
+        let at = place(bodies, &other, time)?.position;
         let at = turning.to_child(at);
         // Not from the surface: a pack can give a body a radius that the way there is lost in.
         let way = [0, 1, 2].map(|k| at[k] - here.coordinates[k]);
         let [x, y, z] = surface.along_axes(way);
         let distance = libm::sqrt(x * x + y * y + z * z);
-        let radius = other.radius.ok_or_else(|| lacks(&other.id, "radius"))?;
+        let radius = radius.ok_or_else(|| lacks(&other, "radius"))?;
         Ok(InSky {
-            body: other.id,
+            body: other,
             direction: if distance > 0.0 {
                 [x, y, z].map(|x| x / distance)
             } else {
@@ -172,11 +173,12 @@ fn place(bodies: Bodies, body: &PathId, time: GameTime) -> Result<InSystem, SkyE
     };
     let mut id = body.clone();
     loop {
-        let body = found(bodies, &id)?;
-        let Some(parent) = body.parent else {
+        let body = bodies.orbit(&id);
+        let (parent, orbit) = body.ok_or_else(|| SkyError::NoSuchBody(id.clone()))?;
+        let Some(parent) = parent else {
             return Ok(sum);
         };
-        let (orbit, gm) = body.orbit.ok_or_else(|| lacks(&id, "orbit"))?;
+        let (orbit, gm) = orbit.ok_or_else(|| lacks(&id, "orbit"))?;
         let on = orbit.position(gm, time);
         let on = on.ok_or_else(|| lacks(&id, "orbit.semi_major_axis"))?;
         sum.position = [0, 1, 2].map(|k| sum.position[k] + on.position[k]);
@@ -186,17 +188,19 @@ fn place(bodies: Bodies, body: &PathId, time: GameTime) -> Result<InSystem, SkyE
 }
 
 /// The bodies of the system of this one, itself among them, if the system has an origin.
-fn neighbours(bodies: Bodies, body: &PathId) -> Result<Vec<Body>, SkyError> {
+fn neighbours(bodies: Bodies, body: &PathId) -> Result<Vec<(PathId, bool, Option<f64>)>, SkyError> {
     let own = system_of(body).ok_or_else(|| SkyError::NoSuchBody(body.clone()))?;
-    let there = bodies.of_system(&own);
-    if there.iter().filter(|body| body.parent.is_none()).count() > 1 {
+    let there = bodies.members(&own);
+    let roots = there.iter().filter(|(_, has_parent, _)| !has_parent);
+    if roots.count() > 1 {
         return Err(SkyError::NoOrigin(own));
     }
     Ok(there)
 }
 
-fn found(bodies: Bodies, body: &PathId) -> Result<Body, SkyError> {
-    let found = bodies.get(body);
+/// The rotation of a body that the game has, which the body may not have.
+fn found(bodies: Bodies, body: &PathId) -> Result<Option<Rotation>, SkyError> {
+    let found = bodies.rotation(body);
     found.ok_or_else(|| SkyError::NoSuchBody(body.clone()))
 }
 

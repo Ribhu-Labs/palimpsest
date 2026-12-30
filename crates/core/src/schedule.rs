@@ -90,7 +90,7 @@ fn by_the_star(
     site: [f64; 3],
     time: GameTime,
 ) -> Option<(f64, f64)> {
-    let rotation = bodies.get(body)?.rotation?;
+    let rotation = bodies.rotation(body)??;
     let from_star = sky::position_of(bodies, body, time).ok()?.position;
     if from_star == [0.0; 3] {
         return None;

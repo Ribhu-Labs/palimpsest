@@ -34,11 +34,14 @@ pub struct Body {
     pub parent: Option<PathId>,
 }
 
+/// The parent and the orbit of a body, as [`Body`] has them.
+pub(crate) type Course = (Option<PathId>, Option<(Orbit, f64)>);
+
 /// The bodies of one game. Today only packs make one.
 #[derive(Clone, Copy)]
 pub(crate) struct Bodies<'a>(pub &'a Setting);
 
-impl Bodies<'_> {
+impl<'a> Bodies<'a> {
     pub fn get(self, id: &PathId) -> Option<Body> {
         let record = self.0.record(RecordType::Body, id.as_str())?;
         Some(self.authored(id.clone(), record))
@@ -54,12 +57,39 @@ impl Bodies<'_> {
         self.0.record(RecordType::Body, id.as_str())?.float("gm")
     }
 
+    /// The rotation of a body, which it may not have. `None` if there is no such body. This,
+    /// [`Bodies::orbit`] and [`Bodies::members`] are all that [`sky`] asks for besides the
+    /// shape: the client asks for the sky in every frame.
+    pub fn rotation(self, id: &PathId) -> Option<Option<Rotation>> {
+        let record = self.0.record(RecordType::Body, id.as_str())?;
+        Some(self.0.rotation(record))
+    }
+
+    /// `None` if there is no such body.
+    pub fn orbit(self, id: &PathId) -> Option<Course> {
+        let record = self.0.record(RecordType::Body, id.as_str())?;
+        Some((parent(record), self.0.orbit(record)))
+    }
+
     /// The bodies directly under the system with this ID, in the order of their IDs.
     pub fn of_system(self, system: &PathId) -> Vec<Body> {
+        let own = self.records_of(system);
+        own.map(|(id, record)| self.authored(id, record)).collect()
+    }
+
+    /// Of each body of [`Bodies::of_system`]: its ID, whether it has a parent, and its radius.
+    pub fn members(self, system: &PathId) -> Vec<(PathId, bool, Option<f64>)> {
+        let own = self.records_of(system);
+        let member = |(id, record): (PathId, &Record)| {
+            (id, parent(record).is_some(), record.float("radius"))
+        };
+        own.map(member).collect()
+    }
+
+    fn records_of(self, system: &PathId) -> impl Iterator<Item = (PathId, &'a Record)> {
         let records = self.0.records(RecordType::Body);
         let ids = records.filter_map(|(id, record)| Some((id.parse::<PathId>().ok()?, record)));
-        let own = ids.filter(|(id, _)| system_of(id).as_ref() == Some(system));
-        own.map(|(id, record)| self.authored(id, record)).collect()
+        ids.filter(move |(id, _)| system_of(id).as_ref() == Some(system))
     }
 
     /// The ID of the body at this path, which is one of a pack.
@@ -68,7 +98,6 @@ impl Bodies<'_> {
     }
 
     fn authored(self, id: PathId, record: &Record) -> Body {
-        let parent = record.get("parent").and_then(Value::as_str);
         Body {
             id,
             radius: record.float("radius"),
@@ -76,9 +105,14 @@ impl Bodies<'_> {
             gm: record.float("gm"),
             rotation: self.0.rotation(record),
             orbit: self.0.orbit(record),
-            parent: parent.and_then(|parent| parent.parse().ok()),
+            parent: parent(record),
         }
     }
+}
+
+/// The body that this one goes round.
+fn parent(record: &Record) -> Option<PathId> {
+    record.get("parent").and_then(Value::as_str)?.parse().ok()
 }
 
 /// The ID of the system that the body with this ID is in.
