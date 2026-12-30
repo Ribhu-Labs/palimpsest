@@ -1337,6 +1337,48 @@ fn a_reason_says_what_is_wrong() {
     }
 }
 
+/// The message of a provider and the reason of a rejection can quote anything.
+#[test]
+fn a_reason_cannot_turn_break_or_hide_its_line() {
+    // U+200C and U+200D are not in rule 4 of D3 in ADR 0011, so they are shown as they are.
+    let text = "a\u{202e}b\u{2028}c\u{200b}\u{200c}\u{200d}".to_owned();
+    let shown = concat!(r"a\u{202e}b\u{2028}c\u{200b}", "\u{200c}\u{200d}");
+    for (reason, says) in [
+        (NoAnswer::Failed(text.clone()), "the provider failed"),
+        (
+            NoAnswer::Rejected(Rejection::NoProposal(text)),
+            "no proposal",
+        ),
+    ] {
+        assert_eq!(reason.to_string(), format!("{says}: {shown}"));
+    }
+}
+
+/// The `Display` of a reason escapes, and its fields do not.
+#[test]
+fn the_reason_of_an_event_holds_the_text_as_it_came() {
+    for (answer, held) in [
+        (Err("a\u{202e}".to_owned()), "a\u{202e}"),
+        // The reason of a rejection quotes the name of a field that is not known.
+        (Ok("{\"a\u{202e}\": 1}".to_owned()), "`a\u{202e}`"),
+    ] {
+        let mut core = game();
+        set_answer(&mut core, Some(answer));
+        consult(&mut core).unwrap();
+        let events = core.pump();
+        let [Event::DemandShifted { source, .. }] = &events[..] else {
+            panic!("{events:?}");
+        };
+        let ShiftSource::Fallback(
+            NoAnswer::Failed(text) | NoAnswer::Rejected(Rejection::NoProposal(text)),
+        ) = source
+        else {
+            panic!("{source:?}");
+        };
+        assert!(text.contains(held), "{text:?}");
+    }
+}
+
 /// The demo's own market and texts. A10 plays elsewhere.
 #[test]
 fn the_player_of_the_demo_can_ask_for_news() {

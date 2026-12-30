@@ -16,9 +16,13 @@ use crate::{
 };
 
 mod galaxy;
+mod system;
 
 pub use galaxy::{Cell, GalaxyParams, MOST_CELL, System};
 use galaxy::{GALAXY, GalaxyGenerator};
+pub use system::{BodyKind, SystemBody, SystemParams};
+pub(crate) use system::{LARGEST_RADIUS, SMALLEST_RADIUS};
+use system::{SYSTEM, SystemGenerator};
 
 /// Makes one kind of content, always the same for the same input.
 pub trait Generator {
@@ -39,7 +43,7 @@ pub trait Generator {
 pub struct GeneratorSet(BTreeMap<&'static str, Box<dyn Generator>>);
 
 impl GeneratorSet {
-    /// `galaxy`, `region`, `resident`, `site` and `terrain`.
+    /// `galaxy`, `region`, `resident`, `site`, `system` and `terrain`.
     pub fn standard() -> Self {
         let mut set = Self(BTreeMap::new());
         set.insert(Box::new(TerrainGenerator));
@@ -47,6 +51,7 @@ impl GeneratorSet {
         set.insert(Box::new(SiteGenerator));
         set.insert(Box::new(ResidentGenerator));
         set.insert(Box::new(GalaxyGenerator));
+        set.insert(Box::new(SystemGenerator));
         set
     }
 
@@ -90,6 +95,8 @@ pub enum Params {
         cell: Cell,
         params: GalaxyParams,
     },
+    /// The parent is a system.
+    System { params: SystemParams },
 }
 
 impl Params {
@@ -101,6 +108,7 @@ impl Params {
             Self::Site { .. } => SITE,
             Self::Resident { .. } => RESIDENT,
             Self::Galaxy { .. } => GALAXY,
+            Self::System { .. } => SYSTEM,
         }
     }
 }
@@ -114,6 +122,8 @@ pub enum Content {
     Resident(Vec<Resident>),
     /// The one system of a cell.
     Galaxy(System),
+    /// The bodies of a system: the star, then each planet with its moons after it.
+    System(Vec<SystemBody>),
 }
 
 impl Content {
@@ -160,6 +170,12 @@ impl Content {
             Self::Galaxy(system) => {
                 hasher.str(system.id.as_str());
                 floats(&mut hasher, &system.position)?;
+            }
+            Self::System(bodies) => {
+                hasher.len(bodies.len());
+                for body in bodies {
+                    body.write(&mut hasher)?;
+                }
             }
         }
         Ok(hasher.finish())
@@ -857,7 +873,7 @@ mod tests {
     }
 
     /// An input for each generator.
-    fn inputs() -> [(PathId, Params); 5] {
+    fn inputs() -> [(PathId, Params); 6] {
         let region = Region {
             face: 3,
             i: 4,
@@ -890,6 +906,9 @@ mod tests {
             cell: Cell { i: 3, j: 4 },
             params: GalaxyParams::default(),
         };
+        let system = Params::System {
+            params: SystemParams::default(),
+        };
         let planet = id("auth:/prime/sol/planet");
         let region = planet.child(&region.slot()).unwrap();
         [
@@ -898,6 +917,7 @@ mod tests {
             (site.clone(), settlement),
             (site.clone(), residents),
             (id("auth:/prime"), galaxy),
+            (id("auth:/prime/sol"), system),
         ]
     }
 
@@ -914,6 +934,7 @@ mod tests {
             ("region", 1),
             ("resident", 1),
             ("site", 1),
+            ("system", 1),
             ("terrain", 1),
         ];
         assert_eq!(found, expected);

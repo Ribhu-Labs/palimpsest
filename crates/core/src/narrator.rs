@@ -248,8 +248,8 @@ pub enum ShiftSource {
 pub enum NoAnswer {
     /// The game has no provider.
     NoProvider,
-    /// The provider said this. The text can be anything; [`fmt::Display`] cuts it and escapes its
-    /// control characters, and no others.
+    /// The provider said this. The text can be anything; [`fmt::Display`] cuts it and escapes what
+    /// rule 4 of D3 in ADR 0011 refuses.
     Failed(String),
     Rejected(Rejection),
     /// There was no answer within [`ANSWER_TIME`].
@@ -261,7 +261,7 @@ pub enum NoAnswer {
 #[non_exhaustive]
 pub enum Rejection {
     /// It is not the JSON of a [`ShiftDemand`]. The text says why, and can quote the answer;
-    /// [`fmt::Display`] cuts it and escapes its control characters, and no others.
+    /// [`fmt::Display`] cuts it and escapes what rule 4 of D3 in ADR 0011 refuses.
     NoProposal(String),
     /// It is about another market than the one that the player asked about.
     OtherMarket(PathId),
@@ -397,8 +397,9 @@ fn is_text(text: &str) -> bool {
         && !text.contains(is_refused)
 }
 
-/// Whether the text of a shift may not have this character, nor the `name` of a record. Rule 4 of D3
-/// in ADR 0011 says why they are a list of numbers, and why U+200C and U+200D are not in it.
+/// Whether the text of a shift may not have this character, nor the `name` of a record. It is also
+/// what [`crate::pack::shown`] escapes. Rule 4 of D3 in ADR 0011 says why they are a list of numbers,
+/// and why U+200C and U+200D are not in it.
 pub(crate) fn is_refused(c: char) -> bool {
     let listed = matches!(
         c as u32,

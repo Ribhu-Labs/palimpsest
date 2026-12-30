@@ -77,7 +77,7 @@ impl RecordType {
         match self {
             Self::ItemKind | Self::ModuleKind => Kind::PlainName,
             Self::GeneratorParams => {
-                Kind::OneOf(|| vec!["galaxy", "region", "resident", "site", "terrain"])
+                Kind::OneOf(|| vec!["galaxy", "region", "resident", "site", "system", "terrain"])
             }
             Self::NarratorPrompt => Kind::OneOf(|| vec![PROMPT]),
             _ => Kind::AuthoredId,
@@ -226,6 +226,14 @@ impl RecordType {
                             optional("params.building_chance", Kind::Float(FINITE)),
                             optional("params.container_chance", Kind::Float(FINITE)),
                             optional("params.item_chance", Kind::Float(FINITE)),
+                        ]
+                    }
+                }
+                "system" => {
+                    const {
+                        &[
+                            optional("params.planet_chance", Kind::Float(FINITE)),
+                            optional("params.moon_chance", Kind::Float(FINITE)),
                         ]
                     }
                 }

@@ -1,6 +1,7 @@
 ## Saves and loads with the keys of the main scene, and once with the buttons of a pad, and checks
 ## the file, what the core then says and what the scene shows. Some saves are of games that this
-## session makes itself, to give the scene a player that no key leads to.
+## session makes itself, to give the scene a player that no key leads to. The save before the last one
+## it loads with the panel, from its page of the saves.
 extends "res://tests/client_session.gd"
 
 ## The demo with no `narrator.toml` beside it: a key or a panel that breaks then reaches no narrator
@@ -18,7 +19,10 @@ player = [{ id = "auth:/still/player", body = "auth:/still/air/%s", position = [
 const KEYS: Dictionary[String, Key] = {
 	"move_forward": KEY_W, "wait": KEY_T, "save": KEY_F5, "load": KEY_F9,
 }
-const BUTTONS: Dictionary[String, JoyButton] = {"save": JOY_BUTTON_START, "load": JOY_BUTTON_BACK}
+const BUTTONS: Dictionary[String, JoyButton] = {
+	"save": JOY_BUTTON_START, "load": JOY_BUTTON_BACK, "panel": JOY_BUTTON_RIGHT_SHOULDER,
+	"page_right": JOY_BUTTON_DPAD_RIGHT, "ui_accept": JOY_BUTTON_A,
+}
 ## One game hour, in time units.
 const HOUR := 3600 * 60
 
@@ -38,12 +42,15 @@ func _initialize() -> void:
 	await _start()
 	await _load_nothing()
 	await _save_and_load()
+	await _load_no_earlier_save()
+	await _load_the_earlier_save()
 	await _save_and_load_with_a_pad()
 	await _refuse_a_save()
 	await _refuse_a_cut_save()
 	await _load_another_world()
 	await _load_a_player_too_far_away()
 	await _load_a_player_in_no_region()
+	await _load_the_earlier_save_beside_a_broken_narrator_file()
 	await _stop()
 	if _failed:
 		quit(1)
@@ -112,6 +119,115 @@ func _save_and_load() -> void:
 	_press("load", false)
 
 
+## One save has been made so far.
+func _load_no_earlier_save() -> void:
+	var bytes := FileAccess.get_file_as_bytes(_file)
+	var saved := _readout("Saved")
+	var core := _scene.core
+	_expect("the line of the page with one save", await _open_the_saves(), "There is no earlier save")
+	await _press_and_step("ui_accept")
+	_expect("the panel closes all the same", _scene.panel.visible, false)
+	_expect("the game after no earlier save", _scene.core, core)
+	_expect("no reason after no earlier save", _readout("Refused"), "")
+	_expect("the line of the save after no earlier save", _readout("Saved"), saved)
+	_expect("the only file of saves", DirAccess.get_files_at(_file.get_base_dir()), PackedStringArray(["demo.jsonl"]))
+	_expect("the file after no earlier save", FileAccess.get_file_as_bytes(_file) == bytes, true)
+	await _open_with_the_saves_alone("There is no earlier save")
+	_pad = false
+
+
+## Saves, walks and waits, saves again, and loads the save before that one.
+func _load_the_earlier_save() -> void:
+	_press("save")
+	await _steps(1)
+	var time := _scene.core.time()
+	var place := _scene.core.player_position()
+	await _steps(9)
+	_press("save", false)
+	var first := FileAccess.get_file_as_bytes(_file)
+	await _hold("move_forward", 30)
+	await _hold("wait", 10, HOUR)
+	await _hold("save", 10)
+	var second := FileAccess.get_file_as_bytes(_file)
+	_expect("the second save is another one", second != first, true)
+	# The editors list every file of this directory, so they have the save and the one before it.
+	_expect("the files of saves", DirAccess.get_files_at(_file.get_base_dir()), PackedStringArray(["demo.jsonl", "demo.jsonl.earlier"]))
+
+	await _open_with_the_saves_alone("Load the earlier save")
+	_expect("the line of the page with two saves", await _open_the_saves(), "Load the earlier save")
+	await _load_the_save("the earlier save", time, place, "ui_accept")
+	_press("ui_accept", false)
+	_expect("the panel closes with the load", _scene.panel.visible, false)
+	_expect("no reason after the load of the earlier save", _readout("Refused"), "")
+	_expect("the loaded game is saved beside", _scene.core.save(ProjectSettings.globalize_path("user://loaded")), "ok")
+	_expect("it is the game of the first save", FileAccess.get_file_as_bytes("user://loaded") == first, true)
+	_expect("a load leaves the save", FileAccess.get_file_as_bytes(_file) == second, true)
+	_expect("and the earlier one", FileAccess.get_file_as_bytes(_file + ".earlier") == first, true)
+	_pad = false
+
+
+## The page loads as the key does, which reads `narrator.toml` again (ADR 0016, M6). A broken file
+## gives no provider, and the reason shows that it was read.
+func _load_the_earlier_save_beside_a_broken_narrator_file() -> void:
+	_write_still_world("stone")
+	_write("user://still/narrator.toml", "endpoint = 5\n".to_utf8_buffer())
+	_scene.setting = STILL
+	var game := _new_game(STILL, 1)
+	var place := game.player_position()
+	for i: int in 2:
+		_expect("a game beside the broken file is saved", game.save(_file), "ok")
+	_expect("no line of the narrator yet", _readout("Narrator"), "")
+	await _open_the_saves()
+	await _load_the_save("beside a broken narrator file", 0, place, "ui_accept")
+	_press("ui_accept", false)
+	_expect("the line of the narrator after the load", _readout("Narrator").begins_with("narrator.toml: "), true)
+	_expect("the file goes", DirAccess.remove_absolute("user://still/narrator.toml"), OK)
+	_pad = false
+
+
+## As where the core refuses the places of the travel page: the page of the saves still has its line,
+## and the panel opens for it. No session brings the core to refuse them, so the travel page is taken
+## out for a moment.
+func _open_with_the_saves_alone(line: String) -> void:
+	var tabs := _scene.panel.tabs
+	var travel := tabs.get_child(0)
+	tabs.remove_child(travel)
+	_pad = true
+	await _tap("panel")
+	_expect("the panel opens for the page of the saves alone", _scene.panel.visible, true)
+	var list := _scene.panel.page()
+	_expect("with its line", list.get_item_text(0), line)
+	await _tap("panel")
+	_expect("and closes again", _scene.panel.visible, false)
+	tabs.add_child(travel)
+	tabs.move_child(travel, 0)
+
+
+## Like `_tap`, and the steps go on: a choice that loads no game does not end its frame.
+func _press_and_step(action: String) -> void:
+	_press(action)
+	await _steps(2)
+	_press(action, false)
+	await physics_frame
+
+
+## Opens the panel with the pad and turns to the page of the saves. Gives the text of its line.
+func _open_the_saves() -> String:
+	_pad = true
+	await _tap("panel")
+	await _tap("page_right")
+	var list := _scene.panel.page()
+	return list.get_item_text(0)
+
+
+func _tap(action: String) -> void:
+	_press(action)
+	await physics_frame
+	await physics_frame
+	_press(action, false)
+	await physics_frame
+
+
 ## The keys play on in between.
 func _save_and_load_with_a_pad() -> void:
 	var bytes := FileAccess.get_file_as_bytes(_file)
@@ -138,14 +254,46 @@ func _save_and_load_with_a_pad() -> void:
 
 func _refuse_a_save() -> void:
 	var bytes := FileAccess.get_file_as_bytes(_file)
+	var earlier := FileAccess.get_file_as_bytes(_file + ".earlier")
 	var saved := _readout("Saved")
+	_expect("there is an earlier save, not as the last one", earlier.size() > 0 and earlier != bytes, true)
 	_expect("a directory where the new file goes", DirAccess.make_dir_absolute(_file + ".new"), OK)
 	await _hold("save", 10)
 	_expect("the reason of a save that is not written", _readout("Refused").begins_with("the save was not written: "), true)
 	_expect("the old save stays", bytes.size() > 0 and FileAccess.get_file_as_bytes(_file) == bytes, true)
 	_expect("the line of the old save stays", _readout("Saved"), saved)
+	_expect("the earlier save stays", FileAccess.get_file_as_bytes(_file + ".earlier") == earlier, true)
 	_look("after a save that is not written")
 	_expect("the directory goes", DirAccess.remove_absolute(_file + ".new"), OK)
+	# Now the save before cannot be kept, so the new one is not written either.
+	_expect("a directory where the kept file goes", DirAccess.make_dir_absolute(_file + ".earlier.new"), OK)
+	_scene.check_answer("Refused", "ok")
+	await _hold("save", 10)
+	_expect("the reason of a save before which none is kept", _readout("Refused").begins_with("the save was not written: "), true)
+	_expect("the old save stays then too", FileAccess.get_file_as_bytes(_file) == bytes, true)
+	_expect("and the earlier one", FileAccess.get_file_as_bytes(_file + ".earlier") == earlier, true)
+	_expect("the line of the save stays then too", _readout("Saved"), saved)
+	_expect("that directory goes", DirAccess.remove_absolute(_file + ".earlier.new"), OK)
+	# What is at the path cannot be opened: a link to itself, which no user can open.
+	var saves := DirAccess.open(_file.get_base_dir())
+	_expect("the save goes", saves.remove(_file), OK)
+	_expect("a link to itself in its place", saves.create_link(_file, _file), OK)
+	_scene.check_answer("Refused", "ok")
+	await _hold("save", 10)
+	_expect("the reason of a save over what cannot be opened", _readout("Refused").begins_with("the save was not written: "), true)
+	_expect("the link stays", saves.is_link(_file), true)
+	_expect("the earlier save stays beside it", FileAccess.get_file_as_bytes(_file + ".earlier") == earlier, true)
+	_expect("the link goes", saves.remove(_file), OK)
+	# A directory there opens and cannot be read, so it cannot be copied. It stays where it is.
+	_expect("a directory in its place", saves.make_dir(_file), OK)
+	_scene.check_answer("Refused", "ok")
+	await _hold("save", 10)
+	_expect("the reason of a save over what cannot be read", _readout("Refused").begins_with("the save was not written: "), true)
+	_expect("the directory stays at the path", saves.dir_exists(_file), true)
+	_expect("the earlier save stays beside that too", FileAccess.get_file_as_bytes(_file + ".earlier") == earlier, true)
+	_expect("the line of the save stays after both", _readout("Saved"), saved)
+	_expect("the directory at the path goes", saves.remove(_file), OK)
+	_write(_file, bytes)
 	await _hold("save", 10)
 	_expect("the next save is written", FileAccess.get_file_as_bytes(_file) != bytes, true)
 	_expect("the line of the next save", _readout("Saved") != saved, true)
@@ -160,6 +308,17 @@ func _refuse_a_cut_save() -> void:
 	_expect("the reason of a cut save", _readout("Refused"), "the save does not end with the end of a line")
 	_expect("the game after a cut save", _scene.core, core)
 	_write(_file, bytes)
+
+	var earlier := FileAccess.get_file_as_bytes(_file + ".earlier")
+	_write(_file + ".earlier", earlier.slice(0, -1))
+	_scene.check_answer("Refused", "ok")
+	await _open_the_saves()
+	await _press_and_step("ui_accept")
+	_expect("the reason of a cut earlier save", _readout("Refused"), "the save does not end with the end of a line")
+	_expect("the game after a cut earlier save", _scene.core, core)
+	_expect("the panel is closed then", _scene.panel.visible, false)
+	_write(_file + ".earlier", earlier)
+	_pad = false
 
 
 ## Of another seed, with the player near the old origin.
@@ -254,11 +413,11 @@ func _stop() -> void:
 		_expect("the time after a stop and " + action, core.time(), time)
 
 
-## Presses the key, or the button of the pad, and looks at the game right after the frame that loads
-## it. It stays down.
-func _load_the_save(what: String, time: int, place: PackedFloat64Array) -> void:
+## Presses the key of an action, or the button of the pad, and looks at the game right after the frame
+## that loads it. It stays down.
+func _load_the_save(what: String, time: int, place: PackedFloat64Array, action: String = "load") -> void:
 	var core := _scene.core
-	_press("load")
+	_press(action)
 	await physics_frame
 	await physics_frame
 	_expect(what + ": the game is a new one", _scene.core != core, true)

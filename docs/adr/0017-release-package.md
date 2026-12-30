@@ -45,6 +45,9 @@ does is in the script; this file has what was decided and why.
     the text of `HOME`, `CARGO_HOME` and the temporary directory in the bytes of each file. It does not see
     into what is compressed, such as the scripts in the pck, or where a link leads, and it looks for no other
     path. The last lines of the script say so.
+  - *The glibc number of `packaging/README.md` is compared with that of the binaries, and not generated*
+    (#345): a placeholder would leave the committed file unreadable for a person. Cases of
+    `scripts/test-gate-tests.sh`, such as "a README with another glibc number".
   - *It does not run where `HOME` is a text of the engine itself,* such as `/root`: the search would
     report a leak that is none, after the whole build. So root cannot build a package with that `HOME`.
   - *An archive of the same version in `dist/` is removed before the gate,* so that a run that fails from
@@ -118,6 +121,12 @@ does is in the script; this file has what was decided and why.
   - *Another toolchain in `rust-toolchain.toml`* stops `scripts/release.sh` (the case "a toolchain that
     SOURCES.txt does not name") until that comparison is made for it, and `SOURCES.txt` and the texts
     follow. The stop compares one line, so it does not show that the list is right. The gate does not make this check.
+  - *The stop comes before the gate* (#345, the case "and the gate was not started for that toolchain"),
+    because it needs no build. The `export` line that it needs came with it. The gate cuts its environment
+    itself and sets these names again (read: `scripts/clean-env.sh`, `scripts/gate.sh`).
+  - *That each entry of `SOURCES.txt` has its directory under `packaging/licenses/rust-std/`, and the other
+    way round, is not checked* (#345): the file is prose for a person, made by hand for each toolchain, and
+    a parser for it would be one more thing to keep.
   - `packaging/licenses/MPL-2.0.txt` is `https://www.mozilla.org/media/MPL/2.0/index.txt`, SHA-256
     `3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04`, fetched on 2026-12-26.
   - The engine's `COPYRIGHT.txt` is the one of its tag. A text made from the engine itself lacked one
@@ -132,6 +141,13 @@ does is in the script; this file has what was decided and why.
   only the one template is fetched. The hashes are in the script. Both the bytes of the range and what
   they unpack to are checked, so an install that fetches other bytes fails. It needs `python3`, to unpack
   the bytes of the range.
+  - *`scripts/release.sh` checks the export template and the notices again,* against the hashes in
+    `scripts/ci-install.sh`, which stays the only place that holds them (#345): the directory of the install
+    is shared by all worktrees of the user, and until then only the install looked at a hash. This finds a
+    stale, a damaged and a replaced file, and does not protect from somebody who can change the script too.
+    The Godot that makes the export is not checked again. An install that has its stamp is not fetched
+    again (`install_dir`), so the reason for a wrong file says to remove the stamp. Cases "an export
+    template whose content differs" and "copyright notices of Godot whose content differs".
   - Godot finds the template through a link in a data directory that the script makes. So
     `godot/export_presets.cfg` names no path of a user.
   - The preset exports all resources under `godot/`, the scripts of the sessions too, so the check adds
@@ -140,7 +156,7 @@ does is in the script; this file has what was decided and why.
   later change breaks the package, the next milestone's package Issue is to find it: an agent and not
   the owner. What each PR does run: the installs, the session, the step of D4, and the cases for
   `scripts/release.sh` in `scripts/test-gate-tests.sh`, with stand-ins for the gate, cargo, rustc,
-  Godot, the game, the editors and curl.
+  Godot, the game, the editors and curl, and for the pins of `scripts/ci-install.sh`.
 - **D11. The owner publishes.** No archive is committed, because it would stay in the history. Agents
   create no tag and no release, and push neither. Neither starts a run of CI: `.forgejo/workflows/gate.yml`
   names pull requests, a push to `main` and a start by hand (read).
@@ -168,15 +184,17 @@ does is in the script; this file has what was decided and why.
 ## Not pinned
 
 No case in `scripts/test-gate-tests.sh` holds these rules of `scripts/release.sh`. Each was taken out
-on 2026-12-26, alone or together with those like it, and the cases stayed green. The list has what was
-tried. It is not shown to be whole.
+on 2026-12-26, or for #345 on 2026-12-29, alone or together with those like it, and the cases stayed
+green. The list has what was tried. It is not shown to be whole.
 
 - **The start:** that it takes no argument; the exit code 2 when the environment cannot be cut;
   `set -euo pipefail`; the temporary directory without a symlink in its path; that the clone is at the
-  commit; the form of `VERSION`; that an installed file is not empty; that what needs no build is checked
-  before the gate, and that the gate runs before the builds and the export.
+  commit; the form of `VERSION`; that the stops for `HOME` and for a piece come before the gate, and that
+  the gate runs before the builds and the export.
 - **The toolchain that `SOURCES.txt` names:** that the line is looked for as a text and not as a pattern,
-  in the clone, and before the builds.
+  and in the clone.
+- **The engine's files:** that the hashes are those of the clone's `ci-install.sh`.
+- **The glibc number:** that the README is read in the clone; that it is compared before the archive is made.
 - **What cargo and Godot are told:** `--locked`, no network, no toolchain that installs itself, cargo's
   place in `PATH`, the target, the packages, the paths that the compiler takes out; the debug library, the
   extension's path and the link to the template before the export; that the export is a release of the

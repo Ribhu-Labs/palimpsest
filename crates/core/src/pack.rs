@@ -16,6 +16,7 @@ use toml::{Table, Value};
 
 use crate::{
     determinism::ContentHasher,
+    narrator,
     record::{Kind, RecordType},
 };
 
@@ -107,7 +108,8 @@ pub struct PackRecord {
 }
 
 /// One mistake in a setting or a pack, and where it is. The fields hold text as the
-/// author wrote it, whole; [`fmt::Display`] escapes its control characters and bounds it.
+/// author wrote it, whole; [`fmt::Display`] bounds it, and escapes what rule 4 of D3 in ADR 0011
+/// refuses.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Problem {
     /// The pack's ID, or its directory if the ID could not be read.
@@ -153,13 +155,14 @@ const MOST_LINES: usize = 8;
 const CUT: &str = "... [cut]";
 
 /// What an error shows of `text`, which a pack or a save from anyone may hold: at most
-/// [`MOST_SHOWN`] bytes, and control characters escaped, because a terminal obeys them.
+/// [`MOST_SHOWN`] bytes, with each character of [`narrator::is_refused`] escaped: it could be obeyed
+/// by a terminal, or turn, break or hide the line.
 pub(crate) fn shown(text: &str) -> String {
     let mut shown = String::new();
     // As far as there is room for the mark.
     let mut end = 0;
     for c in text.chars() {
-        if c.is_control() {
+        if narrator::is_refused(c) {
             shown.extend(c.escape_default());
         } else {
             shown.push(c);

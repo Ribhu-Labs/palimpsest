@@ -1,4 +1,4 @@
-[gd_scene load_steps=12 format=3]
+[gd_scene load_steps=13 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1"]
 [ext_resource type="Script" path="res://terrain.gd" id="2"]
@@ -10,6 +10,7 @@
 [ext_resource type="Script" path="res://consult.gd" id="9"]
 [ext_resource type="Script" path="res://anomaly.gd" id="10"]
 [ext_resource type="Script" path="res://panel.gd" id="11"]
+[ext_resource type="Script" path="res://saves.gd" id="12"]
 
 [sub_resource type="Environment" id="5"]
 background_mode = 1
@@ -69,3 +70,6 @@ script = ExtResource("11")
 
 [node name="Travel" type="ItemList" parent="Screen/Panel/Tabs"]
 script = ExtResource("6")
+
+[node name="Saves" type="ItemList" parent="Screen/Panel/Tabs"]
+script = ExtResource("12")

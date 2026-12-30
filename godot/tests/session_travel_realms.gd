@@ -33,7 +33,7 @@ const HEIGHT := 50.0
 var _pad := true
 
 
-## A second page, as a later part of the client would add one.
+## One more page, as a later part of the client would add one.
 class OneRow extends PagedPanel.Page:
 	var chosen := -1
 
@@ -186,10 +186,13 @@ func _turn_the_pages() -> void:
 		await _tap("page_left")
 		_expect("no page is left of the first", _chosen(), FIRST_REALM[2])
 		await _tap("page_right")
-		_expect("right goes to the second page", _chosen(), "the only row")
+		_expect("right goes to the second page, that of the saves", _chosen(), "There is no earlier save")
+		await _tap("page_right")
+		_expect("and on to the added one", _chosen(), "the only row")
 		await _tap("ui_down")
 		await _tap("page_right")
 		_expect("no row is below the only one, and no page right of the last", _chosen(), "the only row")
+		await _tap("page_left")
 		await _tap("page_left")
 		_expect("left goes back, and the mark is where it was", _chosen(), FIRST_REALM[2])
 		await _tap("panel")
@@ -203,8 +206,9 @@ func _turn_the_pages() -> void:
 		await physics_frame
 		_expect("the stick turns no page", _chosen(), FIRST_REALM[0])
 	await _tap("page_right")
+	await _tap("page_right")
 	await _tap("ui_accept")
-	_expect("the choice on the second page is that page's", second.chosen, 0)
+	_expect("the choice on the added page is that page's", second.chosen, 0)
 	_expect("and it closes the panel", _scene.panel.visible, false)
 	_expect("and takes the player nowhere", _scene.core.player_position(), place)
 	await _tap("panel")
