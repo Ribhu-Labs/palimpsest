@@ -409,6 +409,13 @@ fn between_two_bodies_a_vehicle_is_on_no_ground() {
     );
     wait(&mut core, 1);
     assert_eq!(core.departures(&id(HOME), 1)[0].to, id(PAD));
+    // A time unit before it arrives, it is still not on the planet.
+    wait(&mut core, 60 * MINUTE - 2);
+    let near = core.nearby(1_000.0).unwrap();
+    assert!(
+        near.iter()
+            .all(|it| !matches!(it.kind, EntityKind::Vehicle(_)))
+    );
 }
 
 /// Lines that go round a stop give one list, in the order of the times and then of the lines.

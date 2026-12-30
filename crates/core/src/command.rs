@@ -688,8 +688,8 @@ impl Core {
         }
     }
 
-    /// The site, building, container, item or resident with this ID, if it is in the world. A
-    /// promoted item is given as long as a pack has its body.
+    /// The site, building, container, item, resident or vehicle with this ID, if it is in the
+    /// world. A promoted item is given as long as a pack has its body.
     pub fn entity(&self, id: &PathId) -> Result<Option<Entity>, LookupError> {
         if let Some((id, item)) = self.state.items().get_key_value(id) {
             let parents = Parents::new(&self.world(), iter::once(item))?;
@@ -698,9 +698,10 @@ impl Core {
         Ok(self.world().entity(id, self.now())?)
     }
 
-    /// The sites, buildings, containers, items and residents within `radius` metres of the
-    /// player, in a straight line, in the order of their IDs. The residents are where they are
-    /// at [`Core::time`]. What the player carries is not among them: [`Player::carried`] has it.
+    /// The sites, buildings, containers, items, residents and vehicles within `radius` metres of
+    /// the player, in a straight line, in the order of their IDs. The residents and the vehicles
+    /// are where they are at [`Core::time`]. What the player carries is not among them:
+    /// [`Player::carried`] has it.
     pub fn nearby(&self, radius: f64) -> Result<Vec<Entity>, LookupError> {
         let here = &self.player().position;
         let below = self.world().nearby(here, radius, self.now())?;
@@ -710,7 +711,7 @@ impl Core {
         })
     }
 
-    /// What is directly in the region, site, building or container with this ID, in the
+    /// What is directly in the region, site, building, container or line with this ID, in the
     /// order of the IDs. A resident is in the building where they are at [`Core::time`], or in
     /// the site when they are on the way between two. For the ID of the player, what they carry.
     /// For the ID of a body, the promoted items whose region the world no longer has.
