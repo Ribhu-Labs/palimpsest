@@ -76,7 +76,9 @@ impl RecordType {
     pub(crate) fn id_kind(self) -> Kind {
         match self {
             Self::ItemKind | Self::ModuleKind => Kind::PlainName,
-            Self::GeneratorParams => Kind::OneOf(|| vec!["region", "resident", "site", "terrain"]),
+            Self::GeneratorParams => {
+                Kind::OneOf(|| vec!["galaxy", "region", "resident", "site", "terrain"])
+            }
             Self::NarratorPrompt => Kind::OneOf(|| vec![PROMPT]),
             _ => Kind::AuthoredId,
         }
@@ -94,7 +96,25 @@ impl RecordType {
     pub(crate) fn fields(self, id: &str) -> &'static [FieldType] {
         const NAME: FieldType = required("name", Kind::Name);
         match self {
-            Self::Realm | Self::System | Self::ItemKind => const { &[NAME] },
+            Self::Realm => {
+                const {
+                    &[
+                        NAME,
+                        // Cells of generated systems along each side; without it, none.
+                        optional("system_grid", Kind::Integer(1)),
+                    ]
+                }
+            }
+            Self::System => {
+                const {
+                    &[
+                        NAME,
+                        // In metres, in the frame of its realm. Without it, not on the map.
+                        optional("position", Kind::Triple(FINITE)),
+                    ]
+                }
+            }
+            Self::ItemKind => const { &[NAME] },
             Self::Body => {
                 const {
                     &[
@@ -187,6 +207,7 @@ impl RecordType {
             // The fields of the generator's parameters. What is left out keeps the
             // generator's default, and the generator says which values it takes.
             Self::GeneratorParams => match id {
+                "galaxy" => const { &[optional("params.cell_size", Kind::Float(FINITE))] },
                 "region" => {
                     const {
                         &[
