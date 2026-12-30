@@ -147,6 +147,8 @@ what #134 added, it means run by the implementer of #134.
 
   A session ends by `quit`, never by `--quit-after`, which exits with 0 whatever happened
   (run).
+
+  `scripts/release.sh` uses this judge too ([ADR 0017](0017-release-package.md), D5).
 - **D6. The gate** runs every `godot/tests/session_*.gd` through the runner, and asks again
   for the line `SESSION-OK` once, so that an empty runner does not pass. No session at all
   fails. The acceptance sessions have a step of their own, which takes every `.gd` file in
@@ -362,7 +364,8 @@ what #134 added, it means run by the implementer of #134.
 
 gdext's eight crates are under MPL-2.0 (read). The repository holds none of their files, so
 nothing is owed now. Whoever is given a build with gdext in it must be told where to get
-the source of those crates. This is the research team's reading, not legal advice (#39).
+the source of those crates; [ADR 0017](0017-release-package.md), D8, has how the release package
+does that. This is the research team's reading, not legal advice (#39).
 
 ## Not verified
 
