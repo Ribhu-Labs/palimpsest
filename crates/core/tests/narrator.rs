@@ -1337,6 +1337,24 @@ fn a_reason_says_what_is_wrong() {
     }
 }
 
+/// The message of a provider and the reason of a rejection can quote anything.
+#[test]
+fn a_reason_cannot_turn_break_or_hide_its_line() {
+    let text = "a\u{202e}b\u{2028}c\u{200b}".to_owned();
+    for (reason, says) in [
+        (
+            NoAnswer::Failed(text.clone()),
+            r"the provider failed: a\u{202e}b\u{2028}c\u{200b}",
+        ),
+        (
+            NoAnswer::Rejected(Rejection::NoProposal(text)),
+            r"no proposal: a\u{202e}b\u{2028}c\u{200b}",
+        ),
+    ] {
+        assert_eq!(reason.to_string(), says);
+    }
+}
+
 /// The demo's own market and texts. A10 plays elsewhere.
 #[test]
 fn the_player_of_the_demo_can_ask_for_news() {
