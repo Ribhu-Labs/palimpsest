@@ -154,8 +154,9 @@ migration ([ADR 0006](0006-save-format.md), W1; `added_generators` in
     `a_save_on_a_generated_body_that_is_gone_loads_with_a_report`). An error of a generator is
     not a body that is gone (`a_failing_system_generator_is_an_error_and_no_missing_body`).
   - `Core::species`, `Core::biome` and `Core::trip` still read the record of a body (#379). On
-    a generated body the first two find nothing and give no error, and a trip to a site there is
-    refused with `NoSuchSite`, one from there with `NoSuchBody` (run, not held by a test).
+    a generated body the first two find nothing and give no error. A trip to a generated site is
+    refused with `NoSuchSite`, and one from a generated body to a site of a pack with
+    `NoSuchBody` (run, not held by a test).
   - The Godot binding reads the shape of the player's body and the sky from the records
     (`crates/godot/src/shared.rs` and `sky.rs`), so the client cannot show a generated body.
     Its list of places has none.
