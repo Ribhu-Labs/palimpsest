@@ -2146,9 +2146,15 @@ fn a_preview_of_a_system_has_at_most_41_bodies() {
             ("params.planet_chance", "1.0"),
             ("params.moon_chance", "1.0"),
         ];
-        let rows = cells(&page(&editors, &preview("system", &fields))).len();
-        // Far more than with the chances of the setting, and no more than the bound.
-        assert!((30..=41).contains(&rows), "{seed}: {rows}");
+        let rows = cells(&page(&editors, &preview("system", &fields)));
+        assert!(rows.len() <= 41, "{seed}: {}", rows.len());
+        // Every planet slot is filled, so the chances that were typed count.
+        let planets = rows.iter().filter(|row| row[1] == "planet").count();
+        assert_eq!(planets, 8, "{seed}: {rows:?}");
+        for row in rows.iter().filter(|row| row[1] == "moon") {
+            let number: u32 = row[0].rsplit_once('-').unwrap().1.parse().unwrap();
+            assert!(number <= 4, "{seed}: {row:?}");
+        }
     }
 }
 
