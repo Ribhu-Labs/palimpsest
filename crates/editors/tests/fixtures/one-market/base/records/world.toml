@@ -1,0 +1,39 @@
+# The IDs and the place of the player are those of the demo, so that the tests can use both.
+[[realm]]
+id = "auth:/corrowan"
+name = "Corrowan"
+
+[[system]]
+id = "auth:/corrowan/dassery"
+name = "Dassery"
+
+[[body]]
+id = "auth:/corrowan/dassery/tannerow"
+name = "Tannerow"
+kind = "planet"
+radius = 3_900_000.0
+region_grid = 2048
+gm = 9.7e13
+rotation_period = 97_000.0
+axial_tilt = 0.31
+
+[[player]]
+id = "auth:/corrowan/player"
+body = "auth:/corrowan/dassery/tannerow"
+position = [-189_247.0, 3_888_720.0, 228_133.0]
+
+[[item_kind]]
+id = "patch-kit"
+name = "Patch kit"
+
+[[item_kind]]
+id = "ration-pack"
+name = "Ration pack"
+
+[[narrator_prompt]]
+id = "market-news"
+system = "You report one piece of news as JSON."
+request = "The market {market} sells {good}: {stock} units at {price} each."
+fallback_more = "{good} goes faster, by about {percent} percent."
+fallback_less = "{good} goes slower, by about {percent} percent."
+fallback_same = "Nothing new of {good}."

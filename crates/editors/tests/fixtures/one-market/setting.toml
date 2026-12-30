@@ -1,0 +1,4 @@
+# A small world with one market, for the tests of the editors that name exact facts. The market,
+# its site and an item are in the pack `trade`, which a test takes out.
+id = "one-market"
+packs = ["base", "trade"]

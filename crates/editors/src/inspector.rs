@@ -1,8 +1,10 @@
 //! The universe inspector: the files in a directory of saves, and what is in one of them. The
-//! core decides whether a file is a save of the setting. Then a page shows what its lines hold.
-//! Nothing here writes a file.
+//! core decides whether a file is a save of the setting. Then a page shows what the lines of the
+//! save of the loaded game hold. Nothing here writes a file.
 
 use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Display,
     fs::{self, File},
     io::{self, Read},
     path::Path,
@@ -61,11 +63,10 @@ pub fn saves(directory: Option<&Path>) -> Answer {
 /// and what differs between it and the setting.
 pub fn save(setting: Setting, directory: Option<&Path>, query: &Query) -> Option<Answer> {
     let name = query.get("name")?;
-    let (core, report, save) = match load(setting, directory?, name)? {
+    let (core, report, header, save) = match load(setting, directory?, name)? {
         Ok(loaded) => loaded,
         Err(answer) => return Some(answer),
     };
-    let header = lines(&save).next().unwrap_or_default();
     let header = header.as_object().into_iter().flatten();
     let header: String = header
         .map(|(name, value)| row(&[name.clone(), say(value)]))
@@ -97,11 +98,12 @@ pub fn save(setting: Setting, directory: Option<&Path>, query: &Query) -> Option
     Some(Answer::new(200, page_with(&title, "", &body)))
 }
 
-/// The page of a run forward: what a wait of some hours adds to the facts of a save, and what it
-/// does to the macro state. The game is in memory only, and the file stays as it is.
+/// The page of a run forward: what a wait of some hours does to the entity lines of a save and to
+/// the macro state, and what it adds to the facts. The game is in memory only, and the file stays
+/// as it is.
 pub fn forward(setting: Setting, directory: Option<&Path>, query: &Query) -> Option<Answer> {
     let name = query.get("save")?;
-    let (mut core, ..) = match load(setting, directory?, name)? {
+    let (mut core, _, _, before) = match load(setting, directory?, name)? {
         Ok(loaded) => loaded,
         Err(answer) => return Some(answer),
     };
@@ -143,6 +145,7 @@ pub fn forward(setting: Setting, directory: Option<&Path>, query: &Query) -> Opt
         notes += "<p>No rule changed anything in this time.</p>\n";
     }
     let added: String = rows(&save, "fact", &FACT_PARTS).skip(same).collect();
+    let entities = changed(&before, &save);
     let markets = old.into_iter().zip(markets(&core));
     let markets = markets.map(|((id, old), (_, new))| {
         let numbers = [old.stock, new.stock, old.price, new.price];
@@ -159,10 +162,12 @@ pub fn forward(setting: Setting, directory: Option<&Path>, query: &Query) -> Opt
     ];
     let body = format!(
         "<p>Macro ticks: {ticks}, one at each whole hour of the wait. The file of the save is as it \
-         was.</p>\n{}\n{}\n<h2>Macro state</h2>\n{}\n<h2>Facts added</h2>\n{notes}{}",
+         was.</p>\n{}\n{}\n<h2>Macro state</h2>\n{}\n<h2>Changed entities</h2>\n{}\n\
+         <h2>Facts added</h2>\n{notes}{}",
         run_form(name, typed),
         units(),
         table(&head, &markets.collect::<String>()),
+        table(&["ID", "Kind", "State before", "State after"], &entities),
         table(&FACT, &added),
     );
     Some(Answer::new(200, page_with(&title, "", &body)))
@@ -227,27 +232,35 @@ fn unreadable(error: io::Error) -> Answer {
     Answer::new(500, message("Not read", &why))
 }
 
-/// The game of a save, the load report and the bytes, or the answer that says why there is none.
-type Loaded = Result<(Core, LoadReport, Vec<u8>), Answer>;
+/// The game of a save, the load report, the header of the file and the save that the core writes
+/// of the game, or the answer that says why there is none.
+type Loaded = Result<(Core, LoadReport, Value, Vec<u8>), Answer>;
 
 /// `None` if the directory has no such file.
 fn load(setting: Setting, directory: &Path, name: &str) -> Option<Loaded> {
-    let save = match read(directory, name) {
-        Ok(save) => save?,
+    let file = match read(directory, name) {
+        Ok(file) => file?,
         Err(error) => return Some(Err(unreadable(error))),
     };
-    Some(match Core::load(setting, &save) {
-        Ok((core, report)) => Ok((core, report, save)),
-        // As for a setting that does not load, the reason is what the user came for.
-        Err(error) => {
-            let body = format!("<h2>The save does not load</h2>\n{}", list([error]));
-            let title = format!("Save {name}");
-            Err(Answer::new(200, page_with(&title, "", &body)))
-        }
+    // As for a setting that does not load, the reason is what the user came for.
+    let refused = |heading: &str, error: &dyn Display| {
+        let body = format!("<h2>{heading}</h2>\n{}", list([error]));
+        let title = format!("Save {name}");
+        Err(Answer::new(200, page_with(&title, "", &body)))
+    };
+    Some(match Core::load(setting, &file) {
+        Ok((core, report)) => match core.save() {
+            Ok(save) => {
+                let header = lines(&file).next().unwrap_or_default();
+                Ok((core, report, header, save))
+            }
+            Err(error) => refused("The game of the save cannot be written", &error),
+        },
+        Err(error) => refused("The save does not load", &error),
     })
 }
 
-/// The lines of a save that the core has read, so each of them is JSON.
+/// The lines of a save that the core has read or written, so each of them is JSON.
 fn lines(save: &[u8]) -> impl Iterator<Item = Value> {
     let lines = save.split(|byte| *byte == b'\n');
     lines.filter_map(|line| serde_json::from_slice(line).ok())
@@ -260,6 +273,30 @@ fn rows(save: &[u8], name: &str, parts: &[&str]) -> impl Iterator<Item = String>
         let cells: Vec<_> = parts.iter().map(|part| say(&line[*part])).collect();
         Some(row(&cells))
     })
+}
+
+/// The states of the entity lines of a save, by ID and kind: one ID can have lines of two kinds.
+fn entities(save: &[u8]) -> BTreeMap<(String, String), Value> {
+    let entities = lines(save).filter_map(|mut line| {
+        let entity = line.get_mut("entity")?;
+        let key = (say(&entity["id"]), say(&entity["kind"]));
+        Some((key, entity["state"].take()))
+    });
+    entities.collect()
+}
+
+/// A row for each entity line that differs between two saves, with its state in each.
+fn changed(before: &[u8], after: &[u8]) -> String {
+    let (before, after) = (entities(before), entities(after));
+    let keys: BTreeSet<_> = before.keys().chain(after.keys()).collect();
+    let keys = keys.into_iter();
+    let keys = keys.filter(|key| before.get(*key) != after.get(*key));
+    let rows = keys.map(|key| {
+        let state = |lines: &BTreeMap<_, _>| lines.get(key).map_or("not stored".to_owned(), say);
+        let (id, kind) = key.clone();
+        row(&[id, kind, state(&before), state(&after)])
+    });
+    rows.collect()
 }
 
 /// A value as text. A name with one value to it, as a save has a cause and a kind, reads
@@ -369,5 +406,32 @@ mod tests {
         let entities: String = rows(save, "entity", &["id", "kind", "state"]).collect();
         let expected = "<tr><th scope=\"row\">auth:/a</th><td>song</td><td>loud</td></tr>\n";
         assert_eq!(entities, expected);
+    }
+
+    /// No command takes an entity line away today, and no kind but the known ones has a line.
+    #[test]
+    fn a_line_that_is_gone_new_or_changed_is_among_the_changed_ones() {
+        let entity = |id: &str, kind: &str, state: u8| {
+            format!("{{\"entity\":{{\"id\":\"{id}\",\"kind\":\"{kind}\",\"state\":{state}}}}}\n")
+        };
+        let same = entity("auth:/a", "song", 1);
+        let before = [
+            &same,
+            &entity("auth:/b", "song", 1),
+            &entity("auth:/c", "song", 1),
+        ];
+        let after = [
+            &same,
+            &entity("auth:/c", "song", 2),
+            &entity("auth:/c", "tune", 3),
+        ];
+        let lines = |save: [&String; 3]| save.map(String::as_str).concat().into_bytes();
+        let row = |cells: [&str; 4]| row(&cells.map(str::to_owned));
+        let expected = [
+            row(["auth:/b", "song", "1", "not stored"]),
+            row(["auth:/c", "song", "1", "2"]),
+            row(["auth:/c", "tune", "not stored", "3"]),
+        ];
+        assert_eq!(changed(&lines(before), &lines(after)), expected.concat());
     }
 }

@@ -3,7 +3,14 @@
 ## control on a pad. On every frame it asks the core again, and what it keeps between frames is no
 ## state that a save needs: the origin and the nodes can be made again at any time, and the view is
 ## the client's own (docs/adr/0016-client-rendering-and-floating-origin.md).
+##
+## Each child of the node `Features` is a `Feature` of the client. They act, and show, in the order of
+## the children.
 extends Node3D
+
+## Emitted in a frame of play, after every feature has acted and right before the live step: for what
+## a feature has to send after the commands of all of them.
+signal stepping
 
 const Pieces := preload("res://pieces.gd")
 const Overlay := preload("res://overlay.gd")
@@ -18,13 +25,6 @@ const FARTHEST := 1024.0
 const HYDRATE := 200.0
 const DEHYDRATE := 250.0
 const EYES := Vector3(0, 1.7, 0)
-## How fast the view turns, in radians per second.
-const TURNING := PI / 2
-## How near the centre of a site is whose market is shown, in metres. It is no rule: the core decides
-## whether a consult can be there.
-const MARKET_NEAR := 60.0
-## One game hour, in time units.
-const HOUR := 3600 * Core.SECOND
 
 ## The core reads files and not the project, so an export has the settings and the packs beside the
 ## program (docs/adr/0017-release-package.md, D7).
@@ -50,6 +50,25 @@ var nodes: Dictionary[String, Node3D] = {}
 @onready var sky: SkyView = $Sky
 @onready var overlay: Overlay = $Screen/Overlay
 @onready var travel: Travel = $Screen/Travel
+
+
+## A part of the client, under the node `Features`.
+class Feature extends Node:
+	## Reads the input of this physics frame and sends commands for it. Says whether the frame goes on.
+	func act(_delta: float) -> bool:
+		return true
+
+
+	## Updates what it shows.
+	func show_lines() -> void:
+		pass
+
+
+	func first_id(items: Variant) -> String:
+		if items is Array:
+			for item: Dictionary in items:
+				return item["id"]
+		return ""
 
 
 func _ready() -> void:
@@ -104,8 +123,6 @@ func _physics_process(delta: float) -> void:
 			core.set_move_input(Vector2.ZERO, heading)
 			_step()
 		return
-	heading += Input.get_axis("look_left", "look_right") * TURNING * delta
-	pitch = clampf(pitch + Input.get_axis("look_down", "look_up") * TURNING * delta, -PI / 2, PI / 2)
 	if Input.is_action_just_pressed("load"):
 		var game: Variant = Core.load(ProjectSettings.globalize_path(setting), ProjectSettings.globalize_path(save_file))
 		if game is Core:
@@ -119,27 +136,10 @@ func _physics_process(delta: float) -> void:
 			return
 		if answer == "ok":
 			overlay.show_readout("Saved", _clock(core.time()))
-	if Input.is_action_just_pressed("take"):
-		var item := _first_id(_nearest_in_reach())
-		if item != "" and not check_answer("Refused", core.take(item)):
+	for feature: Feature in $Features.get_children():
+		if not feature.act(delta):
 			return
-	if Input.is_action_just_pressed("drop"):
-		var item := _first_id(core.carried())
-		if item != "" and not check_answer("Refused", core.drop(item)):
-			return
-	if Input.is_action_just_pressed("wait") and not check_answer("Refused", core.wait(HOUR)):
-		return
-	if Input.is_action_just_pressed("consult"):
-		var market := _first_id(core.markets_near(MARKET_NEAR))
-		if market != "" and not check_answer("Refused", core.consult(market)):
-			return
-	if Input.is_action_just_pressed("use_anomaly"):
-		if not check_answer("Refused", core.use_anomaly()):
-			return
-		_move_origin()
-	if Input.is_action_just_pressed("jump"):
-		core.jump()
-	core.set_move_input(Input.get_vector("move_left", "move_right", "move_back", "move_forward"), heading)
+	stepping.emit()
 	_step()
 
 
@@ -262,41 +262,6 @@ func _nearby(radius: float) -> Array[Dictionary]:
 	return entities
 
 
-## The item within the core's reach that is nearest to the player, and of two equally near the
-## first one by ID. An array with no item or with one, or what the core gave for no answer.
-func _nearest_in_reach() -> Variant:
-	var items: Variant = core.in_reach(origin)
-	if items is not Array:
-		return items
-	var here: Vector3 = core.player_place(origin)
-	var nearest: Array[Dictionary] = []
-	var least := INF
-	for item: Dictionary in items:
-		var place: Vector3 = item["place"]
-		if place.distance_to(here) < least:
-			least = place.distance_to(here)
-			nearest = [item]
-	return nearest
-
-
-func _first_id(items: Variant) -> String:
-	if items is Array:
-		for item: Dictionary in items:
-			return item["id"]
-	return ""
-
-
-## What a query of items gave: their kinds, or the reason why it has no answer.
-func _kinds(items: Variant) -> String:
-	if items is not Array:
-		return str(items)
-	var kinds := PackedStringArray()
-	for item: Dictionary in items:
-		var kind: String = item["kind"]
-		kinds.append(kind.trim_prefix("item/"))
-	return ", ".join(kinds)
-
-
 func _show_readouts() -> void:
 	overlay.show_readout("Time", _clock(core.time()))
 	overlay.show_readout("Body", core.player_body())
@@ -304,39 +269,8 @@ func _show_readouts() -> void:
 	overlay.show_readout("Gravity", "%.2f m/s²" % gravity if gravity is float else str(gravity))
 	var here := core.player_position()
 	overlay.show_readout("Position", "%.1f  %.1f  %.1f m" % [here[0], here[1], here[2]])
-	overlay.show_readout("Carried", _carried(core.carried()))
-	overlay.show_readout("In reach", _kinds(_nearest_in_reach()))
-	# These two show no reason: where they have no answer, the line `Near` says why.
-	overlay.show_readout("Market", _market(core.markets_near(MARKET_NEAR)))
-	var anomalies := PackedStringArray()
-	var in_reach: Variant = core.anomalies_in_reach()
-	if in_reach is PackedStringArray:
-		anomalies = in_reach
-	overlay.show_readout("Anomaly", ", ".join(anomalies))
-	overlay.show_readout("News", _news(core.news()))
-
-
-## The number comes first, because the kinds can be cut.
-func _carried(items: Variant) -> String:
-	var kinds := _kinds(items)
-	return "%d: %s" % [len(items), kinds] if items is Array and kinds != "" else kinds
-
-
-## The first market that `Core.markets_near` gave.
-func _market(markets: Variant) -> String:
-	if markets is Array:
-		for market: Dictionary in markets:
-			return "near, at %s: %s, stock %d, price %d" % [market["name"], market["good"], market["stock"], market["price"]]
-	return ""
-
-
-## The text is of the narrator, so it never stands alone (ADR 0011).
-func _news(news: Dictionary) -> String:
-	if news.is_empty():
-		return ""
-	if news["open"]:
-		return "%s: no answer yet" % news["name"]
-	return "%s, from the %s: %s" % [news["name"], news["source"], news["text"]]
+	for feature: Feature in $Features.get_children():
+		feature.show_lines()
 
 
 func _clock(units: int) -> String:
