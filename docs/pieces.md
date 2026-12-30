@@ -56,11 +56,12 @@ What is ordered is the open Issues in the form below. Which piece comes next is 
 
 ## Order a piece
 
-An order is an Issue on the Forgejo forge, for the agent on the owner's Mac. The owner asks for it. For
-a piece that the owner asks for directly on the Mac no Issue is needed. The run orders none by itself,
-in milestone 2 as in milestone 1, and no unit of the run takes an order. Whether the run may file orders
-is a question to the owner that is open ([ADR 0018](adr/0018-assets-of-milestone-2.md), D9). A kind is
-ordered only once the [tables below](#the-rules-of-a-piece) have it.
+An order is an Issue on the Forgejo forge, for the agent on the owner's Mac. The owner asks for it, and
+for the kinds of milestone 2 the run may file it too
+([ADR 0018](adr/0018-assets-of-milestone-2.md), D9). For a piece that the owner asks for directly on the
+Mac no Issue is needed. No unit of the run takes an order. A kind is ordered only once the
+[tables below](#the-rules-of-a-piece) have it; the row `item` of the size table covers every item kind,
+so a new one can be ordered once its record is on `main`.
 
 It has only what is special to this piece. Say one thing where one is meant. What is left open on
 purpose is said to be the maker's choice.
