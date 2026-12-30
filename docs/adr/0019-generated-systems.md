@@ -58,17 +58,19 @@ bodies ([ADR 0005](0005-core-api-facts-and-state.md), D12).
   `VISION.md` lists both as bodies and its line for milestone 2 names neither. They come with
   the economy of milestone 3, as a version 2 with new golden lines.
 - **D9. Slots.** `star`, `planet-<k>` for up to 8 planets and `planet-<k>-moon-<m>`, all
-  directly under their system, as the loader has it for authored moons. A planet goes round
-  the star, a moon round its planet
+  directly under their system, as the loader has it for authored moons (`wrong_parent` in
+  `crates/core/src/setting.rs`). A planet goes round the star, a moon round its planet
   (`every_body_is_in_its_slot_directly_under_the_system`). Each slot draws from its own child
-  seed, so no slot changes its siblings (`a_slot_does_not_depend_on_its_siblings`). It does
-  depend on what it goes round, and a moon on the star too.
+  seed (the same test), so no slot changes its siblings
+  (`a_slot_does_not_depend_on_its_siblings`). It does depend on what it goes round, and a moon
+  on the star too (`generate`).
   - Implementer: the numbers start at 1, and a planet has at most 4 moons.
   - Implementer: a slot is filled by a chance, not by a count, so that any slot can be empty.
     The parameters are `planet_chance` and `moon_chance`, first 0.6 and 0.5
     (`a_chance_is_that_of_each_slot`, and `packs_set_the_chances_of_the_system_generator` in
     `crates/core/tests/packs.rs`).
-- **D10. One star, at the origin of the system.** Its mass gives its `gm`, radius and
+- **D10. One star, at the origin of the system**
+  (`every_body_is_in_its_slot_directly_under_the_system`). Its mass gives its `gm`, radius and
   luminosity.
   - Implementer: a mass of 0.5 to 1.5 Suns, a radius of mass^0.75 solar radii and a
     luminosity of mass^3.5 solar ones (`a_star_has_the_size_gravity_and_heat_of_its_mass`).
@@ -76,7 +78,7 @@ bodies ([ADR 0005](0005-core-api-facts-and-state.md), D12).
   `region_grid` from the radius, for regions of about 3 km
   (`a_region_is_about_three_kilometres_across`). The star has no regions.
   - Implementer: the first ranges (`size_and_gravity_are_in_their_ranges`). Every planet and
-    moon has ground: there is no gas giant.
+    moon has ground: there is no gas giant (`a_region_is_about_three_kilometres_across`).
 
     | | Radius | Density, kg/m^3 | Gravity at the radius, m/s^2 (arithmetic) |
     | --- | --- | --- | --- |
@@ -110,7 +112,7 @@ bodies ([ADR 0005](0005-core-api-facts-and-state.md), D12).
   - Implementer: temperature is that of a body without greenhouse or albedo, 278.6 K at 1 AU
     from a star as bright as the Sun. The dose without air is 6e-5 Sv/h there, and air thins
     it: 1,000 Pa halve it. A star has 5,772 K times the root of its mass, and the dose of the
-    same rule at its own surface.
+    same rule at its own surface (`a_star_has_the_size_gravity_and_heat_of_its_mass`).
   - Implementer: only a planet can have air. 3 in 10 have none, and the rest a pressure up to
     2e5 Pa, oxygen up to 0.3 and toxicity up to 1 (`only_a_planet_can_have_air`).
 - **D14. The loader tries `terrain` at the smallest and the largest radius** that `system` can

@@ -1449,10 +1449,17 @@ fn packs_set_the_chances_of_the_system_generator() {
     let setting = load("").unwrap_or_else(|e| panic!("{e}"));
     let defaults = setting.generator_params().system.clone();
     assert_eq!([defaults.planet_chance, defaults.moon_chance], [0.6, 0.5]);
+    let chances = |setting: Result<Setting, Problems>| {
+        let setting = setting.unwrap_or_else(|e| panic!("{e}"));
+        let params = &setting.generator_params().system;
+        [params.planet_chance, params.moon_chance]
+    };
     let both = "params.planet_chance = 0.25\nparams.moon_chance = 1.0";
-    let setting = load(both).unwrap_or_else(|e| panic!("{e}"));
-    let params = &setting.generator_params().system;
-    assert_eq!([params.planet_chance, params.moon_chance], [0.25, 1.0]);
+    assert_eq!(chances(load(both)), [0.25, 1.0]);
+    // One alone leaves the other at its default, and so does no record at all.
+    assert_eq!(chances(load("params.planet_chance = 0.25")), [0.25, 0.5]);
+    assert_eq!(chances(load("params.moon_chance = 1.0")), [0.6, 1.0]);
+    assert_eq!(chances(load_records(&dir, "")), [0.6, 0.5]);
     // Of the right kind, and outside what the generator takes, also with no realm that has
     // generated systems.
     for wrong in ["params.planet_chance = 1.5", "params.moon_chance = -0.5"] {
@@ -1499,6 +1506,9 @@ fn a_terrain_that_cannot_stand_on_a_generated_body_is_refused_at_load() {
         assert_eq!(place, ["pack", "records/a.toml", record, "params"]);
         let why = format!("on a body of radius {radius}");
         assert!(message.ends_with(&why), "{fails}: {message}");
+        // Whichever realm has them, not only the first.
+        let second = "system_grid = 4\n[[realm]]\nid = 'auth:/aft'\nname = 'Aft'";
+        only_problem(load(second, fails));
         // Without generated systems there is no such body.
         load("", fails).unwrap_or_else(|e| panic!("{fails}: {e}"));
     }
