@@ -251,13 +251,13 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
   functions about this game: `sky::sky`, with the player's position and `Core::time`, and
   `Frame::surface`, through `Setting::body` and `Region::at`. So there is one accessor, and no
   wrapper for each function. `Core::sky` is the exception, by the next point.
-- **`Core::sky`, `Core::body` and `Core::system` ask the game, not the setting, for a body**
-  (#275). They, the lookup, the live step, the schedule and the commands ask one resolver for a
-  body, `Bodies` in `crates/core/src/system.rs`, so that a body that no pack makes has one place
-  to come in. What `Setting` reads of a body for itself stays with it: in its checks at the load,
-  for its sites and for `Setting::environment`. `sky::position`, `sky::orientation`, `sky::sky`,
-  `Setting::body` and `Setting::sites` keep their signatures, for authored systems. `Core::body`
-  gives what a body is, not where it is at a time. The test
+- **`Core::sky`, `Core::body` and `Core::system` go through one resolver of bodies** (#275),
+  `Bodies` in `crates/core/src/system.rs`, and so do the lookup, the live step, the schedule and
+  the commands, so that a body that no pack makes can come in there. What `Setting` reads of a
+  body for itself stays with it: in its checks at the load, for its sites and for
+  `Setting::environment`. `sky::position`, `sky::orientation`, `sky::sky`, `Setting::body` and
+  `Setting::sites` keep their signatures, for authored systems. `Core::body` gives what a body
+  is, not where it is at a time. The test
   `the_core_gives_every_body_and_its_sky_as_sky_and_setting_do` in
   `crates/core/tests/core_api.rs` compares the queries with `sky` and `Setting`.
 - **`Core::ground` gives the place on the ground** straight above or below a position, with the
