@@ -589,7 +589,7 @@ impl Core {
         self.answered(answer.result).into_iter().collect()
     }
 
-    fn world(&self) -> World<'_> {
+    pub(crate) fn world(&self) -> World<'_> {
         World {
             setting: &self.setting,
             generators: &self.generators,
@@ -647,7 +647,7 @@ impl Core {
     /// is refused for want of it, this gives the same error. A pack can give a `gm` and a radius
     /// with which it is infinite or 0.
     pub fn gravity(&self) -> Result<f64, CommandError> {
-        live::gravity(&self.setting, &self.player().position.body)
+        live::gravity(self.world().bodies(), &self.player().position.body)
     }
 
     /// The environment of the body with this ID. `None` if no pack gives the body one, which
@@ -809,7 +809,7 @@ pub(crate) fn in_reach(position: &Position, here: &Position) -> bool {
 
 /// Refuses a place that the player cannot be at.
 fn check_place(world: &World, place: &Position) -> Result<(), CommandError> {
-    if world.setting.body(place.body.as_str()).is_none() {
+    if world.bodies().shape(&place.body).is_none() {
         return Err(CommandError::NoSuchBody(place.body.clone()));
     }
     world

@@ -161,10 +161,9 @@ fn plane(site: &Site) -> [[f64; 3]; 2] {
 }
 
 impl World<'_> {
-    /// `None` if no pack has the body, or if it has no regions. No generator makes a
-    /// body, so every body in the world has a record.
+    /// `None` if there is no such body, or if it has no regions.
     pub fn ground(&self, body: &PathId) -> Result<Option<Ground>, GenerateError> {
-        let Some(shape) = self.setting.body(body.as_str()) else {
+        let Some(shape) = self.bodies().shape(body) else {
             return Ok(None);
         };
         let params = Params::Terrain {
@@ -192,7 +191,7 @@ impl World<'_> {
 
     /// The region that a position is in. `None` if there is no such place.
     pub fn region(&self, position: &Position) -> Option<Region> {
-        let grid = self.setting.body(position.body.as_str())?.region_grid;
+        let grid = self.bodies().shape(&position.body)?.region_grid;
         let place = position.coordinates;
         // No direction leads from the centre to a region.
         let valid = place.iter().all(|x| x.is_finite()) && place != [0.0; 3];
@@ -220,7 +219,7 @@ impl World<'_> {
     /// site and all that `inside` says is in it, if `id` is that of the site or of something in
     /// it.
     ///
-    /// Goes from the top down: a body that a pack has, a region of its grid, a site that is
+    /// Goes from the top down: a body of the game, a region of its grid, a site that is
     /// in the region, and then what is in the site. So a generator only runs for a parent
     /// that is in the world (ADR 0003, D2).
     fn at_path(
@@ -232,7 +231,7 @@ impl World<'_> {
         let Some((body, region, slot)) = way(id) else {
             return Ok(Vec::new());
         };
-        let Some(ground) = self.ground(&PathId::new(Layer::Auth, body)?)? else {
+        let Some(ground) = self.ground(&self.bodies().id_at(body)?)? else {
             return Ok(Vec::new());
         };
         let Some(region) = Region::from_slot(region, ground.region_grid) else {
@@ -369,7 +368,7 @@ impl World<'_> {
         if residents.peek().is_none() {
             return Ok(found);
         }
-        let hour = LocalHour::at(self.setting, &ground.body, site.direction, now);
+        let hour = LocalHour::at(self.bodies(), &ground.body, site.direction, now);
         found.extend(residents.filter_map(|resident| {
             // Nobody lives or works in a building that is not there.
             let (home, work) = (places.get(&resident.home)?, places.get(&resident.work)?);
@@ -453,8 +452,7 @@ impl<'a> Parents<'a> {
         // Many items can lie in one building.
         places.sort();
         places.dedup();
-        let has_body = |body: &PathId| world.setting.record(RecordType::Body, body.as_str());
-        places.retain(|(_, body)| has_body(body).is_some());
+        places.retain(|(_, body)| world.bodies().get(body).is_some());
         // Not the order of the IDs: there `site-1-a` is between `site-1` and `site-1/hut`.
         places.sort_by_key(|(parent, _)| way(parent));
 
@@ -469,7 +467,7 @@ impl<'a> Parents<'a> {
             let is_new_region = is_new_body || way.map(|w| w.1) != last.map(|w| w.1);
             if is_new_body {
                 ground = match way {
-                    Some((body, ..)) => world.ground(&PathId::new(Layer::Auth, body)?)?,
+                    Some((body, ..)) => world.ground(&world.bodies().id_at(body)?)?,
                     None => None,
                 };
             }

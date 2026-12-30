@@ -8,8 +8,7 @@ use crate::{
     frame::Frame,
     lookup::{LookupError, World, dot, unit},
     path_id::PathId,
-    record::RecordType,
-    setting::Setting,
+    system::Bodies,
 };
 
 /// The motion of one live step, in seconds.
@@ -30,12 +29,10 @@ const JUMP_SPEED: f64 = 3.0;
 const ON_GROUND: f64 = 1.0e-3;
 
 /// The gravity of a body, in metres per second squared.
-pub(crate) fn gravity(setting: &Setting, body: &PathId) -> Result<f64, CommandError> {
-    let shape = setting.body(body.as_str());
+pub(crate) fn gravity(bodies: Bodies, body: &PathId) -> Result<f64, CommandError> {
+    let shape = bodies.shape(body);
     let shape = shape.ok_or_else(|| CommandError::NoSuchBody(body.clone()))?;
-    let record = setting.record(RecordType::Body, body.as_str());
-    let gm = record.and_then(|record| record.float("gm"));
-    let gm = gm.ok_or_else(|| CommandError::Lacks {
+    let gm = bodies.gm(body).ok_or_else(|| CommandError::Lacks {
         body: body.clone(),
         field: "gm",
     })?;
@@ -44,8 +41,8 @@ pub(crate) fn gravity(setting: &Setting, body: &PathId) -> Result<f64, CommandEr
 }
 
 /// The walking speed on a body, in metres per second (ADR 0008, D5).
-pub(crate) fn walk_speed(setting: &Setting, body: &PathId) -> f64 {
-    let Ok(gravity) = gravity(setting, body) else {
+pub(crate) fn walk_speed(bodies: Bodies, body: &PathId) -> f64 {
+    let Ok(gravity) = gravity(bodies, body) else {
         return WALK_SPEED;
     };
     // By comparing: `f64::min` and `f64::max` are banned in the core.
@@ -158,7 +155,7 @@ impl Live {
         let body = &position.body;
         let ground = world.ground(body).map_err(LookupError::from)?;
         let ground = ground.ok_or_else(|| CommandError::NoSuchBody(body.clone()))?;
-        let gravity = gravity(world.setting, body)?;
+        let gravity = gravity(world.bodies(), body)?;
 
         let mut up = unit(position.coordinates);
         let height = dot(position.coordinates, up);
@@ -175,7 +172,7 @@ impl Live {
 
         if walks {
             let region = world.region(position).ok_or(CommandError::NoSuchPlace)?;
-            let shape = world.setting.body(body.as_str());
+            let shape = world.bodies().shape(body);
             let frame = shape.and_then(|shape| Frame::surface(region, shape));
             let frame = frame.ok_or(CommandError::NoSuchPlace)?;
             let [east, north] = self.walk;
@@ -183,7 +180,7 @@ impl Live {
             // Along the horizon of the player, not that of the middle of the region.
             let along = dot(way, up);
             let level = unit([0, 1, 2].map(|k| way[k] - along * up[k]));
-            let far = libm::hypot(east, north) * walk_speed(world.setting, body) * SECONDS;
+            let far = libm::hypot(east, north) * walk_speed(world.bodies(), body) * SECONDS;
             up = unit([0, 1, 2].map(|k| up[k] + level[k] * (far / height)));
             floor = ground.radius_at(up);
         }
