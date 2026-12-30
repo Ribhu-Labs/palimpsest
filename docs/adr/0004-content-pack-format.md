@@ -157,7 +157,7 @@ so are the fields that name another record, such as `parent` and `leads_to`: see
   has at most 100 problems, and does not say when it left some out: each one repeats the
   names of its place, and a pack can make those long. 100 is more than an author fixes at
   a time. A table that does not belong is one problem, not one for each value in it.
-- **What a person reads has the characters that rule 4 of D3 in
+- **What a person reads of a problem has the characters that rule 4 of D3 in
   [ADR 0011](0011-narrator-interface.md) refuses escaped** (#253), control characters among
   them, and the lines after the first of a problem are indented. A pack can come from anyone,
   so it is not to start a line of the report with a newline of its own, send a terminal an

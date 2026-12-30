@@ -1354,7 +1354,7 @@ fn a_reason_cannot_turn_break_or_hide_its_line() {
     }
 }
 
-/// Only the `Display` of a reason escapes. A client that shows a field has the raw text.
+/// The `Display` of a reason escapes, and its fields do not.
 #[test]
 fn the_reason_of_an_event_holds_the_text_as_it_came() {
     for (answer, held) in [
