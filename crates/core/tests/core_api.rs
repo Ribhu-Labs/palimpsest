@@ -4307,8 +4307,10 @@ fn land(core: &mut Core, site: &str) -> Vec<Event> {
 }
 
 /// Everything that a caller can read of the game, the ship included.
-fn all(core: &Core) -> ((String, GameTime, Position, Vec<Fact>), Option<ShipState>) {
-    (state(core), core.ship().unwrap())
+type Ship = Result<Option<ShipState>, LookupError>;
+
+fn all(core: &Core) -> ((String, GameTime, Position, Vec<Fact>), Ship) {
+    (state(core), core.ship())
 }
 
 /// Checks that the command is refused with this and changes nothing.
@@ -4704,6 +4706,98 @@ fn a_landing_that_cannot_be_changes_nothing() {
         refused_unchanged(&mut core, land(site), error);
     }
     core.command(land(CAMP)).unwrap();
+}
+
+/// The game loaded with its clock at `time`, which no game reaches by its waits.
+fn at_the_time(setting: &Setting, core: &mut Core, time: u64) -> Core {
+    wait(core, 1);
+    let save = String::from_utf8(core.save().unwrap()).unwrap();
+    let now = core.time().0;
+    let save = save
+        .replace(
+            &format!(r#""time":{now},"generators""#),
+            &format!(r#""time":{time},"generators""#),
+        )
+        .replace(
+            r#""duration":1}"#,
+            &format!(r#""duration":{}}}"#, time - (now - 1)),
+        );
+    let loaded = Core::load(setting.clone(), save.as_bytes());
+    loaded.unwrap_or_else(|e| panic!("{e}")).0
+}
+
+#[test]
+fn a_take_off_and_a_landing_at_the_end_of_time_change_nothing() {
+    // One unit too late for the 30 minutes.
+    let late = u64::MAX - SEQUENCE + 1;
+    let setting = with_ship("end-of-time", 6_000.0, [Some(G1), None]);
+    let mut core = new_game(&setting, 7);
+    let to = wren(&core).position;
+    teleport(&mut core, &to);
+    let mut there = at_the_time(&setting, &mut core, late);
+    refused_unchanged(&mut there, Command::TakeOff, CommandError::EndOfTime);
+    core.command(Command::TakeOff).unwrap();
+    let mut there = at_the_time(&setting, &mut core, late);
+    let land = Command::Land { site: id(CAMP) };
+    refused_unchanged(&mut there, land, CommandError::EndOfTime);
+}
+
+#[test]
+fn a_take_off_from_a_body_that_no_pack_has_changes_nothing() {
+    let setting = with_ship("body-gone", 6_000.0, [Some(G1), None]);
+    let mut core = new_game(&setting, 7);
+    take_off(&mut core);
+    land(&mut core, CAMP);
+    let empty = setting_of("body-gone-empty", "");
+    let loaded = Core::load(empty, &core.save().unwrap());
+    let mut core = loaded.unwrap_or_else(|e| panic!("{e}")).0;
+    let error = CommandError::NoSuchBody(id(MOONS[0]));
+    refused_unchanged(&mut core, Command::TakeOff, error);
+}
+
+#[test]
+fn a_take_off_and_a_landing_where_a_generator_fails_change_nothing() {
+    let failed = || GenerateError::from("".parse::<PathId>().unwrap_err());
+    let error = || CommandError::Lookup(LookupError::Generate(failed()));
+    let broken = |core: &Core| {
+        with_other(core, "region", |_, _, _| {
+            Err("".parse::<PathId>().unwrap_err().into())
+        })
+    };
+    let setting = with_ship("broken", 6_000.0, [Some(G1), None]);
+    let mut core = new_game(&setting, 7);
+    let to = wren(&core).position;
+    teleport(&mut core, &to);
+    refused_unchanged(&mut broken(&core), Command::TakeOff, error());
+    core.command(Command::TakeOff).unwrap();
+    let land = Command::Land { site: id(CAMP) };
+    refused_unchanged(&mut broken(&core), land, error());
+}
+
+/// On a body this large the ground of some places is farther than any number.
+#[test]
+fn a_ship_whose_site_no_number_reaches_is_none() {
+    let huge = SMALL
+        .replace("radius = 1_500.0", "radius = 1.7e308")
+        .replace("amplitude = 200.0", "amplitude = 1.7e308")
+        .replace("wavelength = 2_000.0", "wavelength = 1.0e308");
+    let setting = setting_of(
+        "huge-ship",
+        &format!(
+            "{huge}[[ship]]
+id = 'auth:/rim/tern'
+name = 'Tern'
+site = '{CAMP}'
+position = [-20.0, 0.0]
+mass = 1_000.0
+bays = 1
+modules = []
+"
+        ),
+    );
+    let games = (0..100).filter_map(|seed| Core::new_game(setting.clone(), seed).ok());
+    let mut core = { games }.find(|core| core.ship() == Ok(None)).unwrap();
+    refused_unchanged(&mut core, Command::TakeOff, CommandError::NoShip);
 }
 
 #[test]
