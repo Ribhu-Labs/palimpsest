@@ -2,9 +2,7 @@
 ## checks what the core then says and what the scene shows. It counts physics frames, not pictures:
 ## there can be more than one of them before a picture. The teleports and the places where it turns
 ## the view itself only bring the player to where a check starts.
-extends SceneTree
-
-const Main := preload("res://main.gd")
+extends "res://tests/client_session.gd"
 
 ## The demo with no `narrator.toml` beside it: a key or a panel that breaks then reaches no narrator
 ## (ADR 0016, M6).
@@ -39,20 +37,18 @@ const LINES: Array[String] = [
 	"NO GAME", "TIME", "BODY", "GRAVITY", "POSITION", "CARRIED", "IN REACH", "MARKET", "NEWS",
 	"ANOMALY", "STEP", "REFUSED", "SAVED", "LOADED", "NEAR", "GROUND", "SKY", "PIECES", "NARRATOR",
 ]
-## The time units of a live step, and of a game hour.
-const STEP := 24
+## One game hour, in time units.
 const HOUR := 3600 * 60
 ## How far the player walks in a step, in metres: 4 metres a second.
 const STRIDE := 4.0 / 60
 
-var _failed := false
-var _scene: Main
 var _core: Core
 ## Whether the session plays with a pad now, and not with the keys.
 var _pad := false
 
 
 func _initialize() -> void:
+	_keys = KEYS
 	await _start()
 	_look_at_the_controls()
 	_pad = true
@@ -379,23 +375,15 @@ func _stop() -> void:
 	_expect("the overlay is in the window after that", _window().encloses(_scene.overlay.get_global_rect()), true)
 
 
-## Lets the scene take so many steps, one on each physics frame. `waited` is the time that passes
-## besides.
-func _steps(count: int, waited: int = 0) -> void:
-	var before := _core.time()
-	for i: int in count:
-		await physics_frame
-	_expect("the units that pass in %d steps" % count, _core.time() - before, count * STEP + waited)
+func _game() -> Core:
+	return _core
 
 
-## Holds the key of an action, or its control on the pad, for so many steps, and gives the way that
-## the player went: the metres to the east and to the north. What a press does once, it does in the
-## second of them, because the session presses where a physics frame has begun.
+## Holds the key of an action, or its control on the pad, and gives the way that the player went: the
+## metres to the east and to the north.
 func _hold(action: String, count: int, waited: int = 0) -> Vector2:
 	var start := _core.player_position()
-	_press(action)
-	await _steps(count, waited)
-	_press(action, false)
+	await super(action, count, waited)
 	return _way(start)
 
 
@@ -403,11 +391,7 @@ func _press(action: String, pressed: bool = true) -> void:
 	if _pad:
 		_push(action, float(pressed))
 		return
-	var event := InputEventKey.new()
-	event.physical_keycode = KEYS[action]
-	event.pressed = pressed
-	Input.parse_input_event(event)
-	Input.flush_buffered_events()
+	super(action, pressed)
 
 
 ## Puts the control of an action on a pad so far towards its end: 0 lets go of it. The pad is not
@@ -423,8 +407,7 @@ func _push(action: String, how_far: float) -> void:
 		event.button_index = PAD[action][1]
 		event.pressed = how_far > 0
 	event.device = 1
-	Input.parse_input_event(event)
-	Input.flush_buffered_events()
+	_send(event)
 
 
 func _way(start: PackedFloat64Array) -> Vector2:
@@ -508,12 +491,6 @@ func _expect_way(what: String, way: Vector2, want: Vector2) -> void:
 		_expect(what + ": the metres to the east and to the north", way, want)
 
 
-## The text of a line without its caption, or none if the line is not there.
-func _readout(caption: String) -> String:
-	var line: Label = _scene.overlay.readouts.get(caption)
-	return line.text.substr(10) if line != null and line.is_visible_in_tree() else ""
-
-
 ## The lines that are shown but for the one that says why there is no game.
 func _lines() -> Dictionary[String, String]:
 	var lines: Dictionary[String, String] = {}
@@ -523,18 +500,9 @@ func _lines() -> Dictionary[String, String]:
 	return lines
 
 
-## The window of a headless Godot is 64 by 64, so this is the one that the player gets.
-func _window() -> Rect2:
-	var width: int = ProjectSettings.get_setting("display/window/size/viewport_width")
-	var height: int = ProjectSettings.get_setting("display/window/size/viewport_height")
-	return Rect2(0, 0, width, height)
-
-
 func _new_game() -> Core:
 	return Core.new_game(ProjectSettings.globalize_path(_scene.setting), Main.SEED)
 
 
 func _expect(what: String, got: Variant, want: Variant) -> void:
-	if got != want:
-		print("%s%s: got %s, not %s" % ["with a pad: " if _pad else "", what, got, want])
-		_failed = true
+	super("with a pad: " + what if _pad else what, got, want)

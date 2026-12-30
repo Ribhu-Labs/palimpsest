@@ -1,18 +1,15 @@
 ## Goes to a generated settlement in the main scene and checks that each resident is a figure at the
 ## place that the core gives, before and after a wait. It stops the scene's live steps, so that only its
 ## own commands change the game. Its last frames show a resident by day.
-extends SceneTree
+extends "res://tests/client_session.gd"
 
 const Kit := preload("res://kit.gd")
-const Main := preload("res://main.gd")
 
 const PLANET := "auth:/corrowan/dassery/tannerow"
 const STAR := "auth:/corrowan/dassery/dassery-prime"
 ## One game hour, in time units.
 const HOUR := 3600 * 60
 
-var _failed := false
-var _scene: Main
 var _core: Core
 
 
@@ -141,9 +138,3 @@ func _boxes(piece: Node3D) -> Array:
 		var material: StandardMaterial3D = box.material
 		boxes.append([box.size, part.position, material.albedo_color])
 	return boxes
-
-
-func _expect(what: String, got: Variant, want: Variant) -> void:
-	if got != want:
-		print("%s: got %s, not %s" % [what, got, want])
-		_failed = true

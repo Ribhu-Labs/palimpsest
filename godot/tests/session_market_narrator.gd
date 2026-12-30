@@ -3,9 +3,7 @@
 ## It consults only in a game that it made itself, which has no provider but the recorded fake. Which
 ## provider a game gets without that file, or beside a broken one, is held not here but by the tests at
 ## the end of `crates/godot/src/lib.rs`.
-extends SceneTree
-
-const Main := preload("res://main.gd")
+extends "res://tests/client_session.gd"
 
 const PLANET := "auth:/corrowan/dassery/tannerow"
 const MARKET := "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/market"
@@ -15,16 +13,14 @@ const NARRATORS_TEXT := "A survey crew is packing for the far ridge, and it buys
 const SETTING := "user://market/setting.toml"
 const BROKEN := "user://broken/setting.toml"
 const NAMED := "user://named/setting.toml"
-## The time units of a live step, and of a game hour.
-const STEP := 24
+## One game hour, in time units.
 const HOUR := 3600 * 60
 
-var _failed := false
-var _scene: Main
 var _core: Core
 
 
 func _initialize() -> void:
+	_keys = {"move_forward": KEY_W, "wait": KEY_T, "consult": KEY_N, "save": KEY_F5, "load": KEY_F9}
 	_write_setting(SETTING)
 	_write_setting(BROKEN)
 	_write(BROKEN.get_base_dir().path_join("narrator.toml"), "endpoint = 5\n")
@@ -221,12 +217,9 @@ func _show_all_lines(when: String, caption_of_the_file: String, start: String) -
 		_expect("%s: a line for %s" % [when, caption], _readout(caption) != "", true)
 	for i: int in 3:
 		await process_frame
-	# The window of a headless Godot is 64 by 64, so this takes the one that the player gets.
-	var width: int = ProjectSettings.get_setting("display/window/size/viewport_width")
-	var height: int = ProjectSettings.get_setting("display/window/size/viewport_height")
 	var overlay := _scene.overlay.get_global_rect()
 	print("%s: the overlay with these lines: %s" % [when, overlay])
-	_expect(when + ": the overlay is in the window with these lines", Rect2(0, 0, width, height).encloses(overlay), true)
+	_expect(when + ": the overlay is in the window with these lines", _window().encloses(overlay), true)
 	_look_at_a_bounded_line(when, "Carried", 1, "108")
 	_look_at_a_bounded_line(when, caption_of_the_file, 3, start)
 
@@ -289,42 +282,10 @@ func _write(path: String, text: String) -> void:
 	file.close()
 
 
-## Lets the scene take so many steps, one on each physics frame. `waited` is the time that passes
-## besides.
+func _game() -> Core:
+	return _core
+
+
 func _steps(count: int, waited: int = 0) -> void:
-	var before := _core.time()
-	for i: int in count:
-		await physics_frame
-	_expect("the units that pass in %d steps" % count, _core.time() - before, count * STEP + waited)
+	await super(count, waited)
 	_scene._process(0)
-
-
-## Holds the key of an action down for so many steps. What a press does once, it does in the second of
-## them, because the session presses where a physics frame has begun.
-func _hold(action: String, count: int, waited: int = 0) -> void:
-	_press(action)
-	await _steps(count, waited)
-	_press(action, false)
-
-
-func _press(action: String, pressed: bool = true) -> void:
-	var keys: Dictionary[String, Key] = {
-		"move_forward": KEY_W, "wait": KEY_T, "consult": KEY_N, "save": KEY_F5, "load": KEY_F9,
-	}
-	var event := InputEventKey.new()
-	event.physical_keycode = keys[action]
-	event.pressed = pressed
-	Input.parse_input_event(event)
-	Input.flush_buffered_events()
-
-
-## The text of a line without its caption, or none if the line is not there.
-func _readout(caption: String) -> String:
-	var line: Label = _scene.overlay.readouts.get(caption)
-	return line.text.substr(10) if line != null and line.is_visible_in_tree() else ""
-
-
-func _expect(what: String, got: Variant, want: Variant) -> void:
-	if typeof(got) != typeof(want) or got != want:
-		print("%s: got %s, not %s" % [what, got, want])
-		_failed = true

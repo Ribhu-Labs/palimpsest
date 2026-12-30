@@ -2,9 +2,7 @@
 ## second realm and back. It plays with the events of a pad, and with those of the keys in between. It
 ## counts how long a fall takes on two bodies, and saves and loads in the second realm. Its last frames
 ## show that realm.
-extends SceneTree
-
-const Main := preload("res://main.gd")
+extends "res://tests/client_session.gd"
 
 ## The demo with no `narrator.toml` beside it: a key or a panel that breaks then reaches no narrator
 ## (ADR 0016, M6).
@@ -25,13 +23,9 @@ const PAD: Dictionary[String, JoyButton] = {
 	"ui_cancel": JOY_BUTTON_B, "use_anomaly": JOY_BUTTON_RIGHT_STICK, "take": JOY_BUTTON_X, "wait": JOY_BUTTON_Y,
 	"save": JOY_BUTTON_START, "load": JOY_BUTTON_BACK, "consult": JOY_BUTTON_LEFT_SHOULDER,
 }
-## The time units of a live step.
-const STEP := 24
 ## From how high the player falls, in metres.
 const HEIGHT := 50.0
 
-var _failed := false
-var _scene: Main
 var _pad := true
 
 
@@ -82,14 +76,14 @@ func _look_at_the_offer(when: String, names: Array[String]) -> void:
 func _look_through_the_panel() -> void:
 	var core := _scene.core
 	_expect("the panel is closed at the start", _scene.travel.visible, false)
-	await _press("take")
+	await _tap("take")
 	var carried := _carried()
 	_expect("the player carries something", carried.size(), 1)
 	# The player walks when the panel opens, and stands from then on.
 	_push(JOY_AXIS_LEFT_Y, -1.0)
 	for i: int in 5:
 		await physics_frame
-	_press_down("travel")
+	_press("travel")
 	await physics_frame
 	await physics_frame
 	_expect("the panel is open", _scene.travel.visible, true)
@@ -114,7 +108,7 @@ func _look_through_the_panel() -> void:
 	_expect("the view does not turn with the panel open", _scene.heading, 0.0)
 	time = core.time()
 	for button: String in ["take", "wait", "save", "load", "consult", "use_anomaly"]:
-		await _press(button)
+		await _tap(button)
 	_expect("the buttons let no hour pass", core.time() - time, 6 * 4 * STEP)
 	_expect("the game is the same one", _scene.core, core)
 	_expect("nothing is saved", DirAccess.dir_exists_absolute("user://saves"), false)
@@ -122,17 +116,17 @@ func _look_through_the_panel() -> void:
 	_expect("nobody asks for news", _scene.core.news().is_empty(), true)
 	_expect("nothing is refused", _readout("Refused"), "")
 	_expect("the panel is still open", _scene.travel.visible, true)
-	await _press("ui_cancel")
+	await _tap("ui_cancel")
 	_expect("the right button closes the panel", _scene.travel.visible, false)
 	_expect("the player has not moved", core.player_position(), place)
 	_expect("and dropped nothing", _carried(), carried)
 
 	_pad = false
-	await _press("travel")
-	await _press("travel")
+	await _tap("travel")
+	await _tap("travel")
 	_expect("its own key closes the panel too", _scene.travel.visible, false)
-	await _press("travel")
-	await _press("ui_cancel")
+	await _tap("travel")
+	await _tap("ui_cancel")
 	_expect("and Escape does", _scene.travel.visible, false)
 	_pad = true
 
@@ -142,8 +136,8 @@ func _travel_with_the_pad() -> void:
 	var core := _scene.core
 	var carried := _carried()
 	var start := _place("Pellerby")
-	await _press("travel")
-	_press_down("ui_accept")
+	await _tap("travel")
+	_press("ui_accept")
 	var highest := 0.0
 	for i: int in 30:
 		await physics_frame
@@ -182,12 +176,12 @@ func _fall_on_two_bodies() -> void:
 ## With the keys.
 func _use_the_anomaly() -> void:
 	_pad = false
-	await _press("use_anomaly")
+	await _tap("use_anomaly")
 	_expect("no anomaly is in reach", _readout("Refused").contains("no anomaly is within"), true)
 	_expect("no line without an anomaly", _readout("Anomaly"), "")
 	await _choose("The Margin")
 	_expect("the line of an anomaly", _readout("Anomaly"), "The Margin")
-	await _press("use_anomaly")
+	await _tap("use_anomaly")
 	_expect("the player is in the second realm", _scene.core.player_body(), FAR)
 	_expect("the reason goes with it", _readout("Refused"), "")
 	_expect("the line of the anomaly there", _readout("Anomaly"), "The Far Margin")
@@ -198,16 +192,16 @@ func _use_the_anomaly() -> void:
 
 
 func _save_in_the_second_realm() -> void:
-	await _press("save")
+	await _tap("save")
 	_expect("nothing is refused", _readout("Refused"), "")
 	var place := _scene.core.player_position()
-	_press_down("move_forward")
+	_press("move_forward")
 	for i: int in 30:
 		await physics_frame
 	_release("move_forward")
 	_expect("the player walks on", _distance(_scene.core.player_position(), place) > 1, true)
 	var core := _scene.core
-	await _press("load")
+	await _tap("load")
 	_expect("the game is a new one", _scene.core != core, true)
 	_expect("the body after a load", _scene.core.player_body(), FAR)
 	_expect("the place after a load", _distance(_scene.core.player_position(), place) < 0.01, true)
@@ -216,14 +210,14 @@ func _save_in_the_second_realm() -> void:
 
 func _go_back() -> void:
 	_pad = true
-	await _press("use_anomaly")
+	await _tap("use_anomaly")
 	_expect("the player is back in the first realm", _scene.core.player_body(), PLANET)
 	_expect("the line of the anomaly there", _readout("Anomaly"), "The Margin")
 	_look_at_the_offer("back in the first realm", FIRST_REALM)
 
 
 func _show_the_second_realm() -> void:
-	await _press("use_anomaly")
+	await _tap("use_anomaly")
 	_expect("the player is there again", _scene.core.player_body(), FAR)
 	var place := _scene.core.player_position()
 	await _walk_back(85)
@@ -232,7 +226,7 @@ func _show_the_second_realm() -> void:
 	await _walk_back(18)
 	_expect("5.5 m away from the anomaly", absf(_distance(_scene.core.player_position(), place) - 5.5) < 0.2, true)
 	_expect("the line goes where the core refuses", _readout("Anomaly"), "")
-	await _press("use_anomaly")
+	await _tap("use_anomaly")
 	_expect("the core refuses there", _readout("Refused").contains("no anomaly is within"), true)
 	_scene.pitch = -0.3
 	for i: int in 10:
@@ -251,11 +245,11 @@ func _walk_back(steps: int) -> void:
 ## Opens the panel, goes down to a place and chooses it.
 func _choose(name: String) -> void:
 	var where := _place(name)
-	await _press("travel")
+	await _tap("travel")
 	for i: int in _offer().keys().find(name):
-		await _press("ui_down")
+		await _tap("ui_down")
 	_expect("the choice", _chosen(), name)
-	await _press("ui_accept")
+	await _tap("ui_accept")
 	_expect("the player is at " + name, _distance(_scene.core.player_position(), where) < 0.01, true)
 
 
@@ -296,21 +290,18 @@ func _height() -> float:
 
 ## The overlay and the panel are in the window, and beside each other.
 func _look(when: String) -> void:
-	# The window of a headless Godot is 64 by 64, so this takes the one that the player gets.
-	var width: int = ProjectSettings.get_setting("display/window/size/viewport_width")
-	var height: int = ProjectSettings.get_setting("display/window/size/viewport_height")
-	var window := Rect2(0, 0, width, height)
+	var window := _window()
 	var overlay := _scene.overlay.get_global_rect()
 	_expect(when + ": the overlay is in the window", window.encloses(overlay), true)
 	if _scene.travel.visible:
-		var panel := Rect2(width + _scene.travel.offset_left, _scene.travel.offset_top, _scene.travel.size.x, _scene.travel.size.y)
+		var panel := Rect2(window.size.x + _scene.travel.offset_left, _scene.travel.offset_top, _scene.travel.size.x, _scene.travel.size.y)
 		_expect(when + ": the panel is in the window", window.encloses(panel), true)
 		_expect(when + ": the panel is beside the overlay", panel.intersects(overlay), false)
 
 
 ## Presses the key of an action, or its button, holds it for two steps and lets go of it for two.
-func _press(action: String) -> void:
-	_press_down(action)
+func _tap(action: String) -> void:
+	_press(action)
 	await physics_frame
 	await physics_frame
 	_release(action)
@@ -319,7 +310,7 @@ func _press(action: String) -> void:
 	_scene._process(0)
 
 
-func _press_down(action: String, pressed: bool = true) -> void:
+func _press(action: String, pressed: bool = true) -> void:
 	var event: InputEvent
 	if _pad:
 		event = InputEventJoypadButton.new()
@@ -334,7 +325,7 @@ func _press_down(action: String, pressed: bool = true) -> void:
 
 
 func _release(action: String) -> void:
-	_press_down(action, false)
+	_press(action, false)
 
 
 func _push(axis: JoyAxis, how_far: float) -> void:
@@ -343,20 +334,3 @@ func _push(axis: JoyAxis, how_far: float) -> void:
 	event.axis = axis
 	event.axis_value = how_far
 	_send(event)
-
-
-func _send(event: InputEvent) -> void:
-	Input.parse_input_event(event)
-	Input.flush_buffered_events()
-
-
-## The text of a line without its caption, or none if the line is not there.
-func _readout(caption: String) -> String:
-	var line: Label = _scene.overlay.readouts.get(caption)
-	return line.text.substr(10) if line != null and line.is_visible_in_tree() else ""
-
-
-func _expect(what: String, got: Variant, want: Variant) -> void:
-	if typeof(got) != typeof(want) or got != want:
-		print("%s: got %s, not %s" % [what, got, want])
-		_failed = true
