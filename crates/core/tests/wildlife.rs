@@ -292,7 +292,10 @@ proptest! {
     }
 
     #[test]
-    fn a_biome_of_any_environment_has_a_temperature_in_kelvin(temperature in 0.0..=1.0e5) {
+    fn a_biome_of_any_environment_has_a_temperature_in_kelvin(
+        // Half of them so cold that an offset goes below 0 K.
+        temperature in prop_oneof![0.0..=35.0, 0.0..=1.0e5],
+    ) {
         for kind in BiomeKind::ALL {
             let found = Biome::new(kind, &Environment { temperature, ..MILD }).temperature;
             prop_assert!((0.0..=1.0e5 + 10.0).contains(&found), "{}", found);

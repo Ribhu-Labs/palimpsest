@@ -218,7 +218,7 @@ Unless said, the tests named here are in `crates/core/tests/wildlife.rs`.
   | Field | Meaning and unit | What a record takes |
   | --- | --- | --- |
   | `body_plan` | how it is built | `biped`, `quadruped`, `hexapod`, `winged` |
-  | `size` | its greatest length, in m | 0.01 to 100 |
+  | `size` | the length of an animal, in m | 0.01 to 100 |
   | `diet` | what it eats | `plants`, `meat`, `both` |
   | `behaviour` | how it lives | `grazer`, `herd`, `pack-hunter`, `flier` |
   | `speed` | the fastest it moves, in m/s | 0 to 100 |
@@ -229,7 +229,8 @@ Unless said, the tests named here are in `crates/core/tests/wildlife.rs`.
 
   - The ends of the ranges of the sizes, speeds, densities and proportions lie beyond what the
     generator gives, and a wider range later refuses no pack that loads today. A size and a
-    proportion are above 0, so that what the client shows by them has an extent. The ranges are in `crates/core/src/record.rs`
+    proportion are above 0, so that what the client shows by them has an extent. The ranges are in
+    `crates/core/src/record.rs`
     (`every_field_takes_its_values_and_refuses_others` in `packs.rs`), and what each behaviour gets
     from the generator is in `crates/core/src/generators/species.rs`
     (`a_species_is_what_its_behaviour_says`). Every generated value is one that a record takes
@@ -241,9 +242,9 @@ Unless said, the tests named here are in `crates/core/tests/wildlife.rs`.
     single fields of an earlier pack's record (`a_later_pack_changes_one_field_of_a_species`).
     Implementer: no record changes single fields of a generated species, since what a pack does not
     give would have to come from a seed, which the loader does not have.
-  - Implementer: the loader refuses what `Core::species` would never give, a species under a body
-    without an environment or regions; an empty list of biomes; a name that is no biome; and the ID
-    of a line, which can also be directly under a body
+  - Implementer: the loader refuses a species under a body without an environment or regions, which
+    `Core::species` would never give. It also refuses an empty list of biomes, a name that is no
+    biome, and the ID of a line, which can also be directly under a body
     (`a_species_is_under_a_body_that_can_have_wildlife`).
 
 Left out: destruction of habitat, which `VISION.md` has among what changes populations. Research

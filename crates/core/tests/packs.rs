@@ -3197,13 +3197,13 @@ fn an_authored_species_replaces_the_generated_one_at_its_path() {
         let ids: Vec<_> = generated.iter().map(|one| one.id.to_string()).collect();
         let slots = [1, 2, 3].map(|k| format!("gen:/rim/lode/anvil/species-{k}"));
         assert_eq!(ids, slots);
-        // In the order of the paths: the first slot, three authored ones and one more.
+        // In the order of the paths: an authored name, the first slot and three authored ones.
         let expected = [
+            creature("bounder", BodyPlan::Winged, 0.5),
             generated[0].clone(),
             creature("species-2", BodyPlan::Hexapod, 2.5),
             creature("species-3", BodyPlan::Biped, 1.5),
             creature("species-4", BodyPlan::Quadruped, 3.5),
-            creature("strider", BodyPlan::Winged, 0.5),
         ];
         assert_eq!(wildlife("species/authored.toml", seed), expected);
     }
@@ -3214,7 +3214,8 @@ fn an_authored_species_replaces_the_generated_one_at_its_path() {
 fn a_later_pack_changes_one_field_of_a_species() {
     let before = wildlife("species/authored.toml", 7);
     let mut expected = before.clone();
-    expected[1].speed = 9.0;
+    // The one at the second slot.
+    expected[2].speed = 9.0;
     assert_ne!(expected, before);
     assert_eq!(wildlife("species/changed.toml", 7), expected);
 }
