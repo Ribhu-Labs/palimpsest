@@ -31,6 +31,12 @@ M8, came with #41, with the number of differences in D9 and the new keys of D8.
     the wall and loses no state. The stop when the origin moves (D4) is such a frame.
   - A step that the core refuses changed nothing. The line `Step` has the reason, and the game
     goes on.
+  - **A feature of the client is a script and one node under `Features`** (#274), each with the
+    same two functions, and the order of the nodes is the order of their commands. The walk's input
+    alone comes by the signal `stepping`, right before the live step: it has to follow the commands
+    of every feature, because a use of an anomaly can turn the heading that it takes, while take,
+    drop and wait stay before those of the consult and the anomaly. See the class `Feature` in
+    `godot/main.gd`.
 - **D2. The origin** is a place on the player's body: the body's path ID (`String`) and three
   coordinates (`PackedFloat64Array`), in `godot/main.gd`. The binding keeps none (`CONTEXT.md`,
   "binding"), so each method that gives places takes the coordinates as an argument. The body is
@@ -540,8 +546,8 @@ beside them.
   the start). Two calls of `nearby` at 1.0 ms are nearly all of the 2.1 ms. A frame at 60 a second
   has 16.7 ms. With `in_reach`, `carried` and the new lines a frame took 3.1 ms in the debug build,
   and a physics frame less than 0.1 ms (run for #159, in the same way). `Core.markets_near` and
-  `Core.anomalies_in_reach`, each one more `nearby` of the core, came into `_show_readouts` of
-  `godot/main.gd` after that. The one figure from after them is of a reviewer of PR #243 (finding 6 of
+  `Core.anomalies_in_reach`, each one more `nearby` of the core, came into the lines of each drawn
+  frame after that. The one figure from after them is of a reviewer of PR #243 (finding 6 of
   round 1), and the implementer of #249 did not run it: with the debug library, in the settlement of
   `session_residents.gd`, `_process` took 14.3 ms, of which `markets_near` 2.75 ms,
   `anomalies_in_reach` 2.72 ms and `_hydrate` 6.0 ms. That finding has no release build.
@@ -582,9 +588,10 @@ beside them.
   - That the main scene calls it at its start and after a load, and shows its answer, is held by
     `_start_beside_a_broken_file` and `_load_beside_a_broken_file` in
     `godot/tests/session_market_narrator.gd`.
-- How the travel panel, the lines `News`, `Anomaly`, `Loaded` and `Narrator`, and the second realm
-  look: no frame of them was looked at for #41. Sessions read the texts of the lines, the size of the
-  panel and that no light and no disc is there. A resident and the line `Market` were seen in frames.
+- How the lines `News`, `Anomaly`, `Loaded` and `Narrator`, and the second realm look: no frame of
+  them was looked at for #41. Sessions read the texts of the lines, the size of the travel panel and
+  that no light and no disc is there. A resident and the line `Market` were seen in frames, and the
+  travel panel in one for #249 (PR #258, A2).
 - That the overlay fits (D8) with other fonts than those of the Linux host, such as those of a Mac. With
   the fonts of that host it has 4 px to spare.
 - How the overlay looks with several faults at once. Its last lines can then be below the window.

@@ -147,6 +147,8 @@ what #134 added, it means run by the implementer of #134.
 
   A session ends by `quit`, never by `--quit-after`, which exits with 0 whatever happened
   (run).
+
+  `scripts/release.sh` uses this judge too ([ADR 0017](0017-release-package.md), D5).
 - **D6. The gate** runs every `godot/tests/session_*.gd` through the runner, and asks again
   for the line `SESSION-OK` once, so that an empty runner does not pass. No session at all
   fails. The acceptance sessions have a step of their own, which takes every `.gd` file in
@@ -266,8 +268,9 @@ what #134 added, it means run by the implementer of #134.
     method declares; `gdscript_analyzer.cpp` (`validate_call_arg`) first converts a constant
     argument to that type, which by reading is why the literal `13.0` went on; the abort is
     in `gdscript_vm.cpp` (`OPCODE_CALL`, `OPCODE_CALL_METHOD_BIND`), under `DEBUG_ENABLED`,
-    so a build without it goes on instead, and a release export is taken to be such a
-    build (not read). For `Core.new_game` with an argument of another type the break in
+    so a build without it goes on instead, and a release export is such a build
+    ([ADR 0017](0017-release-package.md), D6). For `Core.new_game` with an argument of another
+    type the break in
     `gdscript_vm.cpp` (`OPCODE_CALL_NATIVE_STATIC`) is outside `DEBUG_ENABLED`; no form ran
     that.
   - So a script takes the result of `new_game` or `load` as a `Variant`, asks whether it `is Core`,
@@ -345,6 +348,12 @@ what #134 added, it means run by the implementer of #134.
     for an `int` reads as the largest `int`; at 60 time units a second that is some
     4.9 billion years. That was seen with a check that is not committed: it needs a wait
     longer than the core takes ([ADR 0010](0010-macro-tick-and-market.md), D8).
+  - **The layout** (#268): `Core` stays one Godot class, each area has one module with its methods
+    in a secondary `#[godot_api]` block, what several areas use is in `shared.rs`, and a later Issue
+    adds a file and its `mod` line. gdext 0.5.6 refuses a signal and an `#[rpc]` in a secondary
+    block, so one that is ever needed goes into the primary block in `lib.rs` (read:
+    `godot-macros-0.5.6/src/class/data_models/inherent_impl.rs`). The opening comment of
+    `crates/godot/src/lib.rs` says how the crate is divided.
 - **D9. Frames.** `.claude/skills/verify/SKILL.md` has the commands that write the frames
   of a session, in a container with a virtual display. `--headless --write-movie` crashed,
   with the main scene and with a session (both seen). For a Mac,
@@ -355,7 +364,8 @@ what #134 added, it means run by the implementer of #134.
 
 gdext's eight crates are under MPL-2.0 (read). The repository holds none of their files, so
 nothing is owed now. Whoever is given a build with gdext in it must be told where to get
-the source of those crates. This is the research team's reading, not legal advice (#39).
+the source of those crates; [ADR 0017](0017-release-package.md), D8, has how the release package
+does that. This is the research team's reading, not legal advice (#39).
 
 ## Not verified
 

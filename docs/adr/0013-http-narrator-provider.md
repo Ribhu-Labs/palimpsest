@@ -66,6 +66,8 @@ the tests of it are in `crates/narrator-http/tests/`. The names below are those 
     refuses no file that loads today
     (`the_deepest_file_gives_an_error_and_does_not_overflow_the_stack` and
     `no_more_of_a_file_is_read_than_the_bound` in `tests/config.rs`).
+  - **The provider crate reads and checks the file with code of its own,** though the core has the
+    like for a pack, because nothing of the core becomes public for it (#250, D6).
 - **D6. `http` only.** The first provider is on the same machine, and TLS would bring in a tree of
   crates for cryptography. An `https` endpoint is refused when the file is read, so that nobody
   takes it for a server that does not answer
