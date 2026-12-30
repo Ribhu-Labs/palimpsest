@@ -13,7 +13,7 @@ use palimpsest_core::{
     determinism::ContentHasher,
     generators::{
         Body, BuildingKind, Cell, GalaxyParams, Params, RegionParams, ResidentParams, SiteKind,
-        SiteParams, TerrainParams,
+        SiteParams, SystemParams, TerrainParams,
     },
     path_id::PathId,
 };
@@ -82,6 +82,15 @@ pub fn inputs_hash(params: &Params) -> String {
             for params in [params, &GalaxyParams::default()] {
                 let GalaxyParams { cell_size } = params;
                 floats(&mut hasher, &[*cell_size]);
+            }
+        }
+        Params::System { params } => {
+            for params in [params, &SystemParams::default()] {
+                let SystemParams {
+                    planet_chance,
+                    moon_chance,
+                } = params;
+                floats(&mut hasher, &[*planet_chance, *moon_chance]);
             }
         }
         Params::Resident { buildings, params } => {
@@ -164,6 +173,12 @@ pub fn sample(generator: &str, seed: u64) -> Option<(PathId, Params)> {
                 },
             },
         ),
+        "system" => (
+            id("auth:/sample/system"),
+            Params::System {
+                params: SystemParams::default(),
+            },
+        ),
         "resident" => {
             let building = |slot: &str, kind| (id(&format!("{site}/{slot}")), kind);
             (
@@ -225,6 +240,12 @@ fn a_golden_hash_has_every_input_in_it() {
         cell: Cell { i, j },
         params: GalaxyParams { cell_size },
     };
+    let system = |planet_chance, moon_chance| Params::System {
+        params: SystemParams {
+            planet_chance,
+            moon_chance,
+        },
+    };
     let (cave, ruin) = (SiteKind::Cave, SiteKind::Ruin);
     let inputs = [
         terrain(body(9.0, 2), 1.0, 2.0, 3),
@@ -256,6 +277,9 @@ fn a_golden_hash_has_every_input_in_it() {
         galaxy(9, 4, 3, 1.0),
         galaxy(9, 2, 4, 1.0),
         galaxy(9, 2, 3, 1.5),
+        system(0.5, 0.5),
+        system(0.6, 0.5),
+        system(0.5, 0.6),
     ];
     for (k, one) in inputs.iter().enumerate() {
         for other in &inputs[..k] {
