@@ -42,7 +42,8 @@ fn finite<S: Serializer>(coordinates: &[f64; 3], serializer: S) -> Result<S::Ok,
 pub struct Player {
     pub id: PathId,
     pub position: Position,
-    /// The IDs of the items that the player carries.
+    /// The IDs of the items that the player carries. [`crate::command::Core::player`] leaves out
+    /// one that is in the air, which a save still has as carried.
     pub carried: BTreeSet<PathId>,
 }
 
@@ -182,6 +183,13 @@ pub enum PlayerFact {
     /// The player slept, and woke at the time of the fact. The time of the sleep passed in the
     /// `Waited` before it, which is one fact with the waits right before the sleep.
     Slept,
+    /// `item`, which the player threw, came down at `position` at the time of the fact. That is
+    /// in `parent`, as of a drop: a building, a site or a region.
+    Threw {
+        item: PathId,
+        parent: PathId,
+        position: Position,
+    },
 }
 
 /// What changes macro state only. A save has these as they are here, as it has those of the
@@ -382,6 +390,11 @@ impl State {
                 self.player.carried.insert(item.clone());
             }
             PlayerFact::Dropped {
+                item,
+                parent,
+                position,
+            }
+            | PlayerFact::Threw {
                 item,
                 parent,
                 position,

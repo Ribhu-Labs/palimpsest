@@ -4,7 +4,7 @@
 walking, jumping and falling, of which A8 asks for the fall, and a sky that a human can watch
 move (A15). So the core moves the player in steps of a fixed length, which the client asks for
 on every physics frame. No step is stored: before a command, at a whole game hour, at the outcome of
-a consult, and for a save, the steps so far become two facts.
+a consult, when a thrown item lands, and for a save, the steps so far become two facts.
 
 The research team made decisions D1 to D7 on 2026-12-22 under AGENTS.md rule 12 (#29), D8 to
 D13 on 2026-12-23 and D14 on 2026-12-24, in comments there. The points marked "implementer"
@@ -30,7 +30,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   is steps / 60. The length of a step is a constant, and nothing measures how long a frame
   took.
 - **D2. Input is transient.** `Core::set_move_input(direction, heading)` and `Core::jump()` set
-  what the next steps do, and are no facts. Implementer:
+  what the next steps do, and are no facts. So does `Core::throw`, which came later
+  ([ADR 0022](0022-life-wildlife-and-combat.md), T1). Implementer:
   - `direction` is `[right, forward]`, as seen from the heading. A length of 1 is walking
     speed, a shorter one is slower, and a longer one is no faster, so nobody is faster along a
     diagonal. It stays until the next call.
@@ -80,7 +81,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
     `a_resident_is_at_home_at_work_or_on_the_straight_way`.
 - **D6. Events.** `step` gives what happened in it. So far that is `Event::Landed`: the player
   was in the air and is on the ground. And it is `Event::DemandShifted`, if the step reaches the
-  deadline of a consult ([ADR 0011](0011-narrator-interface.md)). `nearby` and the other queries of the game follow the
+  deadline of a consult ([ADR 0011](0011-narrator-interface.md)). And it is `Event::ItemLanded`
+  for a thrown item that came down ([ADR 0022](0022-life-wildlife-and-combat.md), T4). `nearby` and the other queries of the game follow the
   player and the clock (D12). Nothing is kept for them.
 - **D7. Severity** medium, for the reasons in #29.
 - **D8. The time of live steps is live state until the commit.** A step does not move the
@@ -97,7 +99,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   end of the steps. Both are written also when the player ends where they began. That costs one
   fact and makes D11 hold.
 - **D10. When.** Before a command does anything, in a step that reaches a whole game hour or the
-  deadline of a consult, in a `Core::pump` that finds the answer to the open one, and for a
+  deadline of a consult, or in which a thrown item lands
+  ([ADR 0022](0022-life-wildlife-and-combat.md), T4), in a `Core::pump` that finds the answer to the open one, and for a
   save. `Core::facts` shows the log as the last commit left it. A command that fails leaves the
   commit before it in the log.
   - The step that reaches a whole hour commits also if the macro tick after it changes nothing

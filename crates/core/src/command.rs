@@ -1,9 +1,10 @@
 //! The core: one game, which changes only by commands, live steps and answers of the narrator, and
 //! is read by queries (`docs/adr/0005-core-api-facts-and-state.md`; taking, dropping and saves:
 //! `docs/adr/0006-save-format.md`; live steps: `docs/adr/0008-live-level-and-gravity.md`; the
-//! narrator: `docs/adr/0011-narrator-interface.md`).
+//! narrator: `docs/adr/0011-narrator-interface.md`; throwing:
+//! `docs/adr/0022-life-wildlife-and-combat.md`).
 
-use std::{cell::Cell, fmt, iter};
+use std::{cell::Cell, collections::BTreeMap, fmt, iter};
 
 use crate::{
     clock::GameTime,
@@ -59,7 +60,8 @@ pub enum Command {
     /// Lets `duration` pass, at most [`MOST_WAIT`].
     Wait { duration: GameTime },
     /// Takes an item at most [`REACH`] from the player, out of whatever it is in. The player
-    /// then carries it.
+    /// then carries it. An item that is in the air is refused with `InTheAir`, here, by
+    /// [`Command::Drop`] and by [`Command::Use`].
     Take { item: PathId },
     /// Puts an item that the player carries where the player is: in the building there, or
     /// else in the site, or else in the region. Refused with `NoSuchBody` where the world has no
@@ -109,6 +111,10 @@ pub enum Event {
     },
     /// The player, who was in the air, is on the ground.
     Landed,
+    /// An item that the player threw is on the ground.
+    ItemLanded {
+        item: PathId,
+    },
     /// The player asked for news at this market. The outcome comes behind it at once, or later.
     NarratorConsulted {
         market: PathId,
@@ -155,6 +161,10 @@ pub enum CommandError {
     GivesNothing(PathId),
     /// The sleep is shorter than [`LEAST_SLEEP`].
     SleepTooShort,
+    /// The player threw this item, and it has not landed.
+    InTheAir(PathId),
+    /// The heading or the pitch of a throw is not finite.
+    NoAim,
     /// What the item of a take is, what is at the place of a drop or a consult, where an anomaly
     /// is, or the ground under a live step, cannot be told.
     Lookup(LookupError),
@@ -212,6 +222,8 @@ impl fmt::Display for CommandError {
                 let hours = LEAST_SLEEP.0 / GameTime::HOUR.0;
                 write!(f, "a sleep is at least {hours} standard hours")
             }
+            Self::InTheAir(id) => write!(f, "{id} is in the air"),
+            Self::NoAim => f.write_str("a throw needs a finite heading and pitch"),
             Self::Lookup(error) => error.fmt(f),
             Self::Lacks { body, field } => write!(f, "{body} has no {field}"),
         }
@@ -311,6 +323,20 @@ impl Core {
                     PlayerFact::Used { item, .. } => core.command(Command::Use { item }).map(drop),
                     // Nor this: the command would have the outcome at once.
                     PlayerFact::Consulted { market } => core.consult(&market).map(drop),
+                    // Nor this: how it flew is not in the log. What it lies in is checked
+                    // against the world, as for a drop.
+                    PlayerFact::Threw {
+                        ref parent,
+                        ref position,
+                        ..
+                    } => match core.world().parent_at(position) {
+                        Ok(Some(here)) if here == *parent => {
+                            let done = core.state.act(kind, None);
+                            core.live.follow(core.state.player());
+                            done
+                        }
+                        _ => Err(CommandError::NoSuchPlace),
+                    },
                 },
                 // The replay makes what is due at a time itself. What is left is an outcome before
                 // the deadline: that it came now is only in the log.
@@ -396,6 +422,12 @@ impl Core {
     /// the live steps before it go into the fact log first.
     pub fn command(&mut self, command: Command) -> Result<Vec<Event>, CommandError> {
         self.live.commit(&mut self.state);
+        // The stored state still has an item in the air as carried.
+        if let Command::Take { item } | Command::Drop { item } | Command::Use { item } = &command
+            && self.live.flight(item).is_some()
+        {
+            return Err(CommandError::InTheAir(item.clone()));
+        }
         // The outcome of a consult, if this command brings one.
         let mut outcome = None;
         let event = match command {
@@ -451,8 +483,7 @@ impl Core {
                     return Err(CommandError::NotCarried(item));
                 }
                 let position = self.player().position.clone();
-                let parent = self.world().building_or_site(&position)?;
-                let parent = parent.or_else(|| self.region(&position));
+                let parent = self.world().parent_at(&position)?;
                 let no_regions = || CommandError::NoSuchBody(position.body.clone());
                 let fact = PlayerFact::Dropped {
                     item: item.clone(),
@@ -472,7 +503,7 @@ impl Core {
                 return self.command(Command::Teleport { to });
             }
         };
-        self.live.player = self.state.player().clone();
+        self.live.follow(self.state.player());
         Ok(outcome.into_iter().chain([event]).collect())
     }
 
@@ -590,13 +621,43 @@ impl Core {
         self.live.jump();
     }
 
+    /// Throws `item`, which the player carries, at 10 m/s from where they are: toward
+    /// `heading`, which is as that of [`Core::set_move_input`], at the angle `pitch` in radians
+    /// above their horizon. Both are any finite number. This is input and no fact: the live
+    /// steps move the item, and the one in which it lands writes [`PlayerFact::Threw`]. Until
+    /// then it is not in [`Player::carried`], but a save has it as carried. Refused with
+    /// `InTheAir`, `NotCarried`, `NoAim`, `NoSuchPlace`, `Lookup` where a drop would be, and
+    /// with `Lacks` or `NoSuchBody` as a step.
+    pub fn throw(&mut self, item: PathId, heading: f64, pitch: f64) -> Result<(), CommandError> {
+        if self.live.flight(&item).is_some() {
+            return Err(CommandError::InTheAir(item));
+        }
+        if !self.player().carried.contains(&item) {
+            return Err(CommandError::NotCarried(item));
+        }
+        if !heading.is_finite() || !pitch.is_finite() {
+            return Err(CommandError::NoAim);
+        }
+        let world = World {
+            setting: &self.setting,
+            generators: &self.generators,
+            seed: self.state.seed(),
+        };
+        // The step in which it lands must not fail for want of what it is in.
+        // shortcut: asked of the start only; ask it of the whole way if a setting ever has a body
+        // where a drop can tell what is there in one place and not in another.
+        world.parent_at(&self.live.player.position)?;
+        self.live.throw(&world, item, heading, pitch)
+    }
+
     /// Takes one live step, a sixtieth of a second of the player's motion, in which the game
     /// clock moves 24 time units, and says what happened in it, or changes nothing. It is
     /// refused with `EndOfTime` at the end of time, with `Lacks` on a body without `gm`, with
     /// `NoSuchBody` or `Lookup` where the ground cannot be told, and with `NoSuchPlace` where
     /// it leads to no place. The next command, a save, a [`Core::pump`] with an outcome, or a step
-    /// that reaches a whole game hour or the end of the time for an answer makes facts of all the
-    /// steps before it. Such a step then runs the macro tick of that hour, or the fallback.
+    /// that reaches a whole game hour or the end of the time for an answer, or in which a thrown
+    /// item lands, makes facts of all the steps before it. Such a step then runs what is due, and
+    /// then writes where each item lies.
     pub fn step(&mut self) -> Result<Vec<Event>, CommandError> {
         let now = self.time();
         let world = World {
@@ -604,17 +665,28 @@ impl Core {
             generators: &self.generators,
             seed: self.state.seed(),
         };
-        let landed = self.live.step(&world, now)?;
+        let (landed, threw) = self.live.step(&world, now)?;
         let to = self.time();
         let consult = self.state.consult();
         let is_late = consult.is_some_and(|consult| consult.deadline <= to);
+        let is_due = is_late || to.0 / GameTime::HOUR.0 > now.0 / GameTime::HOUR.0;
         let mut outcome = None;
-        if is_late || to.0 / GameTime::HOUR.0 > now.0 / GameTime::HOUR.0 {
+        let mut down = Vec::new();
+        if is_due || !threw.is_empty() {
             self.live.commit(&mut self.state);
             outcome = self.run_due(now, to);
+            // Behind what was due: a replay and a load know a step by the move before that.
+            for fact in threw {
+                if let PlayerFact::Threw { item, .. } = &fact {
+                    down.push(Event::ItemLanded { item: item.clone() });
+                }
+                let done = self.state.act(fact, None);
+                done.expect("an item in the air is carried");
+            }
+            self.live.follow(self.state.player());
         }
         let landed = landed.then_some(Event::Landed);
-        Ok(outcome.into_iter().chain(landed).collect())
+        Ok(outcome.into_iter().chain(down).chain(landed).collect())
     }
 
     /// Whom a consult asks from now on. `None`, as at the start of a game, after a load and in a
@@ -680,8 +752,7 @@ impl Core {
     /// it is the centre of its body or not finite, or if the setting has no such body with
     /// regions.
     pub fn region(&self, position: &Position) -> Option<PathId> {
-        let region = self.world().region(position)?;
-        position.body.child(&region.slot()).ok()
+        self.world().region_id(position)
     }
 
     /// The place on the ground straight above or below a position. `None` where
@@ -750,6 +821,8 @@ impl Core {
             return Ok(None);
         }
         if let Some((id, item)) = self.state.items().get_key_value(id) {
+            let flying = self.flying(id, item);
+            let item = flying.as_ref().unwrap_or(item);
             let parents = Parents::new(&self.world(), iter::once(item))?;
             return Ok(self.stored(id, item, &parents));
         }
@@ -786,6 +859,18 @@ impl Core {
         Ok(found)
     }
 
+    /// The state of an item in the air as the queries give it: where its flight has brought it,
+    /// in the region under it. `None` if it is not in the air.
+    fn flying(&self, id: &PathId, item: &StoredItem) -> Option<StoredItem> {
+        let position = self.live.flight(id)?.at.clone();
+        let parent = self.region(&position);
+        let parent = parent.expect("an item in the air is in a region");
+        Some(StoredItem {
+            item_kind: item.item_kind.clone(),
+            place: Place::In { parent, position },
+        })
+    }
+
     /// A promoted item, as its stored state has it, in what the world has around it now. `None`
     /// if no pack has its body.
     fn stored(&self, id: &PathId, item: &StoredItem, parents: &Parents) -> Option<Entity> {
@@ -813,7 +898,15 @@ impl Core {
     ) -> Result<Vec<Entity>, LookupError> {
         let (items, used) = (self.state.items(), self.state.used());
         found.retain(|entity| !items.contains_key(&entity.id) && !used.contains_key(&entity.id));
-        let stored = || items.iter().filter(|(_, item)| wanted(&item.place));
+        let flying: BTreeMap<&PathId, StoredItem> = (self.live.flights())
+            .filter_map(|(id, _)| Some((id, self.flying(id, items.get(id)?)?)))
+            .collect();
+        let stored = || {
+            let now = items
+                .iter()
+                .map(|(id, item)| (id, flying.get(id).unwrap_or(item)));
+            now.filter(|(_, item)| wanted(&item.place))
+        };
         let parents = Parents::new(&self.world(), stored().map(|(_, item)| item))?;
         found.extend(stored().filter_map(|(id, item)| self.stored(id, item, &parents)));
         found.sort_by(|a, b| a.id.cmp(&b.id));

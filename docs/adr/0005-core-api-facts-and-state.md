@@ -3,8 +3,8 @@
 The client, the editors and every acceptance test drive the core through one surface,
 and an acceptance test on `main` is the owner's contract (AGENTS.md, rule 10). A save
 will hold what this surface stores. So we put a game behind one type, change what is stored
-of it only by commands, by the live steps that reach a time at which something is due, and by an
-answer of the narrator, make every such change a fact with a cause, and compute what is generated
+of it only by commands, by the live steps that reach a time at which something is due or in which
+a thrown item lands, and by an answer of the narrator, make every such change a fact with a cause, and compute what is generated
 each time it is asked for.
 
 The research team made decisions D1 to D12 on 2026-12-22 under AGENTS.md rule 12 (#26; D12 is
@@ -35,7 +35,9 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
     ([ADR 0010](0010-macro-tick-and-market.md), P3);
   - in a live step that reaches the deadline of a consult, by a commit and the fallback, and in a
     `Core::pump` that finds the answer to one, by a commit and its outcome
-    ([ADR 0011](0011-narrator-interface.md)).
+    ([ADR 0011](0011-narrator-interface.md));
+  - in a live step in which a thrown item lands, by a commit and the fact of the throw
+    ([ADR 0022](0022-life-wildlife-and-combat.md), T4).
 
   It changes in no other call. Reads are `&self` methods. The core does no file I/O apart from the
   loader reading packs.
@@ -166,7 +168,9 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
     compares it with the one that it made. It runs the macro ticks itself, and compares the facts of
     rules that these make with those in the log ([ADR 0010](0010-macro-tick-and-market.md), P4).
     It asks no narrator: when an outcome came, and what the narrator proposed, is taken from the log
-    and checked ([ADR 0011](0011-narrator-interface.md), "Save, load and replay").
+    and checked ([ADR 0011](0011-narrator-interface.md), "Save, load and replay"). Where a thrown
+    item landed is taken from the log too
+    ([ADR 0022](0022-life-wildlife-and-combat.md), T5).
     A fact that is missing, has another time or `seq`, or goes to a place that the setting
     does not have is an error with its place in the log. So is a fact that D13 would have
     replaced or joined to another.
@@ -237,7 +241,8 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
   ([ADR 0021](0021-transport-network-and-fast-travel.md), D8;
   `a_vehicle_near_the_player_is_an_entity_under_its_line` and
   `between_two_bodies_a_vehicle_is_on_no_ground` in `crates/core/tests/transport.rs`).
-- **An entity is on the ground.** Generators and packs give a place in a site in metres from
+- **An entity is on the ground,** but for an item in the air
+  ([ADR 0022](0022-life-wildlife-and-combat.md), T3). Generators and packs give a place in a site in metres from
   its centre, on a plane without a height (ADR 0003, Consequences). The core puts that plane
   against the reference sphere at the centre of the site, and moves each place straight up or
   down to the ground. The first axis points the way that `i` of the region grows. The second

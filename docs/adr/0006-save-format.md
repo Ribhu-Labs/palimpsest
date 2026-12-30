@@ -48,7 +48,8 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
     checked first (#125).
 - **D2. Where an item is, is state of the item:** carried, or a parent and a position. What is
   in a container or a building follows from that: what the generator or the packs put there,
-  without the items that are elsewhere now, and with those that are there now. So taking an
+  without the items that are elsewhere now, and with those that are there now. An item in the
+  air is stored as carried ([ADR 0022](0022-life-wildlife-and-combat.md), T3). So taking an
   item out of a container changes the item and not the container. Implementer: `Core::contents`
   gives what is directly in a region, site, building or container, `Entity` has a `parent`, and
   `nearby` leaves out what the player carries.
@@ -65,8 +66,9 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
     research team, #27), and a save of a loaded game would not have the same bytes.
 - **D5. The lines.** `golden/saves/v1.jsonl` has one of each kind but those of a market and of the
   rule `market`, which are in `golden/saves/v1-market.jsonl`, those of a consult, its outcomes and
-  a shift, which are in `golden/saves/v1-narrator.jsonl`, and those of a used item, a use and a
-  sleep, which are in `golden/saves/v1-use.jsonl`.
+  a shift, which are in `golden/saves/v1-narrator.jsonl`, those of a used item, a use and a
+  sleep, which are in `golden/saves/v1-use.jsonl`, and that of a throw, which is in
+  `golden/saves/v1-throw.jsonl`.
   1. The header: `format`, the ID of the `setting`, the `seed`, the `time`, the version of each
      of the `generators`, and of each of the `packs` in load order its `id`, `version` and
      content `hash` (D14).
@@ -93,8 +95,8 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
   ([ADR 0014](0014-editors-front-end-and-browser-test.md), "Previews and saves"). A PR that adds a
   kind of entity line or of fact to
   format 1 adds a new sample file under `golden/saves/` that holds it, with a test that loads it,
-  and never adds a line to `v1.jsonl` (R15). `v1-market.jsonl` (#32), `v1-narrator.jsonl` (#33) and
-  `v1-use.jsonl` (#278) are such files.
+  and never adds a line to `v1.jsonl` (R15). `v1-market.jsonl` (#32), `v1-narrator.jsonl` (#33),
+  `v1-use.jsonl` (#278) and `v1-throw.jsonl` (#281) are such files.
 - **D8. `Core::save()` gives bytes,** and `Core::load(setting, bytes)` gives the game and a load
   report. The caller decides where the bytes live. Neither calls the narrator. Implementer:
   - The report says what differs between the save and the world that it is loaded into
@@ -130,11 +132,15 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
   without an answer, which ends in the fallback inside a wait of an hour. The PR of #33 worked its
   lines out from the decided rules, the draw of the fallback included, with a program that has no
   code of the core. The place of the player and the first part of the header are those of
-  `v1-market.jsonl`. The core then made the same file.
+  `v1-market.jsonl`. The core then made the same file. The session of
+  `golden/saves/v1-throw.jsonl` is there too (#281): the lamp and the coil taken, the lamp thrown
+  from where it lay, and after it landed the coil dropped there, so that a load that took the
+  landing for the player's place would refuse the drop. The core made that file.
 - **D10. Severity** medium, for the reasons in #27.
 - **D11. A replay checks a take and a drop as the game does** (R8). `Core::replay` turns each move,
   take and drop into its command and sends it through `Core::command`. It applies a wait itself,
-  because the fact of one can be longer than the command allows, and makes the facts of the rule
+  because the fact of one can be longer than the command allows, and a throw, which has no command
+  ([ADR 0022](0022-life-wildlife-and-combat.md), T5), and makes the facts of the rule
   `market` by running the ticks ([ADR 0010](0010-macro-tick-and-market.md), D9 and P4). A consult goes
   through the checks of its command, and its request goes to no provider. What becomes of it is in
   [ADR 0011](0011-narrator-interface.md), "Save, load and replay".
@@ -150,12 +156,16 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
   and every save of it loads again. So a load checks a fact only against what a command takes
   from the stored state, or against what holds in every world, and never against what a command
   works out from the world. Implementer: so a load also refuses
-  - a take of an item that the player carries, and a drop of one that they do not carry;
+  - a take of an item that the player carries, and a drop or a throw of one that they do not
+    carry;
   - a drop where the log does not have the player: at another place than the last move or drop
     before it, or, with no move in the log, than the place in the player's line. For this last
     one the error names the place of the player and no line;
-  - a move to the centre of a body, a drop there, or a player's line with that place;
-  - a take of an item that an earlier drop put more than 3 m away or on another body;
+  - a move to the centre of a body, a drop or a throw there, or a player's line with that place.
+    Where a thrown item landed is no place of the player
+    (`a_load_refuses_a_throw_that_cannot_follow` and the sample save with a throw, in
+    `crates/core/tests/saves.rs`);
+  - a take of an item that an earlier drop or throw put more than 3 m away or on another body;
   - a take of an item that has no entity line, because the line has its kind;
   - a use of an item that the player does not carry, a use that gives nothing, a take of an item
     that is used up, and a sleep without a wait of 6 standard hours or more before it
@@ -176,11 +186,13 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
 - **What a load does not check,** and takes as the save has it.
   Of these the load report has only what this world does not have: the parent of a drop (W7),
   the body of the player (W6), and a generator or a pack (W1, W3):
-  - the parent of a drop, or whether it exists, not even against other drops at the same place.
+  - the parent of a drop or a throw, or whether it exists, not even against other drops at the
+    same place.
     So a log with two parents for one place loads, although no new game writes it: a game that
     goes on from a save with a wrong parent writes the right one at its next drop there;
   - whether the world has the item of a take, and whether it is an item there;
   - whether the setting has the body of a place in the log, but for the player's last place;
+  - where a throw landed, how far that is from the player, and whether time passed before it;
   - the reach of a take of an item that was not dropped before;
   - the place where the game started. The log says it only with a drop before the first move,
     and with no move it is the place in the player's line;
@@ -233,7 +245,9 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
   the acceptance tests of A10 play there too ([ADR 0011](0011-narrator-interface.md) and
   [ADR 0013](0013-http-narrator-provider.md), "What A10 relies on"). That of `v1-use.jsonl` is in
   `crates/core/tests/fixtures/saves/v1-use/`: the pack of `v1`, and one with things to use. The same
-  holds for its files (#278).
+  holds for its files (#278). That of `v1-throw.jsonl` is in
+  `crates/core/tests/fixtures/saves/v1-throw/`: the pack of `v1`, and one that gives a moon a `gm`.
+  The same holds for its files (#281).
 
 ## Markets and the facts of a rule
 
@@ -357,6 +371,7 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `Wait` | works |
   | `Take` | asks reach only: `NoSuchItem` for an item whose body no pack has, else as anywhere |
   | `Drop` | `NoSuchBody` |
+  | `throw` | `NoSuchBody` for what is carried |
   | `set_move_input`, `jump` | set the input, ask nothing |
   | `step` | `NoSuchBody`, changes nothing, keeps the jump |
   | `region` | `None` |
@@ -373,7 +388,8 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
 
 - **W7. What an item is in now is computed, never stored.** A load changes no state and writes no
   fact, so a save right after it has the lines of the old one after the header (run). The item's
-  line and the last `dropped` of the log still name the parent that it was dropped in.
+  line and the last `dropped` or `threw` of the log still name the parent that it was dropped in or
+  landed in.
   `Entity::parent` and `Core::contents` give the nearest step of that parent's ID that the world
   has. Implementer:
   - A step counts if the world has something with the same ID, layer included: an authored site

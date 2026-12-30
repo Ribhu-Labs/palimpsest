@@ -21,6 +21,7 @@ use palimpsest_core::{
         Resident, Site, SiteKind, Terrain,
     },
     lookup::{Entity, EntityKind, LookupError},
+    narrator::FakeProvider,
     path_id::{Layer, PathId},
     record::RecordType,
     region::Region,
@@ -3671,4 +3672,591 @@ proptest! {
         let position = placed(&setting, &terrain, &body, &site, between(home, work, part));
         assert_entity(&at_once, &resident.id, &EntityKind::Resident, &position);
     }
+}
+
+// -- throwing (Issue 281) --------------------------------------------------------
+
+/// The speed of a throw at its start, in metres per second.
+const THROW: f64 = 10.0;
+const UPWARDS: f64 = std::f64::consts::FRAC_PI_2;
+
+/// Takes a generated item near the start of the demo, and then goes to `to`.
+fn take_one(core: &mut Core) -> PathId {
+    let start = core.player().position.clone();
+    let near = core.nearby(400.0).unwrap().into_iter();
+    let item = near.filter(|e| matches!(e.kind, EntityKind::Item(_)));
+    let item = item.min_by(|a, b| a.id.cmp(&b.id)).expect("an item");
+    teleport(core, &item.position);
+    let id = item.id.clone();
+    let events = core.command(Command::Take { item: item.id });
+    assert_eq!(events, Ok(vec![Event::ItemTaken { item: id.clone() }]));
+    teleport(core, &start);
+    id
+}
+
+/// A game of the demo without its market, with the player at `to` and an item in their hand.
+fn holding(to: &Position) -> (Core, PathId) {
+    let mut core = new_game(&QUIET, 7);
+    let item = take_one(&mut core);
+    teleport(&mut core, to);
+    (core, item)
+}
+
+fn throw(core: &mut Core, item: &PathId, heading: f64, pitch: f64) {
+    assert_eq!(core.throw(item.clone(), heading, pitch), Ok(()));
+}
+
+fn place_of(core: &Core, item: &PathId) -> Position {
+    entity(core, item).expect("the item is there").position
+}
+
+/// Takes steps until the item lands, and says how many. Nothing else happens.
+fn flight(core: &mut Core, item: &PathId) -> u64 {
+    for step in 1..=20_000 {
+        let events = core.step().unwrap();
+        if events == [Event::ItemLanded { item: item.clone() }] {
+            return step;
+        }
+        assert_eq!(events, [], "step {step}");
+    }
+    panic!("no landing");
+}
+
+/// The metres over a sphere of the radius of `from`, between two places seen from above.
+fn along_ground(from: &Position, to: &Position) -> f64 {
+    distance(unit(from.coordinates), unit(to.coordinates)) * from_centre(from)
+}
+
+/// The height that the rule of a fall gives after `steps` steps, above the start.
+fn risen(up: f64, gravity: f64, steps: u64) -> f64 {
+    let steps = steps as f64;
+    up * steps / 60.0 - gravity * steps * (steps + 1.0) / 7_200.0
+}
+
+fn gravity_of(body: &str) -> f64 {
+    let record = DEMO.record(RecordType::Body, body).unwrap();
+    let float = |field| record.get(field).and_then(Value::as_float).unwrap();
+    float("gm") / (float("radius") * float("radius"))
+}
+
+/// Throws from `start` and checks every step against the rule: the speed changes first, the new
+/// speed moves the item, the way over the ground is one great circle along `heading`, and the
+/// flight ends at the first step that is within 1 mm of the ground.
+fn check_flight(start: &Position, heading: f64, pitch: f64) -> Result<(), TestCaseError> {
+    let (mut core, item) = holding(start);
+    let gravity = gravity_of(start.body.as_str());
+    let [up, level] = [pitch.sin(), pitch.cos()].map(|part| THROW * part);
+    // The way of the heading, along the horizon of the player. The axes are those of the middle
+    // of their region.
+    let body = DEMO.body(start.body.as_str()).unwrap();
+    let region = Region::at(start.coordinates, body.region_grid);
+    let frame = Frame::surface(region, body).unwrap();
+    let origin = frame.to_parent([0.0; 3]);
+    let along = frame.to_parent([heading.sin(), heading.cos(), 0.0]);
+    let way = [0, 1, 2].map(|k| along[k] - origin[k]);
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let zenith = unit(start.coordinates);
+    let way = unit([0, 1, 2].map(|k| way[k] - dot(way, zenith) * zenith[k]));
+    // The normal of the great circle.
+    let normal = [0, 1, 2].map(|k| {
+        let (a, b) = ((k + 1) % 3, (k + 2) % 3);
+        zenith[a] * way[b] - zenith[b] * way[a]
+    });
+
+    throw(&mut core, &item, heading, pitch);
+    prop_assert_eq!(
+        place_of(&core, &item),
+        start.clone(),
+        "it starts in the hand"
+    );
+    for steps in 1..=20_000 {
+        let events = core.step().unwrap();
+        let at = place_of(&core, &item);
+        prop_assert_eq!(&at.body, &start.body);
+        let height = from_centre(&at) - from_centre(start);
+        let gone = along_ground(start, &at);
+        let off = gone - (level * steps as f64 / 60.0).abs();
+        prop_assert!(
+            off.abs() < 1.0e-3 + 1.0e-4 * gone,
+            "{off} m off after {gone}"
+        );
+        prop_assert!(dot(unit(at.coordinates), normal).abs() * from_centre(start) < 1.0e-3);
+        if level.abs() > 0.1 {
+            let ahead = dot(unit(at.coordinates), way) * level;
+            prop_assert!(ahead > 0.0, "it goes the wrong way");
+        }
+        let ground = core.ground(&at).unwrap().unwrap();
+        let above = from_centre(&at) - from_centre(&ground);
+        if events.is_empty() {
+            prop_assert!(above > 1.0e-3, "{above} m up and no landing");
+            let off = height - risen(up, gravity, steps);
+            prop_assert!(off.abs() < 1.0e-6, "{off} m off the fall at step {steps}");
+            continue;
+        }
+        prop_assert_eq!(events, vec![Event::ItemLanded { item: item.clone() }]);
+        prop_assert!(above.abs() < 1.0e-6, "landed {above} m up");
+        prop_assert!(risen(up, gravity, steps) <= from_centre(&at) - from_centre(start) + 1.1e-3);
+        return Ok(());
+    }
+    Err(TestCaseError::fail("no landing"))
+}
+
+fn any_direction() -> impl Strategy<Value = [f64; 3]> {
+    let any = [-1.0..1.0, -1.0..1.0, -1.0..1.0].prop_filter("a direction", |d| d != &[0.0; 3]);
+    prop_oneof![
+        1 => Just([0.0, 0.0, 1.0]),
+        1 => Just([0.0, 0.0, -1.0]),
+        1 => Just([1.0e-9, -1.0e-9, 1.0]),
+        6 => any,
+    ]
+}
+
+fn any_pitch() -> impl Strategy<Value = f64> {
+    prop_oneof![
+        1 => Just(UPWARDS),
+        1 => Just(-UPWARDS),
+        1 => Just(0.0),
+        5 => -1.6..1.6,
+        // Past straight up, and so backwards.
+        1 => 1.6..3.1,
+    ]
+}
+
+proptest! {
+    /// From anywhere on the planet and its moon, in any direction.
+    #[test]
+    fn a_thrown_item_flies_by_the_rule_of_a_fall_from_anywhere(
+        on_moon: bool,
+        direction in any_direction(),
+        heading in -7.0..7.0,
+        pitch in any_pitch(),
+    ) {
+        let body = if on_moon { OTHER } else { PLANET };
+        check_flight(&ground(7, body, direction), heading, pitch)?;
+    }
+}
+
+/// The places and aims where a direction can be lost: both poles, and straight up and down.
+#[test]
+fn a_throw_at_a_pole_or_straight_up_or_down_lands() {
+    for direction in [[0.0, 0.0, 1.0], [0.0, 0.0, -1.0], [1.0, 0.0, 0.0]] {
+        let start = ground(7, PLANET, direction);
+        for heading in [0.0, UPWARDS, 2.0 * UPWARDS, -UPWARDS] {
+            for pitch in [UPWARDS, -UPWARDS, 0.7] {
+                check_flight(&start, heading, pitch).unwrap();
+            }
+        }
+        let (mut core, item) = holding(&start);
+        throw(&mut core, &item, 1.0, UPWARDS);
+        // Up and down again: 2 v / g.
+        let expected = 2.0 * THROW / gravity_of(PLANET) * 60.0;
+        let steps = flight(&mut core, &item) as f64;
+        assert!(
+            (steps - expected).abs() <= 2.0,
+            "{steps} and not {expected}"
+        );
+        assert!(distance(place_of(&core, &item).coordinates, start.coordinates) < 1.0e-6);
+
+        fetch_again(&mut core, &item, &start);
+        throw(&mut core, &item, 1.0, -UPWARDS);
+        assert_eq!(flight(&mut core, &item), 1);
+        assert!(distance(place_of(&core, &item).coordinates, start.coordinates) < 1.0e-6);
+    }
+}
+
+/// Takes the item where it lies, and then goes to `to`.
+fn fetch_again(core: &mut Core, item: &PathId, to: &Position) {
+    teleport(core, &place_of(core, item));
+    core.command(Command::Take { item: item.clone() }).unwrap();
+    teleport(core, to);
+}
+
+/// The item starts where the player is, in the air or under the ground too.
+#[test]
+fn a_throw_starts_where_the_player_is() {
+    let start = ground(7, PLANET, [1.0, 2.0, 3.0]);
+    let (mut core, item) = holding(&above(&start, 100.0));
+    throw(&mut core, &item, 0.0, 0.0);
+    let steps = flight(&mut core, &item) as f64;
+    // At least as long as a fall from 100 m, give or take the terrain that it flies over.
+    assert!(steps > 200.0, "{steps}");
+    assert!(along_ground(&start, &place_of(&core, &item)) > 30.0);
+
+    let under = above(&start, -100.0);
+    let (mut core, item) = holding(&under);
+    throw(&mut core, &item, 0.0, 0.5);
+    assert_eq!(flight(&mut core, &item), 1);
+    let landed = place_of(&core, &item);
+    let on_ground = core.ground(&landed).unwrap().unwrap();
+    assert!(distance(landed.coordinates, on_ground.coordinates) < 1.0e-6);
+}
+
+/// Where the item of a throw at heading 1 and 45 degrees lands, and after how many steps, if the
+/// player does `meanwhile` after 30 steps.
+fn landing_after(meanwhile: impl Fn(&mut Core, &PathId)) -> (Position, u64) {
+    let start = ground(7, PLANET, [1.0, 2.0, 3.0]);
+    let (mut core, item) = holding(&start);
+    throw(&mut core, &item, 1.0, UPWARDS / 2.0);
+    quiet_steps(&mut core, 30);
+    meanwhile(&mut core, &item);
+    for step in 31..=2_000 {
+        let events = core.step().unwrap();
+        if events.contains(&Event::ItemLanded { item: item.clone() }) {
+            return (place_of(&core, &item), step);
+        }
+    }
+    panic!("no landing");
+}
+
+#[test]
+fn what_the_player_does_in_mid_flight_does_not_move_the_item() {
+    let still = landing_after(|_, _| {});
+    let walks = landing_after(|core, _| core.set_move_input([0.0, 1.0], 2.0));
+    let jumps = landing_after(|core, _| core.jump());
+    // Under the moon's gravity, and above its ground.
+    let leaves = landing_after(|core, _| teleport(core, &ground(7, OTHER, [1.0; 3])));
+    let waits = landing_after(|core, _| wait(core, 30 * HOUR));
+    let saves = landing_after(|core, item| {
+        let (hash, place) = (core.state_hash(), place_of(core, item));
+        core.save().unwrap();
+        assert_eq!((core.state_hash(), place_of(core, item)), (hash, place));
+    });
+    for other in [walks, jumps, leaves, waits, saves] {
+        assert_eq!(other, still);
+    }
+}
+
+/// Thrown from a walking jump, the item flies as if the player stood still at that place.
+#[test]
+fn nothing_of_the_players_own_motion_is_added_to_a_throw() {
+    let start = ground(7, PLANET, [1.0, 2.0, 3.0]);
+    let [moving, at_rest] = [true, false].map(|moving| {
+        let (mut core, item) = holding(&start);
+        core.set_move_input([0.0, 1.0], 1.0);
+        core.jump();
+        quiet_steps(&mut core, 10);
+        if !moving {
+            core.set_move_input([0.0, 0.0], 0.0);
+            let here = core.player().position.clone();
+            teleport(&mut core, &here);
+        }
+        throw(&mut core, &item, 2.0, 0.5);
+        let landed = Event::ItemLanded { item: item.clone() };
+        let down = (0..2_000).any(|_| core.step().unwrap().contains(&landed));
+        assert!(down);
+        place_of(&core, &item)
+    });
+    assert_eq!(moving, at_rest);
+}
+
+/// A step on a body without `gm` changes nothing, the flight included.
+#[test]
+fn a_refused_step_leaves_the_item_where_it_is() {
+    let start = ground(7, PLANET, [1.0, 2.0, 3.0]);
+    let (mut core, item) = holding(&start);
+    throw(&mut core, &item, 1.0, 1.0);
+    quiet_steps(&mut core, 10);
+    teleport(&mut core, &at(PLANET, [f64::MAX; 3]));
+    let before = place_of(&core, &item);
+    assert_eq!(core.step(), Err(CommandError::NoSuchPlace));
+    assert_eq!(place_of(&core, &item), before);
+}
+
+#[test]
+fn an_item_in_the_air_is_seen_in_the_region_under_it_and_not_with_the_player() {
+    let start = ground(7, PLANET, [1.0, 2.0, 3.0]);
+    let (mut core, item) = holding(&start);
+    let player = core.player().id.clone();
+    let ids = |found: Vec<Entity>| found.into_iter().map(|e| e.id).collect::<Vec<_>>();
+    assert_eq!(
+        ids(core.contents(&player).unwrap()),
+        std::slice::from_ref(&item)
+    );
+    let kind = entity(&core, &item).unwrap().kind;
+
+    throw(&mut core, &item, 1.0, 1.0);
+    loop {
+        let found = entity(&core, &item).unwrap();
+        assert_eq!(found.kind, kind);
+        let region = core.region(&found.position).unwrap();
+        assert_eq!(found.parent, region);
+        assert!(core.contents(&region).unwrap().contains(&found));
+        let off = distance(found.position.coordinates, start.coordinates);
+        assert!(core.nearby(off + 1.0e-6).unwrap().contains(&found));
+        assert!(off < 1.0e-3 || !ids(core.nearby(off - 1.0e-3).unwrap()).contains(&item));
+        assert_eq!(core.contents(&player).unwrap(), []);
+        assert_eq!(core.player().carried, BTreeSet::new());
+        // A command does not bring it back into the hand.
+        wait(&mut core, 0);
+        assert_eq!(core.player().carried, BTreeSet::new());
+        if core.step().unwrap() == [Event::ItemLanded { item: item.clone() }] {
+            break;
+        }
+    }
+
+    let found = entity(&core, &item).unwrap();
+    assert!(core.contents(&found.parent).unwrap().contains(&found));
+    assert!(core.nearby(100.0).unwrap().contains(&found));
+    assert_eq!(core.contents(&player).unwrap(), []);
+    assert_eq!(core.player().carried, BTreeSet::new());
+}
+
+/// It lands in what a drop there would be in: a building here.
+#[test]
+fn a_thrown_item_is_in_what_a_drop_at_its_place_is_in() {
+    let start = new_game(&QUIET, 7).player().position.clone();
+    let (mut core, item) = holding(&start);
+    let mut near = core.nearby(400.0).unwrap().into_iter();
+    let inside = near.find(|e| matches!(e.kind, EntityKind::Building(_)));
+    let inside = inside.expect("a building near the start");
+    teleport(&mut core, &inside.position);
+    throw(&mut core, &item, 0.0, UPWARDS);
+    flight(&mut core, &item);
+    assert_eq!(entity(&core, &item).unwrap().parent, inside.id);
+    let Some(FactKind::Player(PlayerFact::Threw { parent, .. })) =
+        core.facts().last().map(Fact::kind)
+    else {
+        panic!("{:?}", core.facts().last());
+    };
+    assert_eq!(*parent, inside.id);
+}
+
+#[test]
+fn an_item_in_the_air_cannot_be_taken_dropped_used_or_thrown() {
+    let start = ground(7, PLANET, [1.0, 2.0, 3.0]);
+    let (mut core, item) = holding(&start);
+    throw(&mut core, &item, 1.0, 1.0);
+    let error = CommandError::InTheAir(item.clone());
+    assert_eq!(error.to_string(), format!("{item} is in the air"));
+    let save = core.save().unwrap();
+    for command in [
+        Command::Take { item: item.clone() },
+        Command::Drop { item: item.clone() },
+        Command::Use { item: item.clone() },
+    ] {
+        assert_eq!(core.command(command), Err(error.clone()));
+        assert_eq!(core.save().unwrap(), save);
+    }
+    assert_eq!(core.throw(item.clone(), 0.0, 0.0), Err(error));
+    // The first throw goes on as it was.
+    flight(&mut core, &item);
+    assert!(along_ground(&start, &place_of(&core, &item)) > 5.0);
+}
+
+#[test]
+fn a_throw_needs_a_carried_item_a_finite_aim_and_a_gravity() {
+    let start = ground(7, PLANET, [1.0, 2.0, 3.0]);
+    let (mut core, item) = holding(&start);
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert_eq!(core.throw(item.clone(), bad, 0.0), Err(CommandError::NoAim));
+        assert_eq!(core.throw(item.clone(), 0.0, bad), Err(CommandError::NoAim));
+    }
+    assert_eq!(
+        CommandError::NoAim.to_string(),
+        "a throw needs a finite heading and pitch"
+    );
+    let other = id("auth:/corrowan/gone");
+    let error = CommandError::NotCarried(other.clone());
+    assert_eq!(core.throw(other, 0.0, 0.0), Err(error));
+    // None of these threw it.
+    assert_eq!(core.player().carried, BTreeSet::from([item.clone()]));
+    quiet_steps(&mut core, 1);
+    assert_eq!(place_of(&core, &item), start);
+
+    // The sample setting has no `gm`, so nothing flies there.
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1/setting.toml")).unwrap();
+    let mut core = new_game(&setting, 7);
+    let lamp = id("auth:/rim/lode/pebble/r0-3-3/site-1/lamp");
+    let place = place_of(&core, &lamp);
+    teleport(&mut core, &place);
+    core.command(Command::Take { item: lamp.clone() }).unwrap();
+    let error = CommandError::Lacks {
+        body: id("auth:/rim/lode/pebble"),
+        field: "gm",
+    };
+    assert_eq!(core.throw(lamp.clone(), 0.0, 0.0), Err(error));
+    assert_eq!(core.player().carried, BTreeSet::from([lamp]));
+}
+
+/// A teleport takes any finite place. Where the item could not take its first step, the throw is
+/// refused: else every later step would be.
+#[test]
+fn a_throw_from_no_place_for_a_flight_is_refused() {
+    let start = ground(7, PLANET, [1.0, 2.0, 3.0]);
+    for coordinates in [[f64::MAX; 3], [1.0e-320, 0.0, 0.0]] {
+        let (mut core, item) = holding(&at(PLANET, coordinates));
+        let thrown = core.throw(item.clone(), 0.0, 0.0);
+        assert_eq!(thrown, Err(CommandError::NoSuchPlace), "{coordinates:?}");
+        assert_eq!(core.player().carried, BTreeSet::from([item]));
+        teleport(&mut core, &start);
+        quiet_steps(&mut core, 1);
+    }
+}
+
+/// The kinds of the facts from `from` on, each with its time.
+fn kinds_from(core: &Core, from: usize) -> Vec<(u64, FactKind)> {
+    let facts = core.facts()[from..].iter();
+    facts.map(|f| (f.time().0, f.kind().clone())).collect()
+}
+
+/// The place in the fact of a throw.
+fn threw(kind: &FactKind) -> (&PathId, &Position) {
+    match kind {
+        FactKind::Player(PlayerFact::Threw { item, position, .. }) => (item, position),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The steps before the landing go into the log first, and then where the item lies.
+#[test]
+fn a_landing_is_a_fact_of_the_player_behind_the_steps() {
+    let start = ground(7, PLANET, [1.0, 2.0, 3.0]);
+    let (mut core, item) = holding(&start);
+    let (facts, now) = (core.facts().len(), core.time().0);
+    throw(&mut core, &item, 1.0, 1.0);
+    let steps = flight(&mut core, &item);
+    let end = now + steps * STEP;
+    assert_eq!(core.time(), GameTime(end));
+    let log = kinds_from(&core, facts - 1);
+    // The last move of `holding` gives way to that of the steps.
+    let waited = FactKind::Player(waited(steps * STEP));
+    let moved = FactKind::Player(moved(&start));
+    assert_eq!(log[..2], [(now, waited), (end, moved)]);
+    assert_eq!(log.len(), 3);
+    let landed = place_of(&core, &item);
+    assert_eq!(threw(&log[2].1), (&item, &landed));
+    assert_eq!(log[2].0, end);
+    assert_eq!(core.facts()[core.facts().len() - 1].cause(), &Cause::Player);
+
+    let replayed = replay(&QUIET, 7, core.facts()).unwrap();
+    assert_eq!(replayed.facts(), core.facts());
+    assert_eq!(replayed.state_hash(), core.state_hash());
+    assert_eq!(replayed.player(), core.player());
+    assert_eq!(place_of(&replayed, &item), landed);
+}
+
+#[test]
+fn items_that_land_in_one_step_are_written_in_the_order_of_their_ids() {
+    let mut core = new_game(&QUIET, 7);
+    let near = core.nearby(400.0).unwrap().into_iter();
+    let items = near.filter(|e| matches!(e.kind, EntityKind::Item(_)));
+    let items: Vec<_> = items.take(2).collect();
+    assert!(items[0].id < items[1].id);
+    for item in &items {
+        teleport(&mut core, &item.position);
+        let item = item.id.clone();
+        core.command(Command::Take { item }).unwrap();
+    }
+    teleport(&mut core, &ground(7, PLANET, [1.0, 2.0, 3.0]));
+    let facts = core.facts().len();
+    // The one with the greater ID first.
+    for item in items.iter().rev() {
+        throw(&mut core, &item.id, 0.0, -UPWARDS);
+    }
+    let landed = |k: usize| Event::ItemLanded {
+        item: items[k].id.clone(),
+    };
+    assert_eq!(core.step(), Ok(vec![landed(0), landed(1)]));
+    let log = kinds_from(&core, facts - 1);
+    let thrown: Vec<_> = log[log.len() - 2..].iter().map(|f| threw(&f.1).0).collect();
+    assert_eq!(thrown, [&items[0].id, &items[1].id]);
+    let replayed = replay(&QUIET, 7, core.facts()).unwrap();
+    assert_eq!(replayed.state_hash(), core.state_hash());
+}
+
+/// One step lands the item and reaches a whole hour, or the deadline of a consult: the wait,
+/// the move, what was due, and then the throw. A replay and a load take that log.
+#[test]
+fn a_landing_in_the_step_of_a_tick_or_a_deadline_replays_and_loads() {
+    let deadline = 10 * 60 * GameTime::SECOND.0;
+    // With a consult, the hour is not reached.
+    for (due, consults) in [(HOUR, false), (deadline, true), (HOUR, true)] {
+        let mut core = new_game(&DEMO, 7);
+        let item = take_one(&mut core);
+        let market_site = entity(&core, &id(AUTHORED)).unwrap();
+        teleport(&mut core, &market_site.position);
+        let silent = FakeProvider::from_transcript(r#"[{"reply": "never"}]"#).unwrap();
+        core.set_provider(Some(Box::new(silent)));
+        if consults {
+            // So that the deadline, or the hour, is reached when the item lands.
+            wait(&mut core, due - deadline);
+            let market = id(MARKET);
+            core.command(Command::ConsultNarrator { market }).unwrap();
+        }
+        let rest = due - STEP - core.time().0;
+        wait(&mut core, rest);
+        let facts = core.facts().len();
+        throw(&mut core, &item, 0.0, -UPWARDS);
+        let events = core.step().unwrap();
+        assert_eq!(core.time(), GameTime(due));
+        assert_eq!(
+            events.last(),
+            Some(&Event::ItemLanded { item: item.clone() })
+        );
+        assert_eq!(events.len(), 1 + usize::from(consults));
+
+        let log = kinds_from(&core, facts);
+        let last = &log[log.len() - 1];
+        assert_eq!((threw(&last.1).0, last.0), (&item, due));
+        let due_before = matches!(log[log.len() - 2].1, FactKind::Macro(_));
+        assert!(due_before, "{log:?}");
+
+        let replayed = replay(&DEMO, 7, core.facts());
+        let replayed = replayed.unwrap_or_else(|error| panic!("{error}: {log:?}"));
+        assert_eq!(replayed.facts(), core.facts());
+        assert_eq!(replayed.state_hash(), core.state_hash());
+        let saved = core.save().unwrap();
+        let (loaded, _) = Core::load(DEMO.clone(), &saved).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(loaded.save().unwrap(), saved);
+        assert_eq!(loaded.state_hash(), core.state_hash());
+    }
+}
+
+#[test]
+fn a_log_with_a_throw_that_did_not_happen_is_not_replayed() {
+    let start = ground(7, PLANET, [1.0, 2.0, 3.0]);
+    let (mut core, item) = holding(&start);
+    throw(&mut core, &item, 1.0, 1.0);
+    flight(&mut core, &item);
+    let facts = core.facts().to_vec();
+    let last = facts.len() - 1;
+    assert!(replay(&QUIET, 7, &facts).is_ok());
+    let FactKind::Player(PlayerFact::Threw {
+        parent, position, ..
+    }) = facts[last].kind().clone()
+    else {
+        panic!("{:?}", facts[last]);
+    };
+    let with = |item: &PathId, parent: &PathId, position: &Position| {
+        let mut facts = facts.clone();
+        let (item, parent, position) = (item.clone(), parent.clone(), position.clone());
+        let kind = PlayerFact::Threw {
+            item,
+            parent,
+            position,
+        };
+        facts[last] = Fact::by_player(facts[last].seq(), facts[last].time(), kind);
+        replay(&QUIET, 7, &facts).map(drop)
+    };
+    let wrong = Err(ReplayError::Fact { seq: last as u64 });
+    let elsewhere = ground(7, PLANET, [-1.0, 2.0, 3.0]);
+    let centre = at(PLANET, [0.0; 3]);
+    let gone = at("auth:/corrowan/gone", [1.0; 3]);
+    assert_eq!(with(&item, &parent, &position), Ok(()));
+    assert_eq!(with(&id("auth:/corrowan/gone"), &parent, &position), wrong);
+    assert_eq!(with(&item, &id(AUTHORED), &position), wrong);
+    assert_eq!(with(&item, &parent, &elsewhere), wrong);
+    assert_eq!(with(&item, &parent, &centre), wrong);
+    assert_eq!(with(&item, &parent, &gone), wrong);
+
+    // Once more, of the item that lies there already.
+    let mut twice = facts.clone();
+    let (seq, time) = (facts.len() as u64, facts[last].time());
+    let FactKind::Player(kind) = facts[last].kind().clone() else {
+        unreachable!("it is the throw");
+    };
+    twice.push(Fact::by_player(seq, time, kind));
+    let again = replay(&QUIET, 7, &twice).map(drop);
+    assert_eq!(again, Err(ReplayError::Fact { seq }));
 }
