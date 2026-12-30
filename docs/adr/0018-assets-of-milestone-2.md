@@ -4,10 +4,11 @@ Milestone 2 shows what no piece of milestone 1 is like: ships made of modules, v
 animals. Before the first of them is built, this document says for each kind whether it is made in code
 or as a file, in which form, what the core has to report, and what is shown until a file exists.
 
-The research team made the decisions on 2026-12-26 under AGENTS.md rule 12 (#204, and #265 with the
-ruling in its comment of that day). None of them is the owner's decision. Three were put to the owner in
-the plan of milestone 2 (#331, section 1, points 1 to 3), who had not answered when this was written:
-D2, D3 and the work orders of D9. The owner can overrule each.
+The research team made the decisions under AGENTS.md rule 12, on 2026-12-26 (#204, and #265 with the
+ruling in its comment of that day) and on 2026-12-29 (#343). D2, D3 and the work orders of D9 are the
+owner's decisions: the plan of milestone 2 put them to the owner (#331, section 1, points 1 to 3), who
+agreed on 2026-12-26 (the comment of that day on #265 that records it). The others are not the owner's
+decisions, and the owner can overrule each.
 
 These are decisions about what is to be built, and no description of the client. The Issue that shows a
 kind builds its row, and adds here what it decides itself. What the client shows today is in
@@ -25,9 +26,9 @@ kind builds its row, and adds here what it decides itself. What the client shows
   | Module of a ship | file | a rigid `.glb`, inside the box of its record | kind, place, direction; the box of each module kind | one box of the record's size |
   | Vehicle of the transport network | file | one rigid piece per kind | kind, place, direction | boxes |
   | Drone | file | one rigid piece per kind, like a vehicle | kind, place, direction (#316, R2) | the kit's box (#327) |
-  | Stop and landing place | code | a flat mark made by the client | the place, and for a stop the name of its line | the same |
+  | Stop of the transport network, and landing place | code | a flat mark made by the client | the place, and for a stop the name of its line | the same |
   | Wildlife | a file for each part of an animal, moved by code | rigid parts, scaled and coloured from the numbers of the species | the animal with its place and direction, and the numbers of its species | a box for each part |
-  | Weapons, the suit and survival items | file | the limits of an `item` | as for every item | the kit's box for an item |
+  | Hand weapons, the suit and survival items | file | the limits of an `item` | as for every item | the kit's box for an item |
   | Labels and hazard stripes | code | text and boxes made by the client | the text | the same |
   | Shots and engine glow | code | made by the client | shots and thrust | the same |
 
@@ -40,16 +41,18 @@ kind builds its row, and adds here what it decides itself. What the client shows
     the plan orders no file for either.
   - *Wildlife:* species are generated, so no file can exist for each. A part is made for a body plan and
     not for a species, and code turns the limbs (#319).
-  - *Weapons, the suit and survival items* are item kinds (#310, #286), and an item kind has an ID for a
-    piece already.
+  - *Hand weapons, the suit and survival items* are item kinds (#310, #286), and an item kind has an ID
+    for a piece already. The weapon of a ship is a module (#316).
   - *Labels and stripes:* a text differs from thing to thing, and a piece has no image (D5).
   - *Shots and engine glow* last for a moment and follow from what the core reports then. The row is the
     decision for when one is drawn, and claims no Issue that draws it.
-- **D2. Modules of ships are pieces from the start.** This is research's recommendation and not the
-  owner's decision. The shape of a module is what the player buys and builds, so it is worth a design.
-  Nothing waits for it, because a labelled box stands in (#312).
-- **D3. No ship has an inside to walk in during milestone 2.** This too is research's recommendation and
-  not the owner's decision. Aboard means flying there (#283), so nobody would stand inside.
+  - *What is made in code as a mark, a text or a light of the client* (stops and landing places, labels
+    and stripes, shots and glow) is no piece and has no ID, because its shape follows from the numbers or
+    the texts of the world; a later Issue can make one of these a piece and so give it an ID.
+- **D2. Modules of ships are pieces from the start.** The shape of a module is what the player buys and
+  builds, so it is worth a design. Nothing waits for it, because a labelled box stands in (#312).
+- **D3. No ship has an inside to walk in during milestone 2.** Aboard means flying there (#283), so
+  nobody would stand inside.
 - **D4. A file stays rigid, and the check stays as it is.** No skin, no animation, no image, no extension
   of glTF and no `extras`. What is refused, and how a file from outside is checked before Godot's parser
   gets it, is in `godot/pieces.gd` and in ADR 0016,
@@ -59,15 +62,23 @@ kind builds its row, and adds here what it decides itself. What the client shows
   - The joints, sizes and roles of modules are fields of pack records (#272), never data inside a `.glb`.
     The check refuses `extras` and extensions, where such data would go, and the core, which needs it,
     reads records and no pieces.
+  - Nothing collides with a piece in milestone 2, neither a module nor a vehicle:
+    [pieces.md](../pieces.md#the-rules-of-a-piece), "Size", has it for today's pieces, #303 prohibits it
+    for its work, and what holds a flown ship off the ground is the floor of
+    [ADR 0020](0020-ships-flight-and-the-drive.md), D7.
 - **D5. No image comes back in milestone 2.** Labels and stripes are made in code, and the colour of a
   species is a number, so no pieces need to share one. What an image needs first is under
   [What stays undecided](#what-stays-undecided).
 - **D6. The limits.** Those of a file stay ([pieces.md](../pieces.md#the-rules-of-a-piece), "Limits of a
   file", and `godot/pieces.gd`). The box and the triangles of a new kind are set by the Issue that makes
   the kind replaceable by a file (#312, #318, #319; for the drone see D1), in one PR: in `LIMITS` and
-  `TABLE` of `godot/tests/session_pieces.gd`, and in the table of `docs/pieces.md`. The box of a module is
-  that of its record. The numbers are first values, which the owner can change. None is given here, because
-  that Issue is the first to see the kind in the client.
+  `TABLE` of `godot/tests/session_pieces.gd`, and in the table of `docs/pieces.md`. The numbers are first
+  values, which the owner can change. None is given here, because that Issue is the first to see the kind
+  in the client.
+  - *Modules.* The box of a module is that of its record. So the row for modules in those tables gives the
+    most triangles and says that the box is the `size` of the kind's record, and the session of the pieces
+    takes the box from the core; how it does that is #312's. One fixed box for a group of IDs, as `LIMITS`
+    has it, cannot do this, because #272 gives each module kind a `size` of its own.
   - No work order for a kind before its row is on `main`: whoever makes the file could not know its limits.
 - **D7. The core reports the kinds that a setting can have,** so that a file for a kind that does not exist
   can be refused, and no misspelt name is merged and never seen. #280 builds it.
@@ -81,16 +92,16 @@ kind builds its row, and adds here what it decides itself. What the client shows
 - **D9. No Issue of the run waits for a file.** The last column of D1 stands in, also in the headless run,
   because the files come from the owner's Mac, which is no part of the run. A file is made as
   [pieces.md](../pieces.md) has it, and code by the Issue that shows the kind.
-  - *Work orders.* Research recommends that the run files them itself, one for each set of pieces, once D6
-    allows it. This is not the owner's decision, and it does not hold before the owner says yes. Until then
-    the owner asks for each piece ([pieces.md](../pieces.md#order-a-piece), "Order a piece").
+  - *Work orders.* The run may file them itself for the Mac, one for each set of pieces, each when the
+    Issue that shows its kind has merged, and only once D6 allows it
+    ([pieces.md](../pieces.md#order-a-piece), "Order a piece").
 
 ## What stays undecided
 
 Named and not designed (AGENTS.md, rule 1). #204, R5, asks for an Issue on the kinds of milestones 3 and 4
 at the end of the run of milestone 2, and that Issue starts from here.
 
-- **Stations and asteroid fields,** which are no kinds of milestone 2.
+- **Stations and asteroid fields,** which are bodies, and no kinds of milestone 2.
 - **Buildings with a direction and a size of their own,** and with them **where lockers and items stand in
   a building**. #204, second comment of 2026-12-24, has the question, and says that the answer is a new
   version of the generator `site`.

@@ -5,8 +5,8 @@ use std::num::NonZeroU32;
 
 use palimpsest_core::{
     generators::{
-        Body, Content, GeneratorSet, Params, RegionParams, ResidentParams, SiteKind, SiteParams,
-        Terrain, TerrainParams,
+        Body, Content, GeneratorSet, MOST_CHANCE, MOST_OCTAVES, MOST_RESIDENTS, MOST_WAVES, Params,
+        RegionParams, ResidentParams, SiteKind, SiteParams, Terrain, TerrainParams,
     },
     path_id::{Layer, PathId},
     record::RecordType,
@@ -126,8 +126,7 @@ impl Form<'_> {
         value
     }
 
-    /// `what` has the range of the generator, which refuses what is outside it. The core has no
-    /// constants for these ranges: a test tries each.
+    /// `what` has the range of the generator, which refuses what is outside it.
     fn float(&mut self, name: &str, ours: f64, what: &str) -> Option<f64> {
         let read = |text: &str| text.parse().ok().filter(|x: &f64| x.is_finite());
         self.field(name, &format!("{ours:?}"), what, read)
@@ -214,10 +213,12 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
             let region = form.field("region", first, what, read);
             let what = "a number from 0 to the radius of the body, in metres";
             let amplitude = form.float("params.amplitude", ours.terrain.amplitude, what);
-            let what = "a number above 0, in metres. The radius of the body is at most 1048576 \
-                        times this";
-            let wavelength = form.float("params.wavelength", ours.terrain.wavelength, what);
-            let octaves = form.integer("params.octaves", ours.terrain.octaves, 32);
+            let what = format!(
+                "a number above 0, in metres. The radius of the body is at most {MOST_WAVES} \
+                 times this"
+            );
+            let wavelength = form.float("params.wavelength", ours.terrain.wavelength, &what);
+            let octaves = form.integer("params.octaves", ours.terrain.octaves, MOST_OCTAVES);
             let (parent, body) = parent?;
             let params = TerrainParams {
                 amplitude: amplitude?,
@@ -234,11 +235,13 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
                 let (body, _) = body_of(setting, parent.path())?;
                 Some((parent, body))
             });
-            let what = "a number from 0 to 1. The four together are at most 1";
-            let settlement = form.float("params.settlement", ours.region.settlement, what);
-            let ruin = form.float("params.ruin", ours.region.ruin, what);
-            let cave = form.float("params.cave", ours.region.cave, what);
-            let wild = form.float("params.wild", ours.region.wild, what);
+            let what = format!(
+                "a number from 0 to {MOST_CHANCE}. The four together are at most {MOST_CHANCE}"
+            );
+            let settlement = form.float("params.settlement", ours.region.settlement, &what);
+            let ruin = form.float("params.ruin", ours.region.ruin, &what);
+            let cave = form.float("params.cave", ours.region.cave, &what);
+            let wild = form.float("params.wild", ours.region.wild, &what);
             let (parent, body) = parent?;
             let params = RegionParams {
                 settlement: settlement?,
@@ -258,10 +261,11 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
             ];
             let read = |text: &str| kinds.into_iter().find(|kind| kind.name() == text);
             let kind = form.field("kind", "settlement", "settlement, ruin, cave or wild", read);
-            let what = "a number from 0 to 1";
-            let building = form.float("params.building_chance", ours.site.building_chance, what);
-            let container = form.float("params.container_chance", ours.site.container_chance, what);
-            let item = form.float("params.item_chance", ours.site.item_chance, what);
+            let what = format!("a number from 0 to {MOST_CHANCE}");
+            let building = form.float("params.building_chance", ours.site.building_chance, &what);
+            let container =
+                form.float("params.container_chance", ours.site.container_chance, &what);
+            let item = form.float("params.item_chance", ours.site.item_chance, &what);
             let params = SiteParams {
                 item_kinds: ours.site.item_kinds.clone(),
                 building_chance: building?,
@@ -276,21 +280,16 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
         }
         "resident" => {
             let parent = form.site(setting, &site);
-            let residents = form.integer("params.residents", ours.resident.residents, 1000);
+            let residents =
+                form.integer("params.residents", ours.resident.residents, MOST_RESIDENTS);
             let parent = parent?;
             if !form.typed.contains_key("seed") {
                 return None;
             }
-            // They live and work in what the site generator puts there in the game.
-            let settlement = Params::Site {
-                kind: SiteKind::Settlement,
-                params: ours.site.clone(),
-            };
-            let made = set.generate(seed?, &parent, &settlement);
-            let Content::Site(buildings) = form.or_problem(made)? else {
-                unreachable!("the site generator makes buildings");
-            };
-            let buildings = buildings.into_iter().map(|b| (b.id, b.kind)).collect();
+            // They live and work in what the game has there.
+            let made = setting.buildings(set, seed?, &parent, SiteKind::Settlement);
+            let made = form.or_problem(made)?.into_iter();
+            let buildings = made.map(|b| (b.id, b.kind)).collect();
             let params = ResidentParams {
                 residents: residents?,
             };

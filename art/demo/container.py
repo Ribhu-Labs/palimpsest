@@ -14,7 +14,7 @@ import bmesh
 import bpy
 from mathutils import Matrix, Vector
 
-# The linear numbers of docs/mac.md, and the roughness. Metallic is 0 on all of them.
+# The linear numbers of docs/pieces.md, "Colours", and the roughness. Metallic is 0 on all of them.
 MATERIALS = {
     "light grey": ((0.5841, 0.6038, 0.6240), 0.7),
     "graphite": ((0.0273, 0.0296, 0.0331), 0.7),
@@ -93,11 +93,12 @@ def rail(side):
     add(part, "bare metal")
 
 
+# The shape is older than the table "Shared measures" of docs/pieces.md and differs from it (#342).
 def build():
     # The dark core shows in the grooves between the panels.
     box("graphite", (-0.555, 0.555), (-0.345, 0.345), (0.07, 0.84))
-    # Two skids. They go into the ground, which is not flat. Not to -0.1 itself: as a 32-bit
-    # number that is a little more than the limit of 0.1.
+    # Two skids. They go into the ground, which is not flat. They end short of -0.1, which only the older
+    # check of #202 refused: the check on main allows it (SLACK, godot/tests/session_pieces.gd).
     for x in (-0.40, 0.40):
         box("graphite", (x - 0.09, x + 0.09), (-0.36, 0.36), (-0.099, 0.09), 0.02)
     # The body: two lower shells side by side, the band, and the collar that the lid closes on.
