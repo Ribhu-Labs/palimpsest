@@ -248,8 +248,7 @@ fn great_circle(from: &Site, to: &Site, part: f64) -> [f64; 3] {
     let along = dot(a, b);
     let off = [0, 1, 2].map(|k| b[k] - a[k] * along);
     let sine = dot(off, off).sqrt();
-    // Below the bound `off` can be rounding alone, and any axis of the plane ends that near to
-    // `to`. Above it, rounding leaves some of `a` in `off`, more the smaller the sine: taken out.
+    // Under the bound `off` can be all rounding; over it, the part of `a` it still has goes.
     let towards = if sine > 1e-12 {
         let left = dot(off, a);
         unit([0, 1, 2].map(|k| off[k] - a[k] * left))

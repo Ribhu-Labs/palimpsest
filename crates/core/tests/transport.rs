@@ -578,11 +578,11 @@ fn goes_a_shortest_way_on_the_ground(places: [Place; 2]) -> Result<(), TestCaseE
         let [from, to] = [&place.from, &place.to].map(|stop| direction(&core, stop.as_str()));
         let found = place.position.unwrap().coordinates;
         let ground = on_ground(&core, body, unit(found));
-        // A micrometre: rounding leaves some nanometres at this radius.
+        // A micrometre is 1e-12 of the radius, thousands of times what rounding leaves in an f64.
         let up = distance(found, ground);
         prop_assert!(up < 1e-6, "{up} m off the ground at {time}");
-        // 1e-11 radians is 10 micrometres here, and some times what the code may miss a stop by
-        // (`great_circle`).
+        // 1e-11 radians is 10 micrometres here, and five times what `great_circle` may miss a stop
+        // by under its bound, which is twice the bound.
         let whole = angle(from, to);
         let [behind, ahead] = [angle(from, unit(found)), angle(unit(found), to)];
         let off = (behind - place.part * whole).abs();
@@ -602,8 +602,8 @@ proptest! {
     }
 }
 
-/// Opposite stops where rounding leaves a sine above nothing that points nowhere in particular.
-/// They are a few in a million, too few for the property to meet.
+/// Opposite stops from a search for those that need the bound of `great_circle`: a few in a
+/// million, too few for the property to meet.
 #[test]
 fn opposite_stops_that_rounding_sets_apart_are_opposite_too() {
     for (face, u, v) in [
