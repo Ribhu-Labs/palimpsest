@@ -81,7 +81,8 @@ D16.
     rides. The leg by ship comes with the Issue that brings the ship into trips.
   - It shows the fare, the fuel and the risk, never what happens on the way. A walk and a ride
     burn no fuel and have no risk. Implementer: the risk is in parts per thousand.
-  - Implementer: a trip goes to a site, authored or generated
+  - Implementer: a trip goes to a site, authored or generated, but not yet to or from a generated
+    body (#379)
     (`what_is_no_site_of_the_world_is_refused` and
     `a_generated_site_is_one_to_go_to_until_a_pack_replaces_it`).
 - **D13. A walk is at the speed of the body** ([ADR 0008](0008-live-level-and-gravity.md), D5),

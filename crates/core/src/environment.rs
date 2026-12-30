@@ -2,7 +2,8 @@
 //! (`docs/adr/0022-life-wildlife-and-combat.md`).
 
 /// What a body is like at its surface, for life. A pack gives it in the `environment` table of
-/// a `body` record, and [`Core::environment`](crate::command::Core::environment) gives it back.
+/// a `body` record, or the generator `system` to a body that it makes, and
+/// [`Core::environment`](crate::command::Core::environment) gives it back.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Environment {
     /// In pascals.

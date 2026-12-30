@@ -55,7 +55,8 @@ controls by mode in D8 and its rules are the research team's decision in #279.
   - The origin moves to the player when the player is on another body, in another region, or more
     than 1,024 m from it. Implementer: the first two are one comparison, of the path IDs that
     `region` gives, because the path in the ID of a region, after its layer, starts with that of
-    its body, and every body is in the `auth` layer. It cannot see a player in no region, because
+    its body, and no two bodies of a game have the same path, as there is no generated system at
+    the path of a pack's system. It cannot see a player in no region, because
     `region` gives the same empty text for every place in none. A game starts, and a teleport or a
     step ends, only on a body with regions and not at its centre, but a load can give such a
     player. So the origin stays only if `player_place` also gives a `Vector3` for it, and else it
@@ -332,8 +333,8 @@ What a person needs in the client to check A15. The research team decided M1 to 
     no fact has a reason. The text of an outcome is plain text in a `Label`, and it never stands alone:
     it can be blank to the eye, so the line also names the market and the source.
 - **M4. Travel** is the first page of the panel (`godot/panel.gd`), `godot/travel.gd`, which lists the
-  bodies and the authored sites of the realm that the player is in, and sends `Teleport`. Milestone 1
-  has no ships and A15 needs two bodies; real travel replaces that page in milestone 2.
+  bodies of packs and the authored sites of the realm that the player is in, and sends `Teleport`.
+  Milestone 1 has no ships and A15 needs two bodies; real travel replaces that page in milestone 2.
   - A body has no place of its own. The panel offers the ground at the equator on the body's +X axis,
     because near a pole each piece turns when the origin moves (Consequences). A body without regions
     is not offered, and an authored site only if `Core::entity` gives a site for its ID: a save that
