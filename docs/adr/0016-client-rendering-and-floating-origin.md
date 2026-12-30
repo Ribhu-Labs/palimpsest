@@ -72,8 +72,8 @@ controls by mode in D8 and its rules are the research team's decision in #279.
   - If only the wider query has no answer, because it would read more than 1,000 regions, the
     narrower one stands for both, and the overlay has the reason.
   - Every entity gets a node, also one of a kind that the client does not know. `EntityKind` can
-    gain kinds. The binding calls such a kind `other`, and it is shown as a plain box. Today there
-    is none: a resident is a `resident` (M1).
+    gain kinds. The binding calls such a kind `other`, and it is shown as a plain box. Today a
+    vehicle of a line is such a kind ([ADR 0021](0021-transport-network-and-fast-travel.md), D8).
 - **D4. The terrain** is one mesh of the ground on a grid around the origin (`Core.ground`).
   Implementer:
   - The grid has 89 lines each way, so 7,921 places. They are 32 m apart up to 1,056 m from the
