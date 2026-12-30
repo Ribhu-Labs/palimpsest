@@ -489,7 +489,8 @@ good; first="$tmp/release/no-rm" release "a narrator.toml that stays beside the 
 check "and no game started beside it" [ ! -e "$tmp/release/started" ]
 good; printf '<a href="/pack?id=demo-addon">demo-addon</a>200' > "$tmp/release/page"
 release "editors that do not show the demo pack" "the editors did not answer 200 with a link to the pack demo"
-good; echo 'sed -i s/GLIBC_/x/g "$out/palimpsest.arm64" "$out/libpalimpsest_godot.so" target/*/release/palimpsest-editors' > "$tmp/release/in-export"
+no_glibc='sed -i s/GLIBC_/x/g "$out/palimpsest.arm64" "$out/libpalimpsest_godot.so" target/*/release/palimpsest-editors'
+good; echo "$no_glibc" > "$tmp/release/in-export"
 release "binaries that name no glibc" "the highest glibc that the binaries name is none, and packaging/README.md says 2.34"
 for file in palimpsest.arm64 libpalimpsest_godot.so; do
     good; echo "echo '# GLIBC_2.35' >>\"\$out/$file\"" > "$tmp/release/in-export"
@@ -497,6 +498,12 @@ for file in palimpsest.arm64 libpalimpsest_godot.so; do
 done
 good; readme 2.3; commit
 release "a README with another glibc number" "the highest glibc that the binaries name is 2.34, and packaging/README.md says 2.3"
+good; readme "2.34 or later, and of glibc 2.17"; commit
+release "a README with two glibc numbers, of which one is right" "the highest glibc that the binaries name is 2.34, and packaging/README.md says 2.17, 2.34"
+good; readme ""; commit
+release "a README with no glibc number" "the highest glibc that the binaries name is 2.34, and packaging/README.md says none"
+good; echo "$no_glibc" > "$tmp/release/in-export"
+release "no glibc number in the README or in the binaries" "the highest glibc that the binaries name is none, and packaging/README.md says none"
 readme 2.34
 # This commit has no narrator.toml. The case after it stops before that matters.
 good; rm "$p/settings/demo/narrator.toml"; commit

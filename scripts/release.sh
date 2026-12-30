@@ -131,6 +131,7 @@ grep -rlaF -e "$HOME" -e "$run" -e "$cargo_home" "$package" || rc=$?
 glibc="$(grep -aohE 'GLIBC_2\.[0-9]+' "$package"/{palimpsest.arm64,libpalimpsest_godot.so,palimpsest-editors} | sort -Vu | tail -1)" || true
 glibc="${glibc#GLIBC_}"
 promised="$(grep -oP 'glibc \K2\.[0-9]+' packaging/README.md | sort -u)" || true
+promised="${promised//$'\n'/, }"
 [ -n "$glibc" ] && [ "$promised" = "$glibc" ] ||
     fail "the highest glibc that the binaries name is ${glibc:-none}, and packaging/README.md says ${promised:-none}"
 

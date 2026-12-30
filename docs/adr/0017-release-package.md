@@ -194,8 +194,7 @@ green. The list has what was tried. It is not shown to be whole.
 - **The toolchain that `SOURCES.txt` names:** that the line is looked for as a text and not as a pattern,
   and in the clone.
 - **The engine's files:** that the hashes are those of the clone's `ci-install.sh`.
-- **The glibc number:** that the README is read in the clone; that each of its numbers is compared, and not
-  only the first; the reason for a README with no number; that it is compared before the archive is made.
+- **The glibc number:** that the README is read in the clone; that it is compared before the archive is made.
 - **What cargo and Godot are told:** `--locked`, no network, no toolchain that installs itself, cargo's
   place in `PATH`, the target, the packages, the paths that the compiler takes out; the debug library, the
   extension's path and the link to the template before the export; that the export is a release of the
