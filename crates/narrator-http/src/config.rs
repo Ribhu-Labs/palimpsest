@@ -45,7 +45,8 @@ impl Default for Config {
 impl Config {
     /// Reads the file, which has to be a regular file or a link to one. An error has the file, the
     /// line, the field if the line starts with one, and the reason. It quotes no line and no value,
-    /// because a secret can be there, but it does quote the name of a field that is not known.
+    /// because a secret can be there, but it does quote the name of a field that is not known, with
+    /// control, bidirectional and invisible characters and combining marks escaped.
     pub fn load(path: &Path) -> Result<Self, String> {
         let text = read(path).map_err(|error| error.to_string());
         let config = text.and_then(|text| parse(&text));
@@ -105,9 +106,19 @@ fn mistake(text: &str, error: &toml::de::Error) -> String {
         Some((start, fits)) if quotes.iter().any(|quote| start.starts_with(quote)) => {
             format!("not {fits}")
         }
-        _ => message.to_owned(),
+        _ => visible(message),
     };
     format!("line {}: {field}{reason}", before + 1)
+}
+
+/// The message with each control, bidirectional and invisible character escaped, and each
+/// combining mark: it can have a name from the file. Quotes and `\` stay as they are.
+fn visible(message: &str) -> String {
+    let escaped = |c: char| match c {
+        '"' | '\'' | '\\' => c.to_string(),
+        _ => c.escape_debug().to_string(),
+    };
+    message.chars().map(escaped).collect()
 }
 
 /// An address that a path can be added to.

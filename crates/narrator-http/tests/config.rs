@@ -306,3 +306,47 @@ fn a_link_to_a_regular_file_is_read() {
     fs::remove_file(file).unwrap();
     assert_eq!(loaded, Ok(parse("model = \"linked\"")));
 }
+
+/// What is said of a file whose first key is this, which no field is.
+fn unknown(key: &str) -> String {
+    mistake(&format!("{key} = 1"))
+}
+
+/// What is to be said of it: the name, as shown.
+fn said_of(name: &str) -> String {
+    let fields = "`endpoint`, `model`, `timeout_ms`, `max_completion_tokens`";
+    format!(": line 1: unknown field `{name}`, expected one of {fields}")
+}
+
+/// A message can have the name of an unknown field, which is text of the file.
+#[test]
+fn what_could_turn_break_or_hide_a_line_is_escaped_in_a_name() {
+    // The name as a TOML string has it, and as the message is to show it.
+    let cases = [
+        (r"a\nMoney 99\u202E", r"a\nMoney 99\u{202e}"),
+        (r"a\rb", r"a\rb"),
+        (r"a\u001Bb", r"a\u{1b}b"),
+        (r"a\u200Bb", r"a\u{200b}b"),
+        (r"a\u2066b", r"a\u{2066}b"),
+        (r"a\uFEFFb", r"a\u{feff}b"),
+        // A combining mark too, also one that can be seen.
+        (r"e\u0301", r"e\u{301}"),
+    ];
+    for (written, shown) in cases {
+        assert_eq!(unknown(&format!("\"{written}\"")), said_of(shown));
+    }
+}
+
+#[test]
+fn an_ordinary_message_reads_as_before() {
+    assert_eq!(unknown("api_key"), said_of("api_key"));
+    let accents = "clé-für-Straße";
+    assert_eq!(unknown(&format!("\"{accents}\"")), said_of(accents));
+    let quotes = unknown(r#""a \"b\" 'c' `d` \\e""#);
+    assert_eq!(quotes, said_of(r#"a "b" 'c' `d` \e"#));
+    // One of the parser's own, with quotes and a `\` in it.
+    let error = mistake(r#"model = "\q""#);
+    let expected = r#"`b`, `e`, `f`, `n`, `r`, `\`, `"`, `x`, `u`, `U`"#;
+    let reason = format!("missing escaped value, expected {expected}");
+    assert_eq!(error, format!(": line 1: model: {reason}"));
+}

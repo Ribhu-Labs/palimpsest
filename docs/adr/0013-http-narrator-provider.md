@@ -166,6 +166,13 @@ the file on disk. The tests beside the directory have those.
   (`an_error_quotes_neither_a_line_nor_an_address_nor_a_model` in `tests/config.rs`). It does quote
   the name of a field that is not known, because a misspelt field has to be found
   (`a_mistake_names_the_file_and_the_field` there).
+- **That name is escaped** (#256): raw, its newline could draw a false row in the client, and a
+  bidirectional or invisible character could turn or hide a part of the line. `visible` in
+  `src/config.rs` uses `char::escape_debug` of the standard library, so the core's API does not grow.
+  It escapes combining marks too, also one that can be seen: that is accepted. Quotes and `\` stay,
+  so that the messages of the parser read as before
+  (`what_could_turn_break_or_hide_a_line_is_escaped_in_a_name` and
+  `an_ordinary_message_reads_as_before` there).
 - A model that the endpoint has named stays until the provider is dropped. If the server then
   changes its model, consults can fail until another provider is set, or `model` is set.
 - No test sends a request through a provider made from the demo's file or with the default endpoint.
