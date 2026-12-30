@@ -51,8 +51,8 @@ The research team made decisions D1 to D6 (#276) and D8 to D15 (#282) under AGEN
 ## The bodies of a system
 
 The generator is `crates/core/src/generators/system.rs`, and the tests named here without a
-file are there. `system.rs` directly under `crates/core/src/` is another thing: the lookup of
-a body ([ADR 0005](0005-core-api-facts-and-state.md), D12).
+file are there. `system.rs` directly under `crates/core/src/` is another thing: the resolver of
+bodies ([ADR 0005](0005-core-api-facts-and-state.md), D12).
 
 - **D8. Version 1 makes a star, planets and moons.** No stations and no asteroid fields:
   `VISION.md` lists both as bodies and its line for milestone 2 names neither. They come with
