@@ -34,9 +34,9 @@ the records of the demo named with it, and no run.
   full rate and 1/60 s it is 2.3e-5 of the angle short (arithmetic). That is accepted, and no call of `libm` mends it.
   A step turns the ship first and then thrusts along the axes that the turn leaves, and with
   assistance the velocity that is missing is measured along them too. The step already moves the ship
-  by its new velocity (D2), so it uses the newest state throughout, and the attitude that it ends with
-  is the one that it thrust along. The research team decided this under AGENTS.md rule 12 in #341, and
-  the test `a_step_turns_the_ship_and_then_thrusts` holds it.
+  by its new velocity and not by its old one (D2); with the new attitude in the same place, the
+  attitude that a step ends with is the one that it thrust along. The research team decided this under
+  AGENTS.md rule 12 in #341, and the test `a_step_turns_the_ship_and_then_thrusts` holds it.
 - **D4. The input** is `thrust` and `turn`, three numbers each along and about the ship's axes
   right, forward and up, and assistance on or off. `turn` follows the right-hand rule, and what each
   sign does is in the doc comment of `Input` and in the test `a_ship_turns_by_the_right_hand_rule`.
