@@ -56,7 +56,7 @@ impl fmt::Display for SaveError {
 impl std::error::Error for SaveError {}
 
 /// Why a save does not load. The fields can hold text of the save, whole; [`fmt::Display`]
-/// escapes its control characters and bounds it.
+/// bounds it, and escapes what rule 4 of D3 in ADR 0011 refuses.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum LoadError {

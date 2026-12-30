@@ -7,7 +7,7 @@ use palimpsest_core::{
     generators::{
         Body, Cell, Content, GalaxyParams, GeneratorSet, MOST_CELL, MOST_CHANCE, MOST_OCTAVES,
         MOST_RESIDENTS, MOST_WAVES, Params, RegionParams, ResidentParams, SiteKind, SiteParams,
-        Terrain, TerrainParams,
+        SystemParams, Terrain, TerrainParams,
     },
     path_id::{Layer, PathId},
     record::RecordType,
@@ -323,6 +323,22 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
             };
             (parent, Params::Resident { buildings, params }, None)
         }
+        // One system, whose slots bound what a request computes.
+        "system" => {
+            // The first system that a pack has. A generated one can be typed.
+            let mut systems = setting.records(RecordType::System).map(|(id, _)| id);
+            let what = "the path ID of a system";
+            let ours_id = systems.next().unwrap_or("");
+            let parent = form.field("parent", ours_id, what, |text| text.parse().ok());
+            let what = format!("a number from 0 to {MOST_CHANCE}");
+            let planet = form.float("params.planet_chance", ours.system.planet_chance, &what);
+            let moon = form.float("params.moon_chance", ours.system.moon_chance, &what);
+            let params = SystemParams {
+                planet_chance: planet?,
+                moon_chance: moon?,
+            };
+            (parent?, Params::System { params }, None)
+        }
         _ => {
             form.problems
                 .push("the editors have no form for it".to_owned());
@@ -380,6 +396,51 @@ fn output(content: &Content, inputs: &Inputs) -> String {
                 }
             }
             &["Slot", "Kind", "Metres from the centre", "Size in metres"]
+        }
+        Content::System(bodies) => {
+            for body in bodies {
+                let orbit = body.orbit.map_or(String::new(), |orbit| {
+                    floats(&[
+                        orbit.semi_major_axis,
+                        orbit.eccentricity,
+                        orbit.inclination,
+                        orbit.ascending_node,
+                        orbit.argument_of_periapsis,
+                        orbit.mean_anomaly_at_epoch,
+                    ])
+                });
+                let at = body.environment;
+                rows += &row(&[
+                    slot(&body.id),
+                    body.kind.name().to_owned(),
+                    body.parent.as_ref().map_or(String::new(), slot),
+                    floats(&[body.radius]),
+                    body.region_grid
+                        .map_or(String::new(), |grid| grid.to_string()),
+                    floats(&[body.gm]),
+                    floats(&[body.rotation.period, body.rotation.axial_tilt]),
+                    orbit,
+                    floats(&[
+                        at.pressure,
+                        at.oxygen,
+                        at.temperature,
+                        at.radiation,
+                        at.toxicity,
+                    ]),
+                ]);
+            }
+            &[
+                "Slot",
+                "Kind",
+                "Goes round",
+                "Radius in metres",
+                "Regions along a side of a face",
+                "gm in m^3/s^2",
+                "Seconds of a turn, axial tilt",
+                "Orbit: semi-major axis, eccentricity, inclination, ascending node, argument of \
+                 periapsis, mean anomaly at epoch",
+                "Environment: pressure, oxygen, temperature, radiation, toxicity",
+            ]
         }
         Content::Resident(residents) => {
             for r in residents {
