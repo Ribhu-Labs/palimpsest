@@ -154,7 +154,7 @@ says() {
 setup "$passing"
 expect "tests that pass"
 
-# `judge` itself, on that run, in which every step passed.
+# `judge` itself, on that run, in which each of `steps` passed.
 refuses "a name that is no step is refused" 'no such step'
 refuses "a step that is named and passed is refused" tests
 out="${out/| tests | pass |/| tests | FAIL |}" refuses "a step that failed and is not named is refused"
