@@ -12,8 +12,8 @@
 # reaches cargo.
 #
 # At the end: self-test for scripts/release.sh, on a scratch repository and with stand-ins for
-# the gate, cargo, rustc, Godot, the game, the editors and curl. ADR 0017, "Not pinned", lists
-# rules of it that no case here holds.
+# the gate, cargo, rustc, Godot, the game, the editors and curl, and for the pins of
+# scripts/ci-install.sh. ADR 0017, "Not pinned", lists rules of it that no case here holds.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -353,6 +353,11 @@ echo dist > "$p/.gitignore"
 for f in packaging/README.md packaging/COPYRIGHT packaging/licenses/MPL-2.0.txt packaging/licenses/rust-std/crate-1/LICENSE docs/milestone-1-playtest.md packs/demo/pack.toml settings/demo/setting.toml settings/demo/narrator.toml; do
     echo "$f" > "$p/$f"
 done
+readme() { echo "glibc $1 or later" > "$p/packaging/README.md"; }
+readme 2.34
+# In place of ci-install.sh, the hashes of the two good files of the engine, and of the template
+# with HOME in it.
+for content in engine notices "engine"$'\n'"$home/x"; do echo "$content" | sha256sum; done > "$p/scripts/ci-install.sh"
 echo '"inputs": "none",' > "$p/packs/demo/pieces/item/lamp.json"
 # The last line is what the stand-in for rustc prints. An empty answer would match the empty one.
 printf 'sources\n\n%s\n' "$tmp/release" > "$p/packaging/licenses/rust-std/SOURCES.txt"
@@ -372,14 +377,17 @@ esac'
 mkdir "$tmp/release/b-2"
 stand_in "$stand_ins/rustc" 'echo "$d"'
 stand_in "$stand_ins/curl" 'cat "$d/page"'
-stand_in "$tmp/release/editors" 'echo http://127.0.0.1:9/; exec sleep 60'
+# Each of the three binaries names a glibc. The highest is not the last one as text.
+stand_in "$tmp/release/editors" '# GLIBC_2.34
+echo http://127.0.0.1:9/; exec sleep 60'
 stand_in "$engine/godot" '[ "$1" != --version ] || { echo 4.8.stable.official; exit; }
 out="$(dirname "${@: -1}")"
 cp "$d/game" "$out/palimpsest.arm64"
 echo pck > "$out/palimpsest.pck"
-echo so > "$out/libpalimpsest_godot.so"
+echo so GLIBC_2.17 > "$out/libpalimpsest_godot.so"
 . "$d/in-export"'
-stand_in "$tmp/release/game" 'here="$(dirname "$0")"
+stand_in "$tmp/release/game" '# GLIBC_2.4
+here="$(dirname "$0")"
 : > "$d/started"
 [ ! -e "$here/settings/demo/narrator.toml" ] || echo "narrator.toml is beside the game"
 . "$d/in-game"
@@ -453,6 +461,12 @@ good; rm "$engine/linux_release.arm64"
 release "no export template" "the export template or Godot's notices are not installed; run scripts/ci-install.sh"
 good; rm "$engine/COPYRIGHT.txt"
 release "no copyright notices of Godot" "the export template or Godot's notices are not installed; run scripts/ci-install.sh"
+pinned="is not the one that scripts/ci-install.sh pins; remove $engine/.installed and run scripts/ci-install.sh"
+good; echo other >> "$engine/linux_release.arm64"; rm -f "$tmp/release/names"
+release "an export template whose content differs" "$engine/linux_release.arm64 $pinned"
+check "and the gate was not started for it" [ ! -e "$tmp/release/names" ]
+good; echo other >> "$engine/COPYRIGHT.txt"
+release "copyright notices of Godot whose content differs" "$engine/COPYRIGHT.txt $pinned"
 good; echo 'rm "$out/libpalimpsest_godot.so"' > "$tmp/release/in-export"
 release "an export without the library" "the export made no libpalimpsest_godot.so, or an empty one"
 good; echo 'echo "x ERROR: y"' > "$tmp/release/in-export"
@@ -465,7 +479,8 @@ good; rm "$tmp/release/a-1/LICENSE-MIT"
 release "a crate without a licence file" "a v1 (MIT) has no file in its directory that is named like a licence"
 mkdir "$tmp/release/other-rustc"
 stand_in "$tmp/release/other-rustc/rustc" '[ "$1" != --version ] || d="${d%?}"; echo "$d"'
-good; first="$tmp/release/other-rustc" release "a toolchain that SOURCES.txt does not name" "packaging/licenses/rust-std/SOURCES.txt was not made for this toolchain, whose rustc --version prints: $tmp/releas"
+good; rm -f "$tmp/release/names"; first="$tmp/release/other-rustc" release "a toolchain that SOURCES.txt does not name" "packaging/licenses/rust-std/SOURCES.txt was not made for this toolchain, whose rustc --version prints: $tmp/releas"
+check "and the gate was not started for that toolchain" [ ! -e "$tmp/release/names" ]
 stand_in "$tmp/release/other-rustc/rustc" '[ "$1" = --version ] || echo "$d"'
 good; first="$tmp/release/other-rustc" release "a rustc that prints nothing" "packaging/licenses/rust-std/SOURCES.txt was not made for this toolchain, whose rustc --version prints: "
 mkdir "$tmp/release/no-rm"
@@ -474,6 +489,15 @@ good; first="$tmp/release/no-rm" release "a narrator.toml that stays beside the 
 check "and no game started beside it" [ ! -e "$tmp/release/started" ]
 good; printf '<a href="/pack?id=demo-addon">demo-addon</a>200' > "$tmp/release/page"
 release "editors that do not show the demo pack" "the editors did not answer 200 with a link to the pack demo"
+good; echo 'sed -i s/GLIBC_/x/g "$out/palimpsest.arm64" "$out/libpalimpsest_godot.so" target/*/release/palimpsest-editors' > "$tmp/release/in-export"
+release "binaries that name no glibc" "the highest glibc that the binaries name is none, and packaging/README.md says 2.34"
+for file in palimpsest.arm64 libpalimpsest_godot.so; do
+    good; echo "echo '# GLIBC_2.35' >>\"\$out/$file\"" > "$tmp/release/in-export"
+    release "a $file that names a newer glibc than the README" "the highest glibc that the binaries name is 2.35, and packaging/README.md says 2.34"
+done
+good; readme 2.3; commit
+release "a README with another glibc number" "the highest glibc that the binaries name is 2.34, and packaging/README.md says 2.3"
+readme 2.34
 # This commit has no narrator.toml. The case after it stops before that matters.
 good; rm "$p/settings/demo/narrator.toml"; commit
 release "a package without narrator.toml" "the archive does not hold the narrator.toml of the commit"
