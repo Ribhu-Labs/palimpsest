@@ -47,7 +47,7 @@ impl Config {
     /// the reason, and for a mistake in the text also the line, and the field if the line starts
     /// with one. It quotes no line and no value, because a secret can be there, but it does quote
     /// the name of a field that is not known, with control, bidirectional and invisible characters
-    /// and combining marks escaped.
+    /// and combining accents escaped.
     pub fn load(path: &Path) -> Result<Self, String> {
         let text = read(path).map_err(|error| error.to_string());
         let config = text.and_then(|text| parse(&text));
@@ -112,8 +112,8 @@ fn mistake(text: &str, error: &toml::de::Error) -> String {
     format!("line {}: {field}{reason}", before + 1)
 }
 
-/// The message with each control, bidirectional and invisible character escaped, and each
-/// combining mark: it can have a name from the file. Quotes and `\` stay as they are.
+/// The message with control, bidirectional and invisible characters and combining accents escaped:
+/// it can have a name from the file. Quotes and `\` stay as they are.
 fn visible(message: &str) -> String {
     let escaped = |c: char| match c {
         '"' | '\'' | '\\' => c.to_string(),

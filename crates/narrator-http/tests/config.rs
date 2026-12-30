@@ -329,7 +329,7 @@ fn what_could_turn_break_or_hide_a_line_is_escaped_in_a_name() {
         (r"a\u200Bb", r"a\u{200b}b"),
         (r"a\u2066b", r"a\u{2066}b"),
         (r"a\uFEFFb", r"a\u{feff}b"),
-        // A combining mark too, also one that can be seen.
+        // A combining accent too, though it can be seen.
         (r"e\u0301", r"e\u{301}"),
     ];
     for (written, shown) in cases {
