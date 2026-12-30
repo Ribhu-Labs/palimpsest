@@ -1,4 +1,4 @@
-[gd_scene load_steps=11 format=3]
+[gd_scene load_steps=12 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1"]
 [ext_resource type="Script" path="res://terrain.gd" id="2"]
@@ -9,6 +9,7 @@
 [ext_resource type="Script" path="res://market.gd" id="8"]
 [ext_resource type="Script" path="res://consult.gd" id="9"]
 [ext_resource type="Script" path="res://anomaly.gd" id="10"]
+[ext_resource type="Script" path="res://panel.gd" id="11"]
 
 [sub_resource type="Environment" id="5"]
 background_mode = 1
@@ -55,11 +56,16 @@ offset_left = 24.0
 offset_top = 24.0
 script = ExtResource("4")
 
-[node name="Travel" type="PanelContainer" parent="Screen"]
+[node name="Panel" type="PanelContainer" parent="Screen"]
 visible = false
 anchor_left = 1.0
 anchor_right = 1.0
 offset_left = -424.0
 offset_top = 24.0
 offset_right = -24.0
+script = ExtResource("11")
+
+[node name="Tabs" type="TabContainer" parent="Screen/Panel"]
+
+[node name="Travel" type="ItemList" parent="Screen/Panel/Tabs"]
 script = ExtResource("6")

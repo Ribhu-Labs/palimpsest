@@ -7,7 +7,7 @@ const Main := preload("res://main.gd")
 
 
 func act(_delta: float) -> bool:
-	if Input.is_action_just_pressed("use_anomaly"):
+	if main.controls.just_pressed("use_anomaly"):
 		if not main.check_answer("Refused", main.core.use_anomaly()):
 			return false
 		main._move_origin()

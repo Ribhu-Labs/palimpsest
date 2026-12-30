@@ -1,3 +1,6 @@
+galaxy 1 seed=0 d88b05e05317c2c7
+galaxy 1 seed=7 8378def897e853fe
+galaxy 1 seed=18446744073709551615 eee360d93ac22a95
 region 1 seed=0 2d15229250517dec
 region 1 seed=1 6bd61aba6dc5807d
 region 1 seed=2 71267567dcf5b4f8
