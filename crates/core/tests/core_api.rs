@@ -1292,6 +1292,60 @@ proptest! {
     }
 }
 
+// -- one view of every body (issue 275) -----------------------------------------
+
+/// Issue 275, A1.
+#[test]
+fn the_core_gives_every_body_and_its_sky_as_sky_and_setting_do() {
+    let mut core = new_game(&DEMO, 7);
+    let records: Vec<_> = DEMO.records(RecordType::Body).collect();
+    for wait in [0, 12_345, 29 * GameTime::DAY.0] {
+        let duration = GameTime(wait);
+        core.command(Command::Wait { duration }).unwrap();
+        let time = core.time();
+        for &(name, record) in &records {
+            let body = id(name);
+            let found = core.body(&body).unwrap();
+            assert_eq!(found.id, body);
+            let number = |field| record.get(field).and_then(Value::as_float);
+            assert_eq!(found.radius, number("radius"), "{name}");
+            assert_eq!(found.gm, number("gm"), "{name}");
+            let parent = record.get("parent").and_then(Value::as_str);
+            assert_eq!(found.parent, parent.map(id), "{name}");
+            let grid = DEMO.body(name).map(|shape| shape.region_grid);
+            assert_eq!(found.region_grid, grid, "{name}");
+
+            let axes = found.rotation.and_then(|rotation| rotation.axes(time));
+            assert_eq!(axes, sky::orientation(&DEMO, &body, time).ok(), "{name}");
+            // Its place, from the orbits out to the star, in the order that `sky` adds them.
+            let (mut place, mut on) = ([0.0; 3], found);
+            while let Some(parent) = on.parent {
+                let (orbit, gm) = on.orbit.unwrap();
+                let step = orbit.position(gm, time).unwrap().position;
+                place = [0, 1, 2].map(|k| place[k] + step[k]);
+                on = core.body(&parent).unwrap();
+            }
+            let expected = sky::position(&DEMO, &body, time).unwrap();
+            assert_eq!(place, expected.position, "{name}");
+
+            let system = id(name.rsplit_once('/').unwrap().0);
+            let there = records.iter().map(|(other, _)| id(other));
+            let there = there.filter(|o| o.as_str().rsplit_once('/').unwrap().0 == system.as_str());
+            let expected: Vec<_> = there.map(|other| core.body(&other).unwrap()).collect();
+            assert_eq!(core.system(&system), expected, "{name}");
+
+            // Only a body with regions can have the player on it.
+            if let Some(shape) = DEMO.body(name) {
+                teleport(&mut core, &at(name, [0.0, 0.0, shape.radius * 1.01]));
+                let expected = sky(&DEMO, &core.player().position, time).unwrap();
+                assert_eq!(core.sky(), Ok(expected), "{name}");
+            }
+        }
+    }
+    assert_eq!(core.body(&id("auth:/corrowan/dassery/nowhere")), None);
+    assert_eq!(core.system(&id("auth:/corrowan/nowhere")), []);
+}
+
 // -- the live level (docs/adr/0008-live-level-and-gravity.md) ---------------------------
 
 const OTHER: &str = "auth:/corrowan/dassery/pellerby";

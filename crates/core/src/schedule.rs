@@ -9,9 +9,8 @@ use crate::{
     live::{STEP, walk_speed},
     lookup::dot,
     path_id::PathId,
-    record::RecordType,
-    setting::Setting,
     sky,
+    system::Bodies,
 };
 
 /// The game that asks: its time, and how many schedules it has evaluated.
@@ -35,15 +34,15 @@ pub(crate) struct LocalHour<'a> {
 impl<'a> LocalHour<'a> {
     /// `site` is the direction of the site from the centre of `body`, along the axes that turn
     /// with it.
-    pub fn at(setting: &Setting, body: &PathId, site: [f64; 3], now: Now<'a>) -> Self {
-        let (hour, seconds) = by_the_star(setting, body, site, now.time).unwrap_or_else(|| {
+    pub fn at(bodies: Bodies, body: &PathId, site: [f64; 3], now: Now<'a>) -> Self {
+        let (hour, seconds) = by_the_star(bodies, body, site, now.time).unwrap_or_else(|| {
             let (today, hour) = (now.time.0 % GameTime::DAY.0, GameTime::DAY.0 / 24);
             let seconds = hour / GameTime::SECOND.0;
             (today as f64 / hour as f64, seconds as f64)
         });
         // A live step has a sixtieth of a second of motion, and a time unit is a sixtieth of a
         // game second, so the sixtieths cancel out.
-        let speed = walk_speed(setting, body) / STEP as f64;
+        let speed = walk_speed(bodies, body) / STEP as f64;
         Self {
             hour,
             seconds,
@@ -86,18 +85,17 @@ impl<'a> LocalHour<'a> {
 /// cannot be told: its system has more than one body without a parent, or the body, or one that
 /// it goes round, has a parent and no orbit.
 fn by_the_star(
-    setting: &Setting,
+    bodies: Bodies,
     body: &PathId,
     site: [f64; 3],
     time: GameTime,
 ) -> Option<(f64, f64)> {
-    let record = setting.record(RecordType::Body, body.as_str())?;
-    let rotation = setting.rotation(record)?;
-    let from_star = sky::position(setting, body, time).ok()?.position;
+    let rotation = bodies.get(body)?.rotation?;
+    let from_star = sky::position_of(bodies, body, time).ok()?.position;
     if from_star == [0.0; 3] {
         return None;
     }
-    let axes = sky::orientation(setting, body, time).ok()?;
+    let axes = sky::orientation_of(bodies, body, time).ok()?;
     let to_star = axes.map(|axis| -dot(from_star, axis));
     let longitude = |way: [f64; 3]| libm::atan2(way[1], way[0]);
     let hour = 12.0 + (longitude(site) - longitude(to_star)) * 12.0 / PI;
