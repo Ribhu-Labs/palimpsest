@@ -1,6 +1,6 @@
 # What the sample save golden/saves/v1-ship.jsonl has and v1.jsonl does not. That save has the
-# hash of the files of this pack, so one changed byte, here or in pack.toml, and its load report
-# is no longer empty.
+# hash of the files of this pack, so with one changed byte, here or in pack.toml, its load report
+# has a line for the pack.
 
 # A gravity, which a take-off and a landing need: 1 m/s^2 here and 2 m/s^2 on the other moon.
 [[body]]

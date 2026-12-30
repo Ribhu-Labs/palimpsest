@@ -285,8 +285,8 @@ controls by mode in D8 and its rules are the research team's decision in #279.
     regions now (ADR 0006, W6). It can also give one too far away for a number: at 1.7e308 on each
     axis the binding refuses the origin. The client treats the two alike. `ground` and `nearby`
     give their reason, so there is no patch and no node, and the camera stays where it was. The
-    lines `Ground`, `Near`, `In reach`, `Step` and `Sky` say why, and so does `Gravity` where the
-    player is in no region. The player can still wait, save and load (run, for both). At 1.7e308
+    lines `Ground`, `Near`, `In reach`, `Sky` and, for a player on foot, `Step` say why, and so
+    does `Gravity` where the player is in no region. The player can still wait, save and load (run, for both). At 1.7e308
     the line `Position` has 939 characters, and pushes `Near`, `Ground` and `Sky` out of the
     window (run), and `Pieces` with them if it is there (read).
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).

@@ -43,8 +43,8 @@ that section in line with the generated systems in the world on 2026-12-30.
   It changes in no other call. Reads are `&self` methods. The core does no file I/O apart from the
   loader reading packs.
 - **D2. The API only grows.** `Command`, `Event`, the kinds of fact, the causes and the
-  error types are `#[non_exhaustive]`, and so are `Player`, `Entity` and `EntityKind`. A
-  later Issue adds a variant, a field or a method. It changes and removes none.
+  error types are `#[non_exhaustive]`, and so are `Player`, `Entity`, `EntityKind` and
+  `ShipState`. A later Issue adds a variant, a field or a method. It changes and removes none.
 - **D3. Game time** is `GameTime`, a `u64` count of time units, for a time and for a
   duration. 60 units are one game second, and a standard day has 86,400 game seconds. Only a
   wait and the commit of live steps move the stored clock
@@ -137,7 +137,9 @@ that section in line with the generated systems in the world on 2026-12-30.
   place that is too far to walk to. Implementer: it goes to any position whose coordinates are
   finite and not all zero, on a body with regions, and leaves the player at that height, also
   above or under the ground. A star has no regions, so nobody can go there yet.
-  Another way to a far place came later, the anomaly ([ADR 0012](0012-realms-and-anomalies.md), D3).
+  Other ways to a far place came later: the anomaly ([ADR 0012](0012-realms-and-anomalies.md), D3),
+  and the ship, which can land at any site of its body
+  ([ADR 0020](0020-ships-flight-and-the-drive.md), D13).
 - **D8. A move right after a move replaces it.** A `Moved` fact says where the player is
   since when. While it is the last fact, the next move takes its place and its `seq`.
   `VISION.md` A3 needs it: a player who visits many regions and touches nothing leaves one
@@ -220,9 +222,9 @@ that section in line with the generated systems in the world on 2026-12-30.
   - **Commands and events are the same as before** (D2). Only what `Core::facts` holds after
     them is not.
   - **The facts of a rule end the tail** (#32), and so do a consult and its outcome (#33). So the
-    log grows with game time, with what the player touches and with how often they ask for news, by
-    at most three moves and waits between two other facts, and not with the number of places
-    visited.
+    log grows with game time, with what the player touches, the ship at each take-off and landing
+    among it, and with how often they ask for news, by at most three moves and waits between two
+    other facts, and not with the number of places that they walk or teleport to.
   - **Rejected:**
     - *Accept the growth.* A3 would then hold only for a player who never lets time pass between
       two places.
@@ -252,9 +254,10 @@ that section in line with the generated systems in the world on 2026-12-30.
   against the reference sphere at the centre of the site, and moves each place straight up or
   down to the ground. The first axis points the way that `i` of the region grows. The second
   is a quarter turn to the left of it, seen from above.
-- **`nearby` measures a straight line** from the player, so nothing is near a player who is
-  far above or below the ground. It gives a list in the order of the IDs. For a radius that
-  is negative or NaN the list is empty.
+- **`nearby` measures a straight line** from the player, so nothing on the ground is near a
+  player who is far above or below it. The ship that is flown is where the player is, so it is
+  near at every height ([ADR 0020](0020-ships-flight-and-the-drive.md), D11). It gives a list in
+  the order of the IDs. For a radius that is negative or NaN the list is empty.
 - **It reads every region that can matter,** also on another face of the body, and not only
   the neighbours of the player's region, because no list of neighbours is right for every
   radius. A property test compares it with every entity of a small moon.
@@ -281,7 +284,7 @@ that section in line with the generated systems in the world on 2026-12-30.
   `the_core_gives_every_body_and_its_sky_as_sky_and_setting_do` in
   `crates/core/tests/core_api.rs` compares the queries with `sky` and `Setting`.
 - **`Core::ground` gives the place on the ground** straight above or below a position, with the
-  terrain of this game's seed and generators (#152). A live step puts a player who is more
+  terrain of this game's seed and generators (#152). A live step puts a player on foot who is more
   than 1 mm below the ground, and neither walks nor jumps, at the same place
   ([ADR 0008](0008-live-level-and-gravity.md), D4). It is `None` where `Core::region` gives
   `None`: at the centre of the body, for coordinates that are not finite, and for a body that

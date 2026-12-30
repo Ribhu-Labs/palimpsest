@@ -38,13 +38,15 @@ impl Core {
     /// Which way the player walks in the next steps, and how fast: `direction` has a part to the
     /// right and a part forward, as seen from `heading`. That is an angle in radians from north to
     /// east, along the axes of the region that the player is in. It stays until the next call.
+    /// Aboard the ship no step moves the player by it.
     #[func]
     fn set_move_input(&mut self, direction: Vector2, heading: f64) {
         let direction = [direction.x, direction.y].map(f64::from);
         self.game.set_move_input(direction, heading);
     }
 
-    /// In the next step that is not refused the player jumps, if they are on the ground then.
+    /// In the next step that is not refused the player jumps, if they are on foot and on the
+    /// ground then.
     #[func]
     fn jump(&mut self) {
         self.game.jump();

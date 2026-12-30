@@ -109,7 +109,8 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
     [ADR 0005](0005-core-api-facts-and-state.md), D2, made because nothing outside the core and
     its tests named the variant.
   - `load` applies the facts again, with the code that applied them in the game
-    (`State::act`, and `State::tick` for a fact of a rule or of the narrator). It compares each
+    (`State::act`, `State::take_off` for a take-off, and `State::tick` for a fact of a rule or of
+    the narrator). It compares each
     fact, its `seq` and its time with what that code makes, and where a fact says that things are
     with where the lines before it put them (D13). At the end it compares the time, the place of the
     player, the items, the markets, the shifts and the ship with the header and the entity lines.
@@ -441,10 +442,10 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   - With no such step it is the body, as long as the world has it, with or without regions. If
     the world does not have the body, no query gives the item. It stays in the save, and the report has it
     with no place here.
-  - A query works out a parent only for the promoted items that pass every test that needs no
-    parent (carried, body, distance; for `contents`, whether the ID asked for is a step of the
-    saved parent, or the body). So `contents` of a site also works out that of an item in a
-    building there, and then leaves it out. Nothing is kept between two queries.
+  - Of the promoted items, a query works out a parent only for those that pass every test that
+    needs no parent (carried, body, distance; for `contents`, whether the ID asked for is a step
+    of the saved parent, or the body). So `contents` of a site also works out that of an item in
+    a building there, and then leaves it out. Nothing is kept between two queries.
   - **A load or a query makes a site at most once for the items** (#224, D1 and D2), however many
     things in it they name. For them the generator `site` runs at most once for each different
     site, `region` for each different region and `terrain` for each different body, beside what the
@@ -596,5 +597,5 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
 - The memory of a load into a changed world was measured once, by a reviewer of PR #163: at
   most 1.03 GB at the greatest size, with the 264 MB held before the load.
 - A saved player under another `terrain` generator: no test. The load leaves their place as it
-  was, and the first live step is the one of any player off the ground
+  was, and for a player on foot the first live step is the one of any player off the ground
   ([ADR 0008](0008-live-level-and-gravity.md); read).

@@ -1,6 +1,6 @@
 //! Facts, and the state that they make. State has private fields, and outside this module
-//! only `State::act` and `State::tick` change them: code there that sets one itself does not
-//! compile. What
+//! only `State::act`, `State::take_off`, which applies the fact of a take-off, and `State::tick`
+//! change them: code there that sets one itself does not compile. What
 //! the types are known not to stop is listed in
 //! `docs/adr/0005-core-api-facts-and-state.md`, D5 (AGENTS.md, rule 8).
 

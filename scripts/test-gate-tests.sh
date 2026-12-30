@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Self-test for five parts of scripts/gate.sh, run by the gate: no test step may
-# pass when the tests did not run or leave out an ignored one, a .cargo directory
+# pass when the tests did not run or leave out an ignored one, or when only a test target
+# that it names fails, a .cargo directory
 # fails the gate, and so does a build script of a workspace crate, with a message that
 # says why, or a cargo that fails when asked for one. Neither of the two steps of sessions may
 # pass when one of its sessions did not say that it passed, or when it has none.
@@ -85,19 +86,58 @@ config() {
     cat > "$r/.cargo/${1:-config.toml}"
 }
 
-# <results of the steps .cargo, build script, tests, acceptance of the core, browser,
-# acceptance of the editors, acceptance of the narrator provider, determinism, the core in the
-# release profile, client sessions and acceptance session> <case>
+# The steps of the gate that the cases judge, and in `named` those that name a test target.
+named=('acceptance tests of the core' 'browser test of the editors' 'acceptance tests of the editors'
+    'acceptance tests of the narrator provider' 'determinism on x86_64'
+    'determinism and acceptance tests of the core, release')
+steps=('no .cargo directory' 'no build script in the workspace (rules 4 and 11)' tests "${named[@]}"
+    'client sessions' 'acceptance session of the client')
+
+# <word> <list...>: the word is in the list.
+has() {
+    local x
+    for x in "${@:2}"; do
+        [ "$x" != "$1" ] || return 0
+    done
+    return 1
+}
+
+# [<step that failed>...]: the summary of the last gate run has each of `steps` once, these as
+# failed and the others as passed. Prints what does not hold.
+judge() {
+    local step want got rc=0
+    for step; do
+        has "$step" "${steps[@]}" || { echo "no judged step is called $step"; rc=1; }
+    done
+    for step in "${steps[@]}"; do
+        want=pass
+        ! has "$step" "$@" || want=FAIL
+        got="$(awk -F ' *[|] *' -v step="$step" '$2 == step { printf "%s ", $3 }' <<<"$out")"
+        [ "$got" = "$want " ] || { echo "$step: got ${got:-no row }(expected $want)"; rc=1; }
+    done
+    return "$rc"
+}
+
+# <case> [<step that must fail>...]: runs the gate and judges its summary.
 expect() {
-    local got
+    local wrong
     out="$("$r/scripts/gate.sh" 2>&1)" || true
-    got="$(awk -F ' *[|] *' '$2 ~ /^(no [.]cargo directory|no build script in the workspace [(]rules 4 and 11[)]|tests|acceptance tests of the core|browser test of the editors|acceptance tests of the editors|acceptance tests of the narrator provider|determinism on x86_64|determinism and acceptance tests of the core, release|client sessions|acceptance session of the client)$/ { printf "%s ", $3 }' <<<"$out")"
-    if [ "$got" = "$1 " ]; then
-        echo "ok: $2"
+    if wrong="$(judge "${@:2}")"; then
+        echo "ok: $1"
     else
         echo "$out" >&2
-        echo "FAIL: $2 (got $got, expected $1)" >&2
+        echo "FAIL: $1 (${wrong//$'\n'/; })" >&2
         failed=1
+    fi
+}
+
+# <case> [<step>...]: `judge` does not take these steps for the last gate run.
+refuses() {
+    if judge "${@:2}" >/dev/null; then
+        echo "FAIL: $1" >&2
+        failed=1
+    else
+        echo "ok: $1"
     fi
 }
 
@@ -112,20 +152,27 @@ says() {
 }
 
 setup "$passing"
-expect "pass pass pass pass pass pass pass pass pass pass pass" "tests that pass"
+expect "tests that pass"
+
+# `judge` itself, on that run, in which each of `steps` passed.
+refuses "a name that is no step is refused" 'no such step'
+refuses "a step that is named and passed is refused" tests
+out="${out/| tests | pass |/| tests | FAIL |}" refuses "a step that failed and is not named is refused"
+out="${out/| tests | pass |/}" refuses "a summary that lacks a step is refused"
+out="$out"$'\n| tests | pass |' refuses "a summary with a step twice is refused"
 
 # cargo still reads the old file name.
 setup "$passing"
 printf '[env]\nCLIPPY_ARGS = { value = "", force = true }\n' | config config
-expect "FAIL pass pass pass pass pass pass pass pass pass pass" "tests that pass, with clippy's arguments replaced in .cargo/config"
+expect "tests that pass, with clippy's arguments replaced in .cargo/config" 'no .cargo directory'
 
 setup "$failing"
-expect "pass pass FAIL FAIL FAIL FAIL FAIL FAIL FAIL pass pass" "tests that fail"
+expect "tests that fail" tests "${named[@]}"
 
 # Without --include-ignored cargo leaves the second test out, and passes for the first.
 setup "$passing
 #[test] #[ignore] fn u() { panic!() }"
-expect "pass pass FAIL FAIL FAIL FAIL FAIL FAIL FAIL pass pass" "tests that pass, with an ignored one that fails"
+expect "tests that pass, with an ignored one that fails" tests "${named[@]}"
 
 setup "$failing"
 config <<'TOML'
@@ -134,38 +181,38 @@ runner = "true"
 [target.x86_64-unknown-linux-gnu]
 runner = "true"
 TOML
-expect "FAIL pass FAIL FAIL FAIL FAIL FAIL FAIL FAIL pass pass" "tests that fail, with a runner that runs nothing"
+expect "tests that fail, with a runner that runs nothing" 'no .cargo directory' tests "${named[@]}"
 
 setup "$failing"
 printf '[env]\nQEMU_VERSION = "1"\n' | config
-expect "FAIL pass FAIL FAIL FAIL FAIL FAIL FAIL FAIL pass pass" "tests that fail, with qemu told to print its version"
+expect "tests that fail, with qemu told to print its version" 'no .cargo directory' tests "${named[@]}"
 
 setup "$failing"
 printf '[env]\nPATH = { value = "%s", force = true }\n' "$tmp/bin:$PATH:$HOME/.cargo/bin" | config
-expect "FAIL pass FAIL FAIL FAIL FAIL FAIL FAIL FAIL pass pass" "tests that fail, with another nice first on the PATH"
+expect "tests that fail, with another nice first on the PATH" 'no .cargo directory' tests "${named[@]}"
 
 setup "$failing"
 printf '[target.aarch64-unknown-linux-gnu]\nlinker = "%s"\n' "$tmp/linker" | config
-expect "FAIL pass FAIL FAIL FAIL FAIL FAIL FAIL FAIL pass pass" "tests that fail, with a linker that links an empty program"
+expect "tests that fail, with a linker that links an empty program" 'no .cargo directory' tests "${named[@]}"
 
 setup 'fn main() {}'
 printf '[[test]]\nname = "%s"\nharness = false\n' acceptance determinism >> "$core/Cargo.toml"
 printf '[[test]]\nname = "%s"\nharness = false\n' acceptance browser >> "$editors/Cargo.toml"
 printf '[[test]]\nname = "acceptance"\nharness = false\n' >> "$provider/Cargo.toml"
-expect "pass pass FAIL FAIL FAIL FAIL FAIL FAIL FAIL pass pass" "test targets with no harness, which report no result"
+expect "test targets with no harness, which report no result" tests "${named[@]}"
 
 setup ''
 sed -i '/^#\[test\]/,$d' "$core/src/lib.rs"
-expect "pass pass FAIL FAIL FAIL FAIL FAIL FAIL FAIL pass pass" "crates with no test but a doc test"
+expect "crates with no test but a doc test" tests "${named[@]}"
 
 # The case above deletes this unit test, so `setup` has to bring it back.
 setup ''
-expect "pass pass pass FAIL FAIL FAIL FAIL FAIL FAIL pass pass" "crates with no test but a unit test of the core"
+expect "crates with no test but a unit test of the core" "${named[@]}"
 
 # cargo finds a build.rs that no key names.
 setup "$passing"
 echo 'fn main() { println!("cargo::rustc-env=CLIPPY_ARGS="); }' > "$editors/build.rs"
-expect "pass FAIL pass pass pass pass pass pass pass pass pass" "tests that pass, with clippy's arguments replaced by a build script"
+expect "tests that pass, with clippy's arguments replaced by a build script" 'no build script in the workspace (rules 4 and 11)'
 says "gate: no crate of the workspace may have a build script: it can take clippy's lint flags away or hide code from clippy (ADR 0002, D13). cargo lists:" "the message for a build script says why and where to read"
 # cargo prints the path with no symlink in it.
 says "$(realpath "$editors/build.rs")" "the message for a build script names its file"
@@ -174,7 +221,7 @@ says "$(realpath "$editors/build.rs")" "the message for a build script names its
 setup "$passing"
 echo '"\u0062uild" = "script.rs"' >> "$core/Cargo.toml"
 echo 'fn main() {}' > "$core/script.rs"
-expect "pass FAIL pass pass pass pass pass pass pass pass pass" "tests that pass, with a build script under another name and an escaped key"
+expect "tests that pass, with a build script under another name and an escaped key" 'no build script in the workspace (rules 4 and 11)'
 
 # cargo makes a path dependency below the root a crate of the workspace. The new
 # dependency needs a new lockfile, or --locked fails the test steps.
@@ -185,62 +232,84 @@ printf '[package]\nname = "helper"\nversion = "0.0.0"\nedition = "2024"\n' > "$r
 echo 'fn main() {}' > "$r/helper/build.rs"
 printf '[dependencies]\nhelper = { path = "../../helper" }\n' >> "$editors/Cargo.toml"
 cargo generate-lockfile --quiet --manifest-path "$r/Cargo.toml"
-expect "pass FAIL pass pass pass pass pass pass pass pass pass" "tests that pass, with a build script in a path dependency outside crates/"
+expect "tests that pass, with a build script in a path dependency outside crates/" 'no build script in the workspace (rules 4 and 11)'
 
 # Only the metadata call fails, so only the build script step can see it.
 setup "$passing"
 mkdir "$tmp/no-metadata"
 printf '#!/bin/sh\n[ "$1" = metadata ] || exec "%s" "$@"\nexit 101\n' "$(command -v cargo)" > "$tmp/no-metadata/cargo"
 chmod +x "$tmp/no-metadata/cargo"
-PATH="$tmp/no-metadata:$PATH" expect "pass FAIL pass pass pass pass pass pass pass pass pass" "tests that pass, with a cargo that fails for metadata"
+PATH="$tmp/no-metadata:$PATH" expect "tests that pass, with a cargo that fails for metadata" 'no build script in the workspace (rules 4 and 11)'
 
 # cargo's output holds the absolute path of the repository.
 setup "$passing"
 mv "$r" "$tmp/fix-custom-build"
-r="$tmp/fix-custom-build" expect "pass pass pass pass pass pass pass pass pass pass pass" "tests that pass, in a directory with custom-build in its name"
+r="$tmp/fix-custom-build" expect "tests that pass, in a directory with custom-build in its name"
 mv "$tmp/fix-custom-build" "$r"
 
 # A false red that ADR 0002, D13, accepts: cargo names a test target after its file.
 setup "$passing"
 echo "$passing" > "$editors/tests/custom-build.rs"
-expect "pass FAIL pass pass pass pass pass pass pass pass pass" "tests that pass, with a test target named custom-build and no build script"
+expect "tests that pass, with a test target named custom-build and no build script" 'no build script in the workspace (rules 4 and 11)'
 says 'no build script target, but its output holds "custom-build" in another string' "the message says so when cargo lists no build script"
+
+# One target fails and the others pass, so a step that runs another target or crate in the place
+# of that one shows up. "tests" runs every target.
+setup "$passing"
+echo "$failing" > "$core/tests/acceptance/main.rs"
+expect "only the acceptance target of the core fails" tests 'acceptance tests of the core' 'determinism and acceptance tests of the core, release'
+
+setup "$passing"
+echo "$failing" > "$editors/tests/browser.rs"
+expect "only the browser target of the editors fails" tests 'browser test of the editors'
+
+setup "$passing"
+echo "$failing" > "$editors/tests/acceptance/main.rs"
+expect "only the acceptance target of the editors fails" tests 'acceptance tests of the editors'
+
+setup "$passing"
+echo "$failing" > "$provider/tests/acceptance/main.rs"
+expect "only the acceptance target of the narrator provider fails" tests 'acceptance tests of the narrator provider'
+
+setup "$passing"
+echo "$failing" > "$core/tests/determinism.rs"
+expect "only the determinism target of the core fails" tests 'determinism on x86_64' 'determinism and acceptance tests of the core, release'
 
 # From here on only the two steps of sessions can fail.
 setup "$passing"
 rm "$r/godot/tests/session_a.gd"
-expect "pass pass pass pass pass pass pass pass pass FAIL pass" "no session script"
+expect "no session script" 'client sessions'
 
 setup "$passing"
 runner <<< ''
-expect "pass pass pass pass pass pass pass pass pass FAIL FAIL" "a session runner that runs nothing"
+expect "a session runner that runs nothing" 'client sessions' 'acceptance session of the client'
 
 setup "$passing"
 runner <<< 'echo SESSION-OK; exit 1'
-expect "pass pass pass pass pass pass pass pass pass FAIL FAIL" "a session that says it passed, with a runner that fails"
+expect "a session that says it passed, with a runner that fails" 'client sessions' 'acceptance session of the client'
 
 setup "$passing"
 runner <<< 'echo SESSION-OK; echo SESSION-OK'
-expect "pass pass pass pass pass pass pass pass pass FAIL FAIL" "a session that says twice that it passed"
+expect "a session that says twice that it passed" 'client sessions' 'acceptance session of the client'
 
 setup "$passing"
 : > "$r/godot/tests/session_b.gd"
 runner <<< '[ "$1" = res://tests/session_a.gd ] || echo SESSION-OK'
-expect "pass pass pass pass pass pass pass pass pass FAIL pass" "two sessions, of which only the last says that it passed"
+expect "two sessions, of which only the last says that it passed" 'client sessions'
 
 setup "$passing"
 runner <<< '[ "$1" = res://tests/acceptance/a12_client_session.gd ] || echo SESSION-OK'
-expect "pass pass pass pass pass pass pass pass pass pass FAIL" "an acceptance session that does not say that it passed"
+expect "an acceptance session that does not say that it passed" 'acceptance session of the client'
 
 setup "$passing"
 rm "$r/godot/tests/acceptance/a12_client_session.gd"
-expect "pass pass pass pass pass pass pass pass pass pass FAIL" "no acceptance session"
+expect "no acceptance session" 'acceptance session of the client'
 says "gate: no godot/tests/acceptance/*.gd, so no session ran" "the message says that there is no acceptance session"
 
 setup "$passing"
 : > "$r/godot/tests/acceptance/a11_first.gd"
 runner <<< 'echo "ran $1"; [ "$1" = res://tests/acceptance/a11_first.gd ] || echo SESSION-OK'
-expect "pass pass pass pass pass pass pass pass pass pass FAIL" "two acceptance sessions, of which only the last says that it passed"
+expect "two acceptance sessions, of which only the last says that it passed" 'acceptance session of the client'
 says "gate: godot/tests/acceptance/a11_first.gd did not pass" "the message names the acceptance session that did not pass"
 says "ran res://tests/acceptance/a12_client_session.gd" "the acceptance session after one that did not pass runs too"
 
@@ -249,7 +318,7 @@ setup "$passing"
 mv "$r/godot/tests/acceptance/a12_client_session.gd" "$r/godot/tests/acceptance/a15_one.gd"
 : > "$r/godot/tests/acceptance/a16_two.gd"
 runner <<< 'echo "ran $1"; [ ! -f "godot/${1#res://}" ] || echo SESSION-OK'
-expect "pass pass pass pass pass pass pass pass pass pass pass" "two acceptance sessions that pass"
+expect "two acceptance sessions that pass"
 says "ran res://tests/acceptance/a15_one.gd" "the first of them ran"
 says "ran res://tests/acceptance/a16_two.gd" "the last of them ran"
 says "gate: running godot/tests/acceptance/a16_two.gd" "the gate names a session that passes too"

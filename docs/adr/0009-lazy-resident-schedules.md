@@ -63,8 +63,8 @@ is in `crates/core/src/schedule.rs`, and in `World::with_residents` in `lookup.r
   `EntityKind::Resident`. `Core::entity`, `Core::nearby` and `Core::contents` give them at the
   time of `Core::time`, which has the live steps in it.
   - The parent is the home or the work building, and the site when they are on the way.
-  - The position is on the ground, as that of every entity
-    ([ADR 0005](0005-core-api-facts-and-state.md), What a query gives).
+  - The position is on the ground, as that of every entity but a promoted item and, while it
+    is flown, the ship ([ADR 0005](0005-core-api-facts-and-state.md), What a query gives).
 - **S5. Only generated settlements have residents.** Nothing generated is in an authored site
   ([ADR 0004](0004-content-pack-format.md), D6). A settlement without a house, or without a
   workshop or a store, has none either: the generator gives none.

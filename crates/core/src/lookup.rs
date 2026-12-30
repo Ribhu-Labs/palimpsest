@@ -31,8 +31,10 @@ pub struct Entity {
     /// its line, and of the ship its site, or the region under it while it is flown. That of an
     /// item that the player carries is the player, that of one in the air
     /// is the region under it, and that of a promoted item whose region the world no longer has
-    /// is the body. That of a resident is their home or the building they work in, or the site
-    /// when they are on the way between the two.
+    /// is the body. A landed ship whose site the world no longer has is in the region of that
+    /// site, and the ship is in the body where the world has no region for it. That of a resident
+    /// is their home or the building they work in, or the site when they are on the way between
+    /// the two.
     pub parent: PathId,
     /// On the ground, but for an item in the air and the ship while it is flown, which is where
     /// the player is. That of a site or a building is its centre.
@@ -55,7 +57,7 @@ pub enum EntityKind {
     Resident,
     /// A vehicle of a line of the transport network.
     Vehicle(LineKind),
-    /// The ship. It stands in the site where it landed, or is flown, in the region under it.
+    /// The ship, which stands at a site or is flown. [`Entity::parent`] says what it is in.
     Ship,
 }
 
@@ -254,7 +256,7 @@ impl World<'_> {
     }
 
     /// Everything that is directly in the region, site, building, container or line with this
-    /// ID.
+    /// ID, but for the ship, which [`crate::command::Core::contents`] adds.
     pub fn contents(&self, id: &PathId, now: Now) -> Result<Vec<Entity>, GenerateError> {
         let inside = |ground: &Ground, site: &Site| {
             let can_be = |r: &Resident| [&site.id, &r.home, &r.work].contains(&id);
@@ -602,9 +604,9 @@ impl<'a> Parents<'a> {
         Ok(Self { known })
     }
 
-    /// What one of the items is in that was dropped in `parent`, at a place on `body`: the nearest
-    /// step of the ID of `parent` that is in the world, itself included, or else the body. `None`
-    /// if the game has no such body.
+    /// What one of the items is in that was dropped in `parent`, or the ship that stands there,
+    /// at a place on `body`: the nearest step of the ID of `parent` that is in the world, itself
+    /// included, or else the body. `None` if the game has no such body.
     pub fn now(&self, parent: &PathId, body: &PathId) -> Option<PathId> {
         self.known.get(&(parent, body)).cloned()
     }

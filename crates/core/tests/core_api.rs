@@ -4541,6 +4541,23 @@ fn what_the_player_may_do_aboard() {
     assert_eq!(wren(&core).site, None);
 }
 
+/// A step aboard takes the jump that was asked for, so nobody jumps after the landing.
+#[test]
+fn a_jump_asked_for_aboard_is_used_up_by_the_step() {
+    let mut core = new_game(&QUIET, 7);
+    take_off(&mut core);
+    core.jump();
+    assert_eq!(core.step(), Ok(vec![]));
+    land(&mut core, ANOMALY);
+    let down = core.player().position.clone();
+    assert_eq!(core.step(), Ok(vec![]));
+    assert_eq!(core.player().position, down);
+    // A jump asked for on foot moves the player from there.
+    core.jump();
+    assert_eq!(core.step(), Ok(vec![]));
+    assert_ne!(core.player().position, down);
+}
+
 /// A thrown item flies on by the steps, whoever has taken off meanwhile (ADR 0022, T2).
 #[test]
 fn an_item_thrown_before_a_take_off_lands_while_aboard() {
@@ -5007,6 +5024,32 @@ fn a_take_off_after_a_consult_replays_and_loads() {
     let saved = core.save().unwrap();
     let (loaded, _) = Core::load(DEMO.clone(), &saved).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(loaded.save().unwrap(), saved);
+}
+
+/// The 30 minutes of a take-off reach the deadline of an open consult, so its outcome is an event
+/// of the take-off. A landing can bring none: no consult is asked aboard, and a take-off reaches
+/// the deadline of one that was asked before it, 10 game minutes after the consult.
+#[test]
+fn a_take_off_gives_the_outcome_of_a_consult() {
+    use palimpsest_core::narrator::{NoAnswer, ShiftSource};
+
+    let mut core = new_game(&DEMO, 7);
+    let market = entity(&core, &id(AUTHORED)).unwrap().position;
+    teleport(&mut core, &market);
+    let silent = FakeProvider::from_transcript(r#"[{"reply": "never"}]"#).unwrap();
+    core.set_provider(Some(Box::new(silent)));
+    let market = id(MARKET);
+    core.command(Command::ConsultNarrator { market }).unwrap();
+    let events = take_off(&mut core);
+    let late = ShiftSource::Fallback(NoAnswer::Late);
+    assert!(
+        matches!(
+            &events[..],
+            [Event::DemandShifted { source, .. }, Event::TimePassed { .. }, Event::TookOff]
+                if *source == late
+        ),
+        "{events:?}"
+    );
 }
 
 /// A log whose take-off or landing did not happen: without the wait before it, or with another
