@@ -346,8 +346,8 @@ impl Live {
     }
 
     /// What the next step makes of the motion of the ship (ADR 0020). `None` where it holds
-    /// still, as a changed pack can leave it: its body gone or without a `gm`, or no thrust, which
-    /// a ship without mass has none of either, since each module weighs.
+    /// still, as a changed pack can leave it: its body is gone or has no `gm`, or the ship has no
+    /// thrust. A ship without mass has none, since each module weighs, and so it has no module.
     fn flown(&self, world: &World, ship: flight::Ship) -> Result<Option<Motion>, CommandError> {
         let position = &self.player.position;
         let body = &position.body;

@@ -1,7 +1,6 @@
 //! B7: with flight assistance the ship comes to rest, and without it the ship drifts and falls as
-//! the gravity of its body gives (ADR 0020, "Flight in live steps"). The setting is that of the
-//! sample save with a ship: a ship of 3 t with 30 kN, and two moons with 1 and 2 m/s^2 at their
-//! radius.
+//! the gravity of its body gives (ADR 0020, "Flight in live steps"), on the two moons of the setting
+//! of the sample save with a ship.
 
 use std::path::Path;
 
@@ -15,6 +14,30 @@ use palimpsest_core::{
 
 /// The motion of one live step, in seconds (ADR 0008, D1).
 const DT: f64 = 1.0 / 60.0;
+
+/// The two moons, with the `gm` that the pack gives each.
+const MOONS: [(&str, f64); 2] = [
+    ("auth:/rim/lode/pebble", 2.25e6),
+    ("auth:/rim/lode/pebble-2", 4.5e6),
+];
+
+/// Full thrust to the right and forwards, and a turn, with assistance.
+const AWAY: Input = Input {
+    thrust: [0.6, 0.8, 0.0],
+    turn: [0.0, 0.3, 0.5],
+    assistance: true,
+};
+
+const NONE: Input = Input {
+    thrust: [0.0; 3],
+    turn: [0.0; 3],
+    assistance: true,
+};
+
+const OFF: Input = Input {
+    assistance: false,
+    ..NONE
+};
 
 fn length(a: [f64; 3]) -> f64 {
     a.iter().map(|x| x * x).sum::<f64>().sqrt()
@@ -38,21 +61,9 @@ fn steps(core: &mut Core, count: u32) {
     }
 }
 
-/// Full thrust to the right and forwards, and a turn, with assistance.
-const AWAY: Input = Input {
-    thrust: [0.6, 0.8, 0.0],
-    turn: [0.0, 0.3, 0.5],
-    assistance: true,
-};
-
-const NONE: Input = Input {
-    thrust: [0.0; 3],
-    turn: [0.0; 3],
-    assistance: true,
-};
-
-#[test]
-fn a_ship_comes_to_rest_with_assistance_and_drifts_and_falls_without_it() {
+/// A game in which the ship has taken off and is 2,500 m from the centre of `body`. No flight
+/// input has been given.
+fn flying(body: &str) -> Core {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/saves/v1-ship");
     let setting = Setting::load(&root.join("setting.toml"));
     let setting = setting.unwrap_or_else(|e| panic!("{e}"));
@@ -64,75 +75,92 @@ fn a_ship_comes_to_rest_with_assistance_and_drifts_and_falls_without_it() {
         .position;
     core.command(Command::Teleport { to }).unwrap();
     core.command(Command::TakeOff).unwrap();
+    let to = Position {
+        body: body.parse().unwrap(),
+        coordinates: [1_200.0, -1_600.0, 1_500.0],
+    };
+    core.command(Command::Teleport { to }).unwrap();
+    assert_eq!(flight(&core).body.as_str(), body);
+    core
+}
 
-    let gravities = ["auth:/rim/lode/pebble", "auth:/rim/lode/pebble-2"].map(|body| {
-        let body = body.parse().unwrap();
-        let coordinates = [1_200.0, -1_600.0, 1_500.0];
-        let to = Position { body, coordinates };
-        core.command(Command::Teleport { to }).unwrap();
-        let gravity = core.gravity().unwrap();
+/// The ship has assistance on and is at rest, and for 10 s of steps it stays as high as it is,
+/// where it is, and turned as it is.
+fn assert_at_rest_and_holds(core: &mut Core, when: &str) {
+    assert!(flight(core).assistance, "{when}");
+    let speed = length(flight(core).velocity);
+    assert!(speed < 1.0e-9, "{when}: {speed}");
+    let (held, place) = (height(core), core.player().position.coordinates);
+    let attitude = flight(core).attitude;
+    steps(core, 600);
+    let now = height(core);
+    assert!((now - held).abs() < 1.0e-6, "{when}: {held} {now}");
+    let moved = apart(core.player().position.coordinates, place);
+    assert!(moved < 1.0e-9, "{when}: {moved}");
+    let turned = flight(core).attitude;
+    assert!(
+        (0..4).all(|k| (turned[k] - attitude[k]).abs() < 1.0e-12),
+        "{when}: {attitude:?} {turned:?}"
+    );
+}
 
-        // With assistance and no input a ship that flew comes to rest, and holds its height.
+#[test]
+fn with_assistance_a_ship_without_input_comes_to_rest_and_holds_its_height() {
+    for (body, _) in MOONS {
+        let mut core = flying(body);
+        assert_at_rest_and_holds(&mut core, "no input given");
+
         core.set_flight_input(AWAY);
         steps(&mut core, 120);
         let speed = length(flight(&core).velocity);
         assert!(speed > 10.0, "{speed}");
         core.set_flight_input(NONE);
         steps(&mut core, 600);
-        let speed = length(flight(&core).velocity);
-        assert!(speed < 1.0e-9, "{speed}");
-        let (held, place) = (height(&core), core.player().position.clone());
-        steps(&mut core, 600);
-        assert!((height(&core) - held).abs() < 1.0e-6);
-        assert!(apart(core.player().position.coordinates, place.coordinates) < 1.0e-6);
+        assert_at_rest_and_holds(&mut core, "input taken back");
+    }
+}
 
-        // Without it the ship keeps the speed that it has, and only gravity changes that: it
-        // drifts over the ground, and falls.
+#[test]
+fn without_assistance_a_ship_drifts_and_falls_as_the_gravity_of_its_body_gives() {
+    for (body, gm) in MOONS {
+        let mut core = flying(body);
         core.set_flight_input(AWAY);
         steps(&mut core, 120);
-        core.set_flight_input(Input {
-            assistance: false,
-            ..NONE
-        });
+        core.set_flight_input(OFF);
         assert!(!flight(&core).assistance);
-        let (start, from) = (flight(&core).velocity, core.player().position.coordinates);
+        let speed = length(flight(&core).velocity);
+        assert!(speed > 10.0, "{speed}");
+
+        // It goes on by the speed that it has, and only the gravity at its height changes that.
         for _ in 0..300 {
-            let (before, place) = (flight(&core).velocity, core.player().position.clone());
-            let gravity = core.gravity().unwrap();
+            let before = flight(&core).velocity;
+            let place = core.player().position.coordinates;
             steps(&mut core, 1);
-            let distance = length(place.coordinates);
-            let change = place.coordinates.map(|x| -x / distance * gravity * DT);
+            let distance = length(place);
+            let change = place.map(|x| -x / distance * gm / (distance * distance) * DT);
             let found = flight(&core).velocity;
             let expected = [0, 1, 2].map(|k| before[k] + change[k]);
             assert!(apart(found, expected) < 1.0e-9, "{found:?} {expected:?}");
-            let moved = [0, 1, 2].map(|k| place.coordinates[k] + found[k] * DT);
-            assert!(apart(core.player().position.coordinates, moved) < 1.0e-9);
+            let moved = [0, 1, 2].map(|k| place[k] + found[k] * DT);
+            let at = core.player().position.coordinates;
+            assert!(apart(at, moved) < 1.0e-9, "{at:?} {moved:?}");
         }
-        // 5 s of it: the ship went on by about its speed, and its speed changed by about the
-        // gravity.
-        let moved = apart(core.player().position.coordinates, from);
-        assert!(
-            (moved - 5.0 * length(start)).abs() < 5.0 * 5.0 * gravity,
-            "{moved}"
-        );
-        let changed = apart(flight(&core).velocity, start);
-        assert!(changed > 0.9 * 5.0 * gravity, "{changed}");
+    }
+}
 
-        // From rest it falls straight down.
-        core.set_flight_input(NONE);
-        steps(&mut core, 900);
+#[test]
+fn without_assistance_a_ship_at_rest_falls_farther_where_the_gravity_is_greater() {
+    let falls = MOONS.map(|(body, gm)| {
+        let mut core = flying(body);
+        let distance = length(core.player().position.coordinates);
         let held = height(&core);
-        core.set_flight_input(Input {
-            assistance: false,
-            ..NONE
-        });
+        core.set_flight_input(OFF);
         steps(&mut core, 300);
-        // Half of the gravity times the square of 5 s, to 2 percent.
-        let fallen = held - height(&core);
-        let expected = 12.5 * gravity;
-        assert!((fallen - expected).abs() < 0.02 * expected, "{fallen}");
-        core.set_flight_input(NONE);
-        gravity
+        // Half of the gravity times the square of 5 s.
+        (held - height(&core), 12.5 * gm / (distance * distance))
     });
-    assert!(gravities[1] > 1.5 * gravities[0], "{gravities:?}");
+    assert!(falls[1].0 > 1.5 * falls[0].0, "{falls:?}");
+    for (fallen, expected) in falls {
+        assert!((fallen - expected).abs() < 0.02 * expected, "{falls:?}");
+    }
 }

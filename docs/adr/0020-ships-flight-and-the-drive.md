@@ -192,11 +192,12 @@ marked "implementer" was settled while it was built.
   (`a_ship_that_cannot_fly_after_a_pack_change_holds_still` in `crates/core/tests/saves.rs`).
 - **D23. What the acceptance test of B7 relies on**
   (`crates/core/tests/acceptance/b7_flight.rs`): the setting
-  `crates/core/tests/fixtures/saves/v1-ship` with seed 7, whose ship of 3 t with 30 kN meets the
-  precondition of the hold on `auth:/rim/lode/pebble` and `pebble-2`, with gravity at the floor at
-  most half of `thrust / 2 / mass`; a take-off from where the ship stands and teleports aboard; the
-  step of 1/60 s (ADR 0008, D1); that no step in flight there gives an event; and that the two moons
-  pull differently by more than half.
+  `crates/core/tests/fixtures/saves/v1-ship` with seed 7; its ship, which holds its place with
+  assistance on `auth:/rim/lode/pebble` and `pebble-2` and reaches more than 10 m/s in 2 s of the
+  test's thrust; the `gm` that the pack gives the two moons, of which the gravity at the ship's place
+  is `gm / r^2`; a take-off from where the ship stands and teleports aboard; a step of 1/60 s (ADR
+  0008, D1) that changes the velocity first and moves the ship by the new one (D2); a ship that does
+  not turn without a turn input; and that no step in flight there gives an event.
 
 ## Considered options
 
