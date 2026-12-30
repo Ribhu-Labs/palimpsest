@@ -45,22 +45,34 @@ that.
 
 **Changing an acceptance test on main.** The base gate puts the old test back,
 so code that needs a different test cannot land together with it. Once the
-owner has said yes in the Issue, the change lands as two PRs, and both link
-that decision:
+owner has said yes in the Issue, the test changes in two PRs (rule 10). What
+needs the test from outside its `tests/acceptance/` directory comes back in a
+third, which changes no acceptance test. Each PR links that decision, and
+`scripts/test-base-gate.sh` shows the three with a stand-in gate:
 
-1. The first removes the old test and changes no product code. To move or
-   delete a crate or project, it removes all of its acceptance tests. When no
-   acceptance test is left there, their gate step goes too. For A12 it also
-   removes `godot/tests/session_package.gd`, which extends that test and does not
-   load without it.
-2. The second makes the change and adds the new test. It follows at once:
-   until it lands, nothing on main checks that criterion. Until the first PR
-   is on main, the second goes red, also when it is stacked on the first. For
-   A12 it puts `session_package.gd` back. That session has a copy of what A12
-   does in `_initialize`: the order of the steps, the wait and the checks
-   around them. The copy does not follow a change, and no gate step compares it,
-   so whoever makes this PR brings it up to date by hand
+1. The first removes the old test, every tracked file of it, such as the `.uid`
+   of a session, and changes no product code. It also removes what needs the
+   test from outside. For A12 that includes `godot/tests/session_package.gd`,
+   which extends the test and does not load without it. For A1 that includes the
+   lines of `crates/core/tests/determinism.rs` that take the test in, and not the
+   whole file, because the gate names that target. To move or delete a crate or
+   project, it removes all of its acceptance tests. When no acceptance test is
+   left there, their gate step goes too.
+2. The second makes the change and adds the new test, and nothing that needs it
+   from outside: while `main` has that directory, the base gate judges this PR
+   with `main`'s copy of it, which lacks the new test. It follows at once: until
+   it lands, nothing on main checks that criterion. Until the first PR is on
+   main, the second goes red, also when it is stacked on the first.
+3. The third, once the second is on main, brings back what needs the test from
+   outside. For A12, `session_package.gd` has a copy of what A12 does in
+   `_initialize`: the order of the steps, the wait and the checks around them.
+   The copy does not follow a change, and no gate step compares it, so whoever
+   makes this PR brings it up to date by hand
    ([ADR 0017](adr/0017-release-package.md), D6).
+
+The cost lasts until the third PR lands. When A12 is the test that changes,
+`scripts/release.sh` has no session to start. When A1 is, the x86_64 step does
+not compare the generator hashes.
 
 **Correcting golden data.** A line is never edited. A correction is a new line
 under a new generator version (rule 6). Any other change to an existing line

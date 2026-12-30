@@ -2,10 +2,9 @@
 ## proves the loader, `pieces.gd`, and its own rules with files that it makes itself under `user://`, so
 ## that it checks something also when no pack has a piece. Then it prints which kinds have a file, and
 ## shows all of them side by side in its last frames.
-extends SceneTree
+extends "res://tests/client_session.gd"
 
 const Kit := preload("res://kit.gd")
-const Main := preload("res://main.gd")
 const Palette := preload("res://palette.gd")
 const Pieces := preload("res://pieces.gd")
 
@@ -158,8 +157,6 @@ const MOST: Dictionary[String, int] = {
 	"bufferViews": 512, "meshes/0/primitives": 16,
 }
 
-var _failed := false
-var _scene: Main
 ## The chunk with the data of the file that is being made.
 var _data := PackedByteArray()
 
@@ -428,7 +425,7 @@ func _show_boxes() -> void:
 	_show({})
 	for kind: String in ["site/settlement", "building/house", "building/workshop", "item/lamp"]:
 		_expect("without a file it is the boxes: " + kind, _seen(kind), _boxes(kind))
-	_expect("no line without a file", _readout(), "")
+	_expect("no line without a file", _readout("Pieces"), "")
 
 
 func _show_pieces() -> void:
@@ -439,7 +436,7 @@ func _show_pieces() -> void:
 		corners[i] += SHIFT
 	for kind: String in ["site/settlement", "building/house", "building/workshop", "item/lamp"]:
 		_expect("the piece of a file in place of the boxes: " + kind, _seen(kind), [[corners, 2, Palette.SAFETY_ORANGE.to_html()]])
-	_expect("no line with good files", _readout(), "")
+	_expect("no line with good files", _readout("Pieces"), "")
 	_show({"first/pieces/other.glb": bytes})
 	var directory := ProjectSettings.globalize_path("user://yard/first")
 	var other := Pieces.new([directory]).make("other")
@@ -488,7 +485,7 @@ func _refuse_values() -> void:
 	for i: int in 12:
 		name = [name]
 	_show({"first/pieces/building.glb": _file(_changed(_good(), "nodes/0/name", name))})
-	_expect("no line with 16 levels", _readout(), "")
+	_expect("no line with 16 levels", _readout("Pieces"), "")
 	_refuse("17 levels", _file(_changed(_good(), "nodes/0/name", [name])), "it is nested more than 16 deep")
 	var odd := "a\n\u001b[31m\u202e" + "x".repeat(300)
 	var escaped := JSON.stringify(_changed(_good(), odd, [])).replace("\u202e", "\\u202e")
@@ -510,7 +507,7 @@ func _refuse_lists() -> void:
 		# 64 meshes have more than 16 primitives, so nothing shows that so many are let through.
 		if path != "meshes":
 			_show({"first/pieces/building.glb": _file(gltf)})
-			_expect("no line with %d %s" % [MOST[path], path], _readout(), "")
+			_expect("no line with %d %s" % [MOST[path], path], _readout("Pieces"), "")
 		list.append(list[-1])
 		if path == "nodes":
 			roots.append(list.size() - 1)
@@ -522,10 +519,10 @@ func _refuse_lists() -> void:
 
 	# All parts together. Indices come in threes, so 65,535 is the most that a file can have.
 	_show({"first/pieces/building.glb": _file(_parts([32_768, 32_768], [3, 3]))})
-	_expect("no line with 65,536 corners in all", _readout(), "")
+	_expect("no line with 65,536 corners in all", _readout("Pieces"), "")
 	_refuse("65,537 corners in all", _file(_parts([32_768, 32_769], [3, 3])), "it has more than 65536 corners")
 	_show({"first/pieces/building.glb": _file(_parts([3, 3], [32_769, 32_766]))})
-	_expect("no line with 65,535 indices in all", _readout(), "")
+	_expect("no line with 65,535 indices in all", _readout("Pieces"), "")
 	_refuse("65,538 indices in all", _file(_parts([3, 3], [32_769, 32_769])), "it has more than 65536 `indices`")
 
 
@@ -565,7 +562,7 @@ func _refuse_bytes() -> void:
 		_changed(no_mesh, path, GONE)
 	_data.resize(1)
 	_show({"first/pieces/building.glb": _file(no_mesh)})
-	_expect("no line with 1 byte of data", _readout(), "")
+	_expect("no line with 1 byte of data", _readout("Pieces"), "")
 	_data.clear()
 	_refuse("no byte of data", _file(no_mesh), "its data is empty")
 
@@ -581,17 +578,17 @@ func _refuse_bytes() -> void:
 	_refuse("a whole letter", _named([0xC3, 0xA4]), "its JSON is not plain ASCII")
 	_refuse("the escape of a zero", _named("\\u0000".to_ascii_buffer()), "its JSON has a zero")
 	_show({"first/pieces/building.glb": _named("\\u00e4".to_ascii_buffer())})
-	_expect("no line with the escape of a letter", _readout(), "")
+	_expect("no line with the escape of a letter", _readout("Pieces"), "")
 	while text.size() < 64 * 1024:
 		text.append(32)
 	_show({"first/pieces/building.glb": _file_of(text)})
-	_expect("no line with 64 KiB of JSON", _readout(), "")
+	_expect("no line with 64 KiB of JSON", _readout("Pieces"), "")
 	_refuse("more than 64 KiB of JSON", _file_of(text + " ".to_utf8_buffer()), "its JSON has more than 64 KiB")
 
 	var gltf := _good()
 	_data.resize(4 * 1024 * 1024 - _file(gltf).size() + _data.size())
 	_show({"first/pieces/building.glb": _file(gltf)})
-	_expect("no line with 4 MiB", _readout(), "")
+	_expect("no line with 4 MiB", _readout("Pieces"), "")
 	_data.resize(_data.size() + 4)
 	_refuse("more than 4 MiB", _file(gltf), "it has more than 4 MiB")
 
@@ -624,7 +621,7 @@ func _look_at_the_indices() -> void:
 				_refuse("an index past the last corner, of type %d" % type, _file(gltf), "an index is past the last corner")
 				continue
 			_show({"first/pieces/building.glb": _file(gltf)})
-			_expect("no line with indices of type %d" % type, _readout(), "")
+			_expect("no line with indices of type %d" % type, _readout("Pieces"), "")
 
 
 func _refuse_links() -> void:
@@ -638,7 +635,7 @@ func _refuse_links() -> void:
 		_expect("a link is made", DirAccess.open(elsewhere).create_link(target, link), OK)
 		_scene.start(_scene.core)
 		_expect("the boxes with a link at " + place, _seen("building/house"), _boxes("building/house"))
-		_expect("the line with a link at " + place, _readout().get_slice(": ", 1), "`%s` is a link" % place)
+		_expect("the line with a link at " + place, _readout("Pieces").get_slice(": ", 1), "`%s` is a link" % place)
 	_show({})
 
 
@@ -646,9 +643,9 @@ func _go_on_after_a_refusal() -> void:
 	var good := _file(_good())
 	_show({"second/pieces/building/house.glb": good.slice(4), "first/pieces/building/house.glb": good.slice(0, -4), "first/pieces/building.glb": good})
 	_expect("the next choice after files that are refused", _colour("building/house"), Palette.SAFETY_ORANGE.to_html())
-	_expect("the line has the first reason", _readout(), "second/pieces/building/house.glb: it is no binary glTF 2.0")
+	_expect("the line has the first reason", _readout("Pieces"), "second/pieces/building/house.glb: it is no binary glTF 2.0")
 	_scene._process(0)
-	_expect("the line stays", _readout(), "second/pieces/building/house.glb: it is no binary glTF 2.0")
+	_expect("the line stays", _readout("Pieces"), "second/pieces/building/house.glb: it is no binary glTF 2.0")
 	_write("user://odd\n\u001b/pieces/item.glb", "x")
 	var pieces := Pieces.new([ProjectSettings.globalize_path("user://odd\n\u001b")])
 	pieces.make("item").free()
@@ -843,7 +840,7 @@ func _refuse(what: String, bytes: PackedByteArray, why: String) -> void:
 	_show({"first/pieces/building.glb": bytes})
 	if _seen("building/house") != _boxes("building/house"):
 		_expect("the boxes in place of a file with " + what, "something else", "the boxes")
-	var line := _readout()
+	var line := _readout("Pieces")
 	if not (line.begins_with("first/pieces/building.glb: ") and line.contains(why)):
 		_expect("the line for a file with " + what, line, why)
 
@@ -891,11 +888,6 @@ func _look_of(piece: Node3D) -> Array:
 			var material: StandardMaterial3D = part.mesh.surface_get_material(i)
 			look.append([place * corners, triangles, material.albedo_color.to_html() if material != null else ""])
 	return look
-
-
-func _readout() -> String:
-	var line: Label = _scene.overlay.readouts.get("Pieces")
-	return line.text.substr(10) if line != null and line.is_visible_in_tree() else ""
 
 
 ## The JSON of a file with one mesh of these corners. Its data goes to `_data`. The accessors 3 and 4
@@ -1002,9 +994,3 @@ func _clear(path: String) -> void:
 		for name: String in inside.get_files() + inside.get_directories():
 			_clear(path.path_join(name))
 	here.remove(path.get_file())
-
-
-func _expect(what: String, got: Variant, want: Variant) -> void:
-	if got != want:
-		print("%s: got %s, not %s" % [what, got, want])
-		_failed = true
