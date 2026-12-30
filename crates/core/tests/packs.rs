@@ -308,7 +308,7 @@ fn each_mistake_in_a_pack_is_reported_with_its_place() {
             "unknown-generator.toml",
             r#"generator_params "weather""#,
             "id",
-            "must be one of galaxy, region, resident, site, terrain",
+            "must be one of galaxy, region, resident, site, system, terrain",
         ],
         [
             "unknown-parameter.toml",
@@ -997,6 +997,11 @@ fn every_field_takes_its_values_and_refuses_others() {
         ),
         (
             "generator_params",
+            "system",
+            ["planet_chance", "moon_chance"].map(finite).to_vec(),
+        ),
+        (
+            "generator_params",
             "terrain",
             vec![finite("amplitude"), finite("wavelength"), count("octaves")],
         ),
@@ -1387,6 +1392,84 @@ fn a_realm_says_how_many_cells_of_systems_it_has_and_packs_set_their_size() {
         assert_eq!(place, ["pack", "records/a.toml", record, "params"]);
         assert!(message.contains("a cell of a realm"), "{size}: {message}");
     }
+}
+
+#[test]
+fn packs_set_the_chances_of_the_system_generator() {
+    let dir = scratch("system");
+    let load = |params: &str| {
+        let records = format!("[[generator_params]]\nid = 'system'\n{params}\n");
+        load_records(&dir, &records)
+    };
+    let setting = load("").unwrap_or_else(|e| panic!("{e}"));
+    let defaults = setting.generator_params().system.clone();
+    assert_eq!([defaults.planet_chance, defaults.moon_chance], [0.6, 0.5]);
+    let chances = |setting: Result<Setting, Problems>| {
+        let setting = setting.unwrap_or_else(|e| panic!("{e}"));
+        let params = &setting.generator_params().system;
+        [params.planet_chance, params.moon_chance]
+    };
+    let both = "params.planet_chance = 0.25\nparams.moon_chance = 1.0";
+    assert_eq!(chances(load(both)), [0.25, 1.0]);
+    // One alone leaves the other at its default, and so does no record at all.
+    assert_eq!(chances(load("params.planet_chance = 0.25")), [0.25, 0.5]);
+    assert_eq!(chances(load("params.moon_chance = 1.0")), [0.6, 1.0]);
+    assert_eq!(chances(load_records(&dir, "")), [0.6, 0.5]);
+    // Of the right kind, and outside what the generator takes, also with no realm that has
+    // generated systems.
+    for wrong in ["params.planet_chance = 1.5", "params.moon_chance = -0.5"] {
+        let (place, message) = only_problem(load(wrong));
+        let record = r#"generator_params "system""#;
+        assert_eq!(place, ["pack", "records/a.toml", record, "params"]);
+        assert!(
+            message.contains("a chance is from 0 to 1"),
+            "{wrong}: {message}"
+        );
+    }
+}
+
+/// A4 of #282. A generated body is in no record, so the loader tries the terrain at the two
+/// ends of what `system` makes.
+#[test]
+fn a_terrain_that_cannot_stand_on_a_generated_body_is_refused_at_load() {
+    let dir = scratch("generated-terrain");
+    let load = |realm: &str, params: &str| {
+        let records = format!(
+            "[[realm]]\nid = 'auth:/rim'\nname = 'Rim'\n{realm}\n\
+             [[generator_params]]\nid = 'terrain'\n{params}\n"
+        );
+        load_records(&dir, &records)
+    };
+    let galaxy = "system_grid = 4";
+    for (fits, fails, radius) in [
+        // No higher than the radius of the smallest moon.
+        (
+            "params.amplitude = 200000.0",
+            "params.amplitude = 200001.0",
+            "200000",
+        ),
+        // At most 2^20 wavelengths in the radius of the largest planet.
+        (
+            "params.wavelength = 7.7",
+            "params.wavelength = 7.6",
+            "8000000",
+        ),
+    ] {
+        load(galaxy, fits).unwrap_or_else(|e| panic!("{fits}: {e}"));
+        let (place, message) = only_problem(load(galaxy, fails));
+        let record = r#"generator_params "terrain""#;
+        assert_eq!(place, ["pack", "records/a.toml", record, "params"]);
+        let why = format!("on a body of radius {radius}");
+        assert!(message.ends_with(&why), "{fails}: {message}");
+        // Whichever realm has them, not only the first.
+        let second = "system_grid = 4\n[[realm]]\nid = 'auth:/aft'\nname = 'Aft'";
+        only_problem(load(second, fails));
+        // Without generated systems there is no such body.
+        load("", fails).unwrap_or_else(|e| panic!("{fails}: {e}"));
+    }
+    // With no record for the terrain, its defaults fit both.
+    let realm = "[[realm]]\nid = 'auth:/rim'\nname = 'Rim'\nsystem_grid = 4\n";
+    load_records(&dir, realm).unwrap_or_else(|e| panic!("{e}"));
 }
 
 #[test]

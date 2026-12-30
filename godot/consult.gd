@@ -8,7 +8,7 @@ const Market := preload("res://market.gd")
 
 
 func act(_delta: float) -> bool:
-	if Input.is_action_just_pressed("consult"):
+	if main.controls.just_pressed("consult"):
 		var market := first_id(main.core.markets_near(Market.MARKET_NEAR))
 		if market != "" and not main.check_answer("Refused", main.core.consult(market)):
 			return false
