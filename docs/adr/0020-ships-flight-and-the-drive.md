@@ -56,8 +56,14 @@ the records of the demo named with it, and no run.
   of 10 radii and the arrival radius. The speed through either is taken away, and no other. The step
   is given the ground under the place where it starts: if the ground rises within a step, the next one
   corrects that.
-- **D8. The arrival radius** is where a ship arrives at a body: where gravity is 5 m/s^2, but not
-  below 1.1 radii. It is a public function, because the ceiling is not its only use.
+- **D8. The arrival radius** is where gravity is 5 m/s^2, but not below 1.1 radii. It is a public
+  function, because the ceiling is not its only use. A ship arrives at it, or at the floor of D7
+  there where that is higher: the ground of a small body with rough ground can be above 1.1 radii,
+  and a place under the floor is one where the flight step never leaves a ship. Only the ground where
+  the ship arrives counts, not the highest that the body could have, and pack validation refuses no
+  such body. The research team decided this on the owner's behalf in #385; the test
+  `a_take_off_from_ground_above_the_arrival_radius_ends_at_the_floor` in
+  `crates/core/tests/core_api.rs` holds it.
 - **D9. First values:** a hull of 8 t, a typical ship of 20 t, a main thrust of 600 kN, a turn rate of
   1 rad/s and a top speed of 1,000 m/s. The masses and the thrust are in no constant of the core:
   they are the ship's.
@@ -97,10 +103,11 @@ also says what the Issue does not name, settled while it was built.
   (`a_promoted_ship_is_kept_in_a_changed_world` in `crates/core/tests/saves.rs`). The hull weighs
   nothing where no pack has the ship's record now
   (`a_ship_whose_record_is_gone_has_a_hull_that_weighs_nothing` there).
-- **D13. The places.** `TakeOff` needs the player within 15 m of the ship and puts it straight up at
-  the arrival radius (D8). Implementer: where that is more than any number, on a body whose radius
-  is near the largest `f64`, it is refused with `NoSuchPlace`, as a teleport there would be
-  (`a_take_off_to_no_place_changes_nothing` in `crates/core/tests/core_api.rs`). `Land` takes any
+- **D13. The places.** `TakeOff` needs the player within 15 m of the ship and puts it straight up
+  where D8 has a ship arrive. Implementer: where that height or the ground under the ship is more
+  than any number, on a body whose radius is near the largest `f64`, it is refused with
+  `NoSuchPlace`, as a teleport there would be (`a_take_off_to_no_place_changes_nothing` and
+  `a_take_off_without_ground_under_the_ship_changes_nothing` in `crates/core/tests/core_api.rs`). `Land` takes any
   site of the body that the ship is at and puts ship and player on the ground 50 m from its centre,
   along the second axis of its plane: along that one the lots of a generated site end 34 m out,
   along the first 46 m (`building_slots` in `crates/core/src/generators.rs`). The loader does not

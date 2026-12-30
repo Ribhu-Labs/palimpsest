@@ -5,9 +5,9 @@ use crate::{
     clock::GameTime,
     command::{CommandError, Core, check_place},
     fact::{Place, Position, ShipPlace, StoredItem, StoredShip},
-    flight::arrival_radius,
+    flight::{self, arrival_radius},
     live,
-    lookup::{Entity, LookupError, unit, within},
+    lookup::{Entity, LookupError, dot, unit, within},
     path_id::PathId,
     record::RecordType,
 };
@@ -151,9 +151,15 @@ impl Core {
         let bodies = world.bodies();
         let shape = bodies.shape(&body).expect("the ship has a gravity there");
         let gm = bodies.gm(&body).expect("the ship has a gravity there");
-        let height = arrival_radius(gm, shape.radius);
+        let up = unit(position.coordinates);
+        // On a small body with rough ground the ground can be above the arrival radius.
+        let ground = world.on_ground(position).map_err(LookupError::from)?;
+        let ground = ground.ok_or(CommandError::NoSuchPlace)?;
+        let floor = flight::floor(dot(ground.coordinates, up), shape.radius);
+        let arrival = arrival_radius(gm, shape.radius);
+        let height = if floor > arrival { floor } else { arrival };
         let to = Position {
-            coordinates: unit(position.coordinates).map(|x| x * height),
+            coordinates: up.map(|x| x * height),
             body,
         };
         // A body can be so large that this is more than any number, which no save holds.

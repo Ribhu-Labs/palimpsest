@@ -95,10 +95,11 @@ pub enum Command {
     Sleep { duration: GameTime },
     /// Takes off in the ship, which the player is at most [`SHIP_REACH`](crate::ship::SHIP_REACH)
     /// from: lets 30 game minutes pass as [`Command::Wait`] does, and puts ship and player
-    /// straight up, at the [`arrival_radius`](crate::flight::arrival_radius) of the body. The
-    /// player is then aboard. Refused with `Aboard`, `NoShip`, `TooFarFromShip`, `TooHeavy`,
-    /// `Lacks`, `NoSuchBody`, `NoSuchPlace` where that height is more than any number,
-    /// `EndOfTime` or `Lookup`.
+    /// straight up, at the [`arrival_radius`](crate::flight::arrival_radius) of the body, or at
+    /// the floor of a flown ship where that is higher (ADR 0020, D8). The player is then aboard.
+    /// Refused with `Aboard`, `NoShip`, `TooFarFromShip`, `TooHeavy`, `Lacks`, `NoSuchBody`,
+    /// `NoSuchPlace` where the ground or that height is more than any number, `EndOfTime` or
+    /// `Lookup`.
     ///
     /// While the player is aboard, a live step holds them still and moves the clock, and
     /// [`Command::Take`], [`Command::Drop`], [`Command::ConsultNarrator`],
@@ -162,7 +163,8 @@ pub enum CommandError {
     /// The game has no body with this ID that has regions.
     NoSuchBody(PathId),
     /// The coordinates are the centre of the body, or not all finite. They can be those of the
-    /// ground at the far side of an anomaly, or of where a take-off would bring the ship.
+    /// ground at the far side of an anomaly, or of where a take-off would bring the ship or of
+    /// the ground under it there.
     NoSuchPlace,
     /// The clock cannot count so far.
     EndOfTime,

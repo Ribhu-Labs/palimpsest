@@ -79,6 +79,12 @@ pub fn arrival_radius(gm: f64, radius: f64) -> f64 {
     }
 }
 
+/// How far from the centre of a body the floor of a flown ship is, where the ground is `ground`
+/// from it (ADR 0020, D7).
+pub(crate) fn floor(ground: f64, radius: f64) -> f64 {
+    ground + radius * CLEARANCE
+}
+
 /// The motion of a ship `seconds` later, by semi-implicit Euler: the velocity changes first, and
 /// the new one moves the ship.
 ///
@@ -140,7 +146,7 @@ fn between_the_bounds(
     velocity: [f64; 3],
     body: Attractor,
 ) -> ([f64; 3], [f64; 3]) {
-    let floor = body.ground + body.radius * CLEARANCE;
+    let floor = floor(body.ground, body.radius);
     let (far, arrival) = (body.radius * CEILING, arrival_radius(body.gm, body.radius));
     let ceiling = if arrival > far { arrival } else { far };
 

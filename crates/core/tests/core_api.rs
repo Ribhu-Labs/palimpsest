@@ -4322,13 +4322,14 @@ fn refused_unchanged(core: &mut Core, command: Command, error: CommandError) {
     assert_eq!(core.player().carried, carried, "{command:?}");
 }
 
-/// The place straight up from `position`, at the arrival radius of its body.
+/// The place straight up from `position` where a take-off ends: at the arrival radius of its body,
+/// or 2 percent of the radius above the ground there if that is higher (ADR 0020, D8).
 fn arrival(setting: &Setting, core: &Core, position: &Position) -> Position {
     let body = core.body(&position.body).unwrap();
-    let height = arrival_radius(
-        body.gm.unwrap(),
-        setting.body(body.id.as_str()).unwrap().radius,
-    );
+    let radius = setting.body(body.id.as_str()).unwrap().radius;
+    let height = arrival_radius(body.gm.unwrap(), radius);
+    let floor = from_centre(&core.ground(position).unwrap().unwrap()) + 0.02 * radius;
+    let height = if floor > height { floor } else { height };
     let coordinates = unit(position.coordinates).map(|x| x * height);
     Position {
         body: body.id,
@@ -4621,13 +4622,18 @@ fn a_take_off_needs_the_player_within_15_m_of_the_ship() {
 /// [`SMALL`] with a ship at its camp: a hull of 1,000 kg, an engine of 1,000 kg with this thrust,
 /// and these `gm` for its two moons, if any.
 fn with_ship(name: &str, thrust: f64, gm: [Option<f64>; 2]) -> Setting {
+    setting_of(name, &ship_records(thrust, gm))
+}
+
+/// The records of [`with_ship`].
+fn ship_records(thrust: f64, gm: [Option<f64>; 2]) -> String {
     let mut records = SMALL.to_owned();
     for (moon, gm) in ["Pebble", "Pebble 2"].into_iter().zip(gm) {
         let Some(gm) = gm else { continue };
         let named = format!("name = '{moon}'\n");
         records = records.replacen(&named, &format!("{named}gm = {gm:?}\n"), 1);
     }
-    let records = format!(
+    format!(
         "{records}[[ship]]
 id = 'auth:/rim/tern'
 name = 'Tern'
@@ -4646,8 +4652,7 @@ size = [1, 1, 1]
 joins = ['front']
 thrust = {thrust:?}
 "
-    );
-    setting_of(name, &records)
+    )
 }
 
 const MOONS: [&str; 2] = ["auth:/rim/lode/pebble", "auth:/rim/lode/pebble-2"];
@@ -4820,6 +4825,59 @@ thrust = 6_000.0
 "
     );
     setting_of(name, &records)
+}
+
+/// A small moon with rough ground has ground above its arrival radius, 1.1 radii (issue 385). A
+/// take-off from there ends at the floor of a flown ship, 2 percent of the radius above the ground.
+#[test]
+fn a_take_off_from_ground_above_the_arrival_radius_ends_at_the_floor() {
+    let rough = ship_records(6_000.0, [Some(G1), None])
+        .replace("amplitude = 200.0", "amplitude = 700.0");
+    let setting = setting_of("rough", &rough);
+    let (seed, mut core) = (0..200)
+        .map(|seed| (seed, new_game(&setting, seed)))
+        .find(|(_, core)| from_centre(&wren(core).position) > 1.1 * 1_500.0)
+        .expect("a seed with high ground under the ship");
+    let stands = wren(&core).position;
+    take_off(&mut core);
+    let found = wren(&core).position;
+    let expected = above(&stands, 0.02 * 1_500.0);
+    assert!(
+        distance(found.coordinates, expected.coordinates) < 1.0e-9,
+        "{found:?} {expected:?}"
+    );
+    let replayed = replay(&setting, seed, core.facts()).unwrap();
+    assert_eq!(replayed.state_hash(), core.state_hash());
+}
+
+/// A take-off needs the ground under the ship: where the terrain cannot be made, or where a changed
+/// pack puts it farther than any number, it changes nothing.
+#[test]
+fn a_take_off_without_ground_under_the_ship_changes_nothing() {
+    let setting = with_ship("no-ground", 6_000.0, [Some(G1), None]);
+    let landed = |seed| {
+        let mut core = new_game(&setting, seed);
+        take_off(&mut core);
+        land(&mut core, CAMP);
+        core
+    };
+    let failed = || GenerateError::from("".parse::<PathId>().unwrap_err());
+    let mut broken = with_other(&landed(7), "terrain", |_, _, _| {
+        Err("".parse::<PathId>().unwrap_err().into())
+    });
+    let error = CommandError::Lookup(LookupError::Generate(failed()));
+    refused_unchanged(&mut broken, Command::TakeOff, error);
+
+    let huge = huge_ship("no-ground-huge", "1.2e308", "1.2e308");
+    let mut there = (0..100)
+        .find_map(|seed| {
+            let save = landed(seed).save().unwrap();
+            let (core, _) = Core::load(huge.clone(), &save).unwrap_or_else(|e| panic!("{e}"));
+            let ship = wren(&core).position;
+            core.ground(&ship).unwrap().is_none().then_some(core)
+        })
+        .expect("a seed with no ground under the ship");
+    refused_unchanged(&mut there, Command::TakeOff, CommandError::NoSuchPlace);
 }
 
 /// The arrival radius of a body this large is more than any number.
