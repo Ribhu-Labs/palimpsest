@@ -387,32 +387,40 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
 - **W6. A missing or changed pack never refuses a load.** So the setting can have another player
   than the save, or none: the game keeps the one of the save. And the player can be on a body
   that no pack has, or that has no regions now: they stay there. Both are lines of the report.
-  A drop on such a body is refused with `NoSuchBody`, as a step is, and changes nothing (run).
-  What each call does there (run: `crates/core/tests/saves.rs` has a test for each):
+  A drop on foot on such a body is refused with `NoSuchBody`, as a step is, and changes nothing
+  (run). The table is what each command and each method of the loaded game does there (run:
+  `each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard` in
+  `crates/core/tests/saves.rs`). Aboard the ship, `Take`, `Drop`, `UseAnomaly`,
+  `ConsultNarrator`, `TakeOff` and `throw` are refused with `Aboard` before the world is asked.
+  Each other call does aboard what it does on foot, but where its row says otherwise.
 
   | Call | There |
   | :--- | :--- |
   | `Teleport` | checks only the place it goes to; works to a body with regions, else `NoSuchBody` |
-  | `Wait` | works |
+  | `Wait`, `Sleep`, `Use` | work |
   | `Take` | asks reach only: `NoSuchItem` for an item whose body no pack has, else as anywhere |
-  | `Drop` | `NoSuchBody` |
-  | `throw` | `NoSuchBody` for what is carried; aboard the ship `Aboard` |
+  | `Drop` | `NoSuchBody` for what is carried |
+  | `throw` | `NoSuchBody` for what is carried |
   | `set_move_input`, `jump` | set the input, ask nothing |
   | `step` | `NoSuchBody`, changes nothing, keeps the jump; aboard the ship it works |
-  | `TakeOff` | `NoSuchBody` for a ship that stands on a body that no pack has |
-  | `Land` | `NoSuchSite` for a site of a body that no pack has |
-  | `ship`, `landing_sites` | give the ship; no sites over a body that no pack has |
+  | `TakeOff` | `NoSuchBody` at a ship that stands there, else as anywhere |
+  | `Land` | `NotAboard` on foot; aboard `NoSuchSite` for every site |
+  | `ship` | gives the ship |
+  | `landing_sites` | none while the ship is at such a body |
   | `region` | `None` |
   | `ground` | `Ok(None)` |
   | `gravity` | `Err(NoSuchBody)` |
-  | `nearby` | empty from the world, and the promoted items there that W7 gives |
-  | `entity`, `contents` | do not ask the player's place, but for what they carry |
-  | `market` | asks the packs and the stored markets, not the player's place (read) |
-  | `ConsultNarrator` | `NoSuchMarket` or `NoPrompt` if the packs lack those, else `NotAtMarket` (read) |
+  | `nearby` | empty from the world; the promoted items there that W7 gives, and the ship there where a pack has the body |
+  | `entity`, `contents` | do not ask the player's place, but for what is carried and a flown ship, which is where the player is. A ship is given only where a pack has its body |
+  | `market`, `line`, `departures`, `vehicle` | ask the packs and the game, not the player's place |
+  | `environment`, `body`, `system` | ask the packs, which have nothing of a body that no pack has |
+  | `species`, `biome` | none for such a body |
+  | `trip` | `NoSuchSite` for a site that the world lacks, else `NoSuchBody` |
+  | `ConsultNarrator` | `NoSuchMarket` or `NoPrompt` if the packs lack those, else `NotAtMarket` |
   | `UseAnomaly` | `NoAnomaly` |
-  | `pump`, `set_provider` | do not ask the player's place (read) |
-  | `sky::sky` with `Core::setting` | its own error |
-  | `time`, `player`, `facts`, `state_hash`, `setting`, `save` | ask no world |
+  | `pump`, `set_provider` | do not ask the player's place |
+  | `sky`, and `sky::sky` with `Core::setting` | its own error |
+  | `time`, `player`, `facts`, `state_hash`, `setting`, `condition`, `schedule_evaluations`, `macro_ticks`, `market_visits`, `save` | ask no world |
 
 - **W7. What an item is in now is computed, never stored.** A load changes no state and writes no
   fact, so a save right after it has the lines of the old one after the header (run). The item's
@@ -464,7 +472,8 @@ Implementer:
   - that of their body, until the player is on a body with regions;
   - that of an item, until the player takes it, or this world has again what it was dropped
     in. An item whose body no pack has cannot be taken (W6), and one on a body without regions
-    only by a player who has it in reach already, because no step and no teleport leads there.
+    only by a player on foot who has it in reach already, because no step, teleport or landing
+    leads there.
     So the line of an item whose body no pack has goes only when the world has again what it was
     dropped in, and so does that of an item on a body without regions, unless it is in reach.
 
