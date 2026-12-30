@@ -18,11 +18,12 @@ The points marked "implementer" were left open there and settled while building 
 This adds to [ADR 0005](0005-core-api-facts-and-state.md). The commands are the variants of
 `Command` in `crates/core/src/command.rs`: ADR 0005, D7, decided `Teleport` and `Wait`, D1 here
 `Take` and `Drop`, [ADR 0011](0011-narrator-interface.md) `ConsultNarrator`,
-[ADR 0012](0012-realms-and-anomalies.md), D3, `UseAnomaly`, and
-[ADR 0022](0022-life-wildlife-and-combat.md), D8 and D9, `Use` and `Sleep`. D9 of ADR 0005 still
+[ADR 0012](0012-realms-and-anomalies.md), D3, `UseAnomaly`,
+[ADR 0022](0022-life-wildlife-and-combat.md), D8 and D9, `Use` and `Sleep`, and
+[ADR 0020](0020-ships-flight-and-the-drive.md), D13, `TakeOff` and `Land`. D9 of ADR 0005 still
 says that nothing generated is stored, but a promoted item is. Its "An entity is on the ground"
-holds for every entity but a promoted item. Its D2 has one exception, which D8 here names:
-`LoadError::Differs` lost a field.
+holds for every entity but a promoted item and, while it is flown, the ship. Its D2 has one
+exception, which D8 here names: `LoadError::Differs` lost a field.
 
 ## Decisions
 
@@ -55,9 +56,9 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
   `nearby` leaves out what the player carries.
 - **D3. Promotion.** The first fact that changes an entity copies its whole state into the
   saved layer, and from then on the layers below do not count for it. For an item that is its
-  kind and its place. A query promotes nothing. Implementer: only a take can be the first fact,
-  because a drop needs an item that was taken. An authored item is promoted like a generated
-  one.
+  kind and its place. A query promotes nothing. Implementer: only a take can be the first fact
+  of an item, because a drop needs an item that was taken. An authored item is promoted like a
+  generated one.
 - **D4. Format 1 is JSON Lines:** one JSON value on each line, written with `serde_json` and
   its `float_roundtrip`.
   - Golden data is append-only by line, and the base gate compares it by line. A binary format
@@ -164,10 +165,12 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
   works out from the world. Implementer: so a load also refuses
   - a take of an item that the player carries, and a drop or a throw of one that they do not
     carry;
-  - a drop where the log does not have the player: at another place than the last move or drop
-    before it, or, with no move in the log, than the place in the player's line. For this last
-    one the error names the place of the player and no line;
-  - a move to the centre of a body, a drop or a throw there, or a player's line with that place.
+  - a drop where the log does not have the player: at another place than the last move, drop,
+    take-off or landing before it, or, with no move, take-off or landing in the log, than the
+    place in the player's line. For this last one the error names the place of the player and no
+    line;
+  - a move, a take-off or a landing to the centre of a body, a drop or a throw there, or a
+    player's line with that place.
     Where a thrown item landed is no place of the player
     (`a_load_refuses_a_throw_that_cannot_follow` and the sample save with a throw, in
     `crates/core/tests/saves.rs`);
@@ -212,8 +215,8 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
   - whether the setting has the body of a place in the log, but for the player's last place;
   - where a throw landed, how far that is from the player, and whether time passed before it;
   - the reach of a take of an item that was not dropped before;
-  - the place where the game started. The log says it only with a drop before the first move,
-    and with no move it is the place in the player's line;
+  - the place where the game started. The log says it only with a drop before the first move or
+    take-off, and with no move and no take-off it is the place in the player's line;
   - the kind of an item, which is in its entity line;
   - whether the world has the site of a landing, where a take-off or a landing put the ship, the
     fuel that a landing left, and the modules and the hull in the ship's line;
@@ -561,8 +564,9 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
 
 ## Not verified
 
-- That a save loads on x86_64 is checked for `v1.jsonl` only, in the test target `determinism`. That
-  target also compares the fact lines of saves that are written there, and none of their other lines.
+- That a save loads on x86_64 is checked for `v1.jsonl` and `v1-ship.jsonl` only, in the test
+  target `determinism`. That target also compares the fact lines of saves that are written there,
+  and none of their other lines.
 - The first ID counts between a generated and an authored place (D1): no test. With
   `.next()` in place of `.min()` for sites in `World::building_or_site`, every test of
   `saves` stayed green (a reviewer of PR #144, in a scratch clone).

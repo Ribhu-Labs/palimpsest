@@ -97,8 +97,9 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
       guard the fields of a state, not the state as a whole. Run: a method of `Core` compiles
       that puts the state of a new game there, and so does one that puts there the state that
       `save::read` gives (the second by the implementer of #142).
-    - Code in the core outside `fact.rs` can call `State::act` with a `PlayerFact` where there
-      is no command of the player, no commit of the player's live steps
+    - Code in the core outside `fact.rs` can call `State::act` with a `PlayerFact`, or
+      `State::take_off`, which applies that of a take-off, where there is no command of the
+      player, no commit of the player's live steps
       ([ADR 0008](0008-live-level-and-gravity.md), D9), no replay and no load of a save. If a
       rule does that, the log names the player as the cause (run, with a `Took` from a method of
       `Core` that is no command).
