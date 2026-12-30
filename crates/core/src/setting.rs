@@ -18,8 +18,8 @@ use crate::{
     environment::Environment,
     fact::Position,
     generators::{
-        self, Content, GenerateError, GeneratorSet, Params, RegionParams, ResidentParams, Site,
-        SiteKind, SiteParams, TerrainParams,
+        self, Building, Content, GenerateError, GeneratorSet, Params, RegionParams, ResidentParams,
+        Site, SiteKind, SiteParams, TerrainParams,
     },
     pack::{
         MOST_TEXT, NewText, Pack, PackRecord, Problem, Problems, RecordKey, read_text, record_name,
@@ -366,6 +366,26 @@ impl Setting {
         }
         sites.sort_by(|a, b| a.id.path().cmp(b.id.path()));
         Ok(Some(sites))
+    }
+
+    /// The buildings that the generator makes in the generated site `site` of this kind, with
+    /// the parameters of the setting. The game has these there, and the residents of a settlement
+    /// get them. Whether the world has such a site is not looked up.
+    pub fn buildings(
+        &self,
+        generators: &GeneratorSet,
+        world_seed: u64,
+        site: &PathId,
+        kind: SiteKind,
+    ) -> Result<Vec<Building>, GenerateError> {
+        let params = Params::Site {
+            kind,
+            params: self.params.site.clone(),
+        };
+        let Content::Site(buildings) = generators.generate(world_seed, site, &params)? else {
+            unreachable!("the site generator makes buildings");
+        };
+        Ok(buildings)
     }
 
     /// The ship, if a pack has one.
