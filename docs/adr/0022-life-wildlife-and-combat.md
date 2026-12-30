@@ -61,17 +61,19 @@ Research made D6 to D10 in #278 under AGENTS.md rule 12. Unless said, the tests 
   eating, drinking or sleeping. `Core::condition` gives them with health and its ceiling, as whole
   numbers. Nothing is stored per hour, and the condition is computed and never stored:
   `lazy_equals_stepped`, `split_waits`, `what_a_sleep_mends_is_not_stored`.
-- **D7. Needs weaken and never kill.** They lower the ceiling of health down to a floor. The
-  acceptance tests A2, A6 and A9 wait up to 30 days without food and then play on:
+- **D7. Needs weaken and never kill.** They lower the ceiling of health down to a floor. An
+  acceptance test of A2 waits 30 days and never eats
+  (`crates/core/tests/acceptance/a2_persistence.rs`). That the game plays on after that:
   `after_thirty_days_without_food_or_water_every_command_of_milestone_1_works`.
   - Implementer: health does not come back with the ceiling. Medicine and sleep mend it
     (`a_use_sets_only_what_it_gives`, `medicine_and_sleep_mend_health_up_to_the_ceiling`).
 - **D8. A use is a command and a fact of the player.** The item that was used up is a new kind of
-  entity line, `used`, under its ID, so no line gains a field and the save stays format 1:
+  entity line, `used`, under its ID, so no kind of line that there was gains a field and the save
+  stays format 1:
   `a_used_item_is_gone_and_the_use_is_a_fact_of_the_player`.
   - Implementer: the fact has what the item gave, so that a change of a pack changes no old fact
     (`a_load_takes_what_a_use_gave_from_its_fact`).
-  - Implementer: the state hash covers the used items, as it does all that is stored
+  - Implementer: the state hash covers the used items, as it covers those that are not used up
     (`the_state_hash_covers_the_used_items`).
 - **D9. The game clock still moves only by a wait:** sleeping is a wait with a fact of its own
   beside it (`a_sleep_is_a_wait_with_a_fact_of_its_own`, `a_sleep_runs_what_is_due_as_a_wait_does`).

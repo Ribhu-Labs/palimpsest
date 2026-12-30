@@ -179,8 +179,8 @@ pub enum PlayerFact {
         waters: bool,
         heals: u32,
     },
-    /// The player slept, and woke at the time of the fact. How long the sleep took is in the
-    /// `Waited` before it.
+    /// The player slept, and woke at the time of the fact. The time of the sleep passed in the
+    /// `Waited` before it, which is one fact with the waits right before the sleep.
     Slept,
 }
 
