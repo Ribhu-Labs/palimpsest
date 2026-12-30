@@ -173,12 +173,13 @@ marked "implementer" was settled while it was built.
   A teleport and a take-off leave it at rest and level too.
   - Implementer: the input stays until the next call, also across a teleport, a take-off and a
     landing.
-  - Implementer: level is with the top of the ship straight up, by the shortest turn from the axes
-    of the body, or below the plane of their first two axes by half a turn about the first one and
-    then the shortest (`level` in `crates/core/src/flight.rs`). So where the nose points follows
-    from the place alone, and not from north. The test of this point and of the two before it is
-    `a_teleport_and_a_take_off_leave_the_ship_level_and_at_rest` in `crates/core/tests/core_api.rs`,
-    with places straight up and straight down among them.
+  - Implementer: level is with the top of the ship straight up, by the shortest turn from the axes of
+    the body, or below the plane of their first two axes by half a turn about the first one and then
+    the shortest (`level` in `crates/core/src/flight.rs`). So where the nose points follows from the
+    place alone, and not from north.
+  - `a_teleport_and_a_take_off_leave_the_ship_level_and_at_rest` in `crates/core/tests/core_api.rs`
+    holds that the ship is then at rest and level, also straight up and straight down, and that the
+    input is still there after a teleport.
 - **D21. Queries.** `Core::flight` gives the velocity, the attitude, the height above the ground,
   the body and whether assistance is on, and nothing on foot. Implementer: it has no height where
   the world has no ground that `f64` has a number for. `Core::gravity` gives `gm / r^2` at the
