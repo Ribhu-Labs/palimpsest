@@ -4,7 +4,7 @@ Every generator needs random numbers, seeds and hashes that are the same for
 ever and on every platform (AGENTS.md, rule 4), and the gate must prove that
 without the network. We write the three small algorithms ourselves, take float
 functions from `libm`, ban the rest with clippy, and run the determinism tests
-on aarch64 and, under qemu, on x86_64.
+on aarch64 and, under qemu, on x86_64, there with the core's acceptance tests.
 
 The research team decided this on 2026-12-22 under AGENTS.md rule 12 (#23).
 "Run" below means run by the research team that day on an aarch64 host or in a
@@ -15,7 +15,7 @@ decided. #73 added D12 on 2026-12-23. #94 added D13 and changed D7 on
 2026-12-23. #110 changed D9 and D13 the same day, and added the point on building
 the docs under "Considered options". #119 added D14 on 2026-12-23. #139 added the
 last sentence of D11 on 2026-12-23. #85 changed D9, D14 and the consequences on
-2026-12-25 and 2026-12-26.
+2026-12-25 and 2026-12-26. #388 changed D7 and D10 on 2026-12-30.
 
 ## Decisions
 
@@ -92,7 +92,8 @@ last sentence of D11 on 2026-12-23. #85 changed D9, D14 and the consequences on
     the whole normal and build tree, no crate may be named `rand`, `rand_*`,
     `getrandom` or `fastrand`. This is checked by dependency because a clippy
     path into a crate outside the graph matches nothing (run).
-  - *The x86_64 run* of the determinism tests (D10).
+  - *The x86_64 run* of the determinism tests, in one step with the core's
+    acceptance tests (D10).
 
   The banned clock methods go beyond the list in #23, which had only the two
   `now` methods and the two clock types. `std::time::UNIX_EPOCH.elapsed()` and
@@ -141,8 +142,11 @@ last sentence of D11 on 2026-12-23. #85 changed D9, D14 and the consequences on
   the linker and runner in the environment. In `.cargo/config.toml`, which D12
   has since closed, `runner = "true"` ran no test and still passed; the
   environment overrode it (run). The step uses `--release` because it is
-  faster (run: 2.5 s against 11.3 s), and runs only the test target
-  `determinism`.
+  faster (run: 2.5 s against 11.3 s, for `determinism` alone). It runs the
+  core's test targets `determinism` and `acceptance`, the second since #388,
+  because a criterion of the core in milestone 2 is met only when its test is
+  green on x86_64 too (#331).
+  `scripts/test-gate-tests.sh` goes red if the step drops either.
 - **D11. Property tests.** The gate exports `PROPTEST_CASES=512` and
   `PROPTEST_RNG_SEED=20261222`. They override a count set in code (run), so a
   test cannot lower it. Regression files are committed, never ignored. One
