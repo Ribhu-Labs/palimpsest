@@ -4774,19 +4774,16 @@ fn a_take_off_and_a_landing_where_a_generator_fails_change_nothing() {
     refused_unchanged(&mut broken(&core), land, error());
 }
 
-/// On a body this large the ground of some places is farther than any number. A site there is
-/// none for the ship: the one that it stands at, and one to land at.
-#[test]
-fn a_ship_neither_stands_nor_lands_where_no_number_reaches_the_ground() {
+/// [`SMALL`] with two moons of this radius and this amplitude of their ground, and a ship at its
+/// camp.
+fn huge_ship(name: &str, radius: &str, amplitude: &str) -> Setting {
     let huge = SMALL
-        .replace("radius = 1_500.0", "radius = 1.2e308")
-        .replace("amplitude = 200.0", "amplitude = 1.2e308")
+        .replace("radius = 1_500.0", &format!("radius = {radius}"))
+        .replace("amplitude = 200.0", &format!("amplitude = {amplitude}"))
         .replace("wavelength = 2_000.0", "wavelength = 1.0e308")
         .replace("kind = 'moon'", "kind = 'moon'\ngm = 1.0e300");
-    let setting = setting_of(
-        "huge-ship",
-        &format!(
-            "{huge}[[ship]]
+    let records = format!(
+        "{huge}[[ship]]
 id = 'auth:/rim/tern'
 name = 'Tern'
 site = '{CAMP}'
@@ -4804,8 +4801,25 @@ size = [1, 1, 1]
 joins = ['front']
 thrust = 6_000.0
 "
-        ),
     );
+    setting_of(name, &records)
+}
+
+/// The arrival radius of a body this large is more than any number.
+#[test]
+fn a_take_off_to_no_place_changes_nothing() {
+    let setting = huge_ship("huge-arrival", "1.7e308", "200.0");
+    let mut core = new_game(&setting, 7);
+    let to = wren(&core).position;
+    teleport(&mut core, &to);
+    refused_unchanged(&mut core, Command::TakeOff, CommandError::NoSuchPlace);
+}
+
+/// On a body this large the ground of some places is farther than any number. A site there is
+/// none for the ship: the one that it stands at, and one to land at.
+#[test]
+fn a_ship_neither_stands_nor_lands_where_no_number_reaches_the_ground() {
+    let setting = huge_ship("huge-ground-ship", "1.2e308", "1.2e308");
     let games = || (0..100).filter_map(|seed| Core::new_game(setting.clone(), seed).ok());
     let mut core = games().find(|core| core.ship() == Ok(None)).unwrap();
     refused_unchanged(&mut core, Command::TakeOff, CommandError::NoShip);

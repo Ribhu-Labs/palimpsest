@@ -3,7 +3,7 @@
 
 use crate::{
     clock::GameTime,
-    command::{CommandError, Core},
+    command::{CommandError, Core, check_place},
     fact::{Place, Position, ShipPlace, StoredItem, StoredShip},
     flight::arrival_radius,
     live,
@@ -156,6 +156,8 @@ impl Core {
             coordinates: unit(position.coordinates).map(|x| x * height),
             body,
         };
+        // A body can be so large that this is more than any number, which no save holds.
+        check_place(&world, &to)?;
         Ok((to, (id, ship)))
     }
 

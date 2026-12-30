@@ -93,7 +93,8 @@ pub enum Command {
     /// from: lets 30 game minutes pass as [`Command::Wait`] does, and puts ship and player
     /// straight up, at the [`arrival_radius`](crate::flight::arrival_radius) of the body. The
     /// player is then aboard. Refused with `Aboard`, `NoShip`, `TooFarFromShip`, `TooHeavy`,
-    /// `Lacks`, `NoSuchBody`, `EndOfTime` or `Lookup`.
+    /// `Lacks`, `NoSuchBody`, `NoSuchPlace` where that height is more than any number,
+    /// `EndOfTime` or `Lookup`.
     ///
     /// While the player is aboard, a live step holds them still and moves the clock, and
     /// [`Command::Take`], [`Command::Drop`], [`Command::ConsultNarrator`],
@@ -157,7 +158,7 @@ pub enum CommandError {
     /// The setting has no body with this ID that has regions.
     NoSuchBody(PathId),
     /// The coordinates are the centre of the body, or not all finite. They can be those of the
-    /// ground at the far side of an anomaly.
+    /// ground at the far side of an anomaly, or of where a take-off would bring the ship.
     NoSuchPlace,
     /// The clock cannot count so far.
     EndOfTime,
@@ -1094,7 +1095,7 @@ pub(crate) fn in_reach(position: &Position, here: &Position) -> bool {
 }
 
 /// Refuses a place that the player cannot be at.
-fn check_place(world: &World, place: &Position) -> Result<(), CommandError> {
+pub(crate) fn check_place(world: &World, place: &Position) -> Result<(), CommandError> {
     if world.bodies().shape(&place.body).is_none() {
         return Err(CommandError::NoSuchBody(place.body.clone()));
     }

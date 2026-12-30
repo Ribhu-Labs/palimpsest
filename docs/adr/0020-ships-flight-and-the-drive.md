@@ -95,12 +95,14 @@ also says what the Issue does not name, settled while it was built.
   site, with full tanks. A module kind that no pack has now weighs and pushes nothing
   (`a_promoted_ship_is_kept_in_a_changed_world` in `crates/core/tests/saves.rs`).
 - **D13. The places.** `TakeOff` needs the player within 15 m of the ship and puts it straight up at
-  the arrival radius (D8). `Land` takes any site of the body that the ship is at and puts ship and
-  player on the ground 50 m from its centre, along the second axis of its plane: along that one the
-  lots of a generated site end 34 m out, along the first 46 m (`building_slots` in
-  `crates/core/src/generators.rs`). The loader does not check that an authored site is clear there;
-  those of the demo are checked by a test. The fact stores the place and the fuel, as that of a drop
-  stores its place. Landing is at sites only.
+  the arrival radius (D8). Implementer: where that is more than any number, on a body whose radius
+  is near the largest `f64`, it is refused with `NoSuchPlace`, as a teleport there would be
+  (`a_take_off_to_no_place_changes_nothing` in `crates/core/tests/core_api.rs`). `Land` takes any
+  site of the body that the ship is at and puts ship and player on the ground 50 m from its centre,
+  along the second axis of its plane: along that one the lots of a generated site end 34 m out,
+  along the first 46 m (`building_slots` in `crates/core/src/generators.rs`). The loader does not
+  check that an authored site is clear there; those of the demo are checked by a test. The fact
+  stores the place and the fuel, as that of a drop stores its place. Landing is at sites only.
 - **D14. Time.** Each takes 30 game minutes: a wait, with the macro ticks and the fallback that it
   reaches, then the fact. The clock still moves only by a wait.
 - **D15. Lifting.** Both are refused where the ship could not push upwards with 1.5 times the gravity
