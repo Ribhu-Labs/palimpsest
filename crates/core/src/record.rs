@@ -30,10 +30,14 @@ pub enum RecordType {
     GeneratorParams,
     /// What the narrator is told, and what the fallback says. Its ID is the name of the use.
     NarratorPrompt,
+    /// Its ID is directly under a realm, so that it does not change when the ship moves.
+    Ship,
+    /// What a module of a ship is, such as an engine.
+    ModuleKind,
 }
 
 impl RecordType {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 13] = [
         Self::Realm,
         Self::System,
         Self::Body,
@@ -45,6 +49,8 @@ impl RecordType {
         Self::ItemKind,
         Self::GeneratorParams,
         Self::NarratorPrompt,
+        Self::Ship,
+        Self::ModuleKind,
     ];
 
     /// Its name in a pack file.
@@ -61,13 +67,15 @@ impl RecordType {
             Self::ItemKind => "item_kind",
             Self::GeneratorParams => "generator_params",
             Self::NarratorPrompt => "narrator_prompt",
+            Self::Ship => "ship",
+            Self::ModuleKind => "module_kind",
         }
     }
 
     /// What the ID of such a record must be.
     pub(crate) fn id_kind(self) -> Kind {
         match self {
-            Self::ItemKind => Kind::PlainName,
+            Self::ItemKind | Self::ModuleKind => Kind::PlainName,
             Self::GeneratorParams => Kind::OneOf(|| vec!["region", "resident", "site", "terrain"]),
             Self::NarratorPrompt => Kind::OneOf(|| vec![PROMPT]),
             _ => Kind::AuthoredId,
@@ -223,6 +231,46 @@ impl RecordType {
                     ]
                 }
             }
+            // `position` is where it stands at the start, on the plane of the site, as that
+            // of a building.
+            Self::Ship => {
+                const {
+                    &[
+                        NAME,
+                        required("site", Kind::AuthoredId),
+                        required("position", Kind::Pair(FINITE)),
+                        // Of the hull alone, in kg.
+                        required("mass", Kind::Float(POSITIVE)),
+                        // How many modules it holds.
+                        required("bays", Kind::Integer(1)),
+                        // Module kinds, in the order of the bays.
+                        required("modules", Kind::List(&Kind::PlainName)),
+                    ]
+                }
+            }
+            Self::ModuleKind => {
+                const {
+                    &[
+                        NAME,
+                        required("role", Kind::PlainName),
+                        // In kg.
+                        required("mass", Kind::Float(POSITIVE)),
+                        // In the smallest unit of money.
+                        required("price", Kind::Integer(0)),
+                        // Cells of 3 m along the ship's right, forward and up.
+                        required("size", Kind::Cells),
+                        // The sides of it where another module may sit.
+                        required("joins", Kind::List(&Kind::OneOf(|| SIDES.to_vec()))),
+                        // In newtons.
+                        optional("thrust", Kind::Float(POSITIVE)),
+                        // In units of fuel.
+                        optional("fuel_capacity", Kind::Integer(0)),
+                        // In light years, at most `setting::MOST_JUMP_RANGE`: checked
+                        // after the merge.
+                        optional("jump_range", Kind::Float(POSITIVE)),
+                    ]
+                }
+            }
         }
     }
 }
@@ -242,6 +290,8 @@ pub(crate) const BUILDING_KINDS: [BuildingKind; 5] = [
     BuildingKind::Ruin,
     BuildingKind::Shelter,
 ];
+
+const SIDES: [&str; 6] = ["front", "back", "left", "right", "top", "bottom"];
 
 pub(crate) struct FieldType {
     pub path: &'static str,
@@ -311,6 +361,10 @@ pub(crate) enum Kind {
     Float(Floats),
     Pair(Floats),
     Triple(Floats),
+    /// Three integers from 1 to the largest `u32`.
+    Cells,
+    /// A list of any length, each value of it of this kind.
+    List(&'static Kind),
 }
 
 impl Kind {
@@ -372,11 +426,52 @@ impl Kind {
             Self::Float(floats) => (float(floats, value), floats.0.to_owned()),
             Self::Pair(floats) => list(2, "two", floats),
             Self::Triple(floats) => list(3, "three", floats),
+            Self::Cells => {
+                let cells = |x: &Value| Self::Integer(1).check(x).is_ok();
+                let within = |list: &Vec<_>| list.len() == 3 && list.iter().all(cells);
+                (
+                    value.as_array().is_some_and(within),
+                    format!(
+                        "three of these in brackets: an integer from 1 to {}",
+                        u32::MAX
+                    ),
+                )
+            }
+            Self::List(each) => {
+                let what = "must be a list in brackets";
+                let Some(list) = value.as_array() else {
+                    return Err(format!("{what}, not {value}"));
+                };
+                let check = |value| each.check(value);
+                return list
+                    .iter()
+                    .try_for_each(check)
+                    .map_err(|why| format!("{what}, each of which {why}"));
+            }
         };
         if fits {
             Ok(())
         } else {
             Err(format!("must be {what}, not {value}"))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// No field has such a list yet, so no pack file shows this.
+    #[test]
+    fn a_list_of_path_ids_takes_authored_ids_alone() {
+        let list = Kind::List(&Kind::AuthoredId);
+        let of = |ids: &[&str]| list.check(&ids.to_vec().into());
+        assert_eq!(of(&["auth:/a/b", "auth:/a/c"]), Ok(()));
+        assert_eq!(of(&[]), Ok(()));
+        let why = of(&["auth:/a/b", "gen:/a/b"]).unwrap_err();
+        let expected =
+            "must be a list in brackets, each of which must be a path ID in the auth layer";
+        assert!(why.starts_with(expected), "{why}");
+        assert!(why.ends_with("not \"gen:/a/b\""), "{why}");
     }
 }

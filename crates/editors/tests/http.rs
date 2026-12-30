@@ -3039,3 +3039,32 @@ fn the_environment_of_a_body_is_shown_and_changed() {
     assert_eq!(fs::read_to_string(&file).unwrap(), after);
     has(["environment.temperature", "250.0", "pack"]);
 }
+
+#[test]
+fn ships_and_module_kinds_are_listed_and_a_module_kind_is_changed() {
+    let (copy, setting) = Directory::with_demo("module-kind");
+    let editors = Editors::start(&setting);
+    let pack = page(&editors, "/pack?id=demo");
+    assert!(section(&pack, "ship").contains("auth:/corrowan/tallow-wren"));
+    assert!(section(&pack, "module_kind").contains("heavy-engine"));
+
+    let file = copy.0.join("packs/demo/records/ship.toml");
+    let before = fs::read_to_string(&file).unwrap();
+    let kind = "type=module_kind&id=heavy-engine";
+    let change = [("joins", "[\"front\", \"top\"]")];
+    let edit = format!("/edit?pack=demo&{kind}");
+    assert_saved(&post(&editors, &edit, &form(&change)));
+
+    let after = fs::read_to_string(&file).unwrap();
+    let changed: Vec<_> = before
+        .lines()
+        .zip(after.lines())
+        .filter(|(old, new)| old != new)
+        .map(|(_, new)| new)
+        .collect();
+    assert_eq!(changed, ["joins = [\"front\", \"top\"]"]);
+    assert_eq!(before.lines().count(), after.lines().count());
+    let html = page(&editors, &format!("/record?{kind}"));
+    let row = ["joins", "[&quot;front&quot;, &quot;top&quot;]", "demo"];
+    assert!(text(&html).windows(3).any(|cells| cells == row), "{html}");
+}
