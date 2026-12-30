@@ -400,14 +400,9 @@ impl World<'_> {
             }
             return Ok(found);
         }
-        let params = Params::Site {
-            kind: site.kind,
-            params: self.setting.generator_params().site.clone(),
-        };
-        let made = self.generators.generate(self.seed, &site.id, &params)?;
-        let Content::Site(buildings) = made else {
-            unreachable!("the site generator makes buildings");
-        };
+        let buildings = self
+            .setting
+            .buildings(self.generators, self.seed, &site.id, site.kind)?;
         let thing = |parent: &PathId, id, kind, place| InSite {
             id,
             kind,
