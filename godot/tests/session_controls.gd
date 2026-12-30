@@ -1,9 +1,11 @@
 ## Checks the controls of the client (docs/adr/0016-client-rendering-and-floating-origin.md, D8):
-## which actions each mode has, that within one mode no control belongs to two of them, and the rules
-## of a change of mode.
+## which actions each mode has, that within one mode no control belongs to two of them, the rules of
+## a change of mode, and that a readout panel fits in the window. Its last frames show the panel and
+## such a readout panel.
 extends "res://tests/client_session.gd"
 
 const Controls := preload("res://controls.gd")
+const Overlay := preload("res://overlay.gd")
 
 ## The demo with no `narrator.toml` beside it: a key that breaks then reaches no narrator (ADR 0016,
 ## M6).
@@ -43,6 +45,7 @@ func _initialize() -> void:
 	await _change_the_mode_with_keys_held()
 	await _change_the_mode_with_a_stick_held()
 	await _press_two_at_once()
+	await _show_the_panels()
 	if _failed:
 		quit(1)
 		return
@@ -98,9 +101,9 @@ func _change_the_mode_with_keys_held() -> void:
 	_key(KEY_W, true)
 	_key(KEY_RIGHT, true)
 	await _frames(5)
-	_expect("the panel is open", _scene.travel.visible, true)
+	_expect("the panel is open", _scene.panel.visible, true)
 	await _tap(KEY_M)
-	_expect("the panel is closed", _scene.travel.visible, false)
+	_expect("the panel is closed", _scene.panel.visible, false)
 	var place := core.player_position()
 	await _frames(20)
 	_expect("W held since the panel closed does not walk", core.player_position(), place)
@@ -159,7 +162,7 @@ func _press_two_at_once() -> void:
 	_key(KEY_E, false)
 	_key(KEY_F5, false)
 	await _frames(2)
-	_expect("the key that opens the panel opens it", _scene.travel.visible, true)
+	_expect("the key that opens the panel opens it", _scene.panel.visible, true)
 	_expect("and the take beside it takes nothing", len(core.carried()), 0)
 	_expect("and the save beside it saves nothing", DirAccess.dir_exists_absolute("user://saves"), false)
 	var time := core.time()
@@ -169,12 +172,42 @@ func _press_two_at_once() -> void:
 	_key(KEY_ESCAPE, false)
 	_key(KEY_T, false)
 	await _frames(2)
-	_expect("Escape closes it", _scene.travel.visible, false)
+	_expect("Escape closes it", _scene.panel.visible, false)
 	_expect("and the wait beside it passes no hour", core.time() - time, 4 * STEP)
 
 
+## A feature that needs a readout puts a small panel in the lower right, dressed like the overlay
+## (ADR 0016, D8). No feature of the client has one yet, so this one is the session's.
+func _show_the_panels() -> void:
+	await _tap(KEY_M)
+	var readout := PanelContainer.new()
+	Overlay.dress(readout)
+	var text := Label.new()
+	text.text = "\n".join(["READOUT   the first of six rows", "the second", "the third", "the fourth", "the fifth", "the sixth"])
+	text.add_theme_color_override("font_color", Color.WHITE)
+	text.custom_minimum_size.x = 376
+	readout.add_child(text)
+	_scene.get_node("Screen").add_child(readout)
+	readout.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 24)
+	readout.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	readout.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	for i: int in 5:
+		await process_frame
+	var window := _window()
+	# A headless window is 64 by 64, so the places are worked out from the sizes.
+	var lower := Rect2(window.end - readout.size - Vector2(24, 24), readout.size)
+	var panel := _scene.panel
+	var upper := Rect2(window.size.x + panel.offset_left, panel.offset_top, panel.size.x, panel.size.y)
+	var overlay := _scene.overlay.get_global_rect()
+	_expect("the panel is in the window", window.encloses(upper), true)
+	_expect("the readout panel is in the window", window.encloses(lower), true)
+	_expect("the readout panel is below the panel", upper.intersects(lower), false)
+	_expect("the readout panel is beside the overlay", overlay.intersects(lower), false)
+	print("panel %s, readout panel %s, overlay %s" % [upper, lower, overlay])
+
+
 func _marked() -> int:
-	var marked := _scene.travel.list.get_selected_items()
+	var marked := _scene.panel.page().get_selected_items()
 	return marked[0] if not marked.is_empty() else -1
 
 

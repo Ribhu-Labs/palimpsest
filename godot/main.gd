@@ -14,7 +14,7 @@ signal stepping
 
 const Pieces := preload("res://pieces.gd")
 const Overlay := preload("res://overlay.gd")
-const Travel := preload("res://travel.gd")
+const PagedPanel := preload("res://panel.gd")
 const Controls := preload("res://controls.gd")
 const SkyView := preload("res://sky.gd")
 const Terrain := preload("res://terrain.gd")
@@ -52,7 +52,7 @@ var nodes: Dictionary[String, Node3D] = {}
 @onready var terrain: Terrain = $Terrain
 @onready var sky: SkyView = $Sky
 @onready var overlay: Overlay = $Screen/Overlay
-@onready var travel: Travel = $Screen/Travel
+@onready var panel: PagedPanel = $Screen/Panel
 
 
 ## A part of the client, under the node `Features`.
@@ -122,7 +122,7 @@ func _physics_process(delta: float) -> void:
 	# Before the step, which takes the heading along the axes of the player's region.
 	_move_origin()
 	controls.enter(_mode())
-	if travel.visible or controls.just_pressed("panel"):
+	if panel.visible or controls.just_pressed("panel"):
 		if _use_the_panel():
 			core.set_move_input(Vector2.ZERO, heading)
 			_step()
@@ -156,29 +156,21 @@ func _step() -> void:
 
 ## The mode that the player is in. It is to be asked of the core, which does not know flight yet.
 func _mode() -> Controls.Mode:
-	return Controls.Mode.PANEL if travel.visible else Controls.Mode.FOOT
+	return Controls.Mode.PANEL if panel.visible else Controls.Mode.FOOT
 
 
-## Opens the travel panel, or does what a press asks of the open one. In such a frame no other key
-## plays: the same buttons and keys also walk, jump and drop. Says whether the game goes on.
+## Opens the panel, or does what a press asks of the open one. In such a frame no other key plays:
+## the same buttons and keys also walk, jump and drop. Says whether the game goes on.
 func _use_the_panel() -> bool:
-	if not travel.visible:
-		var places: Variant = core.destinations()
-		if places is Array:
-			var offer: Array[Dictionary] = places
-			travel.open(offer)
-		_show_reason("Refused", places)
+	if not panel.visible:
+		panel.open()
 	elif controls.just_pressed("panel") or controls.just_pressed("ui_cancel"):
-		travel.hide()
+		panel.hide()
 	elif controls.just_pressed("ui_accept"):
-		travel.hide()
-		var place := travel.chosen()
-		if not place.is_empty():
-			var body: String = place["body"]
-			var position_there: PackedFloat64Array = place["position"]
-			return check_answer("Refused", core.teleport(body, position_there))
+		return panel.choose()
 	else:
-		travel.move(int(controls.just_pressed("ui_down")) - int(controls.just_pressed("ui_up")))
+		panel.turn(int(controls.just_pressed("page_right")) - int(controls.just_pressed("page_left")))
+		panel.move(int(controls.just_pressed("ui_down")) - int(controls.just_pressed("ui_up")))
 	return true
 
 
@@ -207,7 +199,7 @@ func _why_none(given: Variant) -> String:
 func _stop(why: String) -> void:
 	overlay.show_readout("No game", why)
 	sky.show_bodies([])
-	travel.hide()
+	panel.hide()
 	set_process(false)
 	set_physics_process(false)
 
