@@ -507,6 +507,10 @@ mod tests {
                     * (1.0 - round.eccentricity)
                     * libm::cbrt(planet.gm / (3.0 * system[0].gm));
                 prop_assert!(far <= hill / 3.0, "{} {}", far, hill);
+                // Its slot: 15 radii of its planet, then 1.7 times as far each, 5 % either way.
+                let slot = (1..number(moon)).fold(15.0 * planet.radius, |a, _| a * 1.7);
+                let off = orbit.semi_major_axis / slot;
+                prop_assert!((0.95..1.05).contains(&off), "{:?}", moon);
             }
         }
     }
