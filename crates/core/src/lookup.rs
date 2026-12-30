@@ -26,14 +26,17 @@ pub struct Entity {
     pub id: PathId,
     pub kind: EntityKind,
     /// What it is directly in: a region, a site, a building or a container, and of a vehicle
-    /// its line. That of an item that the player carries is the player, and that of a promoted
-    /// item whose region the world no longer has is the body. That of a resident is their home
-    /// or the building they work in, or the site when they are on the way between the two.
+    /// its line. That of an item that the player carries is the player, that of one in the air
+    /// is the region under it, and that of a promoted item whose region the world no longer has
+    /// is the body. That of a resident is their home or the building they work in, or the site
+    /// when they are on the way between the two.
     pub parent: PathId,
-    /// On the ground. That of a site or a building is its centre. An item that the player
-    /// dropped is where it was dropped, and one that they carry is where they are. A resident
-    /// is where their schedule puts them at the time of the query: at the centre of a building,
-    /// or on the straight line between two. A vehicle is where its timetable puts it then.
+    /// On the ground, but for an item in the air. That of a site or a building is its centre.
+    /// An item that the player dropped is where it was dropped, one that they threw is where it
+    /// landed, or where its flight has brought it, and one that they carry is where they are. A
+    /// resident is where their schedule puts them at the time of the query: at the centre of a
+    /// building, or on the straight line between two. A vehicle is where its timetable puts it
+    /// then.
     pub position: Position,
 }
 
@@ -199,6 +202,21 @@ impl World<'_> {
         // No direction leads from the centre to a region.
         let valid = place.iter().all(|x| x.is_finite()) && place != [0.0; 3];
         valid.then(|| Region::at(place, grid))
+    }
+
+    /// The ID of the region that a position is in, as [`World::region`] has it.
+    pub fn region_id(&self, position: &Position) -> Option<PathId> {
+        let region = self.region(position)?;
+        position.body.child(&region.slot()).ok()
+    }
+
+    /// What a thing that lies at `position` is directly in: the building there, or else the
+    /// site, or else the region. `None` if there is no such place.
+    pub fn parent_at(&self, position: &Position) -> Result<Option<PathId>, LookupError> {
+        let Some(region) = self.region_id(position) else {
+            return Ok(None);
+        };
+        Ok(Some(self.building_or_site(position)?.unwrap_or(region)))
     }
 
     /// The entity with this ID. No two have the same.

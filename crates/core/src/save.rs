@@ -150,8 +150,8 @@ pub enum Difference {
     Player { saved: PathId, here: Option<PathId> },
     /// The player is on this body, and the setting does not have it, or not with regions.
     PlayerBody { body: PathId },
-    /// The item was dropped in `saved`, which is not in the world. It is at the same place, in
-    /// `here`. With `None` no pack has its body, and it is only in the save.
+    /// The item was dropped or thrown into `saved`, which is not in the world. It is at the same
+    /// place, in `here`. With `None` no pack has its body, and it is only in the save.
     ItemParent {
         item: PathId,
         saved: PathId,
@@ -707,6 +707,8 @@ fn follow(
                 Ok(())
             };
         }
+        // Where the item landed is not where the player was.
+        PlayerFact::Threw { position, .. } => return check_centre(position),
         PlayerFact::Waited { .. } | PlayerFact::Used { .. } | PlayerFact::Slept => return Ok(()),
     };
     check_centre(place)?;

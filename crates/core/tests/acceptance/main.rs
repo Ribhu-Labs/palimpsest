@@ -13,4 +13,5 @@ mod a8_gravity;
 mod a9_macro_tick;
 mod b11_timetable;
 mod b23_gravity_and_walking;
+mod b24_thrown_objects;
 mod b2_sound_systems;

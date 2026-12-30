@@ -379,3 +379,38 @@ fn hash_of_facts(core: &Core) -> (usize, String) {
     let count = facts.inspect(|fact| hasher.str(fact)).count();
     (count, hasher.finish())
 }
+
+/// A3 of issue 281: where thrown items land. The setting is that of a sample save. Each throw is
+/// from another place, the poles included, with another aim.
+#[test]
+fn throws_land_at_the_recorded_places() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-throw/setting.toml"));
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let lamp: PathId = "auth:/rim/lode/pebble/r0-3-3/site-1/lamp".parse().unwrap();
+    for (direction, heading, pitch) in [
+        ([1.0, 2.0, 3.0], 1.0, 0.7),
+        ([0.0, 0.0, 1.0], 2.5, 1.2),
+        ([0.0, 0.0, -1.0], -0.4, 0.3),
+        ([-3.0, 0.5, -0.2], 4.0, -0.2),
+        ([0.2, -1.0, 0.1], 0.0, std::f64::consts::FRAC_PI_2),
+        ([-1.0, -1.0, 2.0], 5.5, 2.3),
+    ] {
+        let to = core.entity(&lamp).unwrap().unwrap().position;
+        core.command(Command::Teleport { to }).unwrap();
+        let item = lamp.clone();
+        core.command(Command::Take { item }).unwrap();
+        let body = "auth:/rim/lode/pebble".parse().unwrap();
+        let above = Position {
+            body,
+            coordinates: direction,
+        };
+        let to = core.ground(&above).unwrap().unwrap();
+        core.command(Command::Teleport { to }).unwrap();
+        core.throw(lamp.clone(), heading, pitch).unwrap();
+        let landed = (0..10_000).any(|_| !core.step().unwrap().is_empty());
+        assert!(landed);
+    }
+    assert_eq!(hash_of_facts(&core), (30, "d927ae52abba34b4".to_owned()));
+}

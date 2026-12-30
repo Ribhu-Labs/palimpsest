@@ -1,0 +1,12 @@
+{"format":1,"setting":"sample","seed":"7","time":4152,"generators":{"galaxy":1,"region":1,"resident":1,"site":1,"system":1,"terrain":1},"packs":[{"id":"pack","version":"1.0.0","hash":"d0cd3ce0f04f4b6b"},{"id":"throw","version":"1.0.0","hash":"2bb2ed00be4b7b4e"}]}
+{"entity":{"id":"auth:/rim/lode/pebble/r0-3-3/site-1/hut/coil","kind":"item","state":{"item_kind":"wire","place":{"in":{"parent":"auth:/rim/lode/pebble/r0-3-3/site-1","position":{"body":"auth:/rim/lode/pebble","coordinates":[1394.6595699635257,454.3265862745866,454.22872191524874]}}}}}}
+{"entity":{"id":"auth:/rim/lode/pebble/r0-3-3/site-1/lamp","kind":"item","state":{"item_kind":"hand-lamp","place":{"in":{"parent":"auth:/rim/lode/pebble/r0-3-3/site-1","position":{"body":"auth:/rim/lode/pebble","coordinates":[1387.8145872574128,470.11735860198206,465.23948999862967]}}}}}}
+{"entity":{"id":"auth:/rim/player","kind":"player","state":{"position":{"body":"auth:/rim/lode/pebble","coordinates":[1394.6595699635257,454.3265862745866,454.22872191524874]}}}}
+{"fact":{"seq":0,"time":0,"cause":"player","kind":{"moved":{"to":{"body":"auth:/rim/lode/pebble","coordinates":[1394.6595699635257,454.3265862745866,454.22872191524874]}}}}}
+{"fact":{"seq":1,"time":0,"cause":"player","kind":{"took":{"item":"auth:/rim/lode/pebble/r0-3-3/site-1/lamp"}}}}
+{"fact":{"seq":2,"time":0,"cause":"player","kind":{"moved":{"to":{"body":"auth:/rim/lode/pebble","coordinates":[1394.6346643983131,455.1838259704392,452.068199005035]}}}}}
+{"fact":{"seq":3,"time":0,"cause":"player","kind":{"took":{"item":"auth:/rim/lode/pebble/r0-3-3/site-1/hut/coil"}}}}
+{"fact":{"seq":4,"time":0,"cause":"player","kind":{"waited":{"duration":4152}}}}
+{"fact":{"seq":5,"time":4152,"cause":"player","kind":{"moved":{"to":{"body":"auth:/rim/lode/pebble","coordinates":[1394.6595699635257,454.3265862745866,454.22872191524874]}}}}}
+{"fact":{"seq":6,"time":4152,"cause":"player","kind":{"threw":{"item":"auth:/rim/lode/pebble/r0-3-3/site-1/lamp","parent":"auth:/rim/lode/pebble/r0-3-3/site-1","position":{"body":"auth:/rim/lode/pebble","coordinates":[1387.8145872574128,470.11735860198206,465.23948999862967]}}}}}
+{"fact":{"seq":7,"time":4152,"cause":"player","kind":{"dropped":{"item":"auth:/rim/lode/pebble/r0-3-3/site-1/hut/coil","parent":"auth:/rim/lode/pebble/r0-3-3/site-1","position":{"body":"auth:/rim/lode/pebble","coordinates":[1394.6595699635257,454.3265862745866,454.22872191524874]}}}}}
