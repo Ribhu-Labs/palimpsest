@@ -26,7 +26,7 @@ use palimpsest_core::{
     region::Region,
     save::Difference,
     setting::Setting,
-    sky::{self, sky},
+    sky::{self, SkyError, sky},
 };
 use proptest::{collection::vec, prelude::*};
 use toml::Value;
@@ -1344,6 +1344,85 @@ fn the_core_gives_every_body_and_its_sky_as_sky_and_setting_do() {
     }
     assert_eq!(core.body(&id("auth:/corrowan/dassery/nowhere")), None);
     assert_eq!(core.system(&id("auth:/corrowan/nowhere")), []);
+}
+
+/// Issue 275: what `Core::sky` answers when it has no sky. In the small settings the player
+/// starts on the first moon.
+#[test]
+fn the_sky_of_a_game_says_why_there_is_none() {
+    let lacks = |body, field| {
+        let body = id(body);
+        Err(SkyError::Lacks { body, field })
+    };
+    let game = |name, first: &str, second: &str| {
+        new_game(&setting_of(name, &small_with(first, second)), 7)
+    };
+    // Neither moon goes round the other.
+    let core = game("sky-origin", "", "");
+    assert_eq!(core.sky(), Err(SkyError::NoOrigin(id("auth:/rim/lode"))));
+    // The second moon goes round the first, which does not turn.
+    let core = game("sky-turn", "gm = 1.0e9", &orbit(PEBBLE));
+    assert_eq!(core.sky(), lacks(PEBBLE, "rotation_period"));
+    // The second moon has a parent and no orbit.
+    let core = game("sky-orbit", ROTATION, &format!("parent = '{PEBBLE}'"));
+    assert_eq!(core.sky(), lacks(PEBBLE_2, "orbit"));
+    // Too far for a sky, and not for a teleport.
+    let mut core = new_game(&DEMO, 7);
+    teleport(&mut core, &at(PLANET, [0.0, 0.0, 2.0e18]));
+    assert_eq!(core.sky(), Err(SkyError::NoSuchPlace));
+}
+
+/// Issue 275: a save loads in a world that has lost the body under the player, or its regions.
+#[test]
+fn the_sky_over_a_body_that_a_load_lost_says_so() {
+    const ROCK: &str = "auth:/rim/far/rock";
+    // The small moons, and a rock that is alone in a system of its own.
+    let with_rock = |name, grid| {
+        let rock = format!(
+            "{SMALL}
+[[system]]
+id = 'auth:/rim/far'
+name = 'Far'
+[[body]]
+id = '{ROCK}'
+name = 'Rock'
+kind = 'moon'
+radius = 1_500.0
+{grid}
+"
+        );
+        setting_of(name, &rock)
+    };
+    let mut core = new_game(&with_rock("sky-rock", "region_grid = 5"), 7);
+    teleport(&mut core, &at(ROCK, [0.0, 0.0, 1_500.0]));
+    let saved = core.save().unwrap();
+    let sky_in = |setting| Core::load(setting, &saved).unwrap().0.sky();
+
+    let body = id(ROCK);
+    let field = "region_grid";
+    let found = sky_in(with_rock("sky-no-grid", ""));
+    assert_eq!(found, Err(SkyError::Lacks { body, field }));
+    let found = sky_in(setting_of("sky-no-rock", SMALL));
+    assert_eq!(found, Err(SkyError::NoSuchBody(id(ROCK))));
+}
+
+/// Issue 275: an ID of something that exists and is no body, or no system. For an ID of nothing
+/// see `the_core_gives_every_body_and_its_sky_as_sky_and_setting_do`.
+#[test]
+fn an_id_of_something_else_is_no_body_and_no_system() {
+    let core = new_game(&DEMO, 7);
+    let region = "gen:/corrowan/dassery/tannerow/r2-1100-960";
+    let others = ["auth:/corrowan", region, AUTHORED, MARKET];
+    // A body and a system have their ID in the layer that made them, and in no other.
+    for other in others
+        .into_iter()
+        .chain(["auth:/corrowan/dassery", "gen:/corrowan/dassery/tannerow"])
+    {
+        assert_eq!(core.body(&id(other)), None, "{other}");
+    }
+    for other in others.into_iter().chain([PLANET, "gen:/corrowan/dassery"]) {
+        assert_eq!(core.system(&id(other)), [], "{other}");
+    }
 }
 
 // -- the live level (docs/adr/0008-live-level-and-gravity.md) ---------------------------
