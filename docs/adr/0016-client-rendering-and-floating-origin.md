@@ -231,17 +231,20 @@ controls by mode in D8 and its rules are the research team's decision in #279.
     a fight, or with no oxygen left, has a way back. One earlier save, and no history. No question
     before a save, because the A12 session saves with one press and "with no question to the player"
     ([ADR 0015](0015-godot-binding-and-headless-tests.md), D8). It is loaded from the line of the
-    page `Saves` of the panel (`godot/saves.gd`), so it needs no new key and no new button of the pad,
-    and that load goes the way of F9 (`take_load` in `godot/main.gd`). Both files are in the
-    directory, so the editors list both (read, `names` in `crates/editors/src/inspector.rs`). `_load_no_earlier_save` and `_load_the_earlier_save` in
-    `godot/tests/session_save.gd`.
+    page `Saves` of the panel (`godot/saves.gd`), so it needs no new key and no new button of the
+    pad, and that load goes the way of F9 (`take_load` in `godot/main.gd`). Both files are in the
+    directory, so the editors list both (read, `names` in `crates/editors/src/inspector.rs`).
+    `_load_no_earlier_save` and `_load_the_earlier_save` in `godot/tests/session_save.gd`.
   - **The order** of `write` in `crates/godot/src/save.rs`: the new save goes to `<path>.new`, then
     the old one is copied to `<path>.earlier`, by way of `<path>.earlier.new`, and only then is the
     new one renamed over `path`. The old one is copied and not moved, so that it stays at `path`
-    until the new one takes its place. A save whose new file cannot be written, or whose old one cannot be
-    kept, fails, and both saves stay (`_refuse_a_save` in `session_save.gd`, with a directory at
-    `<path>.new` and at `<path>.earlier.new`). A crash, or a failure of the last rename, after the
-    copy is in place leaves the old save under both names, and the one before it is gone (read).
+    until the new one takes its place. A save whose new file cannot be written, or whose old one
+    cannot be kept, fails, and both saves stay (`_refuse_a_save` in `session_save.gd`, with a
+    directory at `<path>.new` and at `<path>.earlier.new`, and with a link to itself and a directory
+    at `<path>`). The old file is kept without a check that it loads, so a damaged save takes the
+    place of a good earlier one at the next save (read). A crash, or a failure of the last rename,
+    after the copy is in place leaves the old save under both names, and the one before it is gone
+    (read).
   - `Core.load` reads at most one byte more than a save can have, because the bytes can be anyone's
     ([ADR 0006](0006-save-format.md), Limits).
   - A failed save or load has its reason in `Refused`, and the game goes on unchanged. The core
@@ -339,13 +342,13 @@ What a person needs in the client to check A15. The research team decided M1 to 
 - **M5. An anomaly** has no look of its own: it is shown as a site. The line `Anomaly` and the names in the
   travel panel are how a player finds one. The line shows what is within the core's `ANOMALY_REACH`.
 - **M6. The narrator of `narrator.toml`.** `Core.read_narrator` sets the HTTP provider
-  ([ADR 0013](0013-http-narrator-provider.md)) if the file is beside the setting. The main script calls
-  it after its own new game and after a load, with F9 or from the page of the saves (D9), and not
-  in `start`, so a game that a session makes has none. Without the file there is no provider and no line. With a mistake in it the line
-  `Narrator` has the message of `Config::load`, and the fallback answers. A provider opens no connection
-  before its first request, so a session may open the main scene. A session consults only with the
-  recorded fake (`Core.set_recorded_narrator`) or with no provider, and no script
-  under `godot/tests/` calls `read_narrator`.
+  ([ADR 0013](0013-http-narrator-provider.md)) if the file is beside the setting. The main script
+  calls it after its own new game and after a load, with F9 or from the page of the saves (D9), and
+  not in `start`, so a game that a session makes has none. Without the file there is no provider and
+  no line. With a mistake in it the line `Narrator` has the message of `Config::load`, and the
+  fallback answers. A provider opens no connection before its first request, so a session may open
+  the main scene. A session consults only with the recorded fake (`Core.set_recorded_narrator`) or
+  with no provider, and no script under `godot/tests/` calls `read_narrator`.
   - In `godot/tests/session_*.gd` the rule that a session tests is never all that keeps it from the HTTP
     provider. A session is also run with its rule broken, to see it red, and then that rule keeps
     nothing. So `session_travel_realms.gd`, `session_play.gd`, `session_save.gd`, `session_controls.gd`
@@ -567,9 +570,8 @@ camera. The session checks the row by numbers. Whether the picture is right, onl
 it can say.
 
 `godot/tests/session_save.gd` saves and loads with the keys, and once with a pad, loads the save
-before the last one from its page, and also gives the
-scene saves of games that it made itself: of another seed, of a player too far away, and of one in
-no region.
+before the last one from its page, and also gives the scene saves of games that it made itself: of
+another seed, of a player too far away, and of one in no region.
 `godot/tests/acceptance/a12_client_session.gd` is the acceptance test of A12: it plays the main
 scene from the start with the keys alone, saves twice, loads in a scene made anew, and puts the
 first save back.
@@ -639,8 +641,9 @@ beside them.
 - That the travel page has no answer where the core refuses the places (read, `fill` in
   `godot/travel.gd`): no session brings the core to refuse them. That the panel stays closed where no
   page has an answer, `session_travel_realms.gd` holds with a page of its own. In the client the page
-  of the saves always has its line, so the panel opens there, and the earlier save can still be
-  loaded (read, `fill` in `godot/saves.gd`).
+  of the saves always has its line (`_open_with_the_saves_alone` in `godot/tests/session_save.gd`
+  opens the panel with that page alone), so the panel opens there, and the earlier save can still be
+  loaded (read).
 - What a crash between the steps of a save leaves (D9): read, no session ends the client there.
 - That the overlay fits (D8) with other fonts than those of the Linux host, such as those of a Mac. With
   the fonts of that host it has 4 px to spare.
