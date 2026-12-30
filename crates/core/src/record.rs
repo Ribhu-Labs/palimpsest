@@ -6,7 +6,7 @@ use std::{f64::consts::PI, ops::RangeInclusive};
 use toml::Value;
 
 use crate::{
-    generators::{BuildingKind, SiteKind},
+    generators::{Behaviour, BiomeKind, BodyPlan, BuildingKind, Diet, SiteKind},
     narrator::{self, MOST_TEXT, PROMPT, REFUSED},
     path_id::{Layer, MOST_SEGMENT, PathId, is_segment},
     transport::{LINE_KINDS, LineKind},
@@ -38,10 +38,12 @@ pub enum RecordType {
     /// A line of the transport network (ADR 0021). It is directly under a system or a body, and
     /// its stops are sites under the same.
     Line,
+    /// A kind of animal of a body. It is directly under the body.
+    Species,
 }
 
 impl RecordType {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Realm,
         Self::System,
         Self::Body,
@@ -56,6 +58,7 @@ impl RecordType {
         Self::Ship,
         Self::ModuleKind,
         Self::Line,
+        Self::Species,
     ];
 
     /// Its name in a pack file.
@@ -75,6 +78,7 @@ impl RecordType {
             Self::Ship => "ship",
             Self::ModuleKind => "module_kind",
             Self::Line => "line",
+            Self::Species => "species",
         }
     }
 
@@ -82,9 +86,11 @@ impl RecordType {
     pub(crate) fn id_kind(self) -> Kind {
         match self {
             Self::ItemKind | Self::ModuleKind => Kind::PlainName,
-            Self::GeneratorParams => {
-                Kind::OneOf(|| vec!["galaxy", "region", "resident", "site", "system", "terrain"])
-            }
+            Self::GeneratorParams => Kind::OneOf(|| {
+                vec![
+                    "galaxy", "region", "resident", "site", "species", "system", "terrain",
+                ]
+            }),
             Self::NarratorPrompt => Kind::OneOf(|| vec![PROMPT]),
             _ => Kind::AuthoredId,
         }
@@ -102,6 +108,35 @@ impl RecordType {
     pub(crate) fn fields(self, id: &str) -> &'static [FieldType] {
         const NAME: FieldType = required("name", Kind::Name);
         match self {
+            // `generators::Species` says what each one means, and authored and generated
+            // species have the same.
+            Self::Species => {
+                const {
+                    &[
+                        required(
+                            "body_plan",
+                            Kind::OneOf(|| BodyPlan::ALL.map(BodyPlan::name).to_vec()),
+                        ),
+                        required("size", Kind::Float(SIZE)),
+                        required("diet", Kind::OneOf(|| Diet::ALL.map(Diet::name).to_vec())),
+                        required(
+                            "behaviour",
+                            Kind::OneOf(|| Behaviour::ALL.map(Behaviour::name).to_vec()),
+                        ),
+                        required("speed", Kind::Float(SPEED)),
+                        required("density", Kind::Float(DENSITY)),
+                        // One or more: checked after the merge.
+                        required(
+                            "biomes",
+                            Kind::List(&Kind::OneOf(|| {
+                                BiomeKind::ALL.map(BiomeKind::name).to_vec()
+                            })),
+                        ),
+                        required("proportions", Kind::Triple(PROPORTION)),
+                        required("colour", Kind::Colour),
+                    ]
+                }
+            }
             Self::Realm => {
                 const {
                     &[
@@ -254,6 +289,7 @@ impl RecordType {
                         ]
                     }
                 }
+                "species" => const { &[optional("params.species", Kind::Integer(0))] },
                 "terrain" => {
                     const {
                         &[
@@ -411,6 +447,13 @@ const SHARE: Floats = ("a float from 0.0 to 1.0", 0.0..=1.0);
 const TEMPERATURE: Floats = ("a float from 0.0 to 1.0e5", 0.0..=1.0e5);
 const RADIATION: Floats = ("a float from 0.0 to 1.0e3", 0.0..=1.0e3);
 
+/// The ranges of a species. Why they end where they do is in
+/// `docs/adr/0022-life-wildlife-and-combat.md`.
+const SIZE: Floats = ("a float from 0.01 to 100.0", 0.01..=100.0);
+const SPEED: Floats = ("a float from 0.0 to 100.0", 0.0..=100.0);
+const DENSITY: Floats = ("a float from 0.0 to 1.0e4", 0.0..=1.0e4);
+const PROPORTION: Floats = ("a float from 0.01 to 10.0", 0.01..=10.0);
+
 /// The most characters of the `name` of a record. The ADR, "The first record types", says why.
 const MOST_NAME: usize = 64;
 
@@ -432,6 +475,8 @@ pub(crate) enum Kind {
     Triple(Floats),
     /// Three integers from 1 to the largest `u32`.
     Cells,
+    /// An integer from 0 to `0xFFFFFF`.
+    Colour,
     /// A list of any length, each value of it of this kind.
     List(&'static Kind),
 }
@@ -507,6 +552,12 @@ impl Kind {
                     ),
                 )
             }
+            Self::Colour => (
+                value
+                    .as_integer()
+                    .is_some_and(|x| (0..=0xFF_FFFF).contains(&x)),
+                "an integer from 0 to 16777215, such as 0x336699".to_owned(),
+            ),
             Self::List(each) => {
                 let what = "must be a list in brackets";
                 let Some(list) = value.as_array() else {

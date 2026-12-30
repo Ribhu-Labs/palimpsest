@@ -20,10 +20,11 @@ use palimpsest_core::{
     clock::GameTime,
     command::{Command as GameCommand, Core, MOST_WAIT},
     determinism::SplitMix64,
+    environment::Environment,
     fact::{Cause, Fact},
     generators::{
         Body, Cell, Content, GalaxyParams, GeneratorSet, Params, RegionParams, ResidentParams,
-        SiteKind, SiteParams, SystemParams, TerrainParams,
+        SiteKind, SiteParams, SpeciesParams, SystemParams, TerrainParams,
     },
     lookup::EntityKind,
     narrator::FakeProvider,
@@ -2665,6 +2666,159 @@ fn a_setting_without_a_body_has_forms_with_no_parent() {
         let form = page(&editors, &preview(generator.name(), &[]));
         assert_eq!(held(&form, "parent"), "", "{form}");
     }
+}
+
+/// The demo has no body with an environment, so this is a setting with one, and with one
+/// species of a pack. A body without one comes before it.
+fn wild(test: &str) -> (Directory, PathBuf) {
+    let copy = Directory::new(test);
+    fs::create_dir_all(copy.0.join("pack/records")).unwrap();
+    let pack = "id = \"pack\"\nversion = \"0.1.0\"\n";
+    fs::write(copy.0.join("pack/pack.toml"), pack).unwrap();
+    let records = r#"
+[[realm]]
+id = "auth:/rim"
+name = "Rim"
+[[system]]
+id = "auth:/rim/lode"
+name = "Lode"
+[[body]]
+id = "auth:/rim/lode/anvil"
+name = "Anvil"
+kind = "planet"
+radius = 3_000_000.0
+region_grid = 1000
+environment = { pressure = 60_000.0, oxygen = 0.1, temperature = 240.0, radiation = 0.002, toxicity = 0.3 }
+[[body]]
+id = "auth:/rim/lode/adit"
+name = "Adit"
+kind = "moon"
+radius = 500_000.0
+region_grid = 100
+[[species]]
+id = "auth:/rim/lode/anvil/strider"
+body_plan = "biped"
+size = 1.5
+diet = "meat"
+behaviour = "pack-hunter"
+speed = 6.0
+density = 0.5
+biomes = ["polar-lowland"]
+proportions = [0.5, 0.5, 0.5]
+colour = 0x336699
+[[generator_params]]
+id = "species"
+params.species = 3
+"#;
+    fs::write(copy.0.join("pack/records/a.toml"), records).unwrap();
+    let setting = copy.0.join("setting.toml");
+    fs::write(&setting, "id = \"wild\"\npacks = [\"pack\"]\n").unwrap();
+    (copy, setting)
+}
+
+const ANVIL: &str = "auth:/rim/lode/anvil";
+
+/// The environment of [`ANVIL`], with this many species slots.
+fn anvil(species: u32) -> Params {
+    Params::Species {
+        environment: Environment {
+            pressure: 60_000.0,
+            oxygen: 0.1,
+            temperature: 240.0,
+            radiation: 0.002,
+            toxicity: 0.3,
+        },
+        params: SpeciesParams { species },
+    }
+}
+
+#[test]
+fn a_preview_of_species_shows_the_biomes_and_species_of_a_body() {
+    let (_copy, setting) = wild("preview-species");
+    let editors = Editors::start(&setting);
+    let form = page(&editors, &preview("species", &[]));
+    // The first body that can have wildlife, and what the packs set.
+    assert_eq!(held(&form, "parent"), ANVIL);
+    assert_eq!(held(&form, "params.species"), "3");
+    assert!(form.contains("a whole number from 0 to 32"), "{form}");
+
+    for (fields, count) in [
+        (&[("seed", "7")][..], 3),
+        // What is typed reaches the generator, up to its bound.
+        (&[("seed", "11"), ("params.species", "32")], 32),
+    ] {
+        let seed = fields[0].1.parse().unwrap();
+        let (Content::Species(wildlife), hash) = made(seed, ANVIL, anvil(count)) else {
+            panic!("no species")
+        };
+        let html = page(&editors, &preview("species", fields));
+        assert_hash(&html, &hash);
+        let biomes: Vec<_> = wildlife
+            .biomes
+            .iter()
+            .map(|biome| {
+                vec![
+                    biome.kind.name().to_owned(),
+                    format!("{:?}", biome.temperature),
+                ]
+            })
+            .collect();
+        assert_eq!(rows_below(&html, "Biomes"), biomes);
+        let rows: Vec<_> = wildlife
+            .species
+            .iter()
+            .map(|one| {
+                let biomes: Vec<_> = one.biomes.iter().map(|b| b.name()).collect();
+                vec![
+                    one.id.slot().to_owned(),
+                    one.body_plan.name().to_owned(),
+                    debug(&[one.size]),
+                    one.diet.name().to_owned(),
+                    one.behaviour.name().to_owned(),
+                    debug(&[one.speed]),
+                    debug(&[one.density]),
+                    biomes.join(", "),
+                    debug(&one.proportions),
+                    format!("#{:06x}", one.colour),
+                ]
+            })
+            .collect();
+        assert_eq!(rows.len(), count as usize);
+        assert_eq!(rows_below(&html, "Species"), rows);
+    }
+
+    let outside = "the path ID of a body with an environment and regions";
+    for (field, value, why) in [
+        ("params.species", "33", "at most 32 species slots, not 33"),
+        ("params.species", "many", "a whole number from 0 to 32"),
+        ("parent", "auth:/rim/lode/adit", outside),
+        ("parent", "gen:/rim/lode/anvil", outside),
+        ("parent", "nowhere", outside),
+    ] {
+        let fields = [("seed", "7"), (field, value)];
+        let (status, html) = get(&editors, &preview("species", &fields));
+        let shown = text(&html);
+        assert_eq!((status, shown[1]), (422, "Not run"), "{html}");
+        assert!(shown[2].contains(why), "{field}={value}: {}", shown[2]);
+        assert!(!shown.contains(&"Hash"), "{html}");
+    }
+}
+
+#[test]
+fn a_species_record_is_listed() {
+    let (_copy, setting) = wild("species-listed");
+    let editors = Editors::start(&setting);
+    let pack = page(&editors, "/pack?id=pack");
+    let strider = "auth:/rim/lode/anvil/strider";
+    assert!(section(&pack, "species").contains(strider), "{pack}");
+    let record = page(&editors, &format!("/record?type=species&id={strider}"));
+    let fields: Vec<_> = cells(&record)
+        .into_iter()
+        .map(|row| row[0].clone())
+        .collect();
+    let mut expected = RecordType::Species.field_paths(strider);
+    expected.sort_unstable();
+    assert_eq!(fields, expected);
 }
 
 // -- the saves ----------------------------------------------------------------
