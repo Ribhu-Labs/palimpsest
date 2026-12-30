@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc f42dc08b4d3ead651cdc6f4158d84743ed6c922abcf2acd17c3aa37398b20ff4 # shrinks to network = Network { places: [(0.0, 0.0), (0.0, 6632.73440038627), (0.0, -7367.62148049351), (0.0, 0.0)], lines: [Drawn { stops: [2, 1], numbers: [40, 1, 1, 0] }, Drawn { stops: [2, 1], numbers: [20, 1, 1, 0] }, Drawn { stops: [2, 0], numbers: [40, 1, 4294967295, 0] }, Drawn { stops: [0, 2], numbers: [20, 1, 1, 0] }], from: (0.0, 0.0), wait: 432001, to: Some(1) }

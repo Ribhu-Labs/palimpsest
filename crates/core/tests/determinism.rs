@@ -245,6 +245,70 @@ fare = 1
     assert_eq!(hasher.finish(), "0df285b2e23f3454");
 }
 
+/// The plans of trips: walks, whose times come from `libm` and are rounded to whole units, and
+/// rides with a change and with full departures. The lines are of this test, on the demo's planet
+/// and to its moon.
+#[test]
+fn trips_are_planned_as_recorded() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let home = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0";
+    let pad = "auth:/corrowan/dassery/pellerby/r0-1-1/pad";
+    let [east, far] = ["r2-1103-960/east", "r2-1100-952/far"]
+        .map(|slot| format!("auth:/corrowan/dassery/tannerow/{slot}"));
+    let site = |id: &str| {
+        format!("[[site]]\nid = '{id}'\nname = 'Stop'\nkind = 'wild'\nposition = [0.3, 0.7]\n")
+    };
+    let line = |id: &str, stops: [&str; 2], numbers: [u32; 4]| {
+        let [minutes, vehicles, capacity, fare] = numbers;
+        format!(
+            "[[line]]\nid = '{id}'\nname = 'Line'\nkind = 'tram'\nstops = ['{}', '{}']\n\
+             minutes = {minutes}\nvehicles = {vehicles}\ncapacity = {capacity}\nfare = {fare}\n",
+            stops[0], stops[1]
+        )
+    };
+    let records = [
+        site(pad),
+        site(&east),
+        site(&far),
+        line(
+            "auth:/corrowan/dassery/tannerow/east",
+            [home, &east],
+            [7, 3, 1, 3],
+        ),
+        line(
+            "auth:/corrowan/dassery/tannerow/far",
+            [&east, &far],
+            [11, 2, 2, 5],
+        ),
+        line("auth:/corrowan/dassery/sky", [home, pad], [100, 3, 12, 20]),
+    ]
+    .concat();
+    let path = root.join("settings/demo/setting.toml");
+    let setting = Setting::load_with_text(&path, "demo", "records/transport.toml", &records);
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let generated = "gen:/corrowan/dassery/tannerow/r2-1100-960/site-1";
+    let mut hasher = ContentHasher::default();
+    for wait in [0, 77_777, 29 * GameTime::DAY.0] {
+        let duration = GameTime(wait);
+        core.command(Command::Wait { duration }).unwrap();
+        for to in [home, &east, &far, pad, generated] {
+            let trip = core.trip(&to.parse().unwrap());
+            let trip = trip.unwrap_or_else(|error| panic!("{to}: {error}"));
+            hasher.u64(trip.fare);
+            hasher.len(trip.legs.len());
+            for leg in trip.legs {
+                hasher.str(leg.line.as_ref().map_or("", |line| line.as_str()));
+                hasher.str(leg.from.as_ref().map_or("", |from| from.as_str()));
+                hasher.str(leg.to.as_str());
+                hasher.u64(leg.departure.0);
+                hasher.u64(leg.arrival.0);
+            }
+        }
+    }
+    assert_eq!(hasher.finish(), "4b59028b881599dc");
+}
+
 /// `saves.rs` checks what the sample save holds. This also checks that its load report has only the
 /// generators that its header does not name, which fails first if a pack hash or the version of a
 /// generator that it names is another one.

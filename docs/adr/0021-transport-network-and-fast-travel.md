@@ -4,11 +4,13 @@
 timetables, fares and capacity, and fast travel over it. What it calls a station is a stop here
 (D3). Later Issues of the network and of fast travel add their decisions to this record.
 
-The research team made these decisions under AGENTS.md rule 12 in #277. The points marked
-"implementer" were left open there and settled while building it. The words "line", "stop",
-"vehicle" and "departure" are in [CONTEXT.md](../../CONTEXT.md). The code is in
-`crates/core/src/transport.rs`. A test named here without a file is in
-`crates/core/tests/transport.rs`.
+The research team made these decisions under AGENTS.md rule 12, D1 to D11 in #277 and D12 to
+D16 in #284. The points marked "implementer" were left open there and settled while building it.
+The words "line", "stop", "vehicle", "departure" and "trip" are in
+[CONTEXT.md](../../CONTEXT.md). The code is in `crates/core/src/transport.rs`, and that of D12 to
+D16 in `crates/core/src/trip.rs`. A test named here without a file is in
+`crates/core/tests/transport.rs` for D1 to D11, and in `crates/core/tests/trip.rs` for D12 to
+D16.
 
 ## Decisions
 
@@ -72,6 +74,65 @@ The research team made these decisions under AGENTS.md rule 12 in #277. The poin
   lines, then of the stops that they go to**
   (`the_departures_of_all_lines_at_a_stop_are_one_list` and
   `two_that_leave_at_one_time_are_in_the_order_of_where_they_go`).
+- **D12. Both flavours of fast travel get their route, time and cost from one plan,
+  `Core::trip`** (`VISION.md`). It is a query: it moves nobody and stores nothing
+  (`asking_for_a_trip_writes_no_fact_and_changes_no_state`).
+  - It plans from where and when the player is, over the lines of their system, in walks and
+    rides. The leg by ship comes with the Issue that brings the ship into trips.
+  - It shows the fare, the fuel and the risk, never what happens on the way. A walk and a ride
+    burn no fuel and have no risk. Implementer: the risk is in parts per thousand.
+  - Implementer: a trip goes to a site, authored or generated
+    (`what_is_no_site_of_the_world_is_refused` and
+    `a_generated_site_is_one_to_go_to_until_a_pack_replaces_it`).
+- **D13. A walk is at the speed of the body** ([ADR 0008](0008-live-level-and-gravity.md), D5),
+  and takes as long as the live level takes to step it, to within 2%
+  (`a_walk_takes_as_long_as_stepping_it_does`). Implementer:
+  - It is along the great circle on the reference sphere, so the height of the ground is left
+    out: a plan needs no terrain along the way.
+  - How high the player is does not matter, as it does not for the region that they are in
+    (`a_player_in_the_air_sets_out_from_the_place_below`).
+  - A time is rounded up to whole units. A way of at most 1 mm is none, for rounding alone
+    (`a_player_who_is_there_already_has_no_leg_to_go`). No wider "at the stop" is made here:
+    how near a player is to buy and to board is for the Issues of the ticket and of the ride.
+- **D14. Implementer: a ride is on one vehicle to one side, for one fare,** however many stops
+  it passes (`a_ride_is_one_leg_from_where_it_is_boarded_to_where_it_is_left`).
+  - It is boarded at the first departure with a free seat. A departure with every seat taken
+    is let go (`a_full_departure_is_let_go`): else the capacity of a line would mean nothing to
+    a trip. The seats at the stops that the player rides past do not matter, as they are
+    aboard.
+  - A line without seats takes nobody (`a_line_without_seats_is_not_ridden`).
+  - The search for a free seat ends at the latest arrival that a trip can have (D16; the
+    `take_while` in `Core::trip`). No test reaches that end: a departure of a line with seats is
+    full with a chance of at most one half (`seats_taken` in `transport.rs`).
+- **D15. Of two trips the one that arrives earlier wins, then the one with the lower fare, then
+  the one with fewer legs, then the one whose IDs come first.** Implementer: the IDs are, leg
+  by leg, that of the line, a walk first, and then that of the site the leg goes to.
+  - The search does not keep one best way for each stop. It drops a way only if another one to
+    the same stop is no later, no dearer and of no more legs, and is cheaper, shorter or no later
+    by its IDs (`Way::beats`). A way that is later at a stop but cheaper can take the same
+    vehicle on, and then it is the better one
+    (`a_later_way_to_a_stop_that_is_cheaper_wins_on_the_same_vehicle`, and its two neighbours
+    for legs and IDs).
+  - `the_plan_is_the_best_of_all_routes` compares it with a search that tries every route, and
+    `equally_good_routes_give_one_answer_whatever_the_order_of_the_records` holds the order.
+  - The same plan on both architectures: `trips_are_planned_as_recorded` in
+    `crates/core/tests/determinism.rs`.
+- **D16. Bounds on one plan.** A plan that breaks one is refused.
+  - A trip arrives at most `MOST_WAIT`, 30 standard days, after it is asked for
+    (`a_ride_that_arrives_after_the_longest_wait_is_refused`).
+  - Implementer: the lines of the system that have seats name at most 128 stops, each as often
+    as a line names it (`a_network_of_more_stops_than_the_most_is_refused`). This bounds the
+    stops, the lines and the rides from a stop together.
+  - Implementer: the search keeps at most 10,000 ways
+    (`a_search_that_would_keep_more_ways_than_the_most_is_refused`). The bound on stops is not
+    enough: with a quick dear line and a slow free one from each stop of a chain, the ways that
+    no other beats double at every stop.
+  - Rejected: one best way for each stop, which is cheap to search but gives a wrong fare
+    (D15).
+  - Neither bound counts the other sites of a body
+    (`a_body_with_many_sites_gives_the_same_plan`). A plan looks up the stops of the lines and
+    the site that it goes to (`Core::site_at`), and passes over all records of the setting once,
+    to find the lines.
 
 ## The demo
 
