@@ -28,9 +28,9 @@ use palimpsest_core::{
     path_id::PathId,
     record::RecordType,
     region::Region,
-    setting::{GeneratorParams, Setting},
+    setting::{AuthoredShip, GeneratorParams, ModuleKind, Setting},
 };
-use proptest::{collection::vec, option, prelude::*};
+use proptest::{collection::vec, option, prelude::*, sample::select};
 use toml::{Table, Value};
 
 fn load(setting: &str) -> Result<Setting, Problems> {
@@ -627,6 +627,12 @@ fn every_field_takes_its_values_and_refuses_others() {
                     U+2060 to U+206F, U+FEFF and U+E0000 to U+E007F, not ";
         (field, templates, no_templates, what)
     };
+    let positive = |field| {
+        let good: &[_] = &["2.2250738585072014e-308", "1.7976931348623157e308"];
+        let bad: &[_] = &["0.0", "-1.0", "1", "inf", "nan"];
+        let what = "must be a finite float above 0 and not below 2.2250738585072014e-308";
+        (field, good, bad, what)
+    };
     // Metres, from the centre of the site.
     let position = (
         "position",
@@ -880,6 +886,70 @@ fn every_field_takes_its_values_and_refuses_others() {
         ),
         ("item_kind", "a", vec![a_name]),
         (
+            "ship",
+            "auth:/a",
+            vec![
+                a_name,
+                (
+                    "site",
+                    &["'auth:/a/b/c/r0-0-0/d'"],
+                    &["'gen:/a/b/c/r0-0-0/d'", "'a/b'", "1"],
+                    "must be a path ID in the auth layer",
+                ),
+                position,
+                positive("mass"),
+                (
+                    "bays",
+                    &["1", "4294967295"],
+                    &["0", "4294967296", "1.0"],
+                    "must be an integer from 1 to 4294967295",
+                ),
+                (
+                    "modules",
+                    &["[]", "['a', 'hand-lamp', 'a']"],
+                    &["'a'", "['Hand lamp']", "['a', 1]", "['auth:/a']"],
+                    "must be a list in brackets",
+                ),
+            ],
+        ),
+        (
+            "module_kind",
+            "a",
+            vec![
+                a_name,
+                (
+                    "role",
+                    &["'engine'"],
+                    &["'Main engine'", "''", "1"],
+                    "must be a plain name",
+                ),
+                positive("mass"),
+                count("price"),
+                (
+                    "size",
+                    &["[1, 1, 1]", "[4294967295, 2, 3]"],
+                    &[
+                        "[0, 1, 1]",
+                        "[1, 1, 4294967296]",
+                        "[1.0, 1, 1]",
+                        "[1, 1]",
+                        "[1, 1, 1, 1]",
+                        "1",
+                    ],
+                    "must be three of these in brackets: an integer from 1 to 4294967295",
+                ),
+                (
+                    "joins",
+                    &["[]", "['front', 'back', 'left', 'right', 'top', 'bottom']"],
+                    &["'front'", "['aft']", "[1]"],
+                    "must be a list in brackets",
+                ),
+                positive("thrust"),
+                count("fuel_capacity"),
+                positive("jump_range"),
+            ],
+        ),
+        (
             "generator_params",
             "region",
             ["settlement", "ruin", "cave", "wild"].map(finite).to_vec(),
@@ -939,7 +1009,7 @@ fn every_type_of_record_takes_only_its_ids() {
             .filter(|id| parse_field(record_type, id, "").is_ok())
             .collect();
         let expected: &[_] = match record_type {
-            "item_kind" => &["a", "terrain", "market-news"],
+            "item_kind" | "module_kind" => &["a", "terrain", "market-news"],
             "generator_params" => &["terrain"],
             "narrator_prompt" => &["market-news"],
             _ => &["auth:/a"],
@@ -974,6 +1044,20 @@ fn the_field_paths_are_the_fields_that_the_loader_takes() {
     assert_eq!(RecordType::Body.field_paths("auth:/a/b/c"), body);
     let site = ["name", "kind", "position", "leads_to"];
     assert_eq!(RecordType::Site.field_paths("auth:/a/b"), site);
+    let ship = ["name", "site", "position", "mass", "bays", "modules"];
+    assert_eq!(RecordType::Ship.field_paths("auth:/a/b"), ship);
+    let module_kind = [
+        "name",
+        "role",
+        "mass",
+        "price",
+        "size",
+        "joins",
+        "thrust",
+        "fuel_capacity",
+        "jump_range",
+    ];
+    assert_eq!(RecordType::ModuleKind.field_paths("a"), module_kind);
     let terrain = ["params.amplitude", "params.wavelength", "params.octaves"];
     let params = RecordType::GeneratorParams;
     assert_eq!(params.field_paths("terrain"), terrain);
@@ -1123,6 +1207,25 @@ request = 'What is new?' # required
 fallback_more = 'More.' # required
 fallback_less = 'Less.' # required
 fallback_same = 'The same.' # required
+[[ship]]
+id = 'auth:/rim/skiff'
+name = 'Skiff' # required
+site = 'auth:/rim/lode/anvil/r0-0-0/camp' # required
+position = [20.0, 0.0] # required
+mass = 8000.0 # required
+bays = 2 # required
+modules = ['pusher', 'pusher'] # required
+[[module_kind]]
+id = 'pusher'
+name = 'Pusher' # required
+role = 'engine' # required
+mass = 3000.0 # required
+price = 900 # required
+size = [1, 2, 1] # required
+joins = ['front'] # required
+thrust = 600_000.0 # optional
+fuel_capacity = 60 # optional
+jump_range = 100.0 # optional
 ";
 
 #[test]
@@ -2720,7 +2823,213 @@ fn the_parameters_of_the_packs_reach_the_generators() {
     assert_eq!(*plain.generator_params(), GeneratorParams::default());
 }
 
+// -- ships --------------------------------------------------------------------
+
+/// Loads [`WHOLE`] with `to` in place of `from`, and gives the one problem of it.
+fn ship_problem(test: &str, from: &str, to: &str) -> ([String; 4], String) {
+    assert_eq!(WHOLE.matches(from).count(), 1, "{from}");
+    only_problem(load_records(&scratch(test), &WHOLE.replace(from, to)))
+}
+
+fn in_the_record(record: &str, field: &str) -> [String; 4] {
+    ["pack", "records/a.toml", record, field].map(str::to_owned)
+}
+
+const SKIFF: &str = r#"ship "auth:/rim/skiff""#;
+
+#[test]
+fn a_module_kind_that_no_pack_has_is_reported() {
+    let (place, message) = ship_problem("ship-kind", "'pusher', 'pusher'", "'pusher', 'sail'");
+    assert_eq!(place, in_the_record(SKIFF, "modules"));
+    assert_eq!(message, "no module_kind has the ID sail");
+}
+
+#[test]
+fn more_modules_than_bays_are_reported() {
+    let (place, message) = ship_problem("ship-bays", "bays = 2", "bays = 1");
+    assert_eq!(place, in_the_record(SKIFF, "modules"));
+    assert_eq!(message, "has 2 modules, more than the 1 of `bays`");
+}
+
+#[test]
+fn a_ship_with_the_id_of_the_player_is_reported() {
+    let from = "id = 'auth:/rim/skiff'";
+    let (place, message) = ship_problem("ship-player", from, "id = 'auth:/rim/player'");
+    assert_eq!(place, in_the_record(r#"ship "auth:/rim/player""#, "id"));
+    assert_eq!(message, "the player has this ID");
+}
+
+#[test]
+fn a_ship_with_the_id_of_a_system_is_reported() {
+    let from = "id = 'auth:/rim/skiff'";
+    let (place, message) = ship_problem("ship-system", from, "id = 'auth:/rim/lode'");
+    assert_eq!(place, in_the_record(r#"ship "auth:/rim/lode""#, "id"));
+    assert_eq!(message, "a system has this ID");
+}
+
+#[test]
+fn a_ship_that_is_not_directly_under_a_realm_is_reported() {
+    let from = "id = 'auth:/rim/skiff'";
+    let (place, message) = ship_problem("ship-realm", from, "id = 'auth:/rim/lode/skiff'");
+    assert_eq!(place, in_the_record(r#"ship "auth:/rim/lode/skiff""#, "id"));
+    assert_eq!(message, "must be directly under a realm that a pack has");
+}
+
+#[test]
+fn a_ship_at_what_is_not_a_site_is_reported() {
+    let from = "site = 'auth:/rim/lode/anvil/r0-0-0/camp'";
+    let to = "site = 'auth:/rim/lode/anvil/r0-0-0/camp/hut'";
+    let (place, message) = ship_problem("ship-site", from, to);
+    assert_eq!(place, in_the_record(SKIFF, "site"));
+    let expected = "no site has the ID auth:/rim/lode/anvil/r0-0-0/camp/hut";
+    assert_eq!(message, expected);
+}
+
+#[test]
+fn a_second_ship_is_reported() {
+    let yawl = "[[ship]]
+id = 'auth:/rim/yawl'
+name = 'Yawl'
+site = 'auth:/rim/lode/anvil/r0-0-0/camp'
+position = [40.0, 0.0]
+mass = 8000.0
+bays = 1
+modules = []
+[[module_kind]]";
+    let (place, message) = ship_problem("ship-second", "[[module_kind]]", yawl);
+    assert_eq!(place, in_the_record(r#"ship "auth:/rim/yawl""#, "id"));
+    assert_eq!(
+        message,
+        "a setting has one ship, and auth:/rim/skiff is one too"
+    );
+}
+
+#[test]
+fn a_setting_gives_the_ship_and_its_module_kinds() {
+    let setting = load_records(&scratch("ship-given"), WHOLE).unwrap();
+    let ship = AuthoredShip {
+        id: id("auth:/rim/skiff"),
+        name: "Skiff".into(),
+        site: id("auth:/rim/lode/anvil/r0-0-0/camp"),
+        position: [20.0, 0.0],
+        mass: 8000.0,
+        bays: 2,
+        modules: vec!["pusher".into(), "pusher".into()],
+    };
+    assert_eq!(setting.ship(), Some(ship));
+    let pusher = ModuleKind {
+        name: "Pusher".into(),
+        role: "engine".into(),
+        mass: 3000.0,
+        price: 900,
+        size: [1, 2, 1],
+        joins: vec!["front".into()],
+        thrust: Some(600_000.0),
+        fuel_capacity: Some(60),
+        jump_range: Some(100.0),
+    };
+    assert_eq!(setting.module_kind("pusher"), Some(pusher));
+    assert_eq!(setting.module_kind("sail"), None);
+}
+
+#[test]
+fn a_later_pack_changes_single_fields_of_a_ship_and_of_a_module_kind() {
+    let dir = two_packs("ship-merge");
+    let changes = "[[ship]]
+id = 'auth:/rim/skiff'
+modules = ['pusher']
+[[module_kind]]
+id = 'pusher'
+joins = []";
+    fs::write(dir.join("mods/addon/records/changes.toml"), changes).unwrap();
+    let setting = Setting::load(&dir.join("setting.toml")).unwrap_or_else(|e| panic!("{e}"));
+    let ship = setting.ship().expect("a ship");
+    assert_eq!((ship.modules, ship.bays), (vec!["pusher".to_owned()], 2));
+    let pusher = setting.module_kind("pusher").expect("a module kind");
+    assert_eq!((pusher.joins, pusher.price), (vec![], 900));
+    let changed: Vec<_> = setting
+        .conflict_report()
+        .into_iter()
+        .filter(|source| source.pack == "addon")
+        .map(|source| (source.record_type, source.field, source.overrode.to_vec()))
+        .collect();
+    let expected = [
+        (RecordType::Ship, "modules", vec!["pack".into()]),
+        (RecordType::ModuleKind, "joins", vec!["pack".into()]),
+    ];
+    assert_eq!(changed, expected);
+}
+
+/// 100 itself loads: [`WHOLE`] has it.
+#[test]
+fn a_jump_range_above_100_is_reported() {
+    let from = "jump_range = 100.0";
+    let to = "jump_range = 100.00000000000001";
+    let (place, message) = ship_problem("ship-jump", from, to);
+    let pusher = r#"module_kind "pusher""#;
+    assert_eq!(place, in_the_record(pusher, "jump_range"));
+    assert_eq!(message, "must not be above 100 light years");
+}
+
 // -- the demo -----------------------------------------------------------------
+
+#[test]
+fn the_demo_has_one_ship_at_gantry_nine_clear_of_its_buildings() {
+    let setting = demo();
+    let ship = setting.ship().expect("a ship");
+    let gantry_nine = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0";
+    assert_eq!(ship.site, id(gantry_nine));
+    assert!(ship.modules.len() <= ship.bays as usize);
+    let kinds: Vec<_> = ship
+        .modules
+        .iter()
+        .map(|kind| setting.module_kind(kind).expect("a module kind"))
+        .collect();
+    let roles: BTreeSet<_> = kinds.iter().map(|kind| kind.role.as_str()).collect();
+    let needed = [
+        "cockpit",
+        "engine",
+        "fuel-tank",
+        "jump-drive",
+        "landing-gear",
+    ];
+    assert_eq!(roles, BTreeSet::from(needed));
+
+    // One stronger engine that is not fitted.
+    let thrust = |role: &str| kinds.iter().find(|k| k.role == role).and_then(|k| k.thrust);
+    let fitted = thrust("engine").expect("thrust");
+    let stronger = setting
+        .records(RecordType::ModuleKind)
+        .filter(|(id, _)| !ship.modules.iter().any(|kind| kind == id))
+        .filter_map(|(id, _)| setting.module_kind(id))
+        .any(|kind| kind.role == "engine" && kind.thrust > Some(fitted));
+    assert!(stronger);
+
+    // The modules can lie in any order and direction: no point of the ship is further
+    // from its place than all their longest sides together.
+    let longest = |size: [u32; 3]| size.into_iter().max().unwrap_or(0);
+    let cells: u32 = kinds.iter().map(|kind| longest(kind.size)).sum();
+    let reach = 3.0 * f64::from(cells);
+    let under = format!("{gantry_nine}/");
+    let buildings: Vec<_> = setting
+        .records(RecordType::Building)
+        .filter(|(id, _)| id.starts_with(&under))
+        .collect();
+    assert!(!buildings.is_empty());
+    for (id, building) in buildings {
+        let pair = |field: &str| {
+            let list = building.get(field).and_then(Value::as_array).unwrap();
+            [0, 1].map(|k| list[k].as_float().unwrap())
+        };
+        let (at, footprint) = (pair("position"), pair("footprint"));
+        let gap = |k: usize| ((ship.position[k] - at[k]).abs() - footprint[k] / 2.0).max(0.0);
+        let distance = gap(0).hypot(gap(1));
+        assert!(
+            distance > reach,
+            "{id}: {distance} m, and the ship reaches {reach} m"
+        );
+    }
+}
 
 #[test]
 fn the_demo_setting_loads() {
@@ -2874,6 +3183,35 @@ fn any_record() -> impl Strategy<Value = (&'static str, Table)> {
             let id = Some(("id".into(), id.into()));
             ("market", table(vec![id, a, b, c, d]))
         });
+    let ship = (
+        AUTHORED,
+        field("site", AUTHORED),
+        field("position", [finite(), finite()].prop_map(Vec::from)),
+        field("mass", positive()),
+        field("bays", 1..=u32::MAX),
+        field("modules", vec(SEGMENT, 0..4)),
+    )
+        .prop_map(move |(id, a, b, c, d, e)| {
+            let id = Some(("id".into(), id.into()));
+            ("ship", table(vec![id, a, b, c, d, e]))
+        });
+    let sides = vec!["front", "back", "left", "right", "top", "bottom"];
+    let module_kind = (
+        SEGMENT,
+        field("role", SEGMENT),
+        field("price", 0..=u32::MAX),
+        field(
+            "size",
+            [1..=u32::MAX, 1..=u32::MAX, 1..=u32::MAX].prop_map(Vec::from),
+        ),
+        field("joins", vec(select(sides), 0..4)),
+        field("thrust", positive()),
+        field("jump_range", positive()),
+    )
+        .prop_map(move |(id, a, b, c, d, e, f)| {
+            let id = Some(("id".into(), id.into()));
+            ("module_kind", table(vec![id, a, b, c, d, e, f]))
+        });
     let item_kind = (SEGMENT, field("name", any_name()))
         .prop_map(move |(id, a)| ("item_kind", table(vec![Some(("id".into(), id.into())), a])));
     let prompt = (
@@ -2898,7 +3236,16 @@ fn any_record() -> impl Strategy<Value = (&'static str, Table)> {
                 table(vec![Some(id), Some(("params".into(), params.into()))]),
             )
         });
-    prop_oneof![body, building, market, item_kind, prompt, terrain]
+    prop_oneof![
+        body,
+        building,
+        market,
+        item_kind,
+        prompt,
+        terrain,
+        ship,
+        module_kind
+    ]
 }
 
 proptest! {

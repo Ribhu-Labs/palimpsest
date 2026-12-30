@@ -204,13 +204,20 @@ fn pick<T: fmt::Display>(
     options.max_by_key(|o| child_seed(world_seed, id.as_str(), generator, &o.to_string()))
 }
 
-/// Refuses parameters that are not chances, from 0 to 1.
+/// The largest chance that a generator takes, and the most that the chances of one region slot
+/// add up to.
+pub const MOST_CHANCE: f64 = 1.0;
+
+/// Refuses parameters that are not chances, from 0 to [`MOST_CHANCE`].
 fn check_chances(chances: &[f64]) -> Result<(), GenerateError> {
-    if chances.iter().all(|chance| (0.0..=1.0).contains(chance)) {
+    if chances
+        .iter()
+        .all(|chance| (0.0..=MOST_CHANCE).contains(chance))
+    {
         Ok(())
     } else {
         Err(GenerateError(format!(
-            "a chance is from 0 to 1: {chances:?}"
+            "a chance is from 0 to {MOST_CHANCE}: {chances:?}"
         )))
     }
 }
@@ -228,6 +235,12 @@ pub struct Body {
 
 const TERRAIN: &str = "terrain";
 
+/// The most wavelengths of the first octave that the terrain of a body has in its radius.
+pub const MOST_WAVES: u32 = 1 << 20;
+
+/// The most octaves that a terrain has.
+pub const MOST_OCTAVES: u32 = 32;
+
 /// Noise in octaves. Each has half the height and half the wavelength of the one
 /// before. The generator refuses a value outside the range that its field names.
 #[derive(Clone, Debug, PartialEq)]
@@ -236,9 +249,9 @@ pub struct TerrainParams {
     /// together stay within about twice this. From 0 to the body's radius.
     pub amplitude: f64,
     /// The size of the largest features. Above 0, and the body's radius is at most
-    /// 2^20 times this.
+    /// [`MOST_WAVES`] times this.
     pub wavelength: f64,
-    /// How many octaves there are, from 0 to 32. With 0 the ground is flat.
+    /// How many octaves there are, from 0 to [`MOST_OCTAVES`]. With 0 the ground is flat.
     pub octaves: u32,
 }
 
@@ -311,13 +324,13 @@ impl Generator for TerrainGenerator {
             return Err(GenerateError::wrong_params(TERRAIN, params));
         };
         let waves = body.radius / params.wavelength;
-        // At 2^20 waves and 32 octaves, noise is still within its 2^53. No NaN
+        // At MOST_WAVES and MOST_OCTAVES, noise is still within its 2^53. No NaN
         // is in a range.
         let valid = (f64::MIN_POSITIVE..f64::INFINITY).contains(&body.radius)
             && (0.0..=body.radius).contains(&params.amplitude)
             && params.wavelength > 0.0
-            && waves <= f64::from(1 << 20)
-            && params.octaves <= 32;
+            && waves <= f64::from(MOST_WAVES)
+            && params.octaves <= MOST_OCTAVES;
         if !valid {
             return Err(GenerateError(format!(
                 "no terrain can have {params:?} on a body of radius {}",
@@ -428,9 +441,9 @@ impl Generator for RegionGenerator {
         let chances = kinds.map(|(_, chance)| chance);
         check_chances(&chances)?;
         // Chances that add up to 1 on paper can add up to a little more here.
-        if chances.iter().sum::<f64>() > 1.0 + 1e-9 {
+        if chances.iter().sum::<f64>() > MOST_CHANCE + 1e-9 {
             return Err(GenerateError(format!(
-                "the chances of all site kinds add up to more than 1: {chances:?}"
+                "the chances of all site kinds add up to more than {MOST_CHANCE}: {chances:?}"
             )));
         }
         let region = Region::from_slot(parent.slot(), body.region_grid)
@@ -678,10 +691,13 @@ impl Generator for SiteGenerator {
 
 const RESIDENT: &str = "resident";
 
+/// The most residents that a settlement has.
+pub const MOST_RESIDENTS: u32 = 1_000;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResidentParams {
-    /// How many residents a settlement has, at most 1,000. More are refused, because
-    /// packs set this and each resident takes memory.
+    /// How many residents a settlement has, at most [`MOST_RESIDENTS`]. More are refused,
+    /// because packs set this and each resident takes memory.
     pub residents: u32,
 }
 
@@ -723,9 +739,9 @@ impl Generator for ResidentGenerator {
         let Params::Resident { buildings, params } = params else {
             return Err(GenerateError::wrong_params(RESIDENT, params));
         };
-        if params.residents > 1_000 {
+        if params.residents > MOST_RESIDENTS {
             return Err(GenerateError(format!(
-                "a settlement has at most 1000 residents, not {}",
+                "a settlement has at most {MOST_RESIDENTS} residents, not {}",
                 params.residents
             )));
         }
