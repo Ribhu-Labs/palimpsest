@@ -1,7 +1,7 @@
 ## Checks the controls of the client (docs/adr/0016-client-rendering-and-floating-origin.md, D8):
-## which actions each mode has, that within one mode no control belongs to two of them, the rules of
-## a change of mode, and that a readout panel fits in the window. Its last frames show the panel and
-## such a readout panel.
+## which actions each mode has, that within one mode no control belongs to two of them, that an action
+## of another mode does not count, the rules of a change of mode, and that a readout panel fits in the
+## window. Its last frames show the panel and such a readout panel.
 extends "res://tests/client_session.gd"
 
 const Controls := preload("res://controls.gd")
@@ -42,8 +42,10 @@ func _initialize() -> void:
 	await physics_frame
 	_look_at_the_modes()
 	_look_at_the_controls()
+	await _read_in_one_mode()
 	await _change_the_mode_with_keys_held()
 	await _change_the_mode_with_a_stick_held()
+	await _press_right_after_the_change()
 	await _press_two_at_once()
 	await _show_the_panels()
 	if _failed:
@@ -91,6 +93,64 @@ func _control(event: InputEvent) -> String:
 	if event is InputEventJoypadButton:
 		return "button %d" % event.button_index
 	return str(event)
+
+
+## With a `Controls` of the session's own, because no script of the client reads in flight yet: an
+## action of another mode does not count, and what is held as a mode begins does not count yet.
+func _read_in_one_mode() -> void:
+	_scene.set_physics_process(false)
+	var flight := Controls.new()
+	flight.enter(Controls.Mode.FLIGHT)
+	_press_in_flight(true)
+	await physics_frame
+	_expect("in flight B goes down", flight.just_pressed("descend"), true)
+	_expect("and drops nothing", flight.just_pressed("drop"), false)
+	_expect("and closes nothing", flight.just_pressed("ui_cancel"), false)
+	_expect("W thrusts", flight.vector("strafe_left", "strafe_right", "thrust_back", "thrust_forward"), Vector2(0, 1))
+	_expect("and does not walk", flight.vector("move_left", "move_right", "move_back", "move_forward"), Vector2.ZERO)
+	_expect("the right arrow turns the ship", flight.axis("turn_left", "turn_right"), 1.0)
+	_expect("and not the view", flight.axis("look_left", "look_right"), 0.0)
+	for held: Array in [[Controls.Mode.FLIGHT, "descend"], [Controls.Mode.PANEL, "ui_cancel"]]:
+		var mode: Controls.Mode = held[0]
+		var action: String = held[1]
+		var late := Controls.new()
+		late.enter(mode)
+		_expect("B held as its mode began does not count for " + action, late.just_pressed(action), false)
+	_press_in_flight(false)
+	await _frames(2)
+	_scene.set_physics_process(true)
+
+
+func _press_in_flight(pressed: bool) -> void:
+	_key(KEY_W, pressed)
+	_key(KEY_RIGHT, pressed)
+	var button := InputEventJoypadButton.new()
+	button.button_index = JOY_BUTTON_B
+	button.device = 1
+	button.pressed = pressed
+	_send(button)
+
+
+## A key first pressed right after the change was not held at it, so it counts at once.
+func _press_right_after_the_change() -> void:
+	var core := _scene.core
+	_key(KEY_M, true)
+	await _frames(2)
+	_key(KEY_M, false)
+	_key(KEY_DOWN, true)
+	await _frames(2)
+	_key(KEY_DOWN, false)
+	_expect("an arrow pressed right after the panel opened moves the mark", _marked(), 1)
+	await _frames(2)
+	_key(KEY_M, true)
+	await _frames(2)
+	_key(KEY_M, false)
+	var place := core.player_position()
+	_key(KEY_W, true)
+	await _frames(15)
+	_key(KEY_W, false)
+	_expect("W pressed right after it closed walks", _way(place).y > 0.5, true)
+	await _frames(2)
 
 
 ## What is held when the panel closes counts only after it was let go of, and what was not held
