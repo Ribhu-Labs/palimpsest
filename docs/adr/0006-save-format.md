@@ -307,10 +307,10 @@ and a rule are is in [ADR 0010](0010-macro-tick-and-market.md).
   `LoadError::Facts` with `markets`.
 - **An item and a market can have one ID** (P15). The packs changed, and the player took an item that
   is now where the market was. Its save has to load again (D13). So the line of a market can come
-  after that of an item with the same ID, in that order. With a shift there can be three
-  ([below](#the-narrators-facts-and-the-shift)). The item can be used up: its `used` line comes
-  after that of the market (`a_used_item_and_a_stored_market_can_have_one_id` in
-  `crates/core/tests/saves.rs`). Every other two lines with one ID are refused.
+  after that of an item with the same ID, in that order. The item can be used up: its `used` line
+  comes after that of the market (`a_used_item_and_a_stored_market_can_have_one_id` in
+  `crates/core/tests/saves.rs`). Which lines can share an ID is under "Lines with one ID"
+  ([below](#the-narrators-facts-and-the-shift)).
 - **A stored market whose record is gone** stays in the save, and is no line of the load report. The
   line of the pack says what changed.
 

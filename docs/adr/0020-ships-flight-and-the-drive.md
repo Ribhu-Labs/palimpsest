@@ -87,7 +87,8 @@ also says what the Issue does not name, settled while it was built.
 - **D11. Where the ship is.** Aboard means flying: no command boards or leaves it. Its place is a
   site and a position on that body, or flown, and then it is where the player is. The position is in
   the body's turning frame, like the player's (D1), so neither `Position`, the fact of a move nor the
-  commit of live steps changes, and a save stays of format 1.
+  commit of live steps changes, and a save stays of format 1. Speed and attitude are never saved, as
+  the Issue decides: after a load the ship is at rest.
 - **D12. The `ship` line is planned whole:** place, modules, fuel and hull, because a field more
   would be another save format ([ADR 0006](0006-save-format.md), D7). The hull is zero and nothing
   changes it yet. The first take-off promotes the ship; until then it is what the packs give, at its
@@ -114,12 +115,18 @@ also says what the Issue does not name, settled while it was built.
   `what_is_refused_aboard_changes_nothing`, `what_the_player_may_do_aboard` and
   `an_item_thrown_before_a_take_off_lands_while_aboard`.
 - **D17. A changed world.** The load report has no line for a landed ship whose site the world no
-  longer has. What a load refuses is in ADR 0006, D13.
+  longer has. What a load refuses is in ADR 0006, D13. Implementer: where a changed pack gives the
+  ID that the saved player has to a ship that has not flown, the game has no ship, so that it
+  writes no save with two such lines (`a_ship_with_the_id_of_the_saved_player_is_none` in
+  `crates/core/tests/saves.rs`).
 - **D18. What the acceptance test of B6 relies on**
   (`crates/core/tests/acceptance/b6_take_off_and_landing.rs`): the setting
-  `crates/core/tests/fixtures/saves/v1-ship`, that a teleport aboard takes the ship along (D16), the
-  30 minutes (D14), and a landing on the ground 45 to 60 m from the centre of the site (D13). It does
-  not ask where the steps aboard leave the ship.
+  `crates/core/tests/fixtures/saves/v1-ship` with seed 7, that a teleport aboard takes the ship along
+  (D16), the 30 minutes (D14), that each of 100 live steps aboard gives no event and passes 24 time
+  units, and that a landing puts ship and player at one place on the ground 45 to 60 m from the
+  centre of the site (D13), where the save then loads with no difference reported and has the ship
+  as an entity in that site. It does not ask where the steps aboard leave the ship, but `Land` has to
+  take the yard from there.
 
 ## Considered options
 
