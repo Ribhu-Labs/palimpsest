@@ -25,6 +25,12 @@ and "anomaly" are in [CONTEXT.md](../../CONTEXT.md), and the fields of the recor
   - **A later pack can change where an anomaly leads, but not make it another kind of site:** a merge
     has no way to take out a field. A way to do that would be a new part of the pack format, which
     nothing needs yet.
+    - **When a site with `leads_to` is no anomaly, the loader blames the pack that made the
+      mistake:** if some pack had left the site a whole anomaly, that is the pack that changed
+      `kind`, at `kind`, and else the one that set `leads_to`, at `leads_to`. Rejected: to ask only
+      whether any pack ever gave the site the kind anomaly, which is shorter, but names the wrong
+      pack when the kind is changed before a third pack adds `leads_to`. That is the second case of
+      `of_three_packs_the_one_that_broke_the_anomaly_is_reported` in `crates/core/tests/packs.rs`.
 - **D3. The use of an anomaly is a teleport to the ground at the far side,** from at most 5 m away. It
   is logged as the same fact, `Moved`. So the format of the save, the rules of the log
   ([ADR 0005](0005-core-api-facts-and-state.md), D13) and the replay stay as they were. The price: the

@@ -434,8 +434,9 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
   that the items name, and not for each item (W7). Their number has no limit now, because a limit
   would refuse an honest save or leave lines out of its report: whoever lets the client load the
   save of another person decides on this again (#224, D3). An authored site runs no generator for
-  what is in it, and costs a pass over the buildings and items of all packs instead
-  (`World::in_site` in `crates/core/src/lookup.rs`). Two saves just under 256 MiB:
+  what is in it, and costs two passes over all records of the setting instead, one for the buildings
+  and one for the items (`World::in_site` in `crates/core/src/lookup.rs`, which calls
+  `Setting::records`). Two saves just under 256 MiB:
   - 488,265 items that each name another missing thing in one site of the demo,
     `gen:/corrowan/dassery/pellerby/r4-2-4/site-1`: 1.9 s, and 55 s with the code before #224.
   - 488,412 items that each name another real site of Tannerow, each in another region: 39 s. This
