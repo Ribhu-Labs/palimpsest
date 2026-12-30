@@ -140,7 +140,10 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   from where it lay, and after it landed the coil dropped there, so that a load that took the
   landing for the player's place would refuse the drop. The core made that file. The session of
   `golden/saves/v1-ship.jsonl` is there too (#283): a take-off from the camp, a teleport aboard to
-  the other moon, a wait of an hour, and a landing there. The core made that file.
+  the other moon, a wait of an hour, and a landing there. The core made that file. The session of
+  `golden/saves/v1-generated.jsonl` is there too (#290), a save with what a game holds on generated
+  bodies: a landing on a generated moon, and on a generated planet an item dropped in a house and
+  another carried. The core made that file.
 - **D10. Severity** medium, for the reasons in #27.
 - **D11. A replay checks a take and a drop as the game does** (R8). `Core::replay` turns each move,
   take and drop into its command and sends it through `Core::command`. It applies a wait itself,
@@ -272,7 +275,9 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   `crates/core/tests/fixtures/saves/v1-throw/`: the pack of `v1`, and one that gives a moon a `gm`.
   The same holds for its files (#281). That of `v1-ship.jsonl` is in
   `crates/core/tests/fixtures/saves/v1-ship/`: the pack of `v1`, and one with a ship, a `gm` for both
-  moons and a site on the other one. The same holds for its files (#283).
+  moons and a site on the other one. The same holds for its files (#283). That of
+  `v1-generated.jsonl` is in `crates/core/tests/fixtures/saves/v1-generated/`: the packs of
+  `v1-ship`, and one that gives the realm a `system_grid`. The same holds for its files (#290).
 
 ## Markets and the facts of a rule
 
@@ -452,6 +457,12 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
 
 Implementer:
 
+- **A generated body is one that the world has** (#290). No pack has it, so where W6 and W7 speak
+  of a body that no pack has, the body is one that the world does not have, of a pack or generated
+  ([ADR 0019](0019-generated-systems.md), D16). `Core::load` gives `LoadError::Generate` where a
+  generator fails for the body of the player or of a promoted item
+  (`a_failing_system_generator_is_an_error_and_no_missing_body` in
+  `crates/core/tests/core_api.rs`).
 - **The list has a fixed order:** the generators by name; for each pack of the save, in its
   order, what became of it; the added packs in this world's order; the order of the packs; the
   player; the player's body; and the items by ID.

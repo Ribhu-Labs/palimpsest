@@ -324,10 +324,11 @@ and create none.
   with the parameters of the setting. The page has the hash of the output, and then the entities by
   slot in a table, or for `terrain` a map of the heights of one region. Seeds and hashes are text
   on the page.
-  - **The parent is in the layer in which the game has it.** For `terrain` that is a body of the
-    setting, in the layer `auth`. For `region`, `site` and `resident` it is in the layer `gen`: the
-    game makes the sites of a region from its ID in that layer, and generates nothing in a site that
-    a pack made. The seed of a generator comes from the whole ID, so in the other layer the page
+  - **The parent is in the layer in which the game has it.** For `terrain` that is a body of a
+    pack in the layer `auth`, or a generated one in the layer `gen`
+    ([ADR 0019](0019-generated-systems.md), D15, which also has the parent of `system`). For
+    `region`, `site` and `resident` it is in the layer `gen`: the game makes the sites of a region
+    from its ID in that layer, and generates nothing in a site that a pack made. The seed of a generator comes from the whole ID, so in the other layer the page
     would show what is nowhere in the game. Such a parent gets a 422 (PR #211, round 1), and so does
     one for `site` or `resident` that is not directly in a region of a body of the setting (#216).
     Not checked: that the region has a site with that ID, and that a site is of the kind in the
@@ -339,9 +340,9 @@ and create none.
   - Implementer: the map is an SVG in the page, of 64 by 64 heights that the core gives. Lighter
     is higher, from the lowest height of the map to the highest. So two maps cannot be compared
     by their greys, and the page gives both heights in metres.
-  - Implementer: the form starts at the first body with regions, by ID, and at the region and the
-    site of it that come first, whether or not the game has a site there. If no body has regions,
-    the parent is empty.
+  - Implementer: the form starts at the first body of a pack with regions, by ID, and at the region
+    and the site of it that come first, whether or not the game has a site there. If no body of a
+    pack has regions, the parent is empty.
   - Implementer: the kinds of items for `site` are those of the setting and are not in the form.
     `resident` needs the buildings of its site. The preview takes them from `Setting::buildings`
     for a settlement, as the game does (#214;

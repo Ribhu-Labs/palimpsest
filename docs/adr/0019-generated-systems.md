@@ -24,7 +24,7 @@ The research team made decisions D1 to D6 (#276) and D8 to D15 (#282) under AGEN
     `crates/core/src/generators.rs`), because what a generator makes has the ID of its parent
     plus a slot. The preview gives it the ID of the realm as its record has it, in the layer
     `auth`. The seed comes from the whole ID ([ADR 0003](0003-path-ids-generators-and-world-scale.md),
-    D3), so what brings systems into the world has to give the same one.
+    D3), so the game gives the same one (D17).
 - **D4. A place** is in metres in a frame of the realm, and a distance is a straight line. A
   system is in the middle of its cell, as a site is in its region, with a small height; the
   numbers are in `galaxy.rs`, and
@@ -41,8 +41,7 @@ The research team made decisions D1 to D6 (#276) and D8 to D15 (#282) under AGEN
     2.2716, rounded up to leave room for the rounding of `f64`.
 - **D6. Names and the map.** A system's name is a catalogue designation worked out from its ID:
   it is not generated and is in no hash. A `system` record without a `position` is not on the
-  map. No code reads the `position` of a system or makes a designation yet, and no generated
-  system is in the world.
+  map. No code reads the `position` that a `system` record gives, or makes a designation, yet.
 - **D7. The preview computes one cell** (implementer), so what one request computes does not
   grow with `system_grid` or with anything typed. A preview is a GET that any web page can
   trigger ([ADR 0014](0014-editors-front-end-and-browser-test.md), D3). The test is
@@ -121,13 +120,71 @@ bodies ([ADR 0005](0005-core-api-facts-and-state.md), D12).
   `a_terrain_that_cannot_stand_on_a_generated_body_is_refused_at_load` in
   `crates/core/tests/packs.rs`.
 - **D15. The preview computes one system** (implementer), which the slots bound:
-  `a_preview_of_a_system_has_at_most_41_bodies` in `crates/editors/tests/http.rs`. Its form
-  takes any path ID as the system and does not look it up (`"system"` in
-  `crates/editors/src/preview.rs`).
+  `a_preview_of_a_system_has_at_most_41_bodies` in `crates/editors/tests/http.rs`.
+  - Implementer (#290): the parent is a path ID in the layer `gen`, as for the other
+    generators ([ADR 0014](0014-editors-front-end-and-browser-test.md), "The parent is in the
+    layer in which the game has it"), because an authored system never gets generated bodies.
+    The form does not look the system up, and the page says so: the demo has no `system_grid`,
+    so a lookup would refuse every ID there. The test is
+    `the_parent_of_a_system_is_in_the_layer_gen` in `tests/http.rs`.
+  - Implementer (#290): a generated body can be the parent of `terrain` and `region`, and a
+    site on one that of `site` and `resident`
+    (`the_preview_takes_a_generated_body_as_the_parent` there). Its size is that of the seed
+    in the form.
 
 A save from before one of these generators gets a line in its load report and needs no
 migration ([ADR 0006](0006-save-format.md), W1; `added_generators` in
 `crates/core/tests/saves.rs`).
+
+## Generated systems in the game
+
+`crates/core/tests/core_api.rs` has the tests that are named here without a file.
+
+- **D16. Generated systems and bodies never become records** (#290, decided by the research
+  team). The resolver of bodies computes them when it is asked, and keeps one system for the
+  length of one call (`a_query_makes_a_generated_system_once_and_keeps_it_for_no_other`).
+  - **An authored system is whole:** only its authored bodies exist. It takes the place of the
+    generated system at its path, and at another path it is beside the generated ones
+    (`crates/core/tests/acceptance/b3_authored_and_generated.rs`). A pack cannot author one body
+    or site inside a generated system, because the loader asks for a record above it
+    ([ADR 0004](0004-content-pack-format.md), "Under").
+  - A position names its body by path ID, so a player or an item on a `gen:` body fits save
+    format 1. A body that a new version of `system` no longer makes is as one that a pack no
+    longer has ([ADR 0006](0006-save-format.md), W1 and W6;
+    `a_save_on_a_generated_body_that_is_gone_loads_with_a_report`). An error of a generator is
+    not a body that is gone (`a_failing_system_generator_is_an_error_and_no_missing_body`).
+  - `Core::species`, `Core::biome` and `Core::trip` still read the record of a body (#379). On
+    a generated body the first two find nothing and give no error, and a trip to a site there is
+    refused with `NoSuchSite`, one from there with `NoSuchBody` (run, not held by a test).
+  - The Godot binding reads the shape of the player's body and the sky from the records
+    (`crates/godot/src/shared.rs` and `sky.rs`), so the client cannot show a generated body.
+    Its list of places has none.
+- **D17. The place of one system** (implementer): `Core::system_position` gives that of a
+  generated system, from `galaxy` with the realm's `auth:` record as the parent (D3;
+  `a_generated_system_is_where_the_galaxy_generator_puts_it_under_its_realm`). It gives none
+  for a system of a pack. No query lists the systems near a place.
+
+## What the acceptance tests of B3, B4 and B5 of milestone 2 rely on
+
+A change that breaks one of these means a change to such a test, which needs the owner's
+decision (AGENTS.md, rule 10):
+
+- `b3_authored_and_generated` and `b4_persistence_across_systems` use the files of the packs in
+  `crates/core/tests/fixtures/saves/v1`, `v1-ship` and `v1-generated`: the realm `auth:/rim`
+  with `system_grid`, the player, and the lamp
+  `auth:/rim/lode/pebble/r0-3-3/site-1/lamp`.
+- `Core::system`, `body`, `system_position`, `nearby`, `entity`, `contents` and `sky` answer
+  for generated systems, and `Teleport` to a body that is not there gives `NoSuchBody`. `Body`
+  has the fields `parent`, `radius`, `region_grid`, `gm`, `rotation` and `orbit`, and a
+  planet's `parent` is the slot `star` (D9).
+- At seed 7, B3 expects more than one body in `s3-4`, and something within 3 km of the point
+  [radius, 0, 0] on the first body with regions of the systems `s0-1`, `s3-3` and `s4-4`. B4
+  expects a building near the equator of a planet of `s0-1`, and more than 100 entities in all
+  near one point on each of the first 100 systems.
+- An authored system at a slot takes the generated one's place without a `position`.
+- `b5_old_saves` loads `golden/saves/v1.jsonl`, `v1-market.jsonl` and `v1-narrator.jsonl`, each
+  in the fixture setting of its name, takes `Difference::Generator` with no `saved` as the only
+  difference, and expects the game to write each line after the header as it was.
 
 ## What the acceptance test of B2 relies on
 
@@ -159,8 +216,9 @@ these means a change to that test, which needs the owner's decision (AGENTS.md, 
 ## Not verified
 
 - How the distances feel: nothing flies them yet.
-- How the sizes, the gravity and the environments of D11 and D13 feel: nothing lands on a
+- How the sizes, the gravity and the environments of D11 and D13 feel: no client shows a
   generated body yet.
 - Terrain on the smallest generated moons: it is not looked at.
-- What running `system` costs in a frame. The Issue that puts systems into the world measures
-  it.
+- What `system` costs in a frame of the client. In the core a system of 17 bodies took about
+  6 us to make, and a sky query on one of its bodies about 31 us, on one core of the
+  development host in a release build (run, #290).
