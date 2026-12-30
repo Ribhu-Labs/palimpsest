@@ -119,8 +119,17 @@ controls by mode in D8 and its rules are the research team's decision in #279.
     so that a night is not wholly black.
   - Without a sky (the error of the query, ADR 0007, Consequences) there is no light from a star,
     no disc and a black background, and the overlay has the reason.
+  - **A lamp** at the camera is on while the star is below the horizon, or there is none: at night,
+    and in a system without a star (#287; the research team's decision there). It has no key and no
+    control, and it is no game truth: it follows from what `Core.sky` gives in the frame. By day it
+    is off.
+    Implementer: it is also on where `Core.sky` has no answer, because the client then knows of no
+    star. It is the node `Lamp` under `Sky` in `godot/main.tscn`, which `godot/sky.gd` switches.
+    `_look_at_the_sky`, `_show_another_sky`, `_go_to_the_second_realm` and `_expect_no_sky` in
+    `godot/tests/session_world.gd` hold it.
   - The demo's second realm has a sky without a star ([ADR 0012](0012-realms-and-anomalies.md), D5).
-    `godot/tests/session_travel_realms.gd` goes there.
+    `godot/tests/session_travel_realms.gd` goes there. It keeps its one body and no star (#287):
+    ADR 0012, D5, has what the A7 acceptance test counts.
 - **D6. The kit** (`godot/kit.gd`): each piece is a list of boxes, with a colour, a size and a
   place. Its ID is the `kind` of an entity, such as `building/house`, or the part before the
   slash, for every kind with that part. Today there are `site`, `building`, `container`,
@@ -622,6 +631,8 @@ beside them.
   drawn by a software renderer in a container. On a Mac it ran in a window and saved screenshots
   (2026-12-24, the owner's report), which does not say what they show or what drew them.
 - How long a frame takes with many entities near.
+- Whether the brightness of the lamp (D5) is pleasant: the owner's to judge on a display (#287).
+  It was looked at only in frames of a software renderer.
 - That the main scene's own game has the HTTP provider beside a good `narrator.toml`: read, in
   `_read_narrator` of `godot/main.gd`. Sessions open the main scene beside the demo's, and none looks
   which provider it has.
