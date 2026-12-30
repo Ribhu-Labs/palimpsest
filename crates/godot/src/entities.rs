@@ -1,4 +1,4 @@
-//! The entities near the player, and the items that they carry.
+//! The kinds of entity, the entities near the player, and the items that they carry.
 
 use godot::prelude::*;
 use palimpsest_core::{
@@ -13,6 +13,13 @@ use crate::{
 
 #[godot_api(secondary)]
 impl Core {
+    /// Every kind that an entity of the setting can have, as `nearby` gives it.
+    #[func]
+    fn entity_kinds(&self) -> PackedStringArray {
+        let kinds = self.game.setting().entity_kinds();
+        kinds.iter().map(|it| GString::from(&kind(it))).collect()
+    }
+
     /// What is within `radius` metres of the player, in the order of the IDs: an
     /// `Array[Dictionary]`. Each has the path ID `id`, the `kind`, such as `building/house` or
     /// `item/hand-lamp`, and the `place` from the origin.

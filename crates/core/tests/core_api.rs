@@ -163,6 +163,29 @@ fn setting_of(name: &str, records: &str) -> Setting {
     setting.unwrap_or_else(|e| panic!("{e}"))
 }
 
+/// Issue 280, R1 and A3.
+#[test]
+fn a_setting_with_one_more_item_kind_lists_one_more_kind() {
+    use BuildingKind::{House, Ruin as Fallen, Shelter, Store, Workshop};
+    use SiteKind::{Anomaly, Cave, Ruin, Settlement, Wild};
+    let listed = |items: &[&str]| {
+        let sites = [Settlement, Ruin, Cave, Wild, Anomaly].map(EntityKind::Site);
+        let buildings = [House, Workshop, Store, Fallen, Shelter].map(EntityKind::Building);
+        let items = items
+            .iter()
+            .map(|item| EntityKind::Item((*item).to_owned()));
+        let mut all: Vec<_> = sites.into_iter().chain(buildings).collect();
+        all.push(EntityKind::Container);
+        all.extend(items);
+        all.push(EntityKind::Resident);
+        all
+    };
+    assert_eq!(setting_of("kinds", SMALL).entity_kinds(), listed(&["wire"]));
+    let more = format!("{SMALL}[[item_kind]]\nid = 'rope'\nname = 'Rope'\n");
+    let found = setting_of("more-kinds", &more).entity_kinds();
+    assert_eq!(found, listed(&["rope", "wire"]));
+}
+
 #[test]
 fn a_directory_left_by_an_earlier_process_does_not_reach_a_test() {
     let name = format!("core-api-leftover-{}", process::id());
