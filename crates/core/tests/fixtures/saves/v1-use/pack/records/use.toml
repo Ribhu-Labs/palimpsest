@@ -1,0 +1,79 @@
+# What the sample save golden/saves/v1-use.jsonl has and v1.jsonl does not. That save has the
+# hash of the files of this pack, so one changed byte, here or in pack.toml, and its load report
+# is no longer empty.
+
+# For live steps.
+[[body]]
+id = "auth:/rim/lode/pebble"
+gm = 1.0e7
+
+# A ration feeds, a flask waters, a kit heals, a stew does all three and a husk says that it
+# does none of them.
+[[item_kind]]
+id = "ration"
+name = "Ration"
+feeds = true
+
+[[item_kind]]
+id = "flask"
+name = "Flask"
+waters = true
+
+[[item_kind]]
+id = "kit"
+name = "Kit"
+heals = 30
+
+[[item_kind]]
+id = "stew"
+name = "Stew"
+feeds = true
+waters = true
+heals = 5
+
+[[item_kind]]
+id = "husk"
+name = "Husk"
+feeds = false
+waters = false
+heals = 0
+
+[[item]]
+id = "auth:/rim/lode/pebble/r0-3-3/site-1/ration-1"
+kind = "ration"
+position = [1.0, 0.0]
+
+[[item]]
+id = "auth:/rim/lode/pebble/r0-3-3/site-1/ration-2"
+kind = "ration"
+position = [0.0, 1.0]
+
+[[item]]
+id = "auth:/rim/lode/pebble/r0-3-3/site-1/flask-1"
+kind = "flask"
+position = [2.0, 1.0]
+
+[[item]]
+id = "auth:/rim/lode/pebble/r0-3-3/site-1/flask-2"
+kind = "flask"
+position = [1.0, 2.0]
+
+[[item]]
+id = "auth:/rim/lode/pebble/r0-3-3/site-1/kit-1"
+kind = "kit"
+position = [0.0, 0.0]
+
+[[item]]
+id = "auth:/rim/lode/pebble/r0-3-3/site-1/kit-2"
+kind = "kit"
+position = [2.0, 2.0]
+
+[[item]]
+id = "auth:/rim/lode/pebble/r0-3-3/site-1/stew"
+kind = "stew"
+position = [2.0, 0.0]
+
+[[item]]
+id = "auth:/rim/lode/pebble/r0-3-3/site-1/husk"
+kind = "husk"
+position = [0.0, 2.0]

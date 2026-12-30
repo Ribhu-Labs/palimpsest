@@ -17,10 +17,12 @@ The points marked "implementer" were left open there and settled while building 
 
 This adds to [ADR 0005](0005-core-api-facts-and-state.md). The commands are the variants of
 `Command` in `crates/core/src/command.rs`: ADR 0005, D7, decided `Teleport` and `Wait`, D1 here
-`Take` and `Drop`, [ADR 0011](0011-narrator-interface.md) `ConsultNarrator`, and
-[ADR 0012](0012-realms-and-anomalies.md), D3, `UseAnomaly`. D9 of ADR 0005 still says that nothing
-generated is stored, but a promoted item is. Its "An entity is on the ground" holds for every entity
-but a promoted item. Its D2 has one exception, which D8 here names: `LoadError::Differs` lost a field.
+`Take` and `Drop`, [ADR 0011](0011-narrator-interface.md) `ConsultNarrator`,
+[ADR 0012](0012-realms-and-anomalies.md), D3, `UseAnomaly`, and
+[ADR 0022](0022-life-wildlife-and-combat.md), D8 and D9, `Use` and `Sleep`. D9 of ADR 0005 still
+says that nothing generated is stored, but a promoted item is. Its "An entity is on the ground"
+holds for every entity but a promoted item. Its D2 has one exception, which D8 here names:
+`LoadError::Differs` lost a field.
 
 ## Decisions
 
@@ -62,13 +64,15 @@ but a promoted item. Its D2 has one exception, which D8 here names: `LoadError::
   - Without `float_roundtrip`, 20% of 5,000,000 `f64` values came back different (run by the
     research team, #27), and a save of a loaded game would not have the same bytes.
 - **D5. The lines.** `golden/saves/v1.jsonl` has one of each kind but those of a market and of the
-  rule `market`, which are in `golden/saves/v1-market.jsonl`, and those of a consult, its outcomes
-  and a shift, which are in `golden/saves/v1-narrator.jsonl`.
+  rule `market`, which are in `golden/saves/v1-market.jsonl`, those of a consult, its outcomes and
+  a shift, which are in `golden/saves/v1-narrator.jsonl`, and those of a used item, a use and a
+  sleep, which are in `golden/saves/v1-use.jsonl`.
   1. The header: `format`, the ID of the `setting`, the `seed`, the `time`, the version of each
      of the `generators`, and of each of the `packs` in load order its `id`, `version` and
      content `hash` (D14).
-  2. An `entity` line for the player, for each promoted item, for each stored market and for each
-     shift, in the order of their IDs, with `id`, `kind` and `state`. The state of the player is the
+  2. An `entity` line for the player, for each promoted item (of the kind `used` once it is used up,
+     [ADR 0022](0022-life-wildlife-and-combat.md), D8), for each stored market and for each shift,
+     in the order of their IDs, with `id`, `kind` and `state`. The state of the player is the
      position. What they carry is in the lines of the items.
   3. A `fact` line for each fact, in the order of the log, with `seq`, `time`, `cause` and
      `kind`.
@@ -89,8 +93,8 @@ but a promoted item. Its D2 has one exception, which D8 here names: `LoadError::
   ([ADR 0014](0014-editors-front-end-and-browser-test.md), "Previews and saves"). A PR that adds a
   kind of entity line or of fact to
   format 1 adds a new sample file under `golden/saves/` that holds it, with a test that loads it,
-  and never adds a line to `v1.jsonl` (R15). `v1-market.jsonl` (#32) and `v1-narrator.jsonl` (#33)
-  are such files.
+  and never adds a line to `v1.jsonl` (R15). `v1-market.jsonl` (#32), `v1-narrator.jsonl` (#33) and
+  `v1-use.jsonl` (#278) are such files.
 - **D8. `Core::save()` gives bytes,** and `Core::load(setting, bytes)` gives the game and a load
   report. The caller decides where the bytes live. Neither calls the narrator. Implementer:
   - The report says what differs between the save and the world that it is loaded into
@@ -135,7 +139,9 @@ but a promoted item. Its D2 has one exception, which D8 here names: `LoadError::
   through the checks of its command, and its request goes to no provider. What becomes of it is in
   [ADR 0011](0011-narrator-interface.md), "Save, load and replay".
 - **D12. The state hash covers the promoted items** (R9): the ID, the kind and the place of
-  each. What the player carries follows from the places. It covers the stored markets
+  each, and the ID and the item kind of one that is used up
+  (`the_state_hash_covers_the_used_items` in `crates/core/tests/life.rs`). What the player carries
+  follows from the places. It covers the stored markets
   ([ADR 0010](0010-macro-tick-and-market.md), P12) and the shifts too.
 - **D13. A load refuses a log that no game can have, as far as the log alone shows it** (R10): a
   `seq` that is not the place of the fact, a time that is not that of the clock at that point,
@@ -151,13 +157,17 @@ but a promoted item. Its D2 has one exception, which D8 here names: `LoadError::
   - a move to the centre of a body, a drop there, or a player's line with that place;
   - a take of an item that an earlier drop put more than 3 m away or on another body;
   - a take of an item that has no entity line, because the line has its kind;
+  - a use of an item that the player does not carry, a use that gives nothing, a take of an item
+    that is used up, and a sleep without a wait of 6 standard hours or more before it
+    ([ADR 0022](0022-life-wildlife-and-combat.md), D8 and D9);
   - a player's line with an ID that no player can have: anything but an ID in the `auth` layer
     with two segments, which is what "directly under a realm" comes to in every world. Else a
     save could give the player the ID of an item of the world, and after a take of that item
     the save had two lines with one ID and did not load again (run, #30);
   - a second line of a player, whatever its ID: a game has one, and the load would drop the other.
-    Two lines with one ID are refused by their order (D5), but for a shift, an item and a market
-    ([below](#the-narrators-facts-and-the-shift));
+    Two lines with one ID do not load, but for a shift, a market and an item, which can be used up
+    ([below](#the-narrators-facts-and-the-shift)). Their order refuses them (D5), or, for an `item`
+    and a `used` line, the facts;
   - a header that names one pack twice;
   - a fact of the rule `market` that no tick can have made there
     ([below](#markets-and-the-facts-of-a-rule));
@@ -175,6 +185,9 @@ but a promoted item. Its D2 has one exception, which D8 here names: `LoadError::
   - the place where the game started. The log says it only with a drop before the first move,
     and with no move it is the place in the player's line;
   - the kind of an item, which is in its entity line;
+  - what a use gave, which is in its fact (`a_load_takes_what_a_use_gave_from_its_fact` in
+    `crates/core/tests/life.rs`), and how long a sleep was, where waits right before it are one fact
+    with its wait;
   - the stock and the price in a fact of the rule `market`, and whether each whole hour of a wait
     has one;
   - whether there is a market where a consult asks about one, whether the player was there, and the
@@ -218,7 +231,9 @@ but a promoted item. Its D2 has one exception, which D8 here names: `LoadError::
   `v1-narrator.jsonl` is in `crates/core/tests/fixtures/saves/v1-narrator/`: the pack of `v1`, and
   one with a `gm`, a market and the texts for the narrator. The same holds for its files (#33), and
   the acceptance tests of A10 play there too ([ADR 0011](0011-narrator-interface.md) and
-  [ADR 0013](0013-http-narrator-provider.md), "What A10 relies on").
+  [ADR 0013](0013-http-narrator-provider.md), "What A10 relies on"). That of `v1-use.jsonl` is in
+  `crates/core/tests/fixtures/saves/v1-use/`: the pack of `v1`, and one with things to use. The same
+  holds for its files (#278).
 
 ## Markets and the facts of a rule
 
@@ -254,7 +269,9 @@ and a rule are is in [ADR 0010](0010-macro-tick-and-market.md).
 - **An item and a market can have one ID** (P15). The packs changed, and the player took an item that
   is now where the market was. Its save has to load again (D13). So the line of a market can come
   after that of an item with the same ID, in that order. With a shift there can be three
-  ([below](#the-narrators-facts-and-the-shift)). Every other two lines with one ID are refused.
+  ([below](#the-narrators-facts-and-the-shift)). The item can be used up: its `used` line comes
+  after that of the market (`a_used_item_and_a_stored_market_can_have_one_id` in
+  `crates/core/tests/saves.rs`). Every other two lines with one ID are refused.
 - **A stored market whose record is gone** stays in the save, and is no line of the load report. The
   line of the pack says what changed.
 
@@ -277,8 +294,9 @@ does not know these kinds, or the cause `narrator`, stops and names them.
   line `market`, which would be a change to a line. A market without a shift has none.
 - **A save has no other sign of an open request.** The last `consulted` has no outcome behind it, and
   the load works out the deadline from its time.
-- **Lines with one ID** are in the order of their kinds: `demand`, `item`, `market`. Any two or three
-  of them can have one ID, no kind twice, and the line of the player shares its ID with none.
+- **Lines with one ID** are in the order of their kinds: `demand`, `item`, `market`, `used`. Any two
+  or three of them can have one ID, no kind twice and never `item` with `used`, and the line of the
+  player shares its ID with none.
 - **A load asks the log alone,** with the validator that the game has. It refuses, as "the fact
   cannot follow those before it" or with the text of the `CommandError` or the `Rejection`:
   - a consult while one is open, at the largest `u64` of time, or about the player's own ID, which
@@ -486,15 +504,16 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
 
 - The names of the facts and their fields in `crates/core/src/fact.rs` are the names in the
   save. Renaming one is a new format. So is renaming a field or a variant of `Cause`, `Position`,
-  `StoredItem`, `Place`, `StoredMarket`, `ChangedMarket` or `StoredDemand` there or of `ShiftDemand`
-  in `narrator.rs`, or the rules `market` and `narrator-fallback`, or a field or a variant of the
-  types of the lines in `crates/core/src/save.rs`, or a kind of entity there (`demand`, `item`,
-  `market` and `player`), and so is another way to write an `AcceptedShift`, a `GameTime`, a
-  `PathId` or a `Version`. The name of a Rust type is in no line.
-- A new field of `State` goes into the save, the load, and `State::hash`. Two do not, because they
-  follow from the facts: the open consult, and when the narrator last changed each market.
-- `nearby` and `contents` look at every promoted item. With hundreds of thousands of them that
-  needs an index.
+  `StoredItem`, `UsedItem`, `Place`, `StoredMarket`, `ChangedMarket` or `StoredDemand` there or of
+  `ShiftDemand` in `narrator.rs`, or the rules `market` and `narrator-fallback`, or a field or a
+  variant of the types of the lines in `crates/core/src/save.rs`, or a kind of entity there
+  (`demand`, `item`, `market`, `player` and `used`), and so is another way to write an
+  `AcceptedShift`, a `GameTime`, a `PathId` or a `Version`. The name of a Rust type is in no line.
+- A new field of `State` goes into the save, the load, and `State::hash`. Three do not, because they
+  follow from the facts: the open consult, when the narrator last changed each market, and what the
+  condition of the player follows from ([ADR 0022](0022-life-wildlife-and-combat.md), D6).
+- `nearby` and `contents` look at every promoted item that is not used up. With hundreds of
+  thousands of them that needs an index.
 - Since #30 a new version of a generator makes no older save an error: the load report names the
   generator and both versions, and what was not promoted is generated again.
 

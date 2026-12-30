@@ -152,7 +152,8 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
   next commit, a replay of `Core::facts()` reaches the state of the last commit, which has
   another hash (run). Implementer:
   - The hash covers the seed, the time, the player's ID, body and coordinates, and the ID,
-    item kind and place of each promoted item ([ADR 0006](0006-save-format.md)), the ID, stock
+    item kind and place of each promoted item ([ADR 0006](0006-save-format.md)), of one that is used
+    up the ID and item kind alone ([ADR 0022](0022-life-wildlife-and-combat.md), D8), the ID, stock
     and price of each stored market ([ADR 0010](0010-macro-tick-and-market.md), P12), and the
     percentage of each shift by the ID of its market ([ADR 0011](0011-narrator-interface.md)). It
     leaves out the fact log, that a consult is open, which only the log says, and what the header of
@@ -181,7 +182,8 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
     entity. Without this rule it would answer: a generator is a pure function, and gives
     buildings for a site that does not exist too (run, in the tests of A6). A promoted item is
     the exception: `entity` and `nearby` give it as long as the resolver has its body
-    ([ADR 0006](0006-save-format.md), W7).
+    ([ADR 0006](0006-save-format.md), W7) and it is not used up
+    ([ADR 0022](0022-life-wildlife-and-combat.md), D8).
 - **D13. Moves and waits do not pile up** (2026-12-22, #84). `VISION.md` A3 says that visiting
   many regions without touching anything does not grow the save, and a move or a wait is no
   touch (`CONTEXT.md`). With D8 alone, 100 teleports with a wait of 1 unit after each left 200

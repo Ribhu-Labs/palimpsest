@@ -1,0 +1,17 @@
+{"format":1,"setting":"sample","seed":"7","time":156816000,"generators":{"galaxy":1,"region":1,"resident":1,"site":1,"system":1,"terrain":1},"packs":[{"id":"pack","version":"1.0.0","hash":"d0cd3ce0f04f4b6b"},{"id":"use","version":"1.0.0","hash":"b362d3f955516cde"}]}
+{"entity":{"id":"auth:/rim/lode/pebble/r0-3-3/site-1/flask-1","kind":"used","state":{"item_kind":"flask"}}}
+{"entity":{"id":"auth:/rim/lode/pebble/r0-3-3/site-1/kit-1","kind":"used","state":{"item_kind":"kit"}}}
+{"entity":{"id":"auth:/rim/lode/pebble/r0-3-3/site-1/ration-1","kind":"used","state":{"item_kind":"ration"}}}
+{"entity":{"id":"auth:/rim/lode/pebble/r0-3-3/site-1/ration-2","kind":"item","state":{"item_kind":"ration","place":"carried"}}}
+{"entity":{"id":"auth:/rim/player","kind":"player","state":{"position":{"body":"auth:/rim/lode/pebble","coordinates":[1394.6595699635257,454.3265862745866,454.22872191524874]}}}}
+{"fact":{"seq":0,"time":0,"cause":"player","kind":{"moved":{"to":{"body":"auth:/rim/lode/pebble","coordinates":[1394.6595699635257,454.3265862745866,454.22872191524874]}}}}}
+{"fact":{"seq":1,"time":0,"cause":"player","kind":{"took":{"item":"auth:/rim/lode/pebble/r0-3-3/site-1/ration-1"}}}}
+{"fact":{"seq":2,"time":0,"cause":"player","kind":{"took":{"item":"auth:/rim/lode/pebble/r0-3-3/site-1/ration-2"}}}}
+{"fact":{"seq":3,"time":0,"cause":"player","kind":{"took":{"item":"auth:/rim/lode/pebble/r0-3-3/site-1/flask-1"}}}}
+{"fact":{"seq":4,"time":0,"cause":"player","kind":{"took":{"item":"auth:/rim/lode/pebble/r0-3-3/site-1/kit-1"}}}}
+{"fact":{"seq":5,"time":0,"cause":"player","kind":{"waited":{"duration":155520000}}}}
+{"fact":{"seq":6,"time":155520000,"cause":"player","kind":{"used":{"item":"auth:/rim/lode/pebble/r0-3-3/site-1/ration-1","feeds":true,"waters":false,"heals":0}}}}
+{"fact":{"seq":7,"time":155520000,"cause":"player","kind":{"used":{"item":"auth:/rim/lode/pebble/r0-3-3/site-1/kit-1","feeds":false,"waters":false,"heals":30}}}}
+{"fact":{"seq":8,"time":155520000,"cause":"player","kind":{"waited":{"duration":1296000}}}}
+{"fact":{"seq":9,"time":156816000,"cause":"player","kind":"slept"}}
+{"fact":{"seq":10,"time":156816000,"cause":"player","kind":{"used":{"item":"auth:/rim/lode/pebble/r0-3-3/site-1/flask-1","feeds":false,"waters":true,"heals":0}}}}

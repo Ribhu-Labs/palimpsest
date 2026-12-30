@@ -9,11 +9,14 @@ name = "Hand lamp"
 [[item_kind]]
 id = "patch-kit"
 name = "Patch kit"
+heals = 40
 
 [[item_kind]]
 id = "ration-pack"
 name = "Ration pack"
+feeds = true
 
 [[item_kind]]
 id = "water-flask"
 name = "Water flask"
+waters = true

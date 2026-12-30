@@ -10,6 +10,7 @@ use crate::{
     environment::Environment,
     fact::{Fact, FactKind, MacroFact, Place, Player, PlayerFact, Position, State, StoredItem},
     generators::{GenerateError, GeneratorSet},
+    life::{Condition, LEAST_SLEEP},
     live::{self, Live},
     lookup::{Entity, EntityKind, LookupError, Parents, World, is_step, within},
     market::{self, Market},
@@ -77,6 +78,13 @@ pub enum Command {
     /// `NoSuchPlace` where the ground at the far side is too far from the centre of the body for a
     /// number, and with `Lookup` where a generator fails.
     UseAnomaly,
+    /// Uses up an item that the player carries: it feeds, waters or heals them, as the fields of
+    /// its `item_kind` record say ([`Core::condition`]). Refused with `NotCarried`, or with
+    /// `GivesNothing` if its kind gives none of the three.
+    Use { item: PathId },
+    /// Lets `duration` pass as [`Command::Wait`] does, and leaves the player rested. At least
+    /// [`LEAST_SLEEP`], else refused with `SleepTooShort`.
+    Sleep { duration: GameTime },
 }
 
 /// What a command, a live step or a [`Core::pump`] made happen.
@@ -93,6 +101,10 @@ pub enum Event {
         item: PathId,
     },
     ItemDropped {
+        item: PathId,
+    },
+    /// The player used up an item.
+    ItemUsed {
         item: PathId,
     },
     /// The player, who was in the air, is on the ground.
@@ -139,6 +151,10 @@ pub enum CommandError {
     ConsultOpen(PathId),
     /// The player is farther than [`ANOMALY_REACH`] from every anomaly.
     NoAnomaly,
+    /// A use of this item feeds, waters and heals nobody.
+    GivesNothing(PathId),
+    /// The sleep is shorter than [`LEAST_SLEEP`].
+    SleepTooShort,
     /// What the item of a take is, what is at the place of a drop or a consult, where an anomaly
     /// is, or the ground under a live step, cannot be told.
     Lookup(LookupError),
@@ -191,6 +207,11 @@ impl fmt::Display for CommandError {
             Self::NoPrompt => f.write_str("no pack has the texts for the narrator"),
             Self::ConsultOpen(id) => write!(f, "the player already waits for news at {id}"),
             Self::NoAnomaly => write!(f, "no anomaly is within {ANOMALY_REACH} m"),
+            Self::GivesNothing(id) => write!(f, "a use of {id} gives nothing"),
+            Self::SleepTooShort => {
+                let hours = LEAST_SLEEP.0 / GameTime::HOUR.0;
+                write!(f, "a sleep is at least {hours} standard hours")
+            }
             Self::Lookup(error) => error.fmt(f),
             Self::Lacks { body, field } => write!(f, "{body} has no {field}"),
         }
@@ -280,12 +301,14 @@ impl Core {
                 FactKind::Player(kind) => match kind {
                     PlayerFact::Moved { to } => core.command(Command::Teleport { to }).map(drop),
                     // Not by a command: waits that were joined can be longer than one, and what
-                    // they reach can come after the next fact.
-                    PlayerFact::Waited { .. } => core.state.act(kind, None),
+                    // they reach can come after the next fact. The wait of a sleep is in such a
+                    // fact, and `State::act` asks that it is there.
+                    PlayerFact::Waited { .. } | PlayerFact::Slept => core.state.act(kind, None),
                     PlayerFact::Took { item } => core.command(Command::Take { item }).map(drop),
                     PlayerFact::Dropped { item, .. } => {
                         core.command(Command::Drop { item }).map(drop)
                     }
+                    PlayerFact::Used { item, .. } => core.command(Command::Use { item }).map(drop),
                     // Nor this: the command would have the outcome at once.
                     PlayerFact::Consulted { market } => core.consult(&market).map(drop),
                 },
@@ -383,14 +406,29 @@ impl Core {
                 Event::PlayerMoved { to }
             }
             Command::Wait { duration } => {
-                let ends = self.time().0.checked_add(duration.0).is_some();
-                if ends && duration > MOST_WAIT {
-                    return Err(CommandError::WaitTooLong);
-                }
-                let from = self.time();
-                self.state.act(PlayerFact::Waited { duration }, None)?;
-                outcome = self.run_due(from, self.time());
+                outcome = self.wait(duration)?;
                 Event::TimePassed { now: self.time() }
+            }
+            Command::Sleep { duration } => {
+                if duration < LEAST_SLEEP {
+                    return Err(CommandError::SleepTooShort);
+                }
+                outcome = self.wait(duration)?;
+                self.state.act(PlayerFact::Slept, None)?;
+                Event::TimePassed { now: self.time() }
+            }
+            Command::Use { item } => {
+                let kind = self.state.items().get(&item).map(|item| &item.item_kind);
+                let kind = kind.ok_or_else(|| CommandError::NotCarried(item.clone()))?;
+                let (feeds, waters, heals) = self.setting.use_of(kind);
+                let fact = PlayerFact::Used {
+                    item: item.clone(),
+                    feeds,
+                    waters,
+                    heals,
+                };
+                self.state.act(fact, None)?;
+                Event::ItemUsed { item }
             }
             Command::Take { item } => {
                 let Some(Entity {
@@ -436,6 +474,17 @@ impl Core {
         };
         self.live.player = self.state.player().clone();
         Ok(outcome.into_iter().chain([event]).collect())
+    }
+
+    /// Lets `duration` pass and runs what is due in it, or changes nothing.
+    fn wait(&mut self, duration: GameTime) -> Result<Option<Event>, CommandError> {
+        let ends = self.time().0.checked_add(duration.0).is_some();
+        if ends && duration > MOST_WAIT {
+            return Err(CommandError::WaitTooLong);
+        }
+        let from = self.time();
+        self.state.act(PlayerFact::Waited { duration }, None)?;
+        Ok(self.run_due(from, self.time()))
     }
 
     /// Where the anomaly that the player is at leads to.
@@ -650,6 +699,12 @@ impl Core {
         live::gravity(self.world().bodies(), &self.player().position.body)
     }
 
+    /// The health, hunger, thirst and fatigue of the player at [`Core::time`]. It follows from
+    /// the facts of use and sleep and the time since, and is stored nowhere.
+    pub fn condition(&self) -> Condition {
+        self.state.life().at(self.time())
+    }
+
     /// The environment of the body with this ID. `None` if no pack gives the body one, which
     /// means that the body is harmless, and for an ID that is no body of the setting.
     pub fn environment(&self, body: &PathId) -> Option<Environment> {
@@ -689,8 +744,11 @@ impl Core {
     }
 
     /// The site, building, container, item, resident or vehicle with this ID, if it is in the
-    /// world. A promoted item is given as long as a pack has its body.
+    /// world. A promoted item is given as long as a pack has its body and it is not used up.
     pub fn entity(&self, id: &PathId) -> Result<Option<Entity>, LookupError> {
+        if self.state.used().contains_key(id) {
+            return Ok(None);
+        }
         if let Some((id, item)) = self.state.items().get_key_value(id) {
             let parents = Parents::new(&self.world(), iter::once(item))?;
             return Ok(self.stored(id, item, &parents));
@@ -753,8 +811,8 @@ impl Core {
         mut found: Vec<Entity>,
         wanted: impl Fn(&Place) -> bool,
     ) -> Result<Vec<Entity>, LookupError> {
-        let items = self.state.items();
-        found.retain(|entity| !items.contains_key(&entity.id));
+        let (items, used) = (self.state.items(), self.state.used());
+        found.retain(|entity| !items.contains_key(&entity.id) && !used.contains_key(&entity.id));
         let stored = || items.iter().filter(|(_, item)| wanted(&item.place));
         let parents = Parents::new(&self.world(), stored().map(|(_, item)| item))?;
         found.extend(stored().filter_map(|(id, item)| self.stored(id, item, &parents)));
