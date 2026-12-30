@@ -476,9 +476,10 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
   of an error can hold text of the save as it is. What is shown of it, the `Display` of
   `LoadError`, is bounded (#121, D3), and so is that of a `Problem` of a pack or a setting:
   - It has at most 1,024 bytes of each line of a message, and of each name or value beside it,
-    with control characters escaped. A character that turns the direction of the text, such as U+202E,
-    or U+2028, which can break a line, can come out as it is (run). A longer text is cut between two
-    characters and ends with
+    with the characters that rule 4 of D3 in [ADR 0011](0011-narrator-interface.md) refuses
+    escaped (#253; `an_error_escapes_what_can_turn_break_or_hide_its_line` in
+    `crates/core/tests/packs.rs`). U+200C and U+200D are not in that rule and are not escaped.
+    A longer text is cut between two characters and ends with
     `... [cut]`, which is part of the 1,024 bytes. If a save differs from the game only in what
     is cut, the two texts shown are the same.
   - Implementer: a `Problem` shows at most 8 lines of its message, and then the mark, because a

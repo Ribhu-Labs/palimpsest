@@ -42,8 +42,8 @@ site: boxes
 exact ID has a line only if it has a file. If more than one pack has the file, the line names the one
 that the client shows. A pack that the demo setting does not list counts too, and for the same ID a
 file of the demo's packs goes before its file. The demo itself does not show such a pack. A line that
-names a file means that the file is good, not that an entity has that kind: compare the ID with the
-table [below](#the-rules-of-a-piece).
+names a file means that the file and its name are good, not that the world of a game has an entity of
+that kind.
 
 The last frames of the same session show all of these side by side, in the order of the lines, next to
 a post of 1.8 m and in light like the client's by day. On Linux the skill
@@ -103,8 +103,11 @@ yet: do not make one before this list has it.
 
 Only the `.glb` files and the `.json` of each lie in `pieces/`, no hidden file and no link: look for a
 `.DS_Store` before you commit. The directory is called `pieces`, in small letters. A Mac also finds
-`Pieces` and Linux does not, so the check refuses a pack that has it in another case. A wrong name
-after the slash passes the check, and the piece is then never shown.
+`Pieces` and Linux does not, so the check refuses a pack that has it in another case. It refuses a
+wrong name too, also one after the slash:
+[session_pieces.gd](../godot/tests/session_pieces.gd) asks the core for the kinds of the settings under
+`settings/` that list the pack (`_kinds` and `_fault_of_a_piece` there). So a pack that no setting lists
+can have only the IDs without a slash.
 
 **Format.** One binary glTF 2.0 file (`.glb`) with everything in it. Not `.gltf`, `.blend`,
 `.fbx`, `.tscn`, `.tres` or any other: some of them can hold a script or start a program. No

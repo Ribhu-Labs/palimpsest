@@ -28,6 +28,10 @@ const TABLE: Dictionary[String, Array] = {
 const SLACK := 0.001
 const MOST_BYTES := 64 * 1024 * 1024
 const TEXTS: Array[String] = ["inputs", "made", "terms", "tool"]
+## A `.json` that breaks no rule.
+const ANY_TEXTS := '{"made":"x","tool":"x","inputs":"x","terms":"x"}'
+## Why a file is refused whose ID is neither a kind that the core lists nor a key of the kit's pieces.
+const UNLISTED := "no setting with this pack has such a kind"
 
 ## The world that the made files are shown in. The setting names the packs in another order than the
 ## one that they load in: the second needs the first.
@@ -159,12 +163,15 @@ const MOST: Dictionary[String, int] = {
 
 ## The chunk with the data of the file that is being made.
 var _data := PackedByteArray()
+## The kinds that the made packs under `user://trial` are checked against.
+var _trial := PackedStringArray()
 
 
 func _initialize() -> void:
 	_check_the_repository()
 	_find_faults()
 	await _open_the_yard()
+	_check_the_kinds()
 	_show_boxes()
 	_show_pieces()
 	_choose()
@@ -203,7 +210,7 @@ func _check_the_repository() -> void:
 	var total := 0
 	for pack: String in packs:
 		var directory := root_of_packs.path_join(pack)
-		_expect("what is wrong with the pieces of the pack " + pack, _faults(directory), [] as Array[String])
+		_expect("what is wrong with the pieces of the pack " + pack, _faults_in(directory, _settings()), [] as Array[String])
 		total += _bytes(directory)
 	_expect("all pieces together are at most 64 MiB", _fits(total), true)
 
@@ -212,9 +219,33 @@ func _fits(total: int) -> bool:
 	return total <= MOST_BYTES
 
 
+## The settings of this repository.
+func _settings() -> PackedStringArray:
+	var root_of_settings := ProjectSettings.globalize_path("res://../settings")
+	var files := PackedStringArray()
+	for name: String in DirAccess.get_directories_at(root_of_settings):
+		files.append(root_of_settings.path_join(name).path_join("setting.toml"))
+	return files
+
+
+## The kinds that the core lists for those of these settings that list a pack.
+func _kinds(pack: String, settings: PackedStringArray) -> PackedStringArray:
+	var directory := ProjectSettings.globalize_path(pack).simplify_path()
+	var kinds := PackedStringArray()
+	for setting: String in settings:
+		var core: Core = Core.new_game(setting, Main.SEED)
+		if Array(core.pack_directories()).any(func(of: String) -> bool: return of.simplify_path() == directory):
+			kinds.append_array(core.entity_kinds())
+	return kinds
+
+
+func _faults_in(pack: String, settings: PackedStringArray) -> Array[String]:
+	return _faults(pack, _kinds(pack, settings))
+
+
 ## What breaks a rule of `docs/pieces.md` in the directory `pieces` of a pack. On a Mac, `Pieces` is the
-## same directory as `pieces`.
-func _faults(pack: String) -> Array[String]:
+## same directory as `pieces`. `kinds` are those that an entity can have where the pack is.
+func _faults(pack: String, kinds: PackedStringArray) -> Array[String]:
 	var faults: Array[String] = []
 	for name: String in DirAccess.get_files_at(pack) + DirAccess.get_directories_at(pack):
 		if name != "pieces" and name.nocasecmp_to("pieces") == 0:
@@ -225,7 +256,7 @@ func _faults(pack: String) -> Array[String]:
 		var why := "it is no .glb and no .json"
 		match file.get_extension():
 			"glb":
-				why = _fault_of_a_piece(pack, id) if files.has(id + ".json") else "it has no .json"
+				why = _fault_of_a_piece(pack, id, kinds) if files.has(id + ".json") else "it has no .json"
 			"json":
 				why = _fault_of_texts(pack.path_join("pieces").path_join(file)) if files.has(id + ".glb") else "it has no .glb"
 		if why != "ok":
@@ -254,7 +285,7 @@ func _bytes(pack: String) -> int:
 	return total
 
 
-func _fault_of_a_piece(pack: String, id: String) -> String:
+func _fault_of_a_piece(pack: String, id: String, kinds: PackedStringArray) -> String:
 	var plain := RegEx.create_from_string("^[a-z0-9]+(-[a-z0-9]+)*$")
 	var names := id.split("/")
 	for part: String in names:
@@ -262,6 +293,8 @@ func _fault_of_a_piece(pack: String, id: String) -> String:
 			return "it has no plain name"
 	if names.size() > 2 or not Kit.PIECES.has(names[0]):
 		return "the client has no such kind"
+	if not Kit.PIECES.has(id) and not kinds.has(id):
+		return UNLISTED
 	var pieces := Pieces.new([pack])
 	var piece := pieces.make(id)
 	var why := pieces.refused if pieces.refused != "" else _fault_of_a_size(piece, LIMITS[names[0]])
@@ -302,6 +335,9 @@ func _fault_of_texts(path: String) -> String:
 
 ## The rules above, on a pack of one good piece and one change at a time.
 func _find_faults() -> void:
+	_trial = _kinds(PACKS.path_join("demo"), _settings())
+	# No pack of the repository has an item kind with the longest name.
+	_trial.append("item/" + "a".repeat(64))
 	var texts := {"made": "today", "tool": "this session", "inputs": "none", "terms": "ours"}
 	var good := {"container.glb": _file(_good()), "container.json": JSON.stringify(texts)}
 	_expect_fault("a good piece", good, {}, "")
@@ -313,7 +349,8 @@ func _find_faults() -> void:
 	var names: Dictionary[String, String] = {
 		"Container": "it has no plain name", "building/bunk house": "it has no plain name", "item/a--b": "it has no plain name",
 		"item/" + "a".repeat(65): "it has no plain name", "building/house/roof": "the client has no such kind",
-		"hat": "the client has no such kind", "building/shed": "", "item/" + "a".repeat(64): "",
+		"hat": "the client has no such kind", "building/house": "", "item/hand-lamp": "", "item/" + "a".repeat(64): "",
+		"building/hosue": UNLISTED, "building/shed": UNLISTED, "item/lamp": UNLISTED,
 	}
 	for name: String in names:
 		var files := {name + ".glb": good["container.glb"], name + ".json": good["container.json"]}
@@ -372,7 +409,7 @@ func _find_faults() -> void:
 				_write("user://trial/PIECES", "a file")
 			"pieceS":
 				pack.create_link("nowhere", name)
-		_expect("the faults of a pack with " + name, _faults("user://trial"), [name + ": it is not called pieces"] as Array[String])
+		_expect("the faults of a pack with " + name, _faults("user://trial", _trial), [name + ": it is not called pieces"] as Array[String])
 	_clear("user://trial")
 
 
@@ -384,7 +421,7 @@ func _expect_piece(kind: String, corners: Array[Vector3], why: String) -> void:
 	var moved: Array[Vector3] = []
 	for corner: Vector3 in corners:
 		moved.append(corner - SHIFT)
-	var files := {kind + ".glb": _file(_good(moved)), kind + ".json": '{"made":"x","tool":"x","inputs":"x","terms":"x"}'}
+	var files := {kind + ".glb": _file(_good(moved)), kind + ".json": ANY_TEXTS}
 	_expect_fault("%s with %d corners, two of them at %s and %s" % [kind, corners.size(), corners[0], corners[1]], {}, files, "%s.glb: %s" % [kind, why] if why != "" else "")
 
 
@@ -396,7 +433,7 @@ func _expect_fault(what: String, good: Dictionary, change: Dictionary, want: Str
 	for name: String in files:
 		if files[name] != null:
 			_write("user://trial/pieces/" + name, files[name])
-	var faults := _faults("user://trial")
+	var faults := _faults("user://trial", _trial)
 	if want == "":
 		_expect("the faults of " + what, faults, [] as Array[String])
 	elif faults.size() != 1 or not faults[0].begins_with(want):
@@ -419,6 +456,27 @@ func _open_the_yard() -> void:
 	await process_frame
 	var directories: Array = ["first", "second", "world"].map(func(name: String) -> String: return ProjectSettings.globalize_path("user://yard/" + name))
 	_expect("the directories of the packs, in load order", _scene.core.pack_directories(), PackedStringArray(directories))
+
+
+## The kinds that the core lists are those of its entities. And a pack is checked against the kinds of
+## the settings that list it: the yard has lamps, which the demo does not know.
+func _check_the_kinds() -> void:
+	var kinds := Array(_scene.core.entity_kinds())
+	_expect("the kinds of the yard", kinds, [
+		"site/settlement", "site/ruin", "site/cave", "site/wild", "site/anomaly", "building/house",
+		"building/workshop", "building/store", "building/ruin", "building/shelter", "container", "item/lamp", "resident",
+	])
+	for entity: Dictionary in _scene.core.nearby(200.0, _scene.origin):
+		var kind: String = entity["kind"]
+		_expect("the kind of an entity is listed: " + kind, kinds.has(kind), true)
+
+	var pack := "user://yard/world"
+	var with_the_yard := _settings() + PackedStringArray([ProjectSettings.globalize_path(YARD)])
+	_show({"world/pieces/item/lamp.glb": _file(_good()), "world/pieces/item/lamp.json": ANY_TEXTS})
+	_expect("no setting of the repository lists the yard", _faults_in(pack, _settings()), ["item/lamp.glb: " + UNLISTED] as Array[String])
+	_expect("the yard has lamps", _faults_in(pack, with_the_yard), [] as Array[String])
+	_show({"world/pieces/item/hand-lamp.glb": _file(_good()), "world/pieces/item/hand-lamp.json": ANY_TEXTS})
+	_expect("the yard has none of the kinds of the demo", _faults_in(pack, with_the_yard), ["item/hand-lamp.glb: " + UNLISTED] as Array[String])
 
 
 func _show_boxes() -> void:
@@ -764,19 +822,18 @@ func _line_up(packs: PackedStringArray) -> PackedStringArray:
 	ids.sort()
 	var lines := PackedStringArray()
 	var row: Array[Node3D] = [_post()]
+	var pieces := Pieces.new(packs)
 	for id: String in ids:
-		# A new one for each, so that its only file is the one that it chose for this ID.
-		var pieces := Pieces.new(packs)
 		var piece := pieces.make(id)
 		row.append(piece)
 		var what := "boxes"
-		for path: String in pieces._pieces:
-			if pieces._pieces[path] != null:
-				var place := path.rfind("/pieces/")
-				var triangles := 0
-				for part: Array in _look_of(piece):
-					triangles += part[1]
-				what = "%s, %d bytes, %d triangles" % [path.left(place).get_file() + path.substr(place), FileAccess.get_file_as_bytes(path).size(), triangles]
+		var path := pieces.file_for(id)
+		if path != "":
+			var place := path.rfind("/pieces/")
+			var triangles := 0
+			for part: Array in _look_of(piece):
+				triangles += part[1]
+			what = "%s, %d bytes, %d triangles" % [path.left(place).get_file() + path.substr(place), FileAccess.get_file_as_bytes(path).size(), triangles]
 		lines.append("%s: %s" % [id, what])
 
 	var end := 0.0

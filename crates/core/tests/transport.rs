@@ -97,19 +97,26 @@ fn direction(core: &Core, site: &str) -> [f64; 3] {
     unit(entity(core, &id(site)).unwrap().position.coordinates)
 }
 
-/// Where the ground of the planet is in a direction, from what the terrain generator gives.
-fn on_ground(core: &Core, direction: [f64; 3]) -> [f64; 3] {
+/// Where the ground of a body is in a direction, from what the terrain generator gives.
+fn on_ground(core: &Core, body: &str, direction: [f64; 3]) -> [f64; 3] {
     let setting = core.setting();
     let params = Params::Terrain {
-        body: setting.body(PLANET).unwrap(),
+        body: setting.body(body).unwrap(),
         params: setting.generator_params().terrain.clone(),
     };
     let set = GeneratorSet::standard();
-    let Content::Terrain(terrain) = set.generate(SEED, &id(PLANET), &params).unwrap() else {
+    let Content::Terrain(terrain) = set.generate(SEED, &id(body), &params).unwrap() else {
         panic!("not a terrain");
     };
-    let radius = setting.body(PLANET).unwrap().radius + terrain.height(direction);
+    let radius = setting.body(body).unwrap().radius + terrain.height(direction);
     direction.map(|x| x * radius)
+}
+
+/// The angle between two unit vectors, as exact near none and a half turn as between.
+fn angle(a: [f64; 3], b: [f64; 3]) -> f64 {
+    let cross = [1, 2, 0].map(|k| a[k] * b[(k + 1) % 3] - a[(k + 1) % 3] * b[k]);
+    let along: f64 = (0..3).map(|k| a[k] * b[k]).sum();
+    distance(cross, [0.0; 3]).atan2(along)
 }
 
 /// The place that is `part` of the way along the great circle from `a` to `b`.
@@ -208,7 +215,7 @@ proptest! {
             prop_assert_eq!(&found.to, &id(stops[to]));
             prop_assert_eq!(found.part, part);
             let [a, b] = [from, to].map(|k| direction(&core, stops[k]));
-            let expected = on_ground(&core, great_circle(a, b, part));
+            let expected = on_ground(&core, PLANET, great_circle(a, b, part));
             let position = found.position.unwrap();
             prop_assert_eq!(position.body, id(PLANET));
             let off = distance(position.coordinates, expected);
@@ -497,15 +504,20 @@ fn one_query_gives_at_most_1000_departures() {
 /// A body with one region on each face, two sites on it and a line between them, of one vehicle
 /// that takes 8 minutes for the way.
 fn ball(body: &str, sites: [&str; 2]) -> String {
-    let site = |id: &str| {
-        format!("[[site]]\nid = '{id}'\nname = 'Stop'\nkind = 'wild'\nposition = [0.5, 0.5]\n")
+    ball_with(body, sites.map(|site| (site, [0.5, 0.5])))
+}
+
+/// The same with each site at its own place in its region, which is a whole face.
+fn ball_with(body: &str, sites: [(&str, [f64; 2]); 2]) -> String {
+    let site = |(id, [u, v]): (&str, [f64; 2])| {
+        format!("[[site]]\nid = '{id}'\nname = 'Stop'\nkind = 'wild'\nposition = [{u}, {v}]\n")
     };
     format!(
         "[[body]]\nid = '{body}'\nname = 'Ball'\nkind = 'moon'\nradius = 1_000_000.0\n\
          region_grid = 1\n{}{}{}",
         site(sites[0]),
         site(sites[1]),
-        line_text(body, "over", &sites, [8, 1, 4])
+        line_text(body, "over", &sites.map(|(id, _)| id), [8, 1, 4])
     )
 }
 
@@ -527,6 +539,84 @@ fn between_two_opposite_stops_a_vehicle_stays_on_the_ground() {
         (angle - std::f64::consts::FRAC_PI_4).abs() < 1e-6,
         "{angle}"
     );
+}
+
+/// A face and a place on it.
+type Place = (u8, [f64; 2]);
+
+/// Two places anywhere on the ball: any two, two on opposite sides, two that are nearly so, and
+/// two that are nearly one. Faces 0 and 1 are opposite, as are 2 and 3, and 4 and 5.
+fn any_two_places() -> impl Strategy<Value = [Place; 2]> {
+    let place = || (0..6_u8, [0.01..0.99, 0.01..0.99_f64]);
+    // From far above to below what rounding leaves.
+    let near = (prop::bool::ANY, 4..=17_i32);
+    (place(), place(), 0..4_u8, near).prop_map(|(a, other, how, (less, digits))| {
+        let (face, [u, v]) = a;
+        let off = if less { -1.0 } else { 1.0 } * 10_f64.powi(-digits);
+        let b = match how {
+            0 => other,
+            1 => (face ^ 1, [1.0 - u, 1.0 - v]),
+            2 => (face ^ 1, [1.0 - u + off, 1.0 - v]),
+            _ => (face, [u + off, v]),
+        };
+        [a, b]
+    })
+}
+
+/// On every leg a vehicle is on the ground, on a shortest way from stop to stop, and as far along
+/// it as the leg is old.
+fn goes_a_shortest_way_on_the_ground(places: [Place; 2]) -> Result<(), TestCaseError> {
+    let body = "auth:/corrowan/dassery/ball";
+    let [(a, at_a), (b, at_b)] = places;
+    let ids = [format!("{body}/r{a}-0-0/a"), format!("{body}/r{b}-0-0/b")];
+    let core = game(&ball_with(body, [(&ids[0], at_a), (&ids[1], at_b)]));
+    let line = format!("{body}/over");
+    let leg = 8 * MINUTE;
+    // Eighths of the way out and back, and the last time unit of each leg.
+    for time in (0..16).map(|k| k * leg / 8).chain([leg - 1, 2 * leg - 1]) {
+        let place = vehicle(&core, &line, 0, time);
+        let [from, to] = [&place.from, &place.to].map(|stop| direction(&core, stop.as_str()));
+        let found = place.position.unwrap().coordinates;
+        let ground = on_ground(&core, body, unit(found));
+        // A micrometre is 1e-12 of the radius, thousands of times what rounding leaves in an f64.
+        let up = distance(found, ground);
+        prop_assert!(up < 1e-6, "{up} m off the ground at {time}");
+        // 1e-11 radians is 10 micrometres here, and five times what `great_circle` may miss a stop
+        // by under its bound, which is twice the bound.
+        let whole = angle(from, to);
+        let [behind, ahead] = [angle(from, unit(found)), angle(unit(found), to)];
+        let off = (behind - place.part * whole).abs();
+        let off = off.max((ahead - (1.0 - place.part) * whole).abs());
+        prop_assert!(
+            off < 1e-11,
+            "{off} rad off at {time}, {whole} rad between the stops"
+        );
+    }
+    Ok(())
+}
+
+proptest! {
+    #[test]
+    fn between_any_two_stops_a_vehicle_goes_a_shortest_way_on_the_ground(places in any_two_places()) {
+        goes_a_shortest_way_on_the_ground(places)?;
+    }
+}
+
+/// Opposite stops from a search for those that need the bound of `great_circle`: a few in a
+/// million, too few for the property to meet.
+#[test]
+fn opposite_stops_that_rounding_sets_apart_are_opposite_too() {
+    for (face, u, v) in [
+        (1, 0.49909931322259526, 0.5002676158537428),
+        (2, 0.49002018504155154, 0.5018277596095235),
+        (3, 0.5199397952874617, 0.46032033895669877),
+        (1, 0.6558992592606653, 0.579148921965508),
+        (3, 0.49828228796783747, 0.5791862216912976),
+        (3, 0.5098920104825349, 0.5003110371533791),
+    ] {
+        let places = [(face, [u, v]), (face ^ 1, [1.0 - u, 1.0 - v])];
+        goes_a_shortest_way_on_the_ground(places).unwrap();
+    }
 }
 
 /// Stops a quarter turn apart, on two faces of a body with one region on each. A quarter of the
@@ -595,15 +685,11 @@ fn a_vehicle_near_the_player_is_an_entity_under_its_line() {
     for other in [
         "gen:/corrowan/dassery/tannerow/test/vehicle-2",
         "gen:/corrowan/dassery/tannerow/test/vehicle-00",
-        "gen:/corrowan/dassery/tannerow/test/vehicle-+0",
         "gen:/corrowan/dassery/tannerow/test/seat-0",
         "gen:/corrowan/dassery/tannerow/other/vehicle-0",
         "auth:/corrowan/dassery/tannerow/test/vehicle-0",
     ] {
-        let Ok(other) = other.parse::<PathId>() else {
-            continue;
-        };
-        assert_eq!(entity(&core, &other), None, "{other}");
+        assert_eq!(entity(&core, &id(other)), None, "{other}");
     }
 
     // A quarter of the way it is far from the player, and near again when it is back.

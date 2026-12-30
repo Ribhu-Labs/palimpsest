@@ -9,7 +9,7 @@ use crate::{
     determinism::{Rng, child_seed},
     fact::Position,
     generators::{GenerateError, Site},
-    lookup::{Entity, EntityKind, Ground, LookupError, World, dot, is_step, plane},
+    lookup::{Entity, EntityKind, Ground, LookupError, World, dot, is_step, plane, unit},
     path_id::{Layer, PathId},
     record::RecordType,
 };
@@ -248,8 +248,10 @@ fn great_circle(from: &Site, to: &Site, part: f64) -> [f64; 3] {
     let along = dot(a, b);
     let off = [0, 1, 2].map(|k| b[k] - a[k] * along);
     let sine = dot(off, off).sqrt();
-    let towards = if sine > 0.0 {
-        off.map(|x| x / sine)
+    // Under the bound `off` can be all rounding; over it, the part of `a` it still has goes.
+    let towards = if sine > 1e-12 {
+        let left = dot(off, a);
+        unit([0, 1, 2].map(|k| off[k] - a[k] * left))
     } else {
         plane(from)[0]
     };

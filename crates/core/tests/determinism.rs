@@ -242,7 +242,7 @@ fare = 1
             hasher.u64(departure.seats_taken.into());
         }
     }
-    assert_eq!(hasher.finish(), "ff2edadb25db0385");
+    assert_eq!(hasher.finish(), "0df285b2e23f3454");
 }
 
 /// `saves.rs` checks what the sample save holds. This also checks that its load report has only the

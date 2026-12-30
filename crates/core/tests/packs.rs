@@ -28,6 +28,7 @@ use palimpsest_core::{
     path_id::PathId,
     record::RecordType,
     region::Region,
+    save::LoadError,
     setting::{AuthoredShip, GeneratorParams, ModuleKind, Setting},
 };
 use proptest::{collection::vec, option, prelude::*, sample::select};
@@ -2615,6 +2616,47 @@ fn a_text_is_cut_only_past_the_bound_and_between_characters() {
         let expected = format!("{}{CUT}", escaped.repeat(whole));
         assert_eq!(shown(c.repeat(MOST_SHOWN)), expected);
     }
+}
+
+/// The characters that rule 4 of D3 in ADR 0011 lists by number, each range by its ends. U+200C and
+/// U+200D are not in that rule, so they are shown as they are.
+#[test]
+fn an_error_escapes_what_can_turn_break_or_hide_its_line() {
+    let forged = "\u{61c}\u{200b}\u{200e}\u{200f}\u{2028}\u{202e}\u{2060}\u{206f}\u{feff}\
+                  \u{e0000}\u{e007f}\u{200c}\u{200d}";
+    let escaped = concat!(
+        r"\u{61c}\u{200b}\u{200e}\u{200f}\u{2028}\u{202e}\u{2060}\u{206f}\u{feff}",
+        r"\u{e0000}\u{e007f}",
+        "\u{200c}\u{200d}",
+    );
+    let problem = problem_in(&format!("[[body]]\nid = 'auth:/a/b/c'\nkind = '{forged}'"));
+    let shown = problem.to_string();
+    assert!(shown.ends_with(&format!("not \"{escaped}\"")), "{shown:?}");
+    // A program that reads the fields has the text as it is.
+    assert!(problem.message.contains(forged), "{problem:?}");
+    // A save can be from anyone too.
+    let error = LoadError::Line {
+        line: 3,
+        message: forged.to_owned(),
+    };
+    assert_eq!(error.to_string(), format!("line 3: {escaped}"));
+    let error = LoadError::Differs {
+        saved: "a\u{202e}".to_owned(),
+        here: "b\u{2028}".to_owned(),
+    };
+    let expected = r"the save has the setting a\u{202e}, and here it is b\u{2028}";
+    assert_eq!(error.to_string(), expected);
+    // The names of the place of a problem are from the author too.
+    let name = Some("\u{202e}".to_owned());
+    let problem = Problem {
+        pack: name.clone(),
+        file: name.clone(),
+        record: name.clone(),
+        field: name,
+        message: String::new(),
+    };
+    let expected = r"pack `\u{202e}`: file `\u{202e}`: record `\u{202e}`: field `\u{202e}`: ";
+    assert_eq!(problem.to_string(), expected);
 }
 
 /// A pack chooses the names, the messages, and how many lines a message has.

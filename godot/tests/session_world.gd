@@ -20,8 +20,11 @@ player = [{ id = "auth:/still/player", body = "auth:/still/air/stone", position 
 const PLANET := "auth:/corrowan/dassery/tannerow"
 const MOON := "auth:/corrowan/dassery/pellerby"
 const STAR := "auth:/corrowan/dassery/dassery-prime"
-## How many regions each body has along a side of a face (packs/demo/records/places.toml).
-const GRIDS: Dictionary[String, int] = {PLANET: 2048, MOON: 512}
+## The one body of the second realm, which has no star.
+const FAR := "auth:/ullendry/cawdry/stennick"
+## How many regions each body has along a side of a face (`places.toml` and `ullendry.toml` in
+## packs/demo/records).
+const GRIDS: Dictionary[String, int] = {PLANET: 2048, MOON: 512, FAR: 1024}
 ## One game hour, in time units.
 const HOUR := 3600 * 60
 
@@ -61,6 +64,7 @@ func _initialize() -> void:
 	await _go_away_and_back()
 	await _move_the_origin()
 	await _go_to_the_moon()
+	await _go_to_the_second_realm()
 	await _go_too_far_for_a_sky()
 	_show_another_sky()
 	await _show_without_a_game()
@@ -232,6 +236,9 @@ func _look_at_the_sky(when: String) -> void:
 	var light := _scene.sky.light
 	_expect(when + ": the light points along the way from the star", light.global_basis.z.distance_to(star) < 1e-5, true)
 	_expect(when + ": the light shines if the star is up", light.is_visible_in_tree() and light.light_energy > 0, star.y > 0)
+	_expect(when + ": the lamp is on if the star is under the horizon, and only then", _lamp_is_on(), star.y < 0)
+	var lamp := _lamp()
+	_expect(when + ": the lamp is at the camera", lamp != null and lamp.global_position.is_equal_approx(_scene.camera.global_position), true)
 	var sky := _background()
 	if star.y > 0.3:
 		_expect(when + ": the sky by day", sky, Palette.DEEP_BLUE)
@@ -364,6 +371,21 @@ func _go_to_the_moon() -> void:
 	_look_at_the_origin("back on the planet")
 
 
+## The second realm has one body and no star, so the lamp is on there at any time.
+func _go_to_the_second_realm() -> void:
+	await _go_to_a_site("site/", FAR, PackedFloat64Array([2_400_000.0, 0.0, 0.0]))
+	for when: String in ["the second realm", "the second realm, 8 hours later"]:
+		var bodies: Array[Dictionary] = _core.sky()
+		_expect(when + ": no star and no other body is in the sky", bodies.size(), 0)
+		_expect(when + ": no light of a star", _scene.sky.light.visible, false)
+		_expect(when + ": the lamp is on", _lamp_is_on(), true)
+		await _wait(8 * HOUR)
+	var lamp := _lamp()
+	_expect("the lamp reaches farther than 5 m", lamp != null and lamp.omni_range > 5.0, true)
+	await _teleport(PLANET, _new_game().player_position())
+	_look_at_the_origin("back from the second realm")
+
+
 ## No sky is there (ADR 0007, D4). That is a state to show, and no fault.
 func _go_too_far_for_a_sky() -> void:
 	await _teleport(MOON, PackedFloat64Array([0.0, 0.0, 1e300]))
@@ -403,6 +425,23 @@ func _show_another_sky() -> void:
 	_expect("where the night ends", skies[0] == Palette.SPACE_BLACK and skies[1] != Palette.SPACE_BLACK, true)
 	_expect("where the day starts", skies[4] != Palette.DEEP_BLUE and skies[5] == Palette.DEEP_BLUE, true)
 	_expect("a weak light at night, and more by day", weak[0] > 0 and weak[5] > weak[0] and weak[5] < 1, true)
+
+	# The last sky above is a day. The lamp leaves it as it was.
+	_expect("by day the lamp is off", _lamp_is_on(), false)
+	_expect("by day the light of the star", _scene.sky.light.light_color, Color.WHITE)
+	_expect("by day the weak light", is_equal_approx(weak[5], 0.2), true)
+	_expect("by day the colour of the weak light", _scene.get_world_3d().environment.ambient_light_color, Palette.LIGHT_GREY)
+
+	# The lamp follows the sky that is given: it goes on and off with the star.
+	var lamps := []
+	for sine: float in [-0.01, 0.01]:
+		bodies[0]["direction"] = Vector3(sqrt(1 - sine * sine), sine, 0)
+		_scene.sky.show_bodies(bodies)
+		lamps.append(_lamp_is_on())
+	_expect("the lamp is on just under the horizon, and off just above it", lamps, [true, false])
+	var moon: Array[Dictionary] = [{"id": "c", "kind": "moon", "direction": Vector3.UP, "angular_radius": 0.01}]
+	_scene.sky.show_bodies(moon)
+	_expect("the lamp is on where a moon is up and no star", _lamp_is_on(), true)
 
 
 func _show_without_a_game() -> void:
@@ -480,6 +519,7 @@ func _expect_no_sky(when: String) -> void:
 	_expect(when + ": no discs", _scene.sky.discs.size(), 0)
 	_expect(when + ": no discs in the scene", _discs_in_the_scene(), 0)
 	_expect(when + ": a black sky", _background(), Palette.SPACE_BLACK)
+	_expect(when + ": the lamp is on", _lamp_is_on(), true)
 	_expect(when + ": the weak light stays", _weak_light() > 0, true)
 
 
@@ -616,6 +656,15 @@ func _star() -> Vector3:
 		if body["id"] == STAR:
 			return body["direction"]
 	return Vector3.ZERO
+
+
+func _lamp() -> OmniLight3D:
+	return _scene.sky.get_node_or_null("Lamp")
+
+
+func _lamp_is_on() -> bool:
+	var lamp := _lamp()
+	return lamp != null and lamp.is_visible_in_tree() and lamp.light_energy > 0
 
 
 func _discs_in_the_scene() -> int:

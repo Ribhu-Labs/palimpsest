@@ -72,8 +72,8 @@ controls by mode in D8 and its rules are the research team's decision in #279.
   - If only the wider query has no answer, because it would read more than 1,000 regions, the
     narrower one stands for both, and the overlay has the reason.
   - Every entity gets a node, also one of a kind that the client does not know. `EntityKind` can
-    gain kinds. The binding calls such a kind `other`, and it is shown as a plain box. Today there
-    is none: a resident is a `resident` (M1).
+    gain kinds. The binding calls such a kind `other`, and it is shown as a plain box. Today a
+    vehicle of a line is such a kind ([ADR 0021](0021-transport-network-and-fast-travel.md), D8).
 - **D4. The terrain** is one mesh of the ground on a grid around the origin (`Core.ground`).
   Implementer:
   - The grid has 89 lines each way, so 7,921 places. They are 32 m apart up to 1,056 m from the
@@ -119,8 +119,17 @@ controls by mode in D8 and its rules are the research team's decision in #279.
     so that a night is not wholly black.
   - Without a sky (the error of the query, ADR 0007, Consequences) there is no light from a star,
     no disc and a black background, and the overlay has the reason.
+  - **A lamp** at the camera is on while the star is below the horizon, or there is none: at night,
+    and in a system without a star (#287; the research team's decision there). It has no key and no
+    control, and it is no game truth: it follows from what `Core.sky` gives in the frame. By day it
+    is off.
+    Implementer: it is also on where `Core.sky` has no answer, because the client then knows of no
+    star. It is the node `Lamp` under `Sky` in `godot/main.tscn`, which `godot/sky.gd` switches.
+    `_look_at_the_sky`, `_show_another_sky`, `_go_to_the_second_realm` and `_expect_no_sky` in
+    `godot/tests/session_world.gd` hold it.
   - The demo's second realm has a sky without a star ([ADR 0012](0012-realms-and-anomalies.md), D5).
-    `godot/tests/session_travel_realms.gd` goes there.
+    `godot/tests/session_travel_realms.gd` goes there. It keeps its one body and no star (#287):
+    ADR 0012, D5, has what the A7 acceptance test counts.
 - **D6. The kit** (`godot/kit.gd`): each piece is a list of boxes, with a colour, a size and a
   place. Its ID is the `kind` of an entity, such as `building/house`, or the part before the
   slash, for every kind with that part. Today there are `site`, `building`, `container`,
@@ -471,13 +480,14 @@ argument is given as exactly that type.
 | `sky` | none | an `Array[Dictionary]`: `id` (`String`), `kind` (`String`), `direction` (`Vector3`), `angular_radius` (`float`) |
 | `gravity` | none | a `float` |
 | `pack_directories` | none | a `PackedStringArray`: the directory of each pack, in load order, as a path of the operating system |
+| `entity_kinds` | none | a `PackedStringArray`: every kind that an entity of the setting can have, as the `kind` of `nearby` |
 | `differences` | none | an `int`: how many differences the load found, 0 for a new game |
 | `markets_near` | `radius: float` | an `Array[Dictionary]`: `id`, `name` of the site and `good` (`String`), `stock` and `price` (`int`) |
 | `news` | none | a `Dictionary`: `market`, `name` of its site, `source` and `text` (`String`), `open` (`bool`); empty if the player never asked |
 | `anomalies_in_reach` | none | a `PackedStringArray` of names |
 | `destinations` | none | an `Array[Dictionary]`: `name` and `body` (`String`), `position` (`PackedFloat64Array`) |
 
-- Implementer: all but `region`, `pack_directories`, `differences` and `news` are declared to give a
+- Implementer: all but `region`, `pack_directories`, `entity_kinds`, `differences` and `news` are declared to give a
   `Variant`, because they give a `String` with the reason where there is no answer. That is the form
   of `Core.new_game`. The core says why for all of them but `player_place`; the binding does
   for an origin that is in no region of the player's body, or too far away for a number. A script
@@ -622,6 +632,8 @@ beside them.
   drawn by a software renderer in a container. On a Mac it ran in a window and saved screenshots
   (2026-12-24, the owner's report), which does not say what they show or what drew them.
 - How long a frame takes with many entities near.
+- Whether the brightness of the lamp (D5) is pleasant: the owner's to judge on a display (#287).
+  It was looked at only in frames of a software renderer.
 - That the main scene's own game has the HTTP provider beside a good `narrator.toml`: read, in
   `_read_narrator` of `godot/main.gd`. Sessions open the main scene beside the demo's, and none looks
   which provider it has.
