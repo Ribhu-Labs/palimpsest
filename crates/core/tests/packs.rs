@@ -21,8 +21,8 @@ use palimpsest_core::{
     command::Core,
     environment::Environment,
     generators::{
-        Body, Content, GeneratorSet, Params, RegionParams, Site, SiteKind, SiteParams,
-        TerrainParams,
+        Behaviour, BiomeKind, Body, BodyPlan, Content, Diet, GeneratorSet, Params, RegionParams,
+        Site, SiteKind, SiteParams, Species, TerrainParams,
     },
     pack::{Pack, Problem, Problems},
     path_id::PathId,
@@ -308,7 +308,7 @@ fn each_mistake_in_a_pack_is_reported_with_its_place() {
             "unknown-generator.toml",
             r#"generator_params "weather""#,
             "id",
-            "must be one of galaxy, region, resident, site, system, terrain",
+            "must be one of galaxy, region, resident, site, species, system, terrain",
         ],
         [
             "unknown-parameter.toml",
@@ -810,6 +810,66 @@ fn every_field_takes_its_values_and_refuses_others() {
             ],
         ),
         (
+            "species",
+            "auth:/a",
+            vec![
+                (
+                    "body_plan",
+                    &["'biped'", "'quadruped'", "'hexapod'", "'winged'"],
+                    &["'serpent'", "1"],
+                    "must be one of biped, quadruped, hexapod, winged",
+                ),
+                (
+                    "size",
+                    &["0.01", "100.0"],
+                    &["0.009999999999999998", "100.00000000000001", "1", "nan"],
+                    "must be a float from 0.01 to 100.0",
+                ),
+                (
+                    "diet",
+                    &["'plants'", "'meat'", "'both'"],
+                    &["'air'", "1"],
+                    "must be one of plants, meat, both",
+                ),
+                (
+                    "behaviour",
+                    &["'grazer'", "'herd'", "'pack-hunter'", "'flier'"],
+                    &["'swimmer'", "1"],
+                    "must be one of grazer, herd, pack-hunter, flier",
+                ),
+                (
+                    "speed",
+                    &["0.0", "100.0"],
+                    &["-5.0e-324", "100.00000000000001", "1", "nan"],
+                    "must be a float from 0.0 to 100.0",
+                ),
+                (
+                    "density",
+                    &["0.0", "1.0e4"],
+                    &["-5.0e-324", "10000.000000000002", "1", "nan"],
+                    "must be a float from 0.0 to 1.0e4",
+                ),
+                (
+                    "biomes",
+                    &["['polar-lowland']", "[]"],
+                    &["['sea']", "'polar-lowland'", "[1]"],
+                    "must be a list in brackets",
+                ),
+                (
+                    "proportions",
+                    &["[0.01, 10.0, 1.0]"],
+                    &["[0.009, 1.0, 1.0]", "[1.0, 1.0, 10.1]", "[1.0, 1.0]"],
+                    "must be three of these in brackets: a float from 0.01 to 10.0",
+                ),
+                (
+                    "colour",
+                    &["0", "0xFFFFFF"],
+                    &["-1", "0x1000000", "1.0"],
+                    "must be an integer from 0 to 16777215",
+                ),
+            ],
+        ),
+        (
             "site",
             "auth:/a",
             vec![
@@ -1142,8 +1202,21 @@ fn the_field_paths_are_the_fields_that_the_loader_takes() {
         "name", "kind", "stops", "minutes", "vehicles", "capacity", "fare",
     ];
     assert_eq!(RecordType::Line.field_paths("auth:/a/b/c"), line);
+    let species = [
+        "body_plan",
+        "size",
+        "diet",
+        "behaviour",
+        "speed",
+        "density",
+        "biomes",
+        "proportions",
+        "colour",
+    ];
+    assert_eq!(RecordType::Species.field_paths("auth:/a/b/c/d"), species);
     let terrain = ["params.amplitude", "params.wavelength", "params.octaves"];
     let params = RecordType::GeneratorParams;
+    assert_eq!(params.field_paths("species"), ["params.species"]);
     assert_eq!(params.field_paths("terrain"), terrain);
     assert!(params.field_paths("weather").is_empty());
     let item_kind = ["name", "feeds", "waters", "heals"];
@@ -1329,6 +1402,17 @@ minutes = 5 # required
 vehicles = 2 # required
 capacity = 40 # required
 fare = 3 # required
+[[species]]
+id = 'auth:/rim/lode/anvil/strider'
+body_plan = 'hexapod' # required
+size = 2.0 # required
+diet = 'plants' # required
+behaviour = 'herd' # required
+speed = 4.0 # required
+density = 7.5 # required
+biomes = ['equatorial-lowland'] # required
+proportions = [0.5, 0.5, 0.5] # required
+colour = 0 # required
 ";
 
 #[test]
@@ -1787,10 +1871,12 @@ fn a_player_that_cannot_start_is_reported() {
         ),
     ] {
         assert_eq!(WHOLE.matches(from).count(), 1, "{from}");
-        // Without a grid the body has no sites either, and that is not the test here.
+        // Without a grid the body has no sites and no species either, and that is not the test
+        // here. The species is the last record.
         let whole = match from {
             "region_grid = 1000\n" => {
-                WHOLE.replace(&format!("{body}/r0"), "auth:/rim/lode/pebble/r0")
+                let (rest, _) = WHOLE.split_once("[[species]]").unwrap();
+                rest.replace(&format!("{body}/r0"), "auth:/rim/lode/pebble/r0")
             }
             _ => WHOLE.to_owned(),
         };
@@ -3078,6 +3164,130 @@ fn the_parameters_of_the_packs_reach_the_generators() {
     assert_eq!(*plain.generator_params(), GeneratorParams::default());
 }
 
+// -- species ------------------------------------------------------------------
+
+fn wildlife(setting: &str, seed: u64) -> Vec<Species> {
+    let setting = load(setting).unwrap_or_else(|e| panic!("{e}"));
+    let core = Core::new_game(setting, seed).unwrap();
+    core.species(&id("auth:/rim/lode/anvil")).unwrap()
+}
+
+/// The species that the pack `creatures` gives at this name under the body.
+fn creature(slot: &str, body_plan: BodyPlan, size: f64) -> Species {
+    Species {
+        id: id(&format!("auth:/rim/lode/anvil/{slot}")),
+        body_plan,
+        size,
+        diet: Diet::Both,
+        behaviour: Behaviour::Herd,
+        speed: 4.0,
+        density: 7.5,
+        // Each once, in the order of the kinds.
+        biomes: vec![BiomeKind::EquatorialLowland, BiomeKind::PolarHighland],
+        proportions: [0.5, 0.25, 0.75],
+        colour: 0x336699,
+    }
+}
+
+/// A3 of #294.
+#[test]
+fn an_authored_species_replaces_the_generated_one_at_its_path() {
+    for seed in [0, 7, u64::MAX] {
+        let generated = wildlife("species/generated.toml", seed);
+        let ids: Vec<_> = generated.iter().map(|one| one.id.to_string()).collect();
+        let slots = [1, 2, 3].map(|k| format!("gen:/rim/lode/anvil/species-{k}"));
+        assert_eq!(ids, slots);
+        // In the order of the paths: an authored name, the first slot and three authored ones.
+        let expected = [
+            creature("bounder", BodyPlan::Winged, 0.5),
+            generated[0].clone(),
+            creature("species-2", BodyPlan::Hexapod, 2.5),
+            creature("species-3", BodyPlan::Biped, 1.5),
+            creature("species-4", BodyPlan::Quadruped, 3.5),
+        ];
+        assert_eq!(wildlife("species/authored.toml", seed), expected);
+    }
+}
+
+/// A3 of #294.
+#[test]
+fn a_later_pack_changes_one_field_of_a_species() {
+    let before = wildlife("species/authored.toml", 7);
+    let mut expected = before.clone();
+    // The one at the second slot.
+    expected[2].speed = 9.0;
+    assert_ne!(expected, before);
+    assert_eq!(wildlife("species/changed.toml", 7), expected);
+}
+
+/// A realm, a system, a body with these lines and one species with this ID.
+fn with_species(body: &str, id: &str, biomes: &str) -> String {
+    format!(
+        "[[realm]]\nid = 'auth:/rim'\nname = 'Rim'\n\
+         [[system]]\nid = 'auth:/rim/lode'\nname = 'Lode'\n\
+         [[body]]\nid = 'auth:/rim/lode/anvil'\nname = 'Anvil'\nkind = 'planet'\n\
+         radius = 3_000_000.0\n{body}\n\
+         [[species]]\nid = '{id}'\nbody_plan = 'biped'\nsize = 1.0\ndiet = 'meat'\n\
+         behaviour = 'grazer'\nspeed = 1.0\ndensity = 1.0\nbiomes = {biomes}\n\
+         proportions = [1.0, 1.0, 1.0]\ncolour = 0\n"
+    )
+}
+
+#[test]
+fn a_species_is_under_a_body_that_can_have_wildlife() {
+    let dir = scratch("species-body");
+    let regions = "region_grid = 10";
+    let air = "environment = { pressure = 0.0, oxygen = 0.0, temperature = 0.0, \
+               radiation = 0.0, toxicity = 0.0 }";
+    let both = format!("{regions}\n{air}");
+    let homes = "['polar-lowland']";
+    let strider = "auth:/rim/lode/anvil/strider";
+    // The environment need not be one that anything is generated in.
+    load_records(&dir, &with_species(&both, strider, homes)).unwrap_or_else(|e| panic!("{e}"));
+    let refused = |text: &str, id: &str, field: &str, message: &str| {
+        let (place, found) = only_problem(load_records(&dir, text));
+        let record = format!("species \"{id}\"");
+        assert_eq!(place, ["pack", "records/a.toml", &record, field], "{found}");
+        assert!(found.contains(message), "{found}");
+    };
+    let why = "must be under a body with an environment and a region_grid";
+    for body in ["", regions, air] {
+        refused(&with_species(body, strider, homes), strider, "id", why);
+    }
+    for id in ["auth:/rim/lode/strider", "auth:/rim/lode/nowhere/strider"] {
+        let why = "must be directly under a body that a pack has";
+        refused(&with_species(&both, id, homes), id, "id", why);
+    }
+    let none = with_species(&both, strider, "[]");
+    refused(&none, strider, "biomes", "must name one biome or more");
+    let unknown = with_species(&both, strider, "['polar-lowland', 'sea']");
+    refused(&unknown, strider, "biomes", "one of equatorial-lowland");
+    // A line can be directly under a body, as a species is.
+    let line = "[[line]]\nid = 'auth:/rim/lode/anvil/strider'\nname = 'x'\nkind = 'tram'\n\
+                stops = ['auth:/rim/lode/anvil/r0-0-0/camp', \
+                'auth:/rim/lode/anvil/r0-0-1/anomaly']\n\
+                minutes = 1\nvehicles = 1\ncapacity = 1\nfare = 0\n";
+    let text = [WHOLE, line].concat();
+    refused(&text, strider, "id", "a line has this ID");
+}
+
+#[test]
+fn a_count_of_species_slots_that_the_generator_refuses_does_not_load() {
+    let dir = scratch("species-count");
+    let load = |count: u32| {
+        let records = format!("[[generator_params]]\nid = 'species'\nparams.species = {count}\n");
+        load_records(&dir, &records)
+    };
+    for count in [0, 32] {
+        let setting = load(count).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(setting.generator_params().species.species, count);
+    }
+    let (place, message) = only_problem(load(33));
+    let record = r#"generator_params "species""#;
+    assert_eq!(place, ["pack", "records/a.toml", record, "params"]);
+    assert_eq!(message, "a body has at most 32 species slots, not 33");
+}
+
 // -- ships --------------------------------------------------------------------
 
 /// Loads [`WHOLE`] with `to` in place of `from`, and gives the one problem of it.
@@ -3657,7 +3867,19 @@ fn any_record() -> impl Strategy<Value = (&'static str, Table)> {
                 table(vec![Some(id), Some(("params".into(), params.into()))]),
             )
         });
+    let species = (
+        AUTHORED,
+        field("size", 0.01..100.0),
+        field("behaviour", Just("flier")),
+        field("biomes", vec(Just("polar-lowland"), 0..3)),
+        field("colour", 0..=0xFF_FFFFu32),
+    )
+        .prop_map(move |(id, a, b, c, d)| {
+            let id = Some(("id".into(), id.into()));
+            ("species", table(vec![id, a, b, c, d]))
+        });
     prop_oneof![
+        species,
         body,
         building,
         market,

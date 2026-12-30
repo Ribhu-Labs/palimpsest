@@ -11,9 +11,10 @@ use std::num::NonZeroU32;
 
 use palimpsest_core::{
     determinism::ContentHasher,
+    environment::Environment,
     generators::{
         Body, BuildingKind, Cell, GalaxyParams, Params, RegionParams, ResidentParams, SiteKind,
-        SiteParams, SystemParams, TerrainParams,
+        SiteParams, SpeciesParams, SystemParams, TerrainParams,
     },
     path_id::PathId,
 };
@@ -91,6 +92,26 @@ pub fn inputs_hash(params: &Params) -> String {
                     moon_chance,
                 } = params;
                 floats(&mut hasher, &[*planet_chance, *moon_chance]);
+            }
+        }
+        Params::Species {
+            environment,
+            params,
+        } => {
+            let Environment {
+                pressure,
+                oxygen,
+                temperature,
+                radiation,
+                toxicity,
+            } = environment;
+            floats(
+                &mut hasher,
+                &[*pressure, *oxygen, *temperature, *radiation, *toxicity],
+            );
+            for params in [params, &SpeciesParams::default()] {
+                let SpeciesParams { species } = params;
+                hasher.u64((*species).into());
             }
         }
         Params::Resident { buildings, params } => {
@@ -179,6 +200,20 @@ pub fn sample(generator: &str, seed: u64) -> Option<(PathId, Params)> {
                 params: SystemParams::default(),
             },
         ),
+        // Too cold for some bands, so that the lines cover where nothing lives.
+        "species" => (
+            id("auth:/sample/system/body"),
+            Params::Species {
+                environment: Environment {
+                    pressure: 70_000.0,
+                    oxygen: 0.15,
+                    temperature: 250.0,
+                    radiation: 1.0e-6,
+                    toxicity: 0.1,
+                },
+                params: SpeciesParams::default(),
+            },
+        ),
         "resident" => {
             let building = |slot: &str, kind| (id(&format!("{site}/{slot}")), kind);
             (
@@ -246,6 +281,19 @@ fn a_golden_hash_has_every_input_in_it() {
             moon_chance,
         },
     };
+    let species = |values: [f64; 5], species| {
+        let [pressure, oxygen, temperature, radiation, toxicity] = values;
+        Params::Species {
+            environment: Environment {
+                pressure,
+                oxygen,
+                temperature,
+                radiation,
+                toxicity,
+            },
+            params: SpeciesParams { species },
+        }
+    };
     let (cave, ruin) = (SiteKind::Cave, SiteKind::Ruin);
     let inputs = [
         terrain(body(9.0, 2), 1.0, 2.0, 3),
@@ -280,6 +328,13 @@ fn a_golden_hash_has_every_input_in_it() {
         system(0.5, 0.5),
         system(0.6, 0.5),
         system(0.5, 0.6),
+        species([1.0, 0.1, 2.0, 3.0, 0.2], 1),
+        species([1.5, 0.1, 2.0, 3.0, 0.2], 1),
+        species([1.0, 0.3, 2.0, 3.0, 0.2], 1),
+        species([1.0, 0.1, 2.5, 3.0, 0.2], 1),
+        species([1.0, 0.1, 2.0, 3.5, 0.2], 1),
+        species([1.0, 0.1, 2.0, 3.0, 0.4], 1),
+        species([1.0, 0.1, 2.0, 3.0, 0.2], 2),
     ];
     for (k, one) in inputs.iter().enumerate() {
         for other in &inputs[..k] {

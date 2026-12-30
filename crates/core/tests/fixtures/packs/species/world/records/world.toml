@@ -1,0 +1,51 @@
+# A planet where things can live, one moon without an environment and one without regions.
+[[realm]]
+id = "auth:/rim"
+name = "Rim"
+
+[[system]]
+id = "auth:/rim/lode"
+name = "Lode"
+
+[[body]]
+id = "auth:/rim/lode/anvil"
+name = "Anvil"
+kind = "planet"
+radius = 3_000_000.0
+region_grid = 1000
+
+[body.environment]
+pressure = 60_000.0
+oxygen = 0.1
+temperature = 280.0
+radiation = 0.002
+toxicity = 0.3
+
+[[body]]
+id = "auth:/rim/lode/pebble"
+name = "Pebble"
+kind = "moon"
+radius = 500_000.0
+region_grid = 100
+
+[[body]]
+id = "auth:/rim/lode/mote"
+name = "Mote"
+kind = "moon"
+radius = 1_000.0
+
+[body.environment]
+pressure = 60_000.0
+oxygen = 0.1
+temperature = 280.0
+radiation = 0.002
+toxicity = 0.3
+
+[[generator_params]]
+id = "species"
+params.species = 3
+
+[[player]]
+id = "auth:/rim/player"
+body = "auth:/rim/lode/anvil"
+position = [3_000_000.0, 0.0, 0.0]

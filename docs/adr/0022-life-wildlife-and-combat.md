@@ -171,3 +171,88 @@ named here are in `crates/core/tests/core_api.rs`.
 Not verified: how a throw feels to a player, and flights on x86_64 beyond those that
 `crates/core/tests/determinism.rs` records. A body whose gravity is next to nothing keeps an item
 in the air until the game is loaded again (worked out).
+
+## Wildlife
+
+`VISION.md` has species that are generated for each body from its biomes. The research team decided
+in #294, under AGENTS.md rule 12: one generator, `species`, with a body as its parent, gives the
+biomes and the species of the body; a biome is a band of latitude and height, worked out from the
+environment; a body without an environment has no biome and so no wildlife; slots are
+`species-<k>`, each with its own child seed; and a `species` record at the same path replaces the
+generated species. Rejected there: a generator of biomes of its own, and a biome in `region`, which
+would give `region` a version 2. The points marked "implementer" were settled while building it.
+Unless said, the tests named here are in `crates/core/tests/wildlife.rs`.
+
+- **W1. `Core::species` and `Core::biome` are the queries** (`crates/core/src/wildlife.rs`). What
+  they give is computed from the seed and the setting. No fact, save format or other generator's
+  version changes with it.
+  - Implementer: a body without regions has no wildlife either, as it has no ground to have a height
+    (`a_body_without_an_environment_or_without_ground_has_no_wildlife`).
+- **W2. Implementer: six biomes, the same bands on every body.** By latitude, the sine of which is
+  taken from the body's own third axis: equatorial below a sine of 0.5 (30 degrees), temperate below
+  0.875 (about 61 degrees), polar from there. By height above the radius of the body: highland from
+  1000 m, lowland below. A lower edge is in its band
+  (`a_band_has_its_lower_edge_and_not_its_upper_one`,
+  `every_direction_and_height_is_in_one_band`, `a_game_gives_the_biome_at_the_height_of_the_ground`).
+  - The temperature of a biome is the mean of the environment with a fixed number of kelvin added,
+    from +10 in the equatorial lowland to -35 in the polar highland, and never below 0 K
+    (`a_biome_has_the_temperature_of_its_band`, `a_biome_of_any_environment_has_a_temperature_in_kelvin`).
+  - Every body with wildlife has all six, also where its ground never reaches 1000 m, so that a
+    pack can name any of them without knowing the terrain.
+- **W3. Implementer: a generated species lives only where the pressure is 1000 Pa or more and the
+  temperature of the biome is from 230 to 320 K.** Where no biome is so, the body has biomes and no
+  generated species (`species_live_only_where_there_is_air_and_the_temperature_allows`,
+  `species_live_in_several_biomes_each_once_and_in_order`). Oxygen, radiation and toxicity do not
+  decide it: what lives there is fitted to them. A species of a pack can live in any biome, as its
+  author says.
+- **W4. Slots.** Implementer: a body has 6, or what `params.species` of the `generator_params`
+  record `species` says, and 32 at most
+  (`a_count_of_species_slots_that_the_generator_refuses_does_not_load` in
+  `crates/core/tests/packs.rs`). The count does not move what a slot draws
+  (`a_slot_does_not_depend_on_how_many_there_are`, `a_slot_draws_from_its_own_child_seed`). Where
+  something can live, the environment changes where a species lives and nothing else of it
+  (`the_environment_decides_only_where_a_species_lives`).
+  - Implementer: a species has a first biome, drawn among those in which something can live, and
+    each other such biome can be one more. Of the biomes in which something can live after a change
+    of the environment, the only one that a species can leave is its first, and only as its first
+    moves to a biome in which nothing could live before. So where no biome becomes livable, it
+    leaves none of them
+    (`a_species_leaves_a_livable_biome_only_as_its_first_moves_to_a_new_one`).
+- **W5. Implementer: what a species is.** It has no name: #294 lists its fields, and none is one.
+
+  | Field | Meaning and unit | What a record takes |
+  | --- | --- | --- |
+  | `body_plan` | how it is built | `biped`, `quadruped`, `hexapod`, `winged` |
+  | `size` | the length of an animal, in m | 0.01 to 100 |
+  | `diet` | what it eats | `plants`, `meat`, `both` |
+  | `behaviour` | how it lives | `grazer`, `herd`, `pack-hunter`, `flier` |
+  | `speed` | the fastest it moves, in m/s | 0 to 100 |
+  | `density` | animals per km^2 where it lives | 0 to 1.0e4 |
+  | `biomes` | where it lives | one or more of the six |
+  | `proportions` | girth, limbs and head, each as a share of the size | three, each 0.01 to 10 |
+  | `colour` | as 0xRRGGBB | 0 to 0xFFFFFF |
+
+  - The ends of the ranges of the sizes, speeds, densities and proportions lie beyond what the
+    generator gives. A size and a
+    proportion are above 0, so that what the client shows by them has an extent. The ranges are in
+    `crates/core/src/record.rs`
+    (`every_field_takes_its_values_and_refuses_others` in `packs.rs`), and what each behaviour gets
+    from the generator is in `crates/core/src/generators/species.rs`
+    (`a_species_is_what_its_behaviour_says`). The generated species of 20 seeds, written as records,
+    load and are the same (`a_generated_species_written_as_a_record_loads_and_is_the_same`).
+- **W6. A `species` record is directly under a body with an environment and regions,** and has every
+  field after the merge. The tests named here are in `crates/core/tests/packs.rs`.
+  - A record at the path of a generated species replaces it whole, and one at another path adds a
+    species (`an_authored_species_replaces_the_generated_one_at_its_path`). A later pack changes
+    single fields of an earlier pack's record (`a_later_pack_changes_one_field_of_a_species`).
+    Implementer: no record changes single fields of a generated species, since what a pack does not
+    give would have to come from a seed, which the loader does not have.
+  - Implementer: the loader refuses a species under a body without an environment or regions, which
+    `Core::species` would never give. It also refuses an empty list of biomes, a name that is no
+    biome, and the ID of a line, which can also be directly under a body
+    (`a_species_is_under_a_body_that_can_have_wildlife`).
+
+Left out: destruction of habitat, which `VISION.md` has among what changes populations. Research
+found nothing in milestone 2 that destroys habitat, as building is milestone 3 (#294, Open
+questions). Populations and single animals come with later Issues. The demo's planet and moon have no
+environment (D3), so the demo has no wildlife.

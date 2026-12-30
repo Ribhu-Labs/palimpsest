@@ -18,8 +18,9 @@ use crate::{
     environment::Environment,
     fact::Position,
     generators::{
-        self, Building, Cell, Content, GalaxyParams, GenerateError, GeneratorSet, Params,
-        RegionParams, ResidentParams, Site, SiteKind, SiteParams, SystemParams, TerrainParams,
+        self, Behaviour, BiomeKind, BodyPlan, Building, Cell, Content, Diet, GalaxyParams,
+        GenerateError, GeneratorSet, Params, RegionParams, ResidentParams, Site, SiteKind,
+        SiteParams, Species, SpeciesParams, SystemParams, TerrainParams,
     },
     lookup::is_step,
     pack::{
@@ -100,6 +101,7 @@ pub struct GeneratorParams {
     pub region: RegionParams,
     pub resident: ResidentParams,
     pub site: SiteParams,
+    pub species: SpeciesParams,
     pub system: SystemParams,
     pub terrain: TerrainParams,
 }
@@ -344,6 +346,21 @@ impl Setting {
         })
     }
 
+    /// The environment of a body that can have wildlife: one with an environment and with
+    /// regions, so that it has ground.
+    pub fn habitat(&self, body: &str) -> Option<Environment> {
+        self.body(body)?;
+        self.environment(body)
+    }
+
+    /// The authored species of a body, in the order of their IDs.
+    pub(crate) fn authored_species(&self, body: &PathId) -> impl Iterator<Item = Species> {
+        let prefix = format!("{body}/");
+        let records = self.records(RecordType::Species);
+        let under = records.filter(move |(id, _)| id.starts_with(&prefix));
+        under.map(|(id, record)| species(id, record).expect("checked when the setting loaded"))
+    }
+
     /// The sites of a region, in the order of their paths: the generated ones, and in
     /// place of them the authored ones at their paths. There is nothing generated in
     /// an authored site. `None` if the setting has no such body with regions.
@@ -559,6 +576,7 @@ impl Setting {
             let parents: &[_] = match record_type {
                 RecordType::System | RecordType::Player | RecordType::Ship => &[RecordType::Realm],
                 RecordType::Body => &[RecordType::System],
+                RecordType::Species => &[RecordType::Body],
                 RecordType::Building | RecordType::Market => &[RecordType::Site],
                 RecordType::Item => &[RecordType::Site, RecordType::Building],
                 // A site is under a region, which has no record: see `unusable`.
@@ -623,6 +641,9 @@ impl Setting {
                         add("modules", format!("no module_kind has the ID {kind}"));
                     }
                 }
+            }
+            if record_type == RecordType::Species && self.record(RecordType::Line, id).is_some() {
+                add("id", "a line has this ID".to_owned());
             }
             if record_type == RecordType::Line {
                 if self.record(RecordType::Body, id).is_some() {
@@ -792,6 +813,18 @@ impl Setting {
             }
         }
 
+        for (id, record) in self.records(RecordType::Species) {
+            let key = (RecordType::Species, id.to_owned());
+            let body = id.rsplit_once('/').map_or("", |(body, _)| body);
+            if self.habitat(body).is_none() {
+                let message = "must be under a body with an environment and a region_grid";
+                problems.push(self.problem(&key, "id", message));
+            }
+            if record.strings("biomes").is_some_and(|list| list.is_empty()) {
+                problems.push(self.problem(&key, "biomes", "must name one biome or more"));
+            }
+        }
+
         for (id, record) in self.records(RecordType::Market) {
             let key = (RecordType::Market, id.to_owned());
             for (field, most) in [("stock", "capacity"), ("min_price", "max_price")] {
@@ -882,6 +915,21 @@ impl Setting {
                 },
             ),
             (
+                of("species"),
+                "params",
+                // Whether there is an error does not depend on the environment.
+                Params::Species {
+                    environment: Environment {
+                        pressure: 0.0,
+                        oxygen: 0.0,
+                        temperature: 0.0,
+                        radiation: 0.0,
+                        toxicity: 0.0,
+                    },
+                    params: params.species,
+                },
+            ),
+            (
                 of("system"),
                 "params",
                 Params::System {
@@ -919,6 +967,28 @@ impl Setting {
         }
         problems
     }
+}
+
+/// The species that a record gives.
+fn species(id: &str, record: &Record) -> Option<Species> {
+    let text = |path| record.get(path)?.as_str();
+    let (body_plan, diet, behaviour) = (text("body_plan")?, text("diet")?, text("behaviour")?);
+    let biomes = record.strings("biomes")?;
+    Some(Species {
+        id: id.parse().ok()?,
+        body_plan: BodyPlan::ALL.into_iter().find(|x| x.name() == body_plan)?,
+        size: record.float("size")?,
+        diet: Diet::ALL.into_iter().find(|x| x.name() == diet)?,
+        behaviour: Behaviour::ALL.into_iter().find(|x| x.name() == behaviour)?,
+        speed: record.float("speed")?,
+        density: record.float("density")?,
+        biomes: BiomeKind::ALL
+            .into_iter()
+            .filter(|kind| biomes.iter().any(|name| name == kind.name()))
+            .collect(),
+        proportions: record.floats("proportions")?,
+        colour: record.integer("colour")?,
+    })
 }
 
 /// Why `text` does not parse as a setting. Its path is the caller's choice, so it can be the
@@ -1036,11 +1106,13 @@ fn generator_params(records: &BTreeMap<RecordKey, Record>) -> GeneratorParams {
         region,
         resident,
         site,
+        species,
         system,
         terrain,
     } = GeneratorParams::default();
     let (g, r, h) = (get("galaxy"), get("region"), get("resident"));
     let (s, y, t) = (get("site"), get("system"), get("terrain"));
+    let w = get("species");
     let kinds = records.keys().filter(|(t, _)| *t == RecordType::ItemKind);
     GeneratorParams {
         galaxy: GalaxyParams {
@@ -1064,6 +1136,9 @@ fn generator_params(records: &BTreeMap<RecordKey, Record>) -> GeneratorParams {
                 .float("params.container_chance")
                 .unwrap_or(site.container_chance),
             item_chance: s.float("params.item_chance").unwrap_or(site.item_chance),
+        },
+        species: SpeciesParams {
+            species: w.integer("params.species").unwrap_or(species.species),
         },
         system: SystemParams {
             planet_chance: y
