@@ -49,7 +49,8 @@ The research team made these decisions under AGENTS.md rule 12 in #277. The poin
   - Implementer: on a leg between two bodies a vehicle has no place on a ground, and is no
     entity. No flight is worked out yet: `between_two_bodies_a_vehicle_is_on_no_ground`.
   - Implementer: between two stops on opposite sides of a body the way is one of the shortest
-    ones: `between_two_opposite_stops_a_vehicle_stays_on_the_ground`.
+    ones: `between_two_opposite_stops_a_vehicle_stays_on_the_ground` and
+    `between_any_two_stops_a_vehicle_goes_a_shortest_way_on_the_ground`.
 - **D7. The seats that are taken are a draw from a child seed of the line and the departure,**
   so that `capacity` means something without simulated passengers.
   - Implementer: a departure here is one vehicle leaving one stop, so the number can change at
