@@ -146,6 +146,10 @@ fn species_live_in_several_biomes_each_once_and_in_order() {
     }
     assert_eq!(homes.len(), 6, "{homes:?}");
     assert!(most > 2, "{most}");
+    // The first biome is drawn too, so that none has every species.
+    for kind in &BiomeKind::ALL {
+        assert!(many().any(|one| !one.biomes.contains(kind)), "{kind}");
+    }
 }
 
 #[test]
