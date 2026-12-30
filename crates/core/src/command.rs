@@ -644,6 +644,8 @@ impl Core {
             seed: self.state.seed(),
         };
         // The step in which it lands must not fail for want of what it is in.
+        // shortcut: asked of the start only; ask it of the whole way if a setting ever has a body
+        // where a drop can tell what is there in one place and not in another.
         world.parent_at(&self.live.player.position)?;
         self.live.throw(&world, item, heading, pitch)
     }
