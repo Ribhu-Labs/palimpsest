@@ -129,15 +129,16 @@ migration ([ADR 0006](0006-save-format.md), W1; `added_generators` in
 
 ## What the acceptance test of B2 relies on
 
-`crates/core/tests/acceptance/b2_sound_systems.rs` relies on this, and a change to any of it
-needs the owner's decision (AGENTS.md, rule 10):
+`crates/core/tests/acceptance/b2_sound_systems.rs` relies on this. A change that breaks one of
+these means a change to that test, which needs the owner's decision (AGENTS.md, rule 10):
 
 - `GeneratorSet::generate` with `Params::System { params: SystemParams::default() }` gives
   `Content::System`, a list of `SystemBody`, whose public fields it reads, and `BodyKind`.
 - The default chances give its 1,000 systems more than 1,000 planets and more than 500 moons.
 - The shell of a planet is ten of its radii.
-- `Setting::load_with_text` takes a `body` record that is directly under its system, with the
-  fields that a `SystemBody` has under the names of `crates/core/src/record.rs`.
+- `Setting::load_with_text` takes a `body` record in the layer `auth` that is directly under
+  its system, with the values of a `SystemBody` in the fields of
+  `crates/core/src/record.rs`, beside a `realm` and a `system` record that have a `name`.
 
 ## Considered options
 
@@ -152,7 +153,6 @@ needs the owner's decision (AGENTS.md, rule 10):
   and one cell is what the generator makes.
 - **A number of planets and moons as the parameters (rejected by the implementer).** Then the
   last slots alone could be empty.
-- **A body record per generated body (rejected).** As "Systems made into records at load".
 
 ## Not verified
 
