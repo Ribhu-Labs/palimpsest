@@ -357,6 +357,12 @@ mod tests {
     use super::*;
     use crate::generators::GeneratorSet;
 
+    // The units, written out again: a test that took them from the code would follow a wrong one.
+    const G: f64 = 6.6743e-11;
+    const SUN_GM: f64 = 1.327_124_4e20;
+    const SUN_RADIUS: f64 = 6.957e8;
+    const AU: f64 = 1.495_978_707e11;
+
     fn params(planet_chance: f64, moon_chance: f64) -> Params {
         Params::System {
             params: SystemParams {
