@@ -3954,6 +3954,41 @@ fn header_of(save: &str) -> &str {
     save.lines().next().unwrap()
 }
 
+/// The ship of a save goes by the ID in its line, whatever ID the packs give their ship now.
+#[test]
+fn the_id_of_a_promoted_ship_wins_over_that_of_the_packs() {
+    let mut core = ship_game();
+    take_off(&mut core);
+    let save = text(&core);
+    let renamed = "auth:/rim/skua";
+    let setting = changed_ship("renamed-ship", PACK, &SHIP_PACK.replace(SHIP, renamed));
+    let (core, _) = load_changed(&setting, GeneratorSet::standard(), &save);
+    assert_eq!(core.ship().unwrap().unwrap().id.as_str(), SHIP);
+    assert_eq!(entity(&core, &id(SHIP)).kind, EntityKind::Ship);
+    assert_eq!(core.entity(&id(renamed)), Ok(None));
+}
+
+/// ADR 0020, D17: the report has a line for the changed pack and none for the ship, which is in
+/// the region of the site that it landed at.
+#[test]
+fn a_landed_ship_whose_site_is_gone_is_in_its_region() {
+    let core = ship_session();
+    let save = text(&core);
+    let barn = "auth:/rim/lode/pebble-2/r0-3-3/barn";
+    let setting = changed_ship("no-yard", PACK, &SHIP_PACK.replace(YARD, barn));
+    let (core, differences) = load_changed(&setting, GeneratorSet::standard(), &save);
+    let changed = matches!(&differences[..], [Difference::PackContent { id, .. }] if id == "ship");
+    assert!(changed, "{differences:?}");
+    assert_eq!(core.ship().unwrap().unwrap().site, Some(id(YARD)));
+    let region = id("gen:/rim/lode/pebble-2/r0-3-3");
+    assert_eq!(entity(&core, &id(SHIP)).parent, region);
+    let there = core.contents(&region).unwrap();
+    assert!(
+        there.iter().any(|e| e.kind == EntityKind::Ship),
+        "{there:?}"
+    );
+}
+
 /// No save has a player's line and another with that ID. So where a changed pack gives the ID
 /// that the saved player has to a ship, the game has no ship.
 #[test]

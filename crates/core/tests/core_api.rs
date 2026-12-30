@@ -5009,6 +5009,32 @@ fn a_take_off_after_a_consult_replays_and_loads() {
     assert_eq!(loaded.save().unwrap(), saved);
 }
 
+/// The 30 minutes of a take-off reach the deadline of an open consult, so its outcome is an event
+/// of the take-off. A landing can bring none: no consult is asked aboard, and a take-off reaches
+/// the deadline of one that was asked before it, 10 game minutes after the consult.
+#[test]
+fn a_take_off_gives_the_outcome_of_a_consult() {
+    use palimpsest_core::narrator::{NoAnswer, ShiftSource};
+
+    let mut core = new_game(&DEMO, 7);
+    let market = entity(&core, &id(AUTHORED)).unwrap().position;
+    teleport(&mut core, &market);
+    let silent = FakeProvider::from_transcript(r#"[{"reply": "never"}]"#).unwrap();
+    core.set_provider(Some(Box::new(silent)));
+    let market = id(MARKET);
+    core.command(Command::ConsultNarrator { market }).unwrap();
+    let events = take_off(&mut core);
+    let late = ShiftSource::Fallback(NoAnswer::Late);
+    assert!(
+        matches!(
+            &events[..],
+            [Event::DemandShifted { source, .. }, Event::TimePassed { .. }, Event::TookOff]
+                if *source == late
+        ),
+        "{events:?}"
+    );
+}
+
 /// A log whose take-off or landing did not happen: without the wait before it, or with another
 /// place.
 #[test]
