@@ -42,7 +42,8 @@ pub struct InSky {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SkyError {
-    /// No pack of the setting has a body with this ID.
+    /// There is no body with this ID: none of a pack, and for a query of a game none that is
+    /// generated.
     NoSuchBody(PathId),
     /// The answer needs this field of the body, and no pack gives it a value of use.
     Lacks { body: PathId, field: &'static str },
@@ -70,9 +71,10 @@ impl fmt::Display for SkyError {
 
 impl std::error::Error for SkyError {}
 
-/// Where a body is at `time`.
+/// Where a body of a pack is at `time`. This and the other functions here know no generated
+/// body: [`Core`](crate::command::Core) has those.
 pub fn position(setting: &Setting, body: &PathId, time: GameTime) -> Result<InSystem, SkyError> {
-    position_of(Bodies(setting), body, time)
+    position_of(Bodies::authored(setting), body, time)
 }
 
 /// [`position`] of a body of a game.
@@ -93,7 +95,7 @@ pub fn orientation(
     body: &PathId,
     time: GameTime,
 ) -> Result<[[f64; 3]; 3], SkyError> {
-    orientation_of(Bodies(setting), body, time)
+    orientation_of(Bodies::authored(setting), body, time)
 }
 
 /// [`orientation`] of a body of a game.
@@ -114,7 +116,7 @@ pub(crate) fn orientation_of(
 /// A body that the player is inside of has an angular radius of pi, and one at whose very
 /// centre the player is has a direction of zeros.
 pub fn sky(setting: &Setting, here: &Position, time: GameTime) -> Result<Vec<InSky>, SkyError> {
-    sky_of(Bodies(setting), here, time)
+    sky_of(Bodies::authored(setting), here, time)
 }
 
 /// [`sky()`] in a game.

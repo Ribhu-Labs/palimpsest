@@ -149,10 +149,10 @@ pub enum Difference {
     },
     /// The setting has another player, or none. The game keeps that of the save.
     Player { saved: PathId, here: Option<PathId> },
-    /// The player is on this body, and the setting does not have it, or not with regions.
+    /// The player is on this body, and the game does not have it, or not with regions.
     PlayerBody { body: PathId },
     /// The item was dropped or thrown into `saved`, which is not in the world. It is at the same
-    /// place, in `here`. With `None` no pack has its body, and it is only in the save.
+    /// place, in `here`. With `None` the game has no such body, and it is only in the save.
     ItemParent {
         item: PathId,
         saved: PathId,
@@ -583,11 +583,7 @@ pub(crate) fn read(
             return Err(LoadError::Facts { what });
         }
     }
-    let world = World {
-        setting,
-        generators,
-        seed,
-    };
+    let world = World::new(setting, generators, seed);
     differences.extend(not_here(world, &state).map_err(LoadError::Generate)?);
     Ok((state, LoadReport { differences }))
 }
@@ -602,6 +598,8 @@ fn not_here(world: World, state: &State) -> Result<Vec<Difference>, GenerateErro
         let saved = player.id.clone();
         found.push(Difference::Player { saved, here });
     }
+    // An error of a generator is not a body that is gone.
+    world.bodies().find(&player.position.body)?;
     if world.region(&player.position).is_none() {
         let body = player.position.body.clone();
         found.push(Difference::PlayerBody { body });

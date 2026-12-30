@@ -55,6 +55,10 @@ pub fn answer(setting: &Setting, query: &Query) -> Option<Answer> {
              <p>The residents live and work in the buildings that the site generator makes for a \
              settlement there, with the parameters of the setting.</p>\n"
         ),
+        "system" => "<p>In the game only a cell of a realm with a system_grid has a generated \
+                     system, and none where a pack has a system. The form does not look up \
+                     whether the game has this system.</p>\n"
+            .to_owned(),
         _ => String::new(),
     };
     let mut body = format!(
@@ -140,12 +144,12 @@ impl Form<'_> {
     }
 
     /// The parent of what is in a site. `ours` is the ID of a site.
-    fn site(&mut self, setting: &Setting, ours: &str) -> Option<PathId> {
+    fn site(&mut self, bodies: Bodies, ours: &str) -> Option<PathId> {
         let what = "the path ID of a site, in the layer gen, in a region of a body of the setting";
         self.field("parent", ours, what, |text| {
             let site = generated(text)?;
             let (region, _) = site.path().rsplit_once('/')?;
-            let (body, slot) = body_of(setting, region)?;
+            let (body, slot) = bodies.of_region(region)?;
             Region::from_slot(slot, body.region_grid)?;
             Some(site)
         })
@@ -175,11 +179,31 @@ fn generated(text: &str) -> Option<PathId> {
     (id.layer() == Layer::Gen).then_some(id)
 }
 
-/// The body of the setting that the path of a region has before its slot, and that slot.
-fn body_of<'a>(setting: &Setting, region: &'a str) -> Option<(Body, &'a str)> {
-    let (body, slot) = region.rsplit_once('/')?;
-    let body = PathId::new(Layer::Auth, body).ok()?;
-    Some((setting.body(body.as_str())?, slot))
+/// The bodies with regions of a game of the setting and of the seed in the form: a body of a
+/// generated system has its size from both.
+#[derive(Clone, Copy)]
+struct Bodies<'a> {
+    setting: &'a Setting,
+    set: &'a GeneratorSet,
+    seed: u64,
+}
+
+impl Bodies<'_> {
+    fn get(self, id: &PathId) -> Option<Body> {
+        let shape = self.setting.body_in_game(self.set, self.seed, id);
+        shape.ok().flatten()
+    }
+
+    /// The body that the path of a region has before its slot, and that slot. A body of a pack
+    /// and a generated one never have the same path.
+    fn of_region(self, region: &str) -> Option<(Body, &str)> {
+        let (body, slot) = region.rsplit_once('/')?;
+        let in_layer = |layer| self.get(&PathId::new(layer, body).ok()?);
+        Some((
+            in_layer(Layer::Auth).or_else(|| in_layer(Layer::Gen))?,
+            slot,
+        ))
+    }
 }
 
 /// Adds the fields of a generator to the form, and reads them. Every field is there before the
@@ -199,6 +223,12 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
     };
     let region = child(body, first);
     let site = child(&region, "site-0");
+    // With a wrong seed there is nothing to run, whatever the parent is.
+    let bodies = Bodies {
+        setting,
+        set,
+        seed: seed.unwrap_or_default(),
+    };
 
     let (parent, params, region) = match name {
         // One cell, so what a request computes does not grow with the realm.
@@ -231,7 +261,9 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
         "terrain" => {
             let what = "the path ID of a body with regions";
             let parent = form.field("parent", body, what, |text| {
-                Some((text.parse().ok()?, setting.body(text)?))
+                let id = text.parse().ok()?;
+                let body = bodies.get(&id)?;
+                Some((id, body))
             });
             // With no body, only the parent is wrong.
             let grid = parent.as_ref();
@@ -260,7 +292,7 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
             let what = "the path ID of a region, in the layer gen, of a body with regions";
             let parent = form.field("parent", &region, what, |text| {
                 let parent = generated(text)?;
-                let (body, _) = body_of(setting, parent.path())?;
+                let (body, _) = bodies.of_region(parent.path())?;
                 Some((parent, body))
             });
             let what = format!(
@@ -280,7 +312,7 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
             (parent, Params::Region { body, params }, None)
         }
         "site" => {
-            let parent = form.site(setting, &site);
+            let parent = form.site(bodies, &site);
             let kinds = [
                 SiteKind::Settlement,
                 SiteKind::Ruin,
@@ -307,7 +339,7 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
             (parent?, params, None)
         }
         "resident" => {
-            let parent = form.site(setting, &site);
+            let parent = form.site(bodies, &site);
             let residents =
                 form.integer("params.residents", ours.resident.residents, MOST_RESIDENTS);
             let parent = parent?;
@@ -343,11 +375,13 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
         }
         // One system, whose slots bound what a request computes.
         "system" => {
-            // The first system that a pack has. A generated one can be typed.
-            let mut systems = setting.records(RecordType::System).map(|(id, _)| id);
-            let what = "the path ID of a system";
-            let ours_id = systems.next().unwrap_or("");
-            let parent = form.field("parent", ours_id, what, |text| text.parse().ok());
+            // In the first realm that has generated systems, or else in the first realm.
+            let realms = || setting.records(RecordType::Realm).map(|(id, _)| id);
+            let realm = realms().find(|id| setting.system_grid(id).is_some());
+            let realm = realm.or_else(|| realms().next()).unwrap_or("");
+            let ours_id = child(realm, "s0-0");
+            let what = "the path ID of a system, in the layer gen";
+            let parent = form.field("parent", &ours_id, what, generated);
             let what = format!("a number from 0 to {MOST_CHANCE}");
             let planet = form.float("params.planet_chance", ours.system.planet_chance, &what);
             let moon = form.float("params.moon_chance", ours.system.moon_chance, &what);

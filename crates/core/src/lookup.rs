@@ -8,14 +8,15 @@ use toml::Value;
 use crate::{
     fact::{Place, Position, StoredItem},
     generators::{
-        Building, BuildingKind, Container, Content, GenerateError, GeneratorSet, Item, Params,
-        Resident, Site, SiteKind, Terrain,
+        self, Building, BuildingKind, Container, Content, GenerateError, GeneratorSet, Item,
+        Params, Resident, Site, SiteKind, Terrain,
     },
     path_id::{Layer, PathId},
     record::{BUILDING_KINDS, RecordType},
     region::Region,
     schedule::{LocalHour, Now},
     setting::{Record, Setting},
+    system::Made,
     transport::LineKind,
 };
 
@@ -92,6 +93,19 @@ pub(crate) struct World<'a> {
     pub setting: &'a Setting,
     pub generators: &'a GeneratorSet,
     pub seed: u64,
+    /// Generated bodies, for as long as this is there.
+    pub made: Made,
+}
+
+impl<'a> World<'a> {
+    pub fn new(setting: &'a Setting, generators: &'a GeneratorSet, seed: u64) -> Self {
+        Self {
+            setting,
+            generators,
+            seed,
+            made: Made::default(),
+        }
+    }
 }
 
 /// No generator puts anything farther than this from the centre of its site, in metres.
@@ -178,7 +192,7 @@ pub(crate) fn plane(site: &Site) -> [[f64; 3]; 2] {
 impl World<'_> {
     /// `None` if there is no such body, or if it has no regions.
     pub fn ground(&self, body: &PathId) -> Result<Option<Ground>, GenerateError> {
-        let Some(shape) = self.bodies().shape(body) else {
+        let Some(shape) = self.bodies().try_shape(body)? else {
             return Ok(None);
         };
         let params = Params::Terrain {
@@ -409,10 +423,12 @@ impl World<'_> {
 
     /// The sites that are in the world in a region of the body's grid.
     fn sites(&self, ground: &Ground, region: Region) -> Result<Vec<Site>, GenerateError> {
-        let sites = self
-            .setting
-            .sites(self.generators, self.seed, &ground.body, region)?;
-        Ok(sites.unwrap_or_default())
+        let shape = generators::Body {
+            radius: ground.radius,
+            region_grid: ground.region_grid,
+        };
+        self.setting
+            .sites_on(self.generators, self.seed, &ground.body, shape, region)
     }
 
     /// What [`World::in_site`] gives, and of the residents of a generated settlement those
@@ -532,7 +548,12 @@ impl<'a> Parents<'a> {
         // Many items can lie in one building.
         places.sort();
         places.dedup();
-        places.retain(|(_, body)| world.bodies().get(body).is_some());
+        // Those on a body that the game has. An error of a generator is not a body that is gone.
+        let there = places.into_iter().filter_map(|place| {
+            let found = world.bodies().find(place.1).transpose()?;
+            Some(found.map(|_| place))
+        });
+        let mut places = there.collect::<Result<Vec<_>, _>>()?;
         // Not the order of the IDs: there `site-1-a` is between `site-1` and `site-1/hut`.
         places.sort_by_key(|(parent, _)| way(parent));
 
@@ -583,7 +604,7 @@ impl<'a> Parents<'a> {
 
     /// What one of the items is in that was dropped in `parent`, at a place on `body`: the nearest
     /// step of the ID of `parent` that is in the world, itself included, or else the body. `None`
-    /// if no pack has the body.
+    /// if the game has no such body.
     pub fn now(&self, parent: &PathId, body: &PathId) -> Option<PathId> {
         self.known.get(&(parent, body)).cloned()
     }
@@ -770,11 +791,7 @@ footprint = [6.0, 4.0]
     });
 
     fn world(generators: &GeneratorSet) -> World<'_> {
-        World {
-            setting: &SETTING,
-            generators,
-            seed: 7,
-        }
+        World::new(&SETTING, generators, 7)
     }
 
     /// The IDs that the parents are made from: all that is in some regions of the two moons, these

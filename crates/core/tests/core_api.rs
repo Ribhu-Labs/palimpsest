@@ -18,15 +18,15 @@ use palimpsest_core::{
     flight::arrival_radius,
     frame::Frame,
     generators::{
-        Building, BuildingKind, Content, GenerateError, Generator, GeneratorSet, Item, Params,
-        Resident, Site, SiteKind, Terrain,
+        Building, BuildingKind, Cell as SystemCell, Content, GenerateError, Generator,
+        GeneratorSet, Item, Params, Resident, Site, SiteKind, SystemBody, Terrain,
     },
     lookup::{Entity, EntityKind, LookupError},
     narrator::FakeProvider,
     path_id::{Layer, PathId},
     record::RecordType,
     region::Region,
-    save::Difference,
+    save::{Difference, LoadError},
     setting::Setting,
     ship::ShipState,
     sky::{self, SkyError, sky},
@@ -5128,4 +5128,559 @@ fn a_jump_under_way_at_a_take_off_does_not_go_on_after_the_landing() {
     let stands = core.player().position.clone();
     assert_eq!(core.step(), Ok(vec![]));
     assert_eq!(core.player().position, stands);
+}
+
+// -- generated systems in the game (docs/adr/0019-generated-systems.md) --------------------
+
+/// The setting of the sample save golden/saves/v1-generated.jsonl: its realm has generated
+/// systems.
+static GENERATED: LazyLock<Setting> = LazyLock::new(|| {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let path = root.join("tests/fixtures/saves/v1-generated/setting.toml");
+    Setting::load(&path).unwrap_or_else(|e| panic!("{e}"))
+});
+
+/// A generated system of that setting at seed 7, its first planet, which has air, and a small
+/// moon of that.
+const GEN_SYSTEM: &str = "gen:/rim/s0-1";
+const GEN_PLANET: &str = "gen:/rim/s0-1/planet-1";
+const GEN_MOON: &str = "gen:/rim/s0-1/planet-1-moon-1";
+
+/// What the `system` generator gives for a system, at seed 7: the reference of these tests.
+fn system_bodies(system: &str) -> Vec<SystemBody> {
+    let params = Params::System {
+        params: GENERATED.generator_params().system.clone(),
+    };
+    match GeneratorSet::standard().generate(7, &id(system), &params) {
+        Ok(Content::System(bodies)) => bodies,
+        other => panic!("{other:?}"),
+    }
+}
+
+fn system_body(body: &str) -> SystemBody {
+    let (system, _) = body.rsplit_once('/').unwrap();
+    let found = system_bodies(system)
+        .into_iter()
+        .find(|made| made.id == id(body));
+    found.unwrap()
+}
+
+fn shape_of(body: &SystemBody) -> palimpsest_core::generators::Body {
+    palimpsest_core::generators::Body {
+        radius: body.radius,
+        region_grid: body.region_grid.unwrap(),
+    }
+}
+
+/// What the `region` generator gives for a region of a generated body, at seed 7.
+fn region_sites(body: &SystemBody, region: Region) -> Vec<Site> {
+    let params = Params::Region {
+        body: shape_of(body),
+        params: GENERATED.generator_params().region.clone(),
+    };
+    let parent = body.id.child(&region.slot()).unwrap();
+    match GeneratorSet::standard().generate(7, &parent, &params) {
+        Ok(Content::Region(sites)) => sites,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// The place above the middle of a site of a generated body, at the reference radius.
+fn over(body: &SystemBody, site: &Site) -> Position {
+    at(body.id.as_str(), site.direction.map(|x| x * body.radius))
+}
+
+/// The first generated settlement of a generated body, along a row of its regions.
+fn generated_settlement(body: &SystemBody) -> Site {
+    let grid = body.region_grid.unwrap().get();
+    let row = (0..grid).map(|i| Region {
+        face: 0,
+        i,
+        j: grid / 2,
+    });
+    let mut sites = row.flat_map(|region| region_sites(body, region));
+    sites.find(|s| s.kind == SiteKind::Settlement).unwrap()
+}
+
+#[test]
+fn a_generated_body_is_what_the_system_generator_makes() {
+    let core = new_game(&GENERATED, 7);
+    let mut made = system_bodies(GEN_SYSTEM);
+    made.sort_by(|a, b| a.id.cmp(&b.id));
+    let found = core.system(&id(GEN_SYSTEM));
+    let ids: Vec<_> = found.iter().map(|body| &body.id).collect();
+    assert_eq!(ids, made.iter().map(|body| &body.id).collect::<Vec<_>>());
+    for (body, made) in found.iter().zip(&made) {
+        assert_eq!(core.body(&made.id).as_ref(), Some(body), "{}", made.id);
+        assert_eq!(body.radius, Some(made.radius));
+        assert_eq!(body.region_grid, made.region_grid);
+        assert_eq!(body.gm, Some(made.gm));
+        assert_eq!(body.rotation, Some(made.rotation));
+        assert_eq!(body.parent, made.parent);
+        let parent = made
+            .parent
+            .as_ref()
+            .map(|parent| system_body(parent.as_str()).gm);
+        assert_eq!(body.orbit, made.orbit.zip(parent), "{}", made.id);
+        assert_eq!(core.environment(&made.id), Some(made.environment));
+    }
+    // A moon, so that a parent is not always the star.
+    assert_eq!(system_body(GEN_MOON).parent, Some(id(GEN_PLANET)));
+}
+
+#[test]
+fn a_generated_body_has_its_sites_and_what_is_in_them() {
+    let body = system_body(GEN_PLANET);
+    let site = generated_settlement(&body);
+    let buildings = generated_buildings(&GENERATED, 7, &site.id, site.kind);
+    let residents = generated_residents(&GENERATED, 7, &site.id, &buildings);
+    assert!(!buildings.is_empty() && !residents.is_empty());
+
+    let mut core = new_game(&GENERATED, 7);
+    teleport(&mut core, &over(&body, &site));
+    let near: BTreeMap<_, _> = core
+        .nearby(body.radius * 0.001)
+        .unwrap()
+        .into_iter()
+        .map(|found| (found.id.clone(), found))
+        .collect();
+    let made = contents(&buildings)
+        .into_iter()
+        .map(|(id, kind, _)| (id, kind));
+    let residents = residents
+        .into_iter()
+        .map(|resident| (resident.id, EntityKind::Resident));
+    let settlement = (site.id.clone(), EntityKind::Site(site.kind));
+    for (id, kind) in std::iter::once(settlement).chain(made).chain(residents) {
+        let found = entity(&core, &id).unwrap_or_else(|| panic!("no {id}"));
+        assert_eq!(found.kind, kind, "{id}");
+        assert_eq!(near.get(&id), Some(&found), "{id}");
+        // Everything of a site is on the ground.
+        let ground = core.ground(&found.position).unwrap().unwrap();
+        let off = distance(ground.coordinates, found.position.coordinates);
+        assert!(off < 1e-3, "{id} is {off} m off the ground");
+    }
+}
+
+/// Every slot that the `system` generator can fill, and some that it cannot.
+fn body_slot() -> impl Strategy<Value = String> {
+    // Slot 0 and the ones after the last are of no planet and no moon.
+    let planet = (0..10_u32).prop_map(|k| format!("planet-{k}"));
+    let moon = (1..9_u32, 0..6_u32).prop_map(|(k, m)| format!("planet-{k}-moon-{m}"));
+    let other = prop_oneof![Just("star"), Just("pebble"), Just("s0-0")].prop_map(String::from);
+    prop_oneof![planet, moon, other]
+}
+
+proptest! {
+    /// Issue 290: a generated system is in the game only in a cell that its realm has and where
+    /// no pack has a system, with the bodies that the generator gives it.
+    #[test]
+    fn a_generated_body_is_there_only_in_a_system_that_the_realm_has(
+        seed: u64,
+        // 0 is a realm without generated systems.
+        grid in 0..5_u32,
+        (i, j) in (0..4_u32, 0..4_u32),
+        slot in body_slot(),
+        authored in proptest::bool::weighted(0.25),
+        authored_body: bool,
+        planet_chance in prop_oneof![Just(0.0), Just(0.6), Just(1.0)],
+    ) {
+        let mut records = format!(
+            "{SMALL}[[generator_params]]
+id = 'system'
+params.planet_chance = {planet_chance:?}
+"
+        );
+        if grid > 0 {
+            let named = "name = 'Rim'\n";
+            records = records.replace(named, &format!("{named}system_grid = {grid}\n"));
+        }
+        let system = format!("rim/s{i}-{j}");
+        if authored {
+            records += &format!("[[system]]\nid = 'auth:/{system}'\nname = 'Own'\n");
+            if authored_body {
+                records += &format!(
+                    "[[body]]
+id = 'auth:/{system}/pebble'
+name = 'Own moon'
+kind = 'moon'
+radius = 1_500.0
+region_grid = 5
+"
+                );
+            }
+        }
+        let setting = setting_of("cells", &records);
+        let mut core = new_game(&setting, seed);
+
+        let generated = id(&format!("gen:/{system}"));
+        let exists = i < grid && j < grid && !authored;
+        let made = if exists {
+            let params = Params::System { params: setting.generator_params().system.clone() };
+            match GeneratorSet::standard().generate(seed, &generated, &params) {
+                Ok(Content::System(made)) => made,
+                other => panic!("{other:?}"),
+            }
+        } else {
+            Vec::new()
+        };
+        prop_assert_eq!(core.system(&generated).len(), made.len());
+        // An authored system has its own bodies, and no other.
+        let own = core.system(&id(&format!("auth:/{system}")));
+        prop_assert_eq!(own.len(), usize::from(authored && authored_body));
+
+        let body = id(&format!("gen:/{system}/{slot}"));
+        let found = made.iter().find(|one| one.id == body);
+        prop_assert_eq!(core.body(&body).map(|one| one.id), found.map(|one| one.id.clone()));
+        prop_assert_eq!(core.environment(&body), found.map(|one| one.environment));
+
+        let to = Position { body: body.clone(), coordinates: [1.0, 2.0e7, -3.0] };
+        let before = state(&core);
+        let result = core.command(Command::Teleport { to: to.clone() });
+        // The star has no regions, so nobody can be on it.
+        if found.is_some_and(|one| one.region_grid.is_some()) {
+            prop_assert_eq!(result, Ok(vec![Event::PlayerMoved { to }]));
+        } else {
+            prop_assert_eq!(result, Err(CommandError::NoSuchBody(body)));
+            prop_assert_eq!(state(&core), before);
+        }
+    }
+}
+
+/// Where the `galaxy` generator puts the system of a cell of the realm of [`GENERATED`], with the
+/// realm of the pack as the parent.
+fn galaxy_place(seed: u64, cell: SystemCell) -> [f64; 3] {
+    let params = Params::Galaxy {
+        grid: GENERATED.system_grid("auth:/rim").unwrap(),
+        cell,
+        params: GENERATED.generator_params().galaxy.clone(),
+    };
+    match GeneratorSet::standard().generate(seed, &id("auth:/rim"), &params) {
+        Ok(Content::Galaxy(system)) => system.position,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Issue 290: the parent of `galaxy` is the realm that the pack has, not one in the generated
+/// layer, although the system that it makes is generated.
+#[test]
+fn a_generated_system_is_where_the_galaxy_generator_puts_it_under_its_realm() {
+    for seed in [7, 8] {
+        let core = new_game(&GENERATED, seed);
+        for (i, j) in [(0, 0), (0, 1), (15, 15), (3, 11)] {
+            let place = galaxy_place(seed, SystemCell { i, j });
+            let system = id(&format!("gen:/rim/s{i}-{j}"));
+            assert_eq!(core.system_position(&system), Ok(Some(place)), "{system}");
+        }
+        for other in [
+            "gen:/rim/s0-16",
+            "gen:/rim/s16-0",
+            "gen:/rim/s00-1",
+            "gen:/rim",
+            "gen:/rim/s0-1/planet-1",
+            "gen:/other/s0-1",
+            "auth:/rim/s0-1",
+            "auth:/rim/lode",
+            "gen:/rim/lode",
+        ] {
+            assert_eq!(core.system_position(&id(other)), Ok(None), "{other}");
+        }
+    }
+    let demo = new_game(&DEMO, 7);
+    assert_eq!(demo.system_position(&id("gen:/corrowan/s0-0")), Ok(None));
+}
+
+/// A generator of another version that only fails, by the name of one that it replaces.
+struct Fails(&'static str);
+
+impl Generator for Fails {
+    fn name(&self) -> &'static str {
+        self.0
+    }
+
+    fn version(&self) -> u32 {
+        2
+    }
+
+    fn generate(&self, _: u64, _: &PathId, _: &Params) -> Result<Content, GenerateError> {
+        Err("no path".parse::<PathId>().unwrap_err().into())
+    }
+}
+
+fn failing(name: &'static str) -> (GeneratorSet, GenerateError) {
+    let mut set = GeneratorSet::standard();
+    set.insert(Box::new(Fails(name)));
+    let error = "no path".parse::<PathId>().unwrap_err().into();
+    (set, error)
+}
+
+/// The lamp that the pack of the sample save v1.jsonl has in its camp.
+const LAMP_OF_CAMP: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/lamp";
+
+/// Walks up to the lamp of the camp and takes it.
+fn take_the_lamp(core: &mut Core) -> PathId {
+    let lamp = id(LAMP_OF_CAMP);
+    let to = entity(core, &lamp).unwrap().position;
+    teleport(core, &to);
+    core.command(Command::Take { item: lamp.clone() }).unwrap();
+    lamp
+}
+
+/// Issue 290: an error of a replaced generator is not a body that is gone.
+#[test]
+fn a_failing_system_generator_is_an_error_and_no_missing_body() {
+    let body = system_body(GEN_PLANET);
+    let site = generated_settlement(&body);
+    let start = new_game(&GENERATED, 7).player().position.clone();
+    let there = over(&body, &site);
+
+    // The player stands on a generated body.
+    let mut core = new_game(&GENERATED, 7);
+    teleport(&mut core, &there);
+    let (set, error) = failing("system");
+    let load = Core::load_with(GENERATED.clone(), set, &core.save().unwrap());
+    assert_eq!(load.err(), Some(LoadError::Generate(error.clone())));
+
+    // Only something that they dropped is on one.
+    let mut core = new_game(&GENERATED, 7);
+    let lamp = take_the_lamp(&mut core);
+    teleport(&mut core, &there);
+    core.command(Command::Drop { item: lamp }).unwrap();
+    teleport(&mut core, &start);
+    let (set, _) = failing("system");
+    let load = Core::load_with(GENERATED.clone(), set, &core.save().unwrap());
+    assert_eq!(load.err(), Some(LoadError::Generate(error.clone())));
+
+    // Nothing is on one, so the game loads. A way there is refused.
+    let core = new_game(&GENERATED, 7);
+    let (set, _) = failing("system");
+    let (mut core, _) = Core::load_with(GENERATED.clone(), set, &core.save().unwrap()).unwrap();
+    let before = state(&core);
+    let teleport = Command::Teleport { to: there.clone() };
+    let refused = Err(CommandError::Lookup(LookupError::Generate(error.clone())));
+    assert_eq!(core.command(teleport), refused);
+    assert_eq!(state(&core), before);
+    assert_eq!(
+        core.ground(&there),
+        Err(LookupError::Generate(error.clone()))
+    );
+    let system = id(GEN_SYSTEM);
+    assert!(core.system(&system).is_empty());
+
+    let (set, _) = failing("galaxy");
+    let (core, _) = Core::load_with(GENERATED.clone(), set, &core.save().unwrap()).unwrap();
+    assert_eq!(
+        core.system_position(&system),
+        Err(LookupError::Generate(error))
+    );
+}
+
+/// A `system` generator of another version, which makes only the stars.
+struct OnlyStars;
+
+impl Generator for OnlyStars {
+    fn name(&self) -> &'static str {
+        "system"
+    }
+
+    fn version(&self) -> u32 {
+        2
+    }
+
+    fn generate(
+        &self,
+        world_seed: u64,
+        parent: &PathId,
+        params: &Params,
+    ) -> Result<Content, GenerateError> {
+        let made = GeneratorSet::standard().generate(world_seed, parent, params)?;
+        let Content::System(mut bodies) = made else {
+            panic!("{made:?}");
+        };
+        bodies.truncate(1);
+        Ok(Content::System(bodies))
+    }
+}
+
+/// Issue 290: a generated body that a new version of `system` no longer makes is as one that a
+/// pack has removed (docs/adr/0006-save-format.md, "A save in a changed world").
+#[test]
+fn a_save_on_a_generated_body_that_is_gone_loads_with_a_report() {
+    let body = system_body(GEN_PLANET);
+    let there = over(&body, &generated_settlement(&body));
+    let start = new_game(&GENERATED, 7).player().position.clone();
+    let mut core = new_game(&GENERATED, 7);
+    let lamp = take_the_lamp(&mut core);
+    teleport(&mut core, &there);
+    core.command(Command::Drop { item: lamp.clone() }).unwrap();
+    let dropped = entity(&core, &lamp).unwrap();
+    let save = core.save().unwrap();
+
+    let mut set = GeneratorSet::standard();
+    set.insert(Box::new(OnlyStars));
+    let (mut core, report) = Core::load_with(GENERATED.clone(), set, &save).unwrap();
+    let changed = Difference::Generator {
+        name: "system".to_owned(),
+        saved: Some(1),
+        here: Some(2),
+    };
+    let player = Difference::PlayerBody {
+        body: there.body.clone(),
+    };
+    let item = Difference::ItemParent {
+        item: lamp.clone(),
+        saved: dropped.parent,
+        here: None,
+    };
+    assert_eq!(report.differences, [changed, player, item]);
+    assert_eq!(core.body(&there.body), None);
+    assert_eq!(core.ground(&there), Ok(None));
+    teleport(&mut core, &start);
+    assert!(!core.nearby(100.0).unwrap().is_empty());
+}
+
+/// Issue 290, R1: walking and the sky on a generated body.
+#[test]
+fn a_player_walks_on_a_generated_moon_and_sees_its_sky() {
+    let moon = system_body(GEN_MOON);
+    let planet = system_body(GEN_PLANET);
+    let mut core = new_game(&GENERATED, 7);
+    let up = unit([1.0, 2.0, 3.0]);
+    let over = at(GEN_MOON, up.map(|x| x * moon.radius));
+    let ground = core.ground(&over).unwrap().unwrap();
+    teleport(&mut core, &ground);
+    let gravity = moon.gm / (moon.radius * moon.radius);
+    assert!((core.gravity().unwrap() / gravity - 1.0).abs() < 1e-12);
+
+    core.set_move_input([1.0, 0.0], 0.0);
+    quiet_steps(&mut core, 120);
+    let walked = core.player().position.clone();
+    // Below the least speed there is none: 4 * sqrt(0.379 / 6) is under 1.5 m/s.
+    assert!((along_ground(&ground, &walked) - 3.0).abs() < 0.05);
+    let stands = core.ground(&walked).unwrap().unwrap();
+    assert!(distance(stands.coordinates, walked.coordinates) < 1e-6);
+
+    let sky = core.sky().unwrap();
+    let seen: Vec<_> = sky.iter().map(|one| one.body.clone()).collect();
+    let others: Vec<_> = core
+        .system(&id(GEN_SYSTEM))
+        .into_iter()
+        .map(|b| b.id)
+        .collect();
+    let others: Vec<_> = others.into_iter().filter(|b| *b != moon.id).collect();
+    assert_eq!(seen, others);
+    // The planet that the moon goes round is between the two ends of its orbit.
+    let orbit = moon.orbit.unwrap();
+    let found = sky.iter().find(|one| one.body == planet.id).unwrap();
+    let ends = [1.0, -1.0].map(|side| {
+        let far = orbit.semi_major_axis * (1.0 + side * orbit.eccentricity) + side * moon.radius;
+        (planet.radius / far).asin()
+    });
+    let radius = found.angular_radius;
+    assert!(ends[0] <= radius && radius <= ends[1], "{radius} {ends:?}");
+}
+
+/// Issue 290, R1: residents of a generated body follow the hours that its star gives.
+#[test]
+fn a_resident_of_a_generated_body_follows_the_hours_of_its_star() {
+    let body = system_body(GEN_PLANET);
+    let site = generated_settlement(&body);
+    let buildings = generated_buildings(&GENERATED, 7, &site.id, site.kind);
+    let residents = generated_residents(&GENERATED, 7, &site.id, &buildings);
+    let mut core = new_game(&GENERATED, 7);
+    teleport(&mut core, &over(&body, &site));
+
+    let shape = shape_of(&body);
+    let surface = Frame::surface(Region::at(site.direction, shape.region_grid), shape).unwrap();
+    let star = body.id.as_str().rsplit_once('/').unwrap().0.to_owned() + "/star";
+    let seconds = body.rotation.period / 24.0;
+    let mut checked = BTreeSet::new();
+    // Over more than one day of the planet.
+    for _ in 0..12 {
+        wait(&mut core, (3.0 * seconds) as u64 * GameTime::SECOND.0);
+        let sky = core.sky().unwrap();
+        let star = sky.iter().find(|one| one.body == id(&star)).unwrap();
+        let [end, start] = [star.direction, [0.0; 3]].map(|at| surface.to_parent(at));
+        let to_star = [0, 1, 2].map(|k| end[k] - start[k]);
+        let longitude = |way: [f64; 3]| way[1].atan2(way[0]).to_degrees();
+        let hour = 12.0 + (longitude(site.direction) - longitude(to_star)) / 15.0;
+        let hour = hour.rem_euclid(24.0);
+        for resident in &residents {
+            let start = f64::from(resident.shift_start);
+            let end = start + f64::from(resident.shift_length);
+            // Not near the start or the end of the shift, when they are on their way.
+            if (hour - start).abs() < 0.5 || (hour - end).abs() < 0.5 {
+                continue;
+            }
+            let (parent, _) = scheduled(&site.id, &buildings, resident, (hour, seconds));
+            let found = entity(&core, &resident.id).unwrap();
+            assert_eq!(found.parent, parent, "{} at {hour}", resident.id);
+            checked.insert(parent == resident.work);
+        }
+    }
+    // Some were at home and some at work.
+    assert_eq!(checked, BTreeSet::from([false, true]));
+}
+
+/// Issue 290: the ship lands at a generated site of a generated body and takes off from it.
+#[test]
+fn a_ship_lands_on_a_generated_body_and_takes_off_from_it() {
+    let moon = system_body(GEN_MOON);
+    let mut core = new_game(&GENERATED, 7);
+    take_off(&mut core);
+    teleport(&mut core, &at(GEN_MOON, [0.0, 0.0, moon.radius + 2_000.0]));
+    let sites = core.landing_sites().unwrap();
+    let region = core.region(&core.player().position).unwrap();
+    let ids: Vec<_> = sites.iter().map(|site| site.id.clone()).collect();
+    assert!(!ids.is_empty() && ids.iter().all(|site| site.layer() == Layer::Gen));
+    assert!(
+        ids.iter()
+            .all(|site| site.as_str().starts_with(&format!("{region}/")))
+    );
+    let site = ids[0].clone();
+    land(&mut core, site.as_str());
+    let stands = wren(&core);
+    assert_eq!(stands.site, Some(site));
+    assert_eq!(stands.position, core.player().position);
+    assert_eq!(stands.position.body, moon.id);
+    core.command(Command::TakeOff).unwrap();
+    assert_eq!(wren(&core).site, None);
+}
+
+/// Issue 290: a thrown item lands on a generated body and stays there.
+#[test]
+fn an_item_thrown_on_a_generated_body_lands_and_stays() {
+    let moon = system_body(GEN_MOON);
+    let mut core = new_game(&GENERATED, 7);
+    let lamp = take_the_lamp(&mut core);
+    let over = at(GEN_MOON, [moon.radius, 0.0, 0.0]);
+    let ground = core.ground(&over).unwrap().unwrap();
+    teleport(&mut core, &ground);
+    throw(&mut core, &lamp, 1.0, 0.5);
+    flight(&mut core, &lamp);
+    let lies = entity(&core, &lamp).unwrap();
+    assert_eq!(lies.position.body, moon.id);
+    assert!(along_ground(&ground, &lies.position) > 10.0);
+    let (again, report) = Core::load(GENERATED.clone(), &core.save().unwrap()).unwrap();
+    assert_eq!(report.differences, []);
+    assert_eq!(entity(&again, &lamp), Some(lies));
+}
+
+/// What the editors' preview asks: the radius and the regions of any body of a game.
+#[test]
+fn a_setting_gives_the_shape_of_every_body_of_a_game() {
+    let set = GeneratorSet::standard();
+    let shape = |seed, body: &str| GENERATED.body_in_game(&set, seed, &id(body));
+    let authored = "auth:/rim/lode/pebble";
+    assert_eq!(shape(7, authored), Ok(GENERATED.body(authored)));
+    assert_eq!(
+        shape(7, GEN_MOON),
+        Ok(Some(shape_of(&system_body(GEN_MOON))))
+    );
+    // Another seed, another moon.
+    assert_ne!(shape(8, GEN_MOON), shape(7, GEN_MOON));
+    let star = "gen:/rim/s0-1/star";
+    for no_regions in [star, "gen:/rim/s0-1/planet-2", "gen:/rim/lode/pebble"] {
+        assert_eq!(shape(7, no_regions), Ok(None), "{no_regions}");
+    }
 }

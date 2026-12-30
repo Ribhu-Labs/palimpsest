@@ -4013,3 +4013,72 @@ fn a_ship_can_be_where_the_world_has_no_body() {
     assert_eq!(ship.site, Some(id(YARD)));
     assert_eq!(core.command(Command::TakeOff), Err(body()));
 }
+
+/// The sample save of format 1 with items on a generated body, and the ship landed on another.
+const GENERATED_GOLDEN: &str = include_str!("../../../golden/saves/v1-generated.jsonl");
+
+/// [`WITH_SHIP`] with generated systems.
+static WITH_GENERATED: LazyLock<Setting> = LazyLock::new(|| {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-generated/setting.toml"));
+    setting.unwrap_or_else(|e| panic!("{e}"))
+});
+
+const GEN_PLANET: &str = "gen:/rim/s0-1/planet-1";
+const GEN_MOON: &str = "gen:/rim/s0-1/planet-1-moon-1";
+/// A settlement on that moon.
+const MOON_SITE: &str = "gen:/rim/s0-1/planet-1-moon-1/r4-114-114/site-3";
+/// A house of a settlement on that planet, and two items of other houses of it.
+const PLANET_HOUSE: &str = "gen:/rim/s0-1/planet-1/r0-0-773/site-2/house-1";
+const PLANET_LAMP: &str = "gen:/rim/s0-1/planet-1/r0-0-773/site-2/house-5/locker-1/item-1";
+const PLANET_WIRE: &str = "gen:/rim/s0-1/planet-1/r0-0-773/site-2/house-2/item-1";
+
+/// The session that made `golden/saves/v1-generated.jsonl`: a new game, a take-off from the camp,
+/// a teleport aboard over a generated moon, a landing at a settlement there, two items taken from
+/// houses of a generated planet, one of them dropped in a third house, and a wait of 30 days.
+fn generated_session() -> Core {
+    let mut core = Core::new_game(WITH_GENERATED.clone(), 7).unwrap();
+    take_off(&mut core);
+    let over = Position {
+        body: id(GEN_MOON),
+        coordinates: [0.0, 0.0, 438_000.0],
+    };
+    go(&mut core, &over);
+    land(&mut core, MOON_SITE).unwrap();
+    fetch(&mut core, &id(PLANET_LAMP));
+    fetch(&mut core, &id(PLANET_WIRE));
+    let house = entity(&core, &id(PLANET_HOUSE)).position;
+    go(&mut core, &house);
+    put(&mut core, &id(PLANET_LAMP)).unwrap();
+    wait(&mut core, 30 * GameTime::DAY.0);
+    core
+}
+
+/// AGENTS.md, rule 7, for what a game holds on a generated body.
+#[test]
+fn the_sample_save_on_a_generated_body_loads_and_holds_the_session() {
+    let load = Core::load(WITH_GENERATED.clone(), GENERATED_GOLDEN.as_bytes());
+    let (core, report) = load.unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(report.differences, with_added(GENERATED_GOLDEN, vec![]));
+    assert_eq!(text(&core), written_now(GENERATED_GOLDEN));
+
+    let lamp = entity(&core, &id(PLANET_LAMP));
+    assert_eq!(lamp.parent, id(PLANET_HOUSE));
+    assert_eq!(lamp.position.body, id(GEN_PLANET));
+    assert_eq!(lamp.position, core.player().position);
+    assert!(core.contents(&id(PLANET_HOUSE)).unwrap().contains(&lamp));
+    assert_eq!(core.player().carried, BTreeSet::from([id(PLANET_WIRE)]));
+
+    let ship = core.ship().unwrap().unwrap();
+    assert_eq!(ship.site, Some(id(MOON_SITE)));
+    assert_eq!(ship.position.body, id(GEN_MOON));
+}
+
+/// As `the_session_makes_the_sample_save`.
+#[test]
+fn the_session_makes_the_sample_save_on_a_generated_body() {
+    let core = generated_session();
+    assert_eq!(text(&core), written_now(GENERATED_GOLDEN));
+    let replayed = Core::replay(WITH_GENERATED.clone(), 7, core.facts()).unwrap();
+    assert_eq!(text(&replayed), written_now(GENERATED_GOLDEN));
+}

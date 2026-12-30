@@ -1,15 +1,16 @@
 //! Every body of a game through one view, whoever made it, and the queries about the bodies
 //! (`docs/adr/0005-core-api-facts-and-state.md`, D12).
 
-use std::num::NonZeroU32;
+use std::{cell::RefCell, num::NonZeroU32, rc::Rc};
 
 use toml::Value;
 
 use crate::{
     celestial::{Orbit, Rotation},
     command::Core,
-    generators,
-    lookup::World,
+    environment::Environment,
+    generators::{self, Cell, Content, GenerateError, GeneratorSet, Params, SystemBody},
+    lookup::{LookupError, World},
     path_id::{InvalidPathId, Layer, PathId},
     record::RecordType,
     setting::{Record, Setting},
@@ -37,48 +38,116 @@ pub struct Body {
 /// The parent and the orbit of a body, as [`Body`] has them.
 pub(crate) type Course = (Option<PathId>, Option<(Orbit, f64)>);
 
-/// The bodies of one game. Today only packs make one.
+/// The bodies of one game: those of the packs, and those of the generated systems of its realms
+/// (`docs/adr/0019-generated-systems.md`, D16).
 #[derive(Clone, Copy)]
-pub(crate) struct Bodies<'a>(pub &'a Setting);
+pub(crate) struct Bodies<'a> {
+    setting: &'a Setting,
+    /// The game that makes the generated ones. Without it there are only those of the packs.
+    world: Option<&'a World<'a>>,
+}
+
+/// The bodies of the generated system that was asked for last. A [`World`] keeps them for as long
+/// as it is there, which is one call: nothing is stored.
+#[derive(Default)]
+pub(crate) struct Made(RefCell<Option<(PathId, Rc<[SystemBody]>)>>);
+
+/// The bodies of a generated system, and which of them one is.
+type AmongMade = (Rc<[SystemBody]>, usize);
 
 impl<'a> Bodies<'a> {
+    /// The bodies of the packs alone.
+    pub fn authored(setting: &'a Setting) -> Self {
+        Self {
+            setting,
+            world: None,
+        }
+    }
+
+    /// The body with this ID. An error of a generator is not the lack of one.
+    pub fn find(self, id: &PathId) -> Result<Option<Body>, GenerateError> {
+        if let Some(record) = self.setting.record(RecordType::Body, id.as_str()) {
+            return Ok(Some(self.of_record(id.clone(), record)));
+        }
+        let found = self.generated(id)?;
+        Ok(found.map(|(bodies, at)| of_made(&bodies, &bodies[at])))
+    }
+
+    /// [`Bodies::find`] for those who ask for no error: a generator that fails gives no body.
     pub fn get(self, id: &PathId) -> Option<Body> {
-        let record = self.0.record(RecordType::Body, id.as_str())?;
-        Some(self.authored(id.clone(), record))
+        self.find(id).ok().flatten()
     }
 
     /// What the generators need of a body, if it has regions. This and [`Bodies::gm`] read
     /// no more than that: a live step asks for them several times.
+    pub fn try_shape(self, id: &PathId) -> Result<Option<generators::Body>, GenerateError> {
+        if let Some(shape) = self.setting.body(id.as_str()) {
+            return Ok(Some(shape));
+        }
+        let found = self.generated(id)?;
+        Ok(found.and_then(|(bodies, at)| {
+            Some(generators::Body {
+                radius: bodies[at].radius,
+                region_grid: bodies[at].region_grid?,
+            })
+        }))
+    }
+
+    /// [`Bodies::try_shape`], as [`Bodies::get`] is [`Bodies::find`].
     pub fn shape(self, id: &PathId) -> Option<generators::Body> {
-        self.0.body(id.as_str())
+        self.try_shape(id).ok().flatten()
     }
 
     pub fn gm(self, id: &PathId) -> Option<f64> {
-        self.0.record(RecordType::Body, id.as_str())?.float("gm")
+        match self.setting.record(RecordType::Body, id.as_str()) {
+            Some(record) => record.float("gm"),
+            None => self.one(id, |_, body| body.gm),
+        }
     }
 
     /// The rotation of a body, which it may not have. `None` if there is no such body. This,
     /// [`Bodies::orbit`] and [`Bodies::members`] are all that [`sky`] asks for besides the
     /// shape: the client asks for the sky in every frame.
     pub fn rotation(self, id: &PathId) -> Option<Option<Rotation>> {
-        let record = self.0.record(RecordType::Body, id.as_str())?;
-        Some(self.0.rotation(record))
+        match self.setting.record(RecordType::Body, id.as_str()) {
+            Some(record) => Some(self.setting.rotation(record)),
+            None => self.one(id, |_, body| Some(body.rotation)),
+        }
     }
 
     /// `None` if there is no such body.
     pub fn orbit(self, id: &PathId) -> Option<Course> {
-        let record = self.0.record(RecordType::Body, id.as_str())?;
-        Some((parent(record), self.0.orbit(record)))
+        match self.setting.record(RecordType::Body, id.as_str()) {
+            Some(record) => Some((parent(record), self.setting.orbit(record))),
+            None => self.one(id, course),
+        }
+    }
+
+    pub fn environment(self, id: &PathId) -> Option<Environment> {
+        let authored = self.setting.environment(id.as_str());
+        authored.or_else(|| self.one(id, |_, body| body.environment))
     }
 
     /// The bodies directly under the system with this ID, in the order of their IDs.
     pub fn of_system(self, system: &PathId) -> Vec<Body> {
+        if let Ok(Some(bodies)) = self.made(system) {
+            let mut found: Vec<_> = bodies.iter().map(|body| of_made(&bodies, body)).collect();
+            found.sort_by(|a, b| a.id.cmp(&b.id));
+            return found;
+        }
         let own = self.records_of(system);
-        own.map(|(id, record)| self.authored(id, record)).collect()
+        own.map(|(id, record)| self.of_record(id, record)).collect()
     }
 
     /// Of each body of [`Bodies::of_system`]: its ID, whether it has a parent, and its radius.
     pub fn members(self, system: &PathId) -> Vec<(PathId, bool, Option<f64>)> {
+        if let Ok(Some(bodies)) = self.made(system) {
+            let member =
+                |body: &SystemBody| (body.id.clone(), body.parent.is_some(), Some(body.radius));
+            let mut found: Vec<_> = bodies.iter().map(member).collect();
+            found.sort_by(|a, b| a.0.cmp(&b.0));
+            return found;
+        }
         let own = self.records_of(system);
         let member = |(id, record): (PathId, &Record)| {
             (id, parent(record).is_some(), record.float("radius"))
@@ -87,26 +156,112 @@ impl<'a> Bodies<'a> {
     }
 
     fn records_of(self, system: &PathId) -> impl Iterator<Item = (PathId, &'a Record)> {
-        let records = self.0.records(RecordType::Body);
+        let records = self.setting.records(RecordType::Body);
         let ids = records.filter_map(|(id, record)| Some((id.parse::<PathId>().ok()?, record)));
         ids.filter(move |(id, _)| system_of(id).as_ref() == Some(system))
     }
 
-    /// The ID of the body at this path, which is one of a pack.
-    pub fn id_at(self, path: &str) -> Result<PathId, InvalidPathId> {
-        PathId::new(Layer::Auth, path)
+    /// The place of the generated system with this ID in the frame of its realm, in metres, if
+    /// the game has one there.
+    pub fn position(self, system: &PathId) -> Result<Option<[f64; 3]>, GenerateError> {
+        let (Some(world), Some((realm, grid, cell))) = (self.world, self.cell(system)) else {
+            return Ok(None);
+        };
+        let params = Params::Galaxy {
+            grid,
+            cell,
+            params: self.setting.generator_params().galaxy.clone(),
+        };
+        // The parent is the realm that the pack has: the seed takes its layer too.
+        let made = world.generators.generate(world.seed, &realm, &params)?;
+        let Content::Galaxy(made) = made else {
+            unreachable!("the galaxy generator makes a system");
+        };
+        Ok(Some(made.position))
     }
 
-    fn authored(self, id: PathId, record: &Record) -> Body {
+    /// The ID of the body at this path: that of a pack if a pack has a body there, or else that
+    /// of a generated one.
+    pub fn id_at(self, path: &str) -> Result<PathId, InvalidPathId> {
+        match PathId::new(Layer::Auth, path) {
+            Ok(id) if self.setting.record(RecordType::Body, id.as_str()).is_some() => Ok(id),
+            _ => PathId::new(Layer::Gen, path),
+        }
+    }
+
+    fn of_record(self, id: PathId, record: &Record) -> Body {
         Body {
             id,
             radius: record.float("radius"),
             region_grid: record.integer("region_grid").and_then(NonZeroU32::new),
             gm: record.float("gm"),
-            rotation: self.0.rotation(record),
-            orbit: self.0.orbit(record),
+            rotation: self.setting.rotation(record),
+            orbit: self.setting.orbit(record),
             parent: parent(record),
         }
+    }
+
+    /// The realm, its grid and the cell of the generated system with this ID, if the game has
+    /// one there: the realm has the cell, and no pack has a system at its path.
+    fn cell(self, system: &PathId) -> Option<(PathId, NonZeroU32, Cell)> {
+        if system.layer() != Layer::Gen {
+            return None;
+        }
+        let (realm, slot) = system.path().split_once('/')?;
+        let realm = PathId::new(Layer::Auth, realm).ok()?;
+        let grid = self.setting.system_grid(realm.as_str())?;
+        let cell = Cell::from_slot(slot, grid)?;
+        // An authored system is whole, and takes the place of the generated one.
+        let authored = format!("auth:/{}", system.path());
+        let replaced = self.setting.record(RecordType::System, &authored);
+        replaced.is_none().then_some((realm, grid, cell))
+    }
+
+    /// The bodies of the generated system with this ID, or `None` if the game has none there.
+    fn made(self, system: &PathId) -> Result<Option<Rc<[SystemBody]>>, GenerateError> {
+        let Some(world) = self.world else {
+            return Ok(None);
+        };
+        if let Some((id, bodies)) = &*world.made.0.borrow()
+            && id == system
+        {
+            return Ok(Some(bodies.clone()));
+        }
+        if self.cell(system).is_none() {
+            return Ok(None);
+        }
+        let params = Params::System {
+            params: self.setting.generator_params().system.clone(),
+        };
+        let made = world.generators.generate(world.seed, system, &params)?;
+        let Content::System(bodies) = made else {
+            unreachable!("the system generator makes bodies");
+        };
+        let bodies: Rc<[SystemBody]> = bodies.into();
+        world.made.0.replace(Some((system.clone(), bodies.clone())));
+        Ok(Some(bodies))
+    }
+
+    /// The generated body with this ID, if the game has it.
+    fn generated(self, id: &PathId) -> Result<Option<AmongMade>, GenerateError> {
+        // The bodies of packs are in the auth layer, so they cost nothing here.
+        if id.layer() != Layer::Gen {
+            return Ok(None);
+        }
+        let Some(system) = system_of(id) else {
+            return Ok(None);
+        };
+        let Some(bodies) = self.made(&system)? else {
+            return Ok(None);
+        };
+        let at = bodies.iter().position(|body| body.id == *id);
+        Ok(at.map(|at| (bodies, at)))
+    }
+
+    /// What `of` takes from the generated body with this ID, if the game has it.
+    fn one<T>(self, id: &PathId, of: impl FnOnce(&[SystemBody], &SystemBody) -> T) -> Option<T> {
+        let (bodies, at) = self.generated(id).ok().flatten()?;
+        Some(of(&bodies, &bodies[at]))
     }
 }
 
@@ -115,14 +270,56 @@ fn parent(record: &Record) -> Option<PathId> {
     record.get("parent").and_then(Value::as_str)?.parse().ok()
 }
 
+/// The parent and the orbit of a generated body, whose parent is in the same system.
+fn course(bodies: &[SystemBody], body: &SystemBody) -> Course {
+    let parent = |id: &PathId| bodies.iter().find(|other| other.id == *id);
+    let gm = body
+        .parent
+        .as_ref()
+        .and_then(parent)
+        .map(|parent| parent.gm);
+    (body.parent.clone(), body.orbit.zip(gm))
+}
+
+fn of_made(bodies: &[SystemBody], body: &SystemBody) -> Body {
+    let (parent, orbit) = course(bodies, body);
+    Body {
+        id: body.id.clone(),
+        radius: Some(body.radius),
+        region_grid: body.region_grid,
+        gm: Some(body.gm),
+        rotation: Some(body.rotation),
+        orbit,
+        parent,
+    }
+}
+
 /// The ID of the system that the body with this ID is in.
 pub(crate) fn system_of(body: &PathId) -> Option<PathId> {
     body.as_str().rsplit_once('/')?.0.parse().ok()
 }
 
+impl Setting {
+    /// [`Setting::body`] for any body of a game of this seed, a generated one too. The editors'
+    /// preview asks this; a game has it in [`Core::body`].
+    pub fn body_in_game(
+        &self,
+        generators: &GeneratorSet,
+        world_seed: u64,
+        id: &PathId,
+    ) -> Result<Option<generators::Body>, GenerateError> {
+        World::new(self, generators, world_seed)
+            .bodies()
+            .try_shape(id)
+    }
+}
+
 impl World<'_> {
     pub(crate) fn bodies(&self) -> Bodies<'_> {
-        Bodies(self.setting)
+        Bodies {
+            setting: self.setting,
+            world: Some(self),
+        }
     }
 }
 
@@ -141,5 +338,11 @@ impl Core {
     /// no body there.
     pub fn system(&self, id: &PathId) -> Vec<Body> {
         self.world().bodies().of_system(id)
+    }
+
+    /// The place of the generated system with this ID in the frame of its realm, in metres.
+    /// `None` for anything else, a system of a pack too (ADR 0019, D17).
+    pub fn system_position(&self, id: &PathId) -> Result<Option<[f64; 3]>, LookupError> {
+        Ok(self.world().bodies().position(id)?)
     }
 }
