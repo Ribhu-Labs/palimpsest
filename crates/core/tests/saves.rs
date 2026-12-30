@@ -1189,6 +1189,16 @@ fn a_load_refuses_a_throw_that_cannot_follow() {
         message: CommandError::NoSuchPlace.to_string(),
     };
     assert_eq!(load_throw(&save).map(drop), Err(error));
+
+    // The same throw once more, of the lamp that lies where it landed.
+    let again = line.replace(r#""seq":6,"#, r#""seq":8,"#);
+    assert_ne!(again, line);
+    let save = format!("{THROW_GOLDEN}{again}\n");
+    let error = LoadError::Line {
+        line: THROW_GOLDEN.lines().count() + 1,
+        message: CommandError::NotCarried(id(LAMP)).to_string(),
+    };
+    assert_eq!(load_throw(&save).map(drop), Err(error));
 }
 
 /// Where the item landed is where it lies, for a take: it is out of reach of the player.

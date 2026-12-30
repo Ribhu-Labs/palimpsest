@@ -3926,6 +3926,29 @@ fn what_the_player_does_in_mid_flight_does_not_move_the_item() {
     }
 }
 
+/// Thrown from a walking jump, the item flies as if the player stood still at that place.
+#[test]
+fn nothing_of_the_players_own_motion_is_added_to_a_throw() {
+    let start = ground(7, PLANET, [1.0, 2.0, 3.0]);
+    let [moving, at_rest] = [true, false].map(|moving| {
+        let (mut core, item) = holding(&start);
+        core.set_move_input([0.0, 1.0], 1.0);
+        core.jump();
+        quiet_steps(&mut core, 10);
+        if !moving {
+            core.set_move_input([0.0, 0.0], 0.0);
+            let here = core.player().position.clone();
+            teleport(&mut core, &here);
+        }
+        throw(&mut core, &item, 2.0, 0.5);
+        let landed = Event::ItemLanded { item: item.clone() };
+        let down = (0..2_000).any(|_| core.step().unwrap().contains(&landed));
+        assert!(down);
+        place_of(&core, &item)
+    });
+    assert_eq!(moving, at_rest);
+}
+
 /// A step on a body without `gm` changes nothing, the flight included.
 #[test]
 fn a_refused_step_leaves_the_item_where_it_is() {
@@ -4226,4 +4249,14 @@ fn a_log_with_a_throw_that_did_not_happen_is_not_replayed() {
     assert_eq!(with(&item, &parent, &elsewhere), wrong);
     assert_eq!(with(&item, &parent, &centre), wrong);
     assert_eq!(with(&item, &parent, &gone), wrong);
+
+    // Once more, of the item that lies there already.
+    let mut twice = facts.clone();
+    let (seq, time) = (facts.len() as u64, facts[last].time());
+    let FactKind::Player(kind) = facts[last].kind().clone() else {
+        unreachable!("it is the throw");
+    };
+    twice.push(Fact::by_player(seq, time, kind));
+    let again = replay(&QUIET, 7, &twice).map(drop);
+    assert_eq!(again, Err(ReplayError::Fact { seq }));
 }

@@ -122,7 +122,8 @@ named here are in `crates/core/tests/core_api.rs`.
 
 - **T1. The input is `Core::throw(item, heading, pitch)`.** Implementer: the heading is that of a
   walk, and the pitch is from the player's horizon. The item starts at the player's position,
-  and nothing of the player's own motion is added to it (`a_throw_starts_where_the_player_is`).
+  and nothing of the player's own motion is added to it (`a_throw_starts_where_the_player_is`,
+  `nothing_of_the_players_own_motion_is_added_to_a_throw`).
   The core has no height of a hand, so on level ground a throw has to go upwards to go far.
 - **T2. It flies by the rule of a fall** and keeps its speed over the ground, along one great
   circle, with the gravity and the ground of the body that it was thrown on, whatever the player
@@ -132,7 +133,7 @@ named here are in `crates/core/tests/core_api.rs`.
   damage (#281).
   - Implementer, rejected: a velocity in three coordinates, pulled to the centre. The gravity is
     the same at every height (ADR 0008, D3), and so an item could go round a small body and not
-    come down.
+    come down (worked out).
 - **T3. In the air it is not with the player.** Implementer: `Core::player` does not have it
   among what is carried, and `entity`, `nearby` and `contents` give it in the region under it
   (`an_item_in_the_air_is_seen_in_the_region_under_it_and_not_with_the_player`). The stored
