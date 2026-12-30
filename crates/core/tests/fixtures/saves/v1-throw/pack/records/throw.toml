@@ -1,0 +1,8 @@
+# What the sample save golden/saves/v1-throw.jsonl has and v1.jsonl does not. That save has the
+# hash of the files of this pack, so one changed byte, here or in pack.toml, and its load report
+# is no longer empty.
+
+# For live steps, and so for a throw.
+[[body]]
+id = "auth:/rim/lode/pebble"
+gm = 1.0e7

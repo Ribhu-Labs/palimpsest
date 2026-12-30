@@ -107,3 +107,63 @@ to judge. The tests named under D7, D9 and D10 and
 | the demo's patch kit mends | 40 points of health |
 
 Exposure to an environment and death are not in this: they come with a later Issue.
+
+## A throw
+
+`VISION.md` says each body's gravity changes thrown objects (criterion B24 of milestone 2). The
+research team decided in #281, under AGENTS.md rule 12: a throw is transient input, like a jump;
+the live steps move the item by the rule that moves a falling player
+([ADR 0008](0008-live-level-and-gravity.md), D3); a new fact of the player, `threw`, is written
+when the item lands, because a load refuses a drop that is not where the log has the player; in a
+save made while the item is in the air it is still carried; and it starts at 10 m/s, which on flat
+ground at 45 degrees is about 16 m on the demo's planet and 67 m on its moon (arithmetic by
+research). The points marked "implementer" were settled while building it. Unless said, the tests
+named here are in `crates/core/tests/core_api.rs`.
+
+- **T1. The input is `Core::throw(item, heading, pitch)`.** Implementer: the heading is that of a
+  walk, and the pitch is from the player's horizon. The item starts at the player's position,
+  and nothing of the player's own motion is added to it (`a_throw_starts_where_the_player_is`).
+  The core has no height of a hand, so on level ground a throw has to go upwards to go far.
+- **T2. It flies by the rule of a fall** and keeps its speed over the ground, along one great
+  circle, with the gravity and the ground of the body that it was thrown on, whatever the player
+  does meanwhile. While a wait passes it stays where it is, as a player in a fall does.
+  `a_thrown_item_flies_by_the_rule_of_a_fall_from_anywhere`,
+  `what_the_player_does_in_mid_flight_does_not_move_the_item`. There is no air drag and no
+  damage (#281).
+  - Implementer, rejected: a velocity in three coordinates, pulled to the centre. The gravity is
+    the same at every height (ADR 0008, D3), and so an item could go round a small body and not
+    come down.
+- **T3. In the air it is not with the player.** Implementer: `Core::player` does not have it
+  among what is carried, and `entity`, `nearby` and `contents` give it in the region under it
+  (`an_item_in_the_air_is_seen_in_the_region_under_it_and_not_with_the_player`). The stored
+  state still has it as carried, so a take, a drop, a use and another throw of it are refused
+  with `InTheAir` (`an_item_in_the_air_cannot_be_taken_dropped_used_or_thrown`). Refusing the
+  drop, the use and the second throw was approved with the plan of #281. Catching it is not in this.
+  - How it flies is in no save. After a load it is in the player's hand
+    (`a_save_made_while_an_item_is_in_the_air_has_it_carried` in `crates/core/tests/saves.rs`).
+- **T4. It lands in what a drop there would be in**
+  (`a_thrown_item_is_in_what_a_drop_at_its_place_is_in`), and the step in which it lands is a
+  commit. Implementer: the order in the log is the wait, the move, what was due in that step,
+  and then the throws, by the IDs of their items. A replay and a load know a step that reached
+  an hour or a deadline by the macro fact right behind its move, and this order leaves that as it
+  was. `a_landing_is_a_fact_of_the_player_behind_the_steps`,
+  `items_that_land_in_one_step_are_written_in_the_order_of_their_ids`,
+  `a_landing_in_the_step_of_a_tick_or_a_deadline_replays_and_loads`.
+  - Implementer: a throw is refused where the step could not end it: where a drop could not tell
+    what is there (`a_throw_is_refused_where_a_drop_is` in `saves.rs`), and where the item could
+    not take its first step (`a_throw_from_no_place_for_a_flight_is_refused`). Else every later
+    step would be refused.
+- **T5. A replay and a load take the place from the fact** (ADR 0006, D13). Implementer: a replay
+  also checks what the item is said to lie in against the world, as it does for a drop
+  (`a_log_with_a_throw_that_did_not_happen_is_not_replayed`).
+- **T6. What the acceptance test of B24 relies on,**
+  `crates/core/tests/acceptance/b24_thrown_objects.rs`: an item within 100 m of the start of the
+  demo with seed 7; gravities of the demo's planet and moon that make the moon's range more than
+  twice the planet's; no event in the steps of its two throws but the landing; and no ground that
+  rises into the way of either, since it works the range out from the gravity and from how much
+  higher or lower the item came down. It is red otherwise, so whoever changes the `gm`,
+  `radius` or terrain of one of the two bodies, or the start of the demo, runs it.
+
+Not verified: how a throw feels to a player, and flights on x86_64 beyond the one that
+`crates/core/tests/determinism.rs` records. A body whose gravity is next to nothing keeps an item
+in the air until the game is loaded again (worked out).

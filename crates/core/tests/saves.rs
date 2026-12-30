@@ -31,6 +31,9 @@ const TRANSCRIPT: &str = include_str!("fixtures/narrator/session.json");
 /// The sample save of format 1 with items that are used up, and a sleep.
 const USE_GOLDEN: &str = include_str!("../../../golden/saves/v1-use.jsonl");
 
+/// The sample save of format 1 with an item that was thrown.
+const THROW_GOLDEN: &str = include_str!("../../../golden/saves/v1-throw.jsonl");
+
 /// The files of the one pack of the setting that the sample save was made with.
 const MANIFEST: &str = include_str!("fixtures/saves/v1/pack/pack.toml");
 const PACK: &str = include_str!("fixtures/saves/v1/pack/records/world.toml");
@@ -103,6 +106,13 @@ static WITH_NARRATOR: LazyLock<Setting> = LazyLock::new(|| {
 static WITH_USE: LazyLock<Setting> = LazyLock::new(|| {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let setting = Setting::load(&fixtures.join("saves/v1-use/setting.toml"));
+    setting.unwrap_or_else(|e| panic!("{e}"))
+});
+
+/// [`SAMPLE`] with a gravity on its moon, so that things can be thrown there.
+static WITH_THROW: LazyLock<Setting> = LazyLock::new(|| {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-throw/setting.toml"));
     setting.unwrap_or_else(|e| panic!("{e}"))
 });
 
@@ -1038,6 +1048,187 @@ fn the_session_makes_the_sample_save_with_a_use() {
     assert_eq!(text(&core), written_now(USE_GOLDEN));
     let replayed = Core::replay(WITH_USE.clone(), 7, core.facts()).unwrap();
     assert_eq!(text(&replayed), written_now(USE_GOLDEN));
+}
+
+// -- a throw -----------------------------------------------------------------
+
+/// Takes steps until the item lands.
+fn fly(core: &mut Core, item: &PathId) {
+    let landed = Event::ItemLanded { item: item.clone() };
+    for _ in 0..1_000 {
+        if core.step().unwrap() == [landed.clone()] {
+            return;
+        }
+    }
+    panic!("no landing");
+}
+
+/// The game in which the player has the lamp and the coil, and stands where the lamp was.
+fn with_lamp_and_coil() -> Core {
+    let mut core = Core::new_game(WITH_THROW.clone(), 7).unwrap();
+    let lamp = entity(&core, &id(LAMP)).position;
+    fetch(&mut core, &id(LAMP));
+    fetch(&mut core, &id(COIL));
+    go(&mut core, &lamp);
+    core
+}
+
+/// The session that made `golden/saves/v1-throw.jsonl`: a new game, the lamp and the coil
+/// taken, the lamp thrown at heading 1 and 45 degrees from where it was, and the coil dropped
+/// there.
+fn throw_session() -> Core {
+    let mut core = with_lamp_and_coil();
+    core.throw(id(LAMP), 1.0, std::f64::consts::FRAC_PI_4)
+        .unwrap();
+    fly(&mut core, &id(LAMP));
+    put(&mut core, &id(COIL)).unwrap();
+    core
+}
+
+fn load_throw(save: &str) -> Result<Core, LoadError> {
+    Core::load(WITH_THROW.clone(), save.as_bytes()).map(|(core, _)| core)
+}
+
+/// The number and the text of the line of [`THROW_GOLDEN`] that has this.
+fn throw_line(part: &str) -> (usize, &'static str) {
+    let mut lines = (1..).zip(THROW_GOLDEN.lines());
+    let found = lines.find(|(_, line)| line.contains(part));
+    found.unwrap_or_else(|| panic!("no line has {part}"))
+}
+
+/// AGENTS.md, rule 7, for the fact of a throw.
+#[test]
+fn the_sample_save_with_a_throw_loads_and_holds_the_session() {
+    let load = Core::load(WITH_THROW.clone(), THROW_GOLDEN.as_bytes());
+    let (core, report) = load.unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(report.differences, with_added(THROW_GOLDEN, vec![]));
+    assert_eq!(text(&core), written_now(THROW_GOLDEN));
+    assert_eq!(core.player().carried, BTreeSet::new());
+
+    let start = entity(&new_game(7), &id(LAMP)).position;
+    assert_eq!(core.player().position, start);
+    assert_eq!(entity(&core, &id(COIL)).position, start);
+    let lamp = entity(&core, &id(LAMP));
+    let apart = [0, 1, 2].map(|k| lamp.position.coordinates[k] - start.coordinates[k]);
+    let apart = apart.iter().map(|x| x * x).sum::<f64>().sqrt();
+    // 10 m/s at 45 degrees under 4.4 m/s^2 is 22.5 m on flat ground.
+    assert!((15.0..30.0).contains(&apart), "{apart}");
+
+    let [.., waited, moved, threw, dropped] = core.facts() else {
+        panic!("{:?}", core.facts());
+    };
+    let FactKind::Player(PlayerFact::Waited { duration }) = waited.kind() else {
+        panic!("{waited:?}");
+    };
+    assert_eq!(core.time(), *duration);
+    let to = start.clone();
+    assert_eq!(*moved.kind(), FactKind::Player(PlayerFact::Moved { to }));
+    let landing = PlayerFact::Threw {
+        item: id(LAMP),
+        parent: lamp.parent,
+        position: lamp.position,
+    };
+    assert_eq!(*threw, Fact::by_player(threw.seq(), *duration, landing));
+    let FactKind::Player(PlayerFact::Dropped { item, .. }) = dropped.kind() else {
+        panic!("{dropped:?}");
+    };
+    assert_eq!(*item, id(COIL));
+}
+
+/// As `the_session_makes_the_sample_save`.
+#[test]
+fn the_session_makes_the_sample_save_with_a_throw() {
+    let core = throw_session();
+    assert_eq!(text(&core), written_now(THROW_GOLDEN));
+    let replayed = Core::replay(WITH_THROW.clone(), 7, core.facts()).unwrap();
+    assert_eq!(text(&replayed), written_now(THROW_GOLDEN));
+    assert_eq!(replayed.state_hash(), core.state_hash());
+}
+
+/// How an item flies is in no save: until it lands, it is carried.
+#[test]
+fn a_save_made_while_an_item_is_in_the_air_has_it_carried() {
+    let mut core = with_lamp_and_coil();
+    core.throw(id(LAMP), 1.0, 1.0).unwrap();
+    for _ in 0..30 {
+        assert_eq!(core.step(), Ok(vec![]));
+    }
+    let saved = text(&core);
+    assert!(!saved.contains("threw"), "{saved}");
+    let again = load_throw(&saved).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(text(&again), saved);
+    assert_eq!(again.state_hash(), core.state_hash());
+    let both = BTreeSet::from([id(COIL), id(LAMP)]);
+    assert_eq!(again.player().carried, both);
+    assert_eq!(core.player().carried, BTreeSet::from([id(COIL)]));
+}
+
+/// R3 of Issue 281: a load takes the place from the fact, and refuses a throw of what the log
+/// does not have the player carrying, or to the centre of a body.
+#[test]
+fn a_load_refuses_a_throw_that_cannot_follow() {
+    let (number, line) = throw_line(r#""threw""#);
+    let changed = |from: &str, to: &str| {
+        assert!(line.contains(from), "{line}");
+        THROW_GOLDEN.replace(line, &line.replace(from, to))
+    };
+    let other = format!("{CAMP}/rope");
+    let message = CommandError::NotCarried(id(&other)).to_string();
+    let save = changed(LAMP, &other);
+    let error = LoadError::Line {
+        line: number,
+        message,
+    };
+    assert_eq!(load_throw(&save).map(drop), Err(error));
+
+    let (_, position) = line.split_once(r#""coordinates":"#).unwrap();
+    let (position, _) = position.split_once(']').unwrap();
+    let save = changed(&format!("{position}]"), "[0.0,0.0,0.0]");
+    let error = LoadError::Line {
+        line: number,
+        message: CommandError::NoSuchPlace.to_string(),
+    };
+    assert_eq!(load_throw(&save).map(drop), Err(error));
+}
+
+/// Where the item landed is where it lies, for a take: it is out of reach of the player.
+#[test]
+fn a_take_of_a_thrown_item_that_is_out_of_reach_is_named() {
+    let last = THROW_GOLDEN.lines().count();
+    let (_, dropped) = throw_line(r#""dropped""#);
+    let (_, rest) = dropped.split_once(r#""seq":"#).unwrap();
+    let (seq, rest) = rest.split_once(',').unwrap();
+    let (time, _) = rest.split_once(r#","cause""#).unwrap();
+    let seq: u64 = seq.parse().unwrap();
+    let take = format!(
+        r#"{{"fact":{{"seq":{},{time},"cause":"player","kind":{{"took":{{"item":"{LAMP}"}}}}}}}}"#,
+        seq + 1
+    );
+    let save = format!("{THROW_GOLDEN}{take}\n");
+    let error = LoadError::Line {
+        line: last + 1,
+        message: CommandError::OutOfReach(id(LAMP)).to_string(),
+    };
+    assert_eq!(load_throw(&save).map(drop), Err(error));
+}
+
+/// As `a_drop_where_no_place_can_be_told_is_an_error`: else the step in which it lands would
+/// be refused, and with it every step after.
+#[test]
+fn a_throw_is_refused_where_a_drop_is() {
+    let fine = PACK
+        .replace("region_grid = 5", "region_grid = 100_000")
+        .replace("radius = 1_500.0", "radius = 1_500.0\ngm = 1.0e7")
+        .replace("/r0-3-3/", "/r0-60000-60000/");
+    let setting = setting_of("fine-throw", MANIFEST, &[("world.toml", &fine)]);
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let coil = id(&COIL.replace("/r0-3-3/", "/r0-60000-60000/"));
+    fetch(&mut core, &coil);
+    let before = save(&core);
+    let error = CommandError::Lookup(LookupError::TooWide);
+    assert_eq!(core.throw(coil.clone(), 0.0, 1.0), Err(error));
+    assert_eq!(save(&core), before);
+    assert_eq!(core.player().carried, BTreeSet::from([coil]));
 }
 
 // -- what loads though no new game writes it --------------------------------------------
@@ -2463,6 +2654,19 @@ fn a_drop_where_the_world_has_no_regions_is_refused() {
         // What is not carried is dropped nowhere.
         let error = CommandError::NotCarried(second.clone());
         assert_eq!(put(&mut core, &second), Err(error));
+    }
+}
+
+/// As a drop there: nothing would be there to lie in.
+#[test]
+fn a_throw_where_the_world_has_no_regions_is_refused() {
+    let save = text(&session_on_the_other_moon());
+    let [first, _] = in_locker();
+    for (setting, _, _) in worlds_without_regions("throw") {
+        let (mut core, _) = load_changed(&setting, GeneratorSet::standard(), &save);
+        let error = CommandError::NoSuchBody(id(OTHER_MOON));
+        assert_eq!(core.throw(first.clone(), 0.0, 1.0), Err(error));
+        assert_eq!(core.player().carried, BTreeSet::from([first.clone()]));
     }
 }
 
