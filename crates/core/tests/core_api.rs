@@ -4774,13 +4774,15 @@ fn a_take_off_and_a_landing_where_a_generator_fails_change_nothing() {
     refused_unchanged(&mut broken(&core), land, error());
 }
 
-/// On a body this large the ground of some places is farther than any number.
+/// On a body this large the ground of some places is farther than any number. A site there is
+/// none for the ship: the one that it stands at, and one to land at.
 #[test]
-fn a_ship_whose_site_no_number_reaches_is_none() {
+fn a_ship_neither_stands_nor_lands_where_no_number_reaches_the_ground() {
     let huge = SMALL
-        .replace("radius = 1_500.0", "radius = 1.7e308")
-        .replace("amplitude = 200.0", "amplitude = 1.7e308")
-        .replace("wavelength = 2_000.0", "wavelength = 1.0e308");
+        .replace("radius = 1_500.0", "radius = 1.2e308")
+        .replace("amplitude = 200.0", "amplitude = 1.2e308")
+        .replace("wavelength = 2_000.0", "wavelength = 1.0e308")
+        .replace("kind = 'moon'", "kind = 'moon'\ngm = 1.0e300");
     let setting = setting_of(
         "huge-ship",
         &format!(
@@ -4791,13 +4793,36 @@ site = '{CAMP}'
 position = [-20.0, 0.0]
 mass = 1_000.0
 bays = 1
-modules = []
+modules = ['engine']
+[[module_kind]]
+id = 'engine'
+name = 'Engine'
+role = 'engine'
+mass = 1_000.0
+price = 1
+size = [1, 1, 1]
+joins = ['front']
+thrust = 6_000.0
 "
         ),
     );
-    let games = (0..100).filter_map(|seed| Core::new_game(setting.clone(), seed).ok());
-    let mut core = { games }.find(|core| core.ship() == Ok(None)).unwrap();
+    let games = || (0..100).filter_map(|seed| Core::new_game(setting.clone(), seed).ok());
+    let mut core = games().find(|core| core.ship() == Ok(None)).unwrap();
     refused_unchanged(&mut core, Command::TakeOff, CommandError::NoShip);
+
+    let land = || Command::Land {
+        site: id(OTHER_CAMP),
+    };
+    let mut core = games()
+        .filter(|core| core.ship() != Ok(None))
+        .find_map(|mut core| {
+            take_off(&mut core);
+            teleport(&mut core, &at(MOONS[1], [0.0, 0.0, 1.5e308]));
+            core.command(land()).is_err().then_some(core)
+        })
+        .unwrap();
+    let error = CommandError::NoSuchSite(id(OTHER_CAMP));
+    refused_unchanged(&mut core, land(), error);
 }
 
 #[test]
