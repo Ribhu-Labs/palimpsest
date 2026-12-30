@@ -1182,6 +1182,29 @@ mod tests {
         assert_eq!(core.facts().len(), 3);
     }
 
+    /// A flight step can end at a place and still have no velocity: the ceiling takes away a speed
+    /// that is more than any number. The test sets the speed itself: no flight gets so fast.
+    #[test]
+    fn a_flight_step_to_no_velocity_changes_nothing() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let setting = Setting::load(&root.join("settings/demo/setting.toml"));
+        let setting = setting.unwrap_or_else(|e| panic!("{e}"));
+        let mut core = Core::new_game(setting, 7).unwrap();
+        let to = core.ship().unwrap().unwrap().position;
+        core.command(Command::Teleport { to }).unwrap();
+        core.command(Command::TakeOff).unwrap();
+        core.set_flight_input(Input {
+            thrust: [0.0; 3],
+            turn: [0.0; 3],
+            assistance: false,
+        });
+        core.live.velocity = [f64::MAX; 3];
+        let read = |core: &Core| (core.time(), core.state_hash(), core.flight());
+        let before = read(&core);
+        assert_eq!(core.step(), Err(CommandError::NoSuchPlace));
+        assert_eq!(read(&core), before);
+    }
+
     /// Point 3 of the ruling on issue 33: a deadline is never past the largest `u64`. A consult at
     /// that time would have no time for an answer.
     #[test]
