@@ -1,9 +1,7 @@
 ## Saves and loads with the keys of the main scene, and once with the buttons of a pad, and checks
 ## the file, what the core then says and what the scene shows. Some saves are of games that this
 ## session makes itself, to give the scene a player that no key leads to.
-extends SceneTree
-
-const Main := preload("res://main.gd")
+extends "res://tests/client_session.gd"
 
 ## The demo with no `narrator.toml` beside it: a key or a panel that breaks then reaches no narrator
 ## (ADR 0016, M6).
@@ -21,12 +19,9 @@ const KEYS: Dictionary[String, Key] = {
 	"move_forward": KEY_W, "wait": KEY_T, "save": KEY_F5, "load": KEY_F9,
 }
 const BUTTONS: Dictionary[String, JoyButton] = {"save": JOY_BUTTON_START, "load": JOY_BUTTON_BACK}
-## The time units of a live step, and of a game hour.
-const STEP := 24
+## One game hour, in time units.
 const HOUR := 3600 * 60
 
-var _failed := false
-var _scene: Main
 ## Where the scene has its save, as a path of the operating system.
 var _file := ""
 ## Whether the session presses the buttons of a pad now, and not the keys.
@@ -34,6 +29,7 @@ var _pad := false
 
 
 func _initialize() -> void:
+	_keys = KEYS
 	# This session writes over saves, so it does not start where somebody has some.
 	if DirAccess.dir_exists_absolute("user://saves"):
 		print("user://saves is there already. Run this session with scripts/godot-session.sh, which gives it a directory of its own.")
@@ -300,34 +296,14 @@ func _expect_no_world(when: String, why: String) -> void:
 	_press("load", false)
 
 
-## Lets the scene take so many steps, one on each physics frame. `waited` is the time that passes
-## besides.
-func _steps(count: int, waited: int = 0) -> void:
-	var before := _scene.core.time()
-	for i: int in count:
-		await physics_frame
-	_expect("the units that pass in %d steps" % count, _scene.core.time() - before, count * STEP + waited)
-
-
-## Holds the key of an action down for so many steps. What a press does once, it does in the second
-## of them, because the session presses where a physics frame has begun.
-func _hold(action: String, count: int, waited: int = 0) -> void:
-	_press(action)
-	await _steps(count, waited)
-	_press(action, false)
-
-
 func _press(action: String, pressed: bool = true) -> void:
-	var event: InputEvent
-	if _pad:
-		event = InputEventJoypadButton.new()
-		event.button_index = BUTTONS[action]
-	else:
-		event = InputEventKey.new()
-		event.physical_keycode = KEYS[action]
+	if not _pad:
+		super(action, pressed)
+		return
+	var event := InputEventJoypadButton.new()
+	event.button_index = BUTTONS[action]
 	event.pressed = pressed
-	Input.parse_input_event(event)
-	Input.flush_buffered_events()
+	_send(event)
 
 
 ## The scene shows the player's place, and all of its lines fit in.
@@ -335,16 +311,7 @@ func _look(when: String) -> void:
 	_scene._process(0)
 	var place: Vector3 = _scene.core.player_place(_scene.origin)
 	_expect(when + ": the camera is at the eyes of the player", _scene.camera.global_position.distance_to(place + Vector3(0, 1.7, 0)) < 0.01, true)
-	# The window of a headless Godot is 64 by 64, so this takes the one that the player gets.
-	var width: int = ProjectSettings.get_setting("display/window/size/viewport_width")
-	var height: int = ProjectSettings.get_setting("display/window/size/viewport_height")
-	_expect(when + ": the overlay is in the window", Rect2(0, 0, width, height).encloses(_scene.overlay.get_global_rect()), true)
-
-
-## The text of a line without its caption, or none if the line is not there.
-func _readout(caption: String) -> String:
-	var line: Label = _scene.overlay.readouts.get(caption)
-	return line.text.substr(10) if line != null and line.is_visible_in_tree() else ""
+	_expect(when + ": the overlay is in the window", _window().encloses(_scene.overlay.get_global_rect()), true)
 
 
 ## A time as the overlay shows it. This session stays within the first day.
@@ -385,9 +352,3 @@ func _id_and_packs(setting: String) -> Array:
 
 func _new_game(setting: String, world_seed: int) -> Core:
 	return Core.new_game(ProjectSettings.globalize_path(setting), world_seed)
-
-
-func _expect(what: String, got: Variant, want: Variant) -> void:
-	if typeof(got) != typeof(want) or got != want:
-		print("%s: got %s, not %s" % [what, got, want])
-		_failed = true
