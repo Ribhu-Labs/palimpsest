@@ -300,6 +300,23 @@ proptest! {
     }
 }
 
+proptest! {
+    /// The draws are the same whatever the body is like, so where a species lives in a biome
+    /// and something can still live there, it still does.
+    #[test]
+    fn a_species_stays_in_a_biome_that_stays_livable(seed: u64, temperature in 200.0..350.0) {
+        let other = Environment { temperature, ..MILD };
+        let (before, after) = (made(seed, MILD, 6).species, made(seed, other, 6).species);
+        let livable = lived_in(other);
+        for b in after {
+            let a = before.iter().find(|a| a.id == b.id).unwrap();
+            for kind in a.biomes.iter().filter(|kind| livable.contains(kind)) {
+                prop_assert!(b.biomes.contains(kind), "{a:?} {b:?}");
+            }
+        }
+    }
+}
+
 // -- the queries of a game ----------------------------------------------------
 
 /// The pack of the fixture `species` that has the world, or all three that add to it.

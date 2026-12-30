@@ -47,3 +47,24 @@ density = 7.5
 biomes = ["polar-highland", "equatorial-lowland", "polar-highland"]
 proportions = [0.5, 0.25, 0.75]
 colour = 0x336699
+
+# Another body with wildlife, whose ID begins with that of the first.
+[[body]]
+id = "auth:/rim/lode/anvil-2"
+name = "Second Anvil"
+kind = "planet"
+radius = 3_000_000.0
+region_grid = 100
+environment = { pressure = 0.0, oxygen = 0.0, temperature = 0.0, radiation = 0.0, toxicity = 0.0 }
+
+[[species]]
+id = "auth:/rim/lode/anvil-2/drifter"
+body_plan = "winged"
+size = 1.0
+diet = "both"
+behaviour = "flier"
+speed = 1.0
+density = 1.0
+biomes = ["polar-lowland"]
+proportions = [1.0, 1.0, 1.0]
+colour = 0

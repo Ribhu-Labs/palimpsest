@@ -211,7 +211,8 @@ Unless said, the tests named here are in `crates/core/tests/wildlife.rs`.
   `crates/core/tests/packs.rs`). The count does not move what a slot draws
   (`a_slot_does_not_depend_on_how_many_there_are`, `a_slot_draws_from_its_own_child_seed`). Where
   something can live, the environment changes where a species lives and nothing else of it
-  (`the_environment_decides_only_where_a_species_lives`).
+  (`the_environment_decides_only_where_a_species_lives`). A species stays in a biome that something
+  can still live in (`a_species_stays_in_a_biome_that_stays_livable`).
 - **W5. Implementer: what a species is.** It has no name: #294 lists its fields, and none is one.
 
   | Field | Meaning and unit | What a record takes |

@@ -2669,7 +2669,7 @@ fn a_setting_without_a_body_has_forms_with_no_parent() {
 }
 
 /// The demo has no body with an environment, so this is a setting with one, and with one
-/// species of a pack.
+/// species of a pack. A body without one comes before it.
 fn wild(test: &str) -> (Directory, PathBuf) {
     let copy = Directory::new(test);
     fs::create_dir_all(copy.0.join("pack/records")).unwrap();
@@ -2690,8 +2690,8 @@ radius = 3_000_000.0
 region_grid = 1000
 environment = { pressure = 60_000.0, oxygen = 0.1, temperature = 240.0, radiation = 0.002, toxicity = 0.3 }
 [[body]]
-id = "auth:/rim/lode/pebble"
-name = "Pebble"
+id = "auth:/rim/lode/adit"
+name = "Adit"
 kind = "moon"
 radius = 500_000.0
 region_grid = 100
@@ -2791,7 +2791,7 @@ fn a_preview_of_species_shows_the_biomes_and_species_of_a_body() {
     for (field, value, why) in [
         ("params.species", "33", "at most 32 species slots, not 33"),
         ("params.species", "many", "a whole number from 0 to 32"),
-        ("parent", "auth:/rim/lode/pebble", outside),
+        ("parent", "auth:/rim/lode/adit", outside),
         ("parent", "gen:/rim/lode/anvil", outside),
         ("parent", "nowhere", outside),
     ] {
