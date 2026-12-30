@@ -148,8 +148,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   anomaly is a teleport too ([ADR 0012](0012-realms-and-anomalies.md), D3). A take-off ends a
   fall too: aboard the player is at rest
   (`a_jump_under_way_at_a_take_off_does_not_go_on_after_the_landing` in
-  `crates/core/tests/core_api.rs`). Aboard, both leave the ship at rest and level, and the flight
-  input stays (ADR 0020, D20). A command that does not
+  `crates/core/tests/core_api.rs`). A teleport aboard and a take-off leave the ship at
+  rest and level, and the flight input stays (ADR 0020, D20). A command that does not
   move the player leaves the motion alone: while a wait passes, a player in the air stays where they
   are, and falls on with the next step.
 
