@@ -7,6 +7,7 @@ use palimpsest_core::{
     clock::GameTime,
     command::{Command, CommandError, Core, Event, ReplayError},
     fact::{Cause, ChangedMarket, Fact, FactKind, MacroFact, PlayerFact, Position},
+    flight::Input,
     generators::{Building, Content, GenerateError, Generator, GeneratorSet, Params},
     life::LEAST_SLEEP,
     lookup::{Entity, EntityKind, LookupError},
@@ -14,6 +15,7 @@ use palimpsest_core::{
     path_id::PathId,
     save::{Difference, LoadError, MOST_BYTES, MOST_LINE, SaveError},
     setting::Setting,
+    ship::FlightState,
     sky::{SkyError, sky},
     trip::TripError,
 };
@@ -4413,4 +4415,152 @@ fn the_session_makes_the_sample_save_on_a_generated_body() {
     assert_eq!(text(&core), written_now(GENERATED_GOLDEN));
     let replayed = Core::replay(WITH_GENERATED.clone(), 7, core.facts()).unwrap();
     assert_eq!(text(&replayed), written_now(GENERATED_GOLDEN));
+}
+
+// -- flight (ADR 0020, "Flight in live steps") --------------------------------------
+
+/// Full thrust and turn on every axis, without assistance: it moves any ship that can fly.
+const AWAY: Input = Input {
+    thrust: [1.0, 1.0, 1.0],
+    turn: [1.0, 1.0, 1.0],
+    assistance: false,
+};
+
+fn flight(core: &Core) -> FlightState {
+    core.flight().unwrap().expect("the player is aboard")
+}
+
+/// The top of a ship with this attitude, along the axes of its body.
+fn top([x, y, z, w]: [f64; 4]) -> [f64; 3] {
+    [
+        2.0 * (x * z + w * y),
+        2.0 * (y * z - w * x),
+        1.0 - 2.0 * (x * x + y * y),
+    ]
+}
+
+/// Issue 291, A3.
+#[test]
+fn a_save_made_in_flight_loads_with_the_ship_there_and_at_rest() {
+    let mut core = ship_game();
+    take_off(&mut core);
+    let fresh = flight(&core);
+    core.set_flight_input(AWAY);
+    for _ in 0..200 {
+        assert_eq!(core.step(), Ok(vec![]));
+    }
+    let flying = flight(&core);
+    assert_ne!(flying.velocity, [0.0; 3]);
+    assert_ne!(flying.attitude, fresh.attitude);
+    let place = core.player().position.clone();
+    assert_saved(&core);
+
+    let saved = text(&core);
+    let mut again = load_ship(&saved).unwrap();
+    assert_eq!(text(&again), saved);
+    assert_eq!(again.player().position, place);
+    assert_eq!(again.ship().unwrap().unwrap().position, place);
+    let loaded = flight(&again);
+    assert_eq!(loaded.velocity, [0.0; 3]);
+    assert!(loaded.assistance);
+    // Level: its top points straight up.
+    let distance = place.coordinates.iter().map(|x| x * x).sum::<f64>().sqrt();
+    for (found, place) in top(loaded.attitude).into_iter().zip(place.coordinates) {
+        assert!((found - place / distance).abs() < 1.0e-9);
+    }
+    // No input after a load: the ship stays.
+    for _ in 0..100 {
+        assert_eq!(again.step(), Ok(vec![]));
+    }
+    for (found, place) in again
+        .player()
+        .position
+        .coordinates
+        .into_iter()
+        .zip(place.coordinates)
+    {
+        assert!((found - place).abs() < 1.0e-9);
+    }
+}
+
+/// What a changed pack can leave a ship without. It then holds still, and the clock moves.
+#[test]
+fn a_ship_that_cannot_fly_after_a_pack_change_holds_still() {
+    // A ship in the air over a third moon, which only this setting has.
+    let third = "auth:/rim/lode/pebble-3";
+    let more = format!(
+        "{PACK}\n[[body]]\nid = \"{third}\"\nname = \"Pebble 3\"\nkind = \"moon\"\n\
+         radius = 1_500.0\nregion_grid = 5\ngm = 2.25e6\n"
+    );
+    let with_third = changed_ship("third-moon", &more, SHIP_PACK);
+    let mut core = Core::new_game(with_third.clone(), 7).unwrap();
+    take_off(&mut core);
+    let over_the_moon = text(&core);
+    let coordinates = [0.0, 0.0, 2_500.0];
+    go(
+        &mut core,
+        &Position {
+            body: id(third),
+            coordinates,
+        },
+    );
+    let over_the_third = text(&core);
+
+    // The engine and the tank have other IDs, and so has the ship: no mass is left.
+    let weightless = SHIP_PACK
+        .replace("\"engine\"", "\"motor\"")
+        .replace("\"tank\"", "\"cistern\"")
+        .replace(SHIP, "auth:/rim/skua");
+    let no_gm = SHIP_PACK.replace("gm = 2.25e6\n", "");
+    let no_thrust = SHIP_PACK.replace("thrust = 30_000.0\n", "");
+    let lacks = CommandError::Lacks {
+        body: id(MOON),
+        field: "gm",
+    };
+    let gone = CommandError::NoSuchBody(id(third));
+    for (name, pack, save, error, has_ground) in [
+        (
+            "body-gone",
+            SHIP_PACK.to_owned(),
+            &over_the_third,
+            Some(gone),
+            false,
+        ),
+        ("no-gm", no_gm, &over_the_moon, Some(lacks), true),
+        ("no-thrust", no_thrust, &over_the_moon, None, true),
+        ("no-mass", weightless, &over_the_moon, None, true),
+    ] {
+        assert!(pack != SHIP_PACK || name == "body-gone", "{name}");
+        let setting = changed_ship(name, PACK, &pack);
+        let (mut core, _) = load_changed(&setting, GeneratorSet::standard(), save);
+        let coordinates = core.player().position.coordinates;
+        let squared: f64 = coordinates.iter().map(|x| x * x).sum();
+        match error {
+            Some(error) => assert_eq!(core.gravity(), Err(error), "{name}"),
+            None => assert!((core.gravity().unwrap() - 2.25e6 / squared).abs() < 1.0e-9),
+        }
+        let (place, time) = (core.player().position.clone(), core.time());
+        let before = flight(&core);
+        assert_eq!(before.height.is_some(), has_ground, "{name}");
+        core.set_flight_input(AWAY);
+        for _ in 0..100 {
+            assert_eq!(core.step(), Ok(vec![]), "{name}");
+        }
+        assert_eq!(core.player().position, place, "{name}");
+        assert_eq!(core.time(), GameTime(time.0 + 100 * 24), "{name}");
+        let after = flight(&core);
+        assert_eq!(
+            (after.velocity, after.attitude),
+            ([0.0; 3], before.attitude),
+            "{name}"
+        );
+    }
+    // The same input moves the ship in the setting that it was saved in.
+    let mut core = load_ship(&over_the_moon).unwrap();
+    let place = core.player().position.clone();
+    core.set_flight_input(AWAY);
+    for _ in 0..100 {
+        assert_eq!(core.step(), Ok(vec![]));
+    }
+    assert_ne!(core.player().position, place);
 }
