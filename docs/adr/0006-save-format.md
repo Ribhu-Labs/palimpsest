@@ -215,7 +215,7 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
     So a log with two parents for one place loads, although no new game writes it: a game that
     goes on from a save with a wrong parent writes the right one at its next drop there;
   - whether the world has the item of a take, and whether it is an item there;
-  - whether the setting has the body of a place in the log, but for the player's last place;
+  - whether the world has the body of a place in the log, but for the player's last place;
   - where a throw landed, how far that is from the player, and whether time passed before it;
   - the reach of a take of an item that was not dropped before;
   - the place where the game started. The log says it only with a drop before the first move or
@@ -438,8 +438,8 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
     at the path of a generated one is another site. A step that is an item or a resident now
     does not count ([ADR 0009](0009-lazy-resident-schedules.md), S6). A region counts if the
     body's grid has its slot.
-  - With no such step it is the body, as long as a pack has it, with or without regions. If no
-    pack has the body, no query gives the item. It stays in the save, and the report has it
+  - With no such step it is the body, as long as the world has it, with or without regions. If
+    the world does not have the body, no query gives the item. It stays in the save, and the report has it
     with no place here.
   - A query works out a parent only for the promoted items that pass every test that needs no
     parent (carried, body, distance; for `contents`, whether the ID asked for is a step of the

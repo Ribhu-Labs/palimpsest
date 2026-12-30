@@ -27,7 +27,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | system | A star system within a realm. |
 | system grid | How many cells a realm has along each side of the flat lattice of its generated systems: the `system_grid` of its `realm` record. Every cell holds one system. A realm without it has no generated systems ([ADR 0019](docs/adr/0019-generated-systems.md), D2). |
 | body | A star, planet, moon, station or asteroid field within a system. |
-| environment | What a body is like at its surface, for life: pressure, oxygen, temperature, radiation and toxicity. A pack gives it to a body, and a body without one is harmless ([ADR 0022](docs/adr/0022-life-wildlife-and-combat.md)). |
+| environment | What a body is like at its surface, for life: pressure, oxygen, temperature, radiation and toxicity. A pack gives it to a body of its own, and the generator `system` to each body that it makes ([ADR 0019](docs/adr/0019-generated-systems.md), D13). A body without one is harmless ([ADR 0022](docs/adr/0022-life-wildlife-and-combat.md)). |
 | biome | One of six kinds of place on a body with wildlife, by latitude and by height, each with a temperature that follows from the body's environment. Computed, never stored ([ADR 0022](docs/adr/0022-life-wildlife-and-combat.md), W2). |
 | species | A kind of animal of a body, not one animal and not a population: its body plan, size, diet, behaviour, speed, density, biomes, proportions and colour. Generated in a slot of the body, or a `species` record of a pack ([ADR 0022](docs/adr/0022-life-wildlife-and-combat.md), W4 to W6). |
 | region | A part of a body's surface. |

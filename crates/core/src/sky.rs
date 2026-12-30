@@ -1,4 +1,4 @@
-//! Where the bodies of a setting are at a game time, how they are turned, and the sky that
+//! Where the bodies of a game are at a game time, how they are turned, and the sky that
 //! follows for the player (`docs/adr/0007-frames-and-celestial-motion.md`).
 
 use std::{f64::consts::PI, fmt};

@@ -846,7 +846,7 @@ impl Core {
     }
 
     /// The ID of the region that a position is in, above or below its ground. `None` if
-    /// it is the centre of its body or not finite, or if the setting has no such body with
+    /// it is the centre of its body or not finite, or if the game has no such body with
     /// regions.
     pub fn region(&self, position: &Position) -> Option<PathId> {
         self.world().region_id(position)

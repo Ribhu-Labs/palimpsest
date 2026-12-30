@@ -4,16 +4,16 @@
 distance to cover, so a realm can hold generated systems, each with a place. A system holds
 bodies, and what works on an authored body has to work on a generated one.
 
-The research team made decisions D1 to D6 (#276) and D8 to D15 (#282) under AGENTS.md rule
-12. The points marked "implementer" were left open there and settled while building them.
+The research team made decisions D1 to D6 (#276), D8 to D15 (#282) and D16 (#290) under
+AGENTS.md rule 12. The points marked "implementer" were left open there and settled while building them.
 
 ## Decisions
 
 - **D1. Two generators:** `galaxy` for where a system is, and `system` for what is in it. So a
   change to planets gives the map no new version.
 - **D2. A flat lattice.** A `realm` record with `system_grid` has that many cells along each
-  side, and every cell holds one system. A realm without it has no generated systems, so the
-  fixtures and sample saves keep their world. The field is in `crates/core/src/record.rs`, and
+  side, and every cell holds one system. A realm without it has no generated systems, so a
+  setting from before keeps its world. The field is in `crates/core/src/record.rs`, and
   its test is `every_field_takes_its_values_and_refuses_others` in
   `crates/core/tests/packs.rs`.
 - **D3. A slot is `s<i>-<j>`**, with unsigned indices, because a segment of a path ID holds no

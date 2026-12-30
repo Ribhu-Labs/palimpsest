@@ -2371,9 +2371,9 @@ fn what_a_generator_cannot_take_is_refused_with_its_reason() {
 }
 
 /// The seed of a generator comes from the whole ID of the parent, so the layer counts. The game makes
-/// the terrain of a body from its ID in the layer auth and the sites of a region from its ID in the
-/// layer gen, and generates nothing in a site that a pack made. So with the other layer a preview
-/// would show what is nowhere in the game.
+/// the terrain of a body from its ID, in the layer auth for a body of a pack and in gen for a
+/// generated one, and the sites of a region from its ID in the layer gen, and generates nothing in a
+/// site that a pack made. So with the other layer a preview would show what is nowhere in the game.
 #[test]
 fn a_parent_is_in_the_layer_in_which_the_game_has_it() {
     let editors = Editors::start(&demo());
