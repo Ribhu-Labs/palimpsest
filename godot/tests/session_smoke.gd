@@ -1,14 +1,12 @@
 ## Plays a game in the demo setting through the binding: a wait, two teleports and what
 ## the binding refuses. Then it looks at the main scene.
-extends SceneTree
+extends "res://tests/client_session.gd"
 
 const SETTING := "res://../settings/demo/setting.toml"
 const PLANET := "auth:/corrowan/dassery/tannerow"
 const MOON := "auth:/corrowan/dassery/pellerby"
 ## One game hour, in time units.
 const HOUR := 3600 * 60
-
-var _failed := false
 
 
 func _initialize() -> void:
@@ -82,9 +80,3 @@ func _show_main_scene() -> void:
 
 func _new_game(world_seed: int) -> Core:
 	return Core.new_game(ProjectSettings.globalize_path(SETTING), world_seed)
-
-
-func _expect(what: String, got: Variant, want: Variant) -> void:
-	if got != want:
-		print("%s: got %s, not %s" % [what, got, want])
-		_failed = true

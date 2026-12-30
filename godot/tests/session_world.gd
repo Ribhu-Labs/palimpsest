@@ -2,10 +2,9 @@
 ## with places that this script works out itself. It plays the player with the binding's own
 ## `wait` and `teleport`. It stops the scene's live steps, so that only its own commands change the
 ## game. What the scene does with them is in `session_play.gd`.
-extends SceneTree
+extends "res://tests/client_session.gd"
 
 const Kit := preload("res://kit.gd")
-const Main := preload("res://main.gd")
 const Palette := preload("res://palette.gd")
 const Pieces := preload("res://pieces.gd")
 
@@ -26,8 +25,6 @@ const GRIDS: Dictionary[String, int] = {PLANET: 2048, MOON: 512}
 ## One game hour, in time units.
 const HOUR := 3600 * 60
 
-var _failed := false
-var _scene: Main
 var _core: Core
 ## What the client is to show for each kind of the demo, a file of a pack or the boxes of the kit.
 var _pieces: Pieces
@@ -116,10 +113,7 @@ func _look(when: String) -> void:
 		var rule: StyleBoxFlat = label.get_theme_stylebox("normal")
 		_expect(when + ": the face of a line", face.font_names, PackedStringArray(["Monospace"]))
 		_expect(when + ": the rule under a line", rule.border_width_bottom, 1)
-	# The window of a headless Godot is 64 by 64, so this takes the one that the player gets.
-	var width: int = ProjectSettings.get_setting("display/window/size/viewport_width")
-	var height: int = ProjectSettings.get_setting("display/window/size/viewport_height")
-	_expect(when + ": the overlay is in the window", Rect2(0, 0, width, height).encloses(_scene.overlay.get_global_rect()), true)
+	_expect(when + ": the overlay is in the window", _window().encloses(_scene.overlay.get_global_rect()), true)
 	_expect(when + ": the gravity readout", _readout("Gravity").contains("%.2f m/s²" % _core.gravity()), true)
 	_expect(when + ": the body readout", _readout("Body").contains(_body), true)
 	for k: int in 3:
@@ -376,7 +370,7 @@ func _go_too_far_for_a_sky() -> void:
 	_expect("there is no sky", _core.sky() is String, true)
 	_expect_no_sky("too far for a sky")
 	_expect("the origin is far away", _scene.origin, _place)
-	_expect("no patch where Godot has no number for it", _scene.terrain.mesh, null)
+	_expect("no patch where Godot has no number for it", _scene.terrain.mesh == null, true)
 
 
 ## What the demo has not: a star straight up, a second star, a body too small for a number, and
@@ -656,6 +650,7 @@ func _vertices() -> PackedVector3Array:
 	return _scene.terrain.global_transform * places
 
 
+## Unlike the base's, this keeps the caption in the text.
 func _readout(caption: String) -> String:
 	var label: Label = _scene.overlay.readouts.get(caption)
 	return label.text if label != null and label.is_visible_in_tree() else ""
@@ -729,9 +724,3 @@ func _length(a: PackedFloat64Array, b: PackedFloat64Array) -> float:
 
 func _new_game() -> Core:
 	return Core.new_game(ProjectSettings.globalize_path(SETTING), Main.SEED)
-
-
-func _expect(what: String, got: Variant, want: Variant) -> void:
-	if got != want:
-		print("%s: got %s, not %s" % [what, got, want])
-		_failed = true
