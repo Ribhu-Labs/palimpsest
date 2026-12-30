@@ -125,13 +125,14 @@ func _load_no_earlier_save() -> void:
 	var saved := _readout("Saved")
 	var core := _scene.core
 	_expect("the line of the page with one save", await _open_the_saves(), "There is no earlier save")
-	await _tap("ui_accept")
+	await _press_and_step("ui_accept")
 	_expect("the panel closes all the same", _scene.panel.visible, false)
 	_expect("the game after no earlier save", _scene.core, core)
 	_expect("no reason after no earlier save", _readout("Refused"), "")
 	_expect("the line of the save after no earlier save", _readout("Saved"), saved)
 	_expect("the only file of saves", DirAccess.get_files_at(_file.get_base_dir()), PackedStringArray(["demo.jsonl"]))
 	_expect("the file after no earlier save", FileAccess.get_file_as_bytes(_file) == bytes, true)
+	await _open_with_the_saves_alone("There is no earlier save")
 	_pad = false
 
 
@@ -152,6 +153,7 @@ func _load_the_earlier_save() -> void:
 	# The editors list every file of this directory, so they have the save and the one before it.
 	_expect("the files of saves", DirAccess.get_files_at(_file.get_base_dir()), PackedStringArray(["demo.jsonl", "demo.jsonl.earlier"]))
 
+	await _open_with_the_saves_alone("Load the earlier save")
 	_expect("the line of the page with two saves", await _open_the_saves(), "Load the earlier save")
 	await _load_the_save("the earlier save", time, place, "ui_accept")
 	_press("ui_accept", false)
@@ -181,6 +183,32 @@ func _load_the_earlier_save_beside_a_broken_narrator_file() -> void:
 	_expect("the line of the narrator after the load", _readout("Narrator").begins_with("narrator.toml: "), true)
 	_expect("the file goes", DirAccess.remove_absolute("user://still/narrator.toml"), OK)
 	_pad = false
+
+
+## As where the core refuses the places of the travel page: the page of the saves still has its line,
+## and the panel opens for it. No session brings the core to refuse them, so the travel page is taken
+## out for a moment.
+func _open_with_the_saves_alone(line: String) -> void:
+	var tabs := _scene.panel.tabs
+	var travel := tabs.get_child(0)
+	tabs.remove_child(travel)
+	_pad = true
+	await _tap("panel")
+	_expect("the panel opens for the page of the saves alone", _scene.panel.visible, true)
+	var list := _scene.panel.page()
+	_expect("with its line", list.get_item_text(0), line)
+	await _tap("panel")
+	_expect("and closes again", _scene.panel.visible, false)
+	tabs.add_child(travel)
+	tabs.move_child(travel, 0)
+
+
+## Like `_tap`, and the steps go on: a choice that loads no game does not end its frame.
+func _press_and_step(action: String) -> void:
+	_press(action)
+	await _steps(2)
+	_press(action, false)
+	await physics_frame
 
 
 ## Opens the panel with the pad and turns to the page of the saves. Gives the text of its line.
@@ -246,6 +274,26 @@ func _refuse_a_save() -> void:
 	_expect("and the earlier one", FileAccess.get_file_as_bytes(_file + ".earlier") == earlier, true)
 	_expect("the line of the save stays then too", _readout("Saved"), saved)
 	_expect("that directory goes", DirAccess.remove_absolute(_file + ".earlier.new"), OK)
+	# What is at the path cannot be opened: a link to itself, which no user can open.
+	var saves := DirAccess.open(_file.get_base_dir())
+	_expect("the save goes", saves.remove(_file), OK)
+	_expect("a link to itself in its place", saves.create_link(_file, _file), OK)
+	_scene.check_answer("Refused", "ok")
+	await _hold("save", 10)
+	_expect("the reason of a save over what cannot be opened", _readout("Refused").begins_with("the save was not written: "), true)
+	_expect("the link stays", saves.is_link(_file), true)
+	_expect("the earlier save stays beside it", FileAccess.get_file_as_bytes(_file + ".earlier") == earlier, true)
+	_expect("the link goes", saves.remove(_file), OK)
+	# A directory there opens and cannot be read, so it cannot be copied. It stays where it is.
+	_expect("a directory in its place", saves.make_dir(_file), OK)
+	_scene.check_answer("Refused", "ok")
+	await _hold("save", 10)
+	_expect("the reason of a save over what cannot be read", _readout("Refused").begins_with("the save was not written: "), true)
+	_expect("the directory stays at the path", saves.dir_exists(_file), true)
+	_expect("the earlier save stays beside that too", FileAccess.get_file_as_bytes(_file + ".earlier") == earlier, true)
+	_expect("the line of the save stays after both", _readout("Saved"), saved)
+	_expect("the directory at the path goes", saves.remove(_file), OK)
+	_write(_file, bytes)
 	await _hold("save", 10)
 	_expect("the next save is written", FileAccess.get_file_as_bytes(_file) != bytes, true)
 	_expect("the line of the next save", _readout("Saved") != saved, true)
@@ -265,7 +313,7 @@ func _refuse_a_cut_save() -> void:
 	_write(_file + ".earlier", earlier.slice(0, -1))
 	_scene.check_answer("Refused", "ok")
 	await _open_the_saves()
-	await _tap("ui_accept")
+	await _press_and_step("ui_accept")
 	_expect("the reason of a cut earlier save", _readout("Refused"), "the save does not end with the end of a line")
 	_expect("the game after a cut earlier save", _scene.core, core)
 	_expect("the panel is closed then", _scene.panel.visible, false)
