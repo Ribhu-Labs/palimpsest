@@ -23,7 +23,8 @@ the records of the demo named with it, and no run.
   A stored position is in the frame of the body too ([ADR 0007](0007-frames-and-celestial-motion.md),
   D1).
 - **D2. The step** is semi-implicit Euler, as that of a fall (ADR 0008, D3). Its length is an
-  argument, so that flight has no constant of its own beside that of the live level. Gravity is
+  argument, so that flight has no constant of its own beside that of the live level; the test
+  `a_step_uses_the_length_that_it_is_given` holds that. Gravity is
   `gm / r^2` at the height where the step starts. The function reads no `Core`, makes no fact and
   stores nothing. What it asks of its arguments is in its doc comment; the caller is to refuse
   a step that has something else, or that leads to a number that is not finite.
@@ -31,6 +32,11 @@ the records of the demo named with it, and no run.
   with `+ - * /` and `sqrt` alone. There is no angular inertia. A step turns the ship by
   twice the arctangent of half the angle that the turn rate gives, not by that angle itself: at the
   full rate and 1/60 s it is 2.3e-5 of the angle short (arithmetic). That is accepted, and no call of `libm` mends it.
+  A step turns the ship first and then thrusts along the axes that the turn leaves, and with
+  assistance the velocity that is missing is measured along them too. The step already moves the ship
+  by its new velocity (D2), so it uses the newest state throughout, and the attitude that it ends with
+  is the one that it thrust along. The research team decided this under AGENTS.md rule 12 in #341, and
+  the test `a_step_turns_the_ship_and_then_thrusts` holds it.
 - **D4. The input** is `thrust` and `turn`, three numbers each along and about the ship's axes
   right, forward and up, and assistance on or off. `turn` follows the right-hand rule, and what each
   sign does is in the doc comment of `Input` and in the test `a_ship_turns_by_the_right_hand_rule`.
@@ -80,6 +86,8 @@ the records of the demo named with it, and no run.
 - **An attractor that moves in the system frame (rejected)**, for the first number of D1.
 - **A limit on the length of the whole acceleration (rejected).** A ship at full thrust forwards would
   lose lift and sink.
+- **Thrust along the axes that the step starts with (rejected)**, for the order in D3. A turn would
+  then change the thrust one step after the input that asked for it, and nothing is gained for that.
 - **A second constant for the length of a step (rejected).** The two could drift apart.
 - **Bounds from paper alone, or from a measurement alone (rejected).** Paper does not see what the code
   does, and a measurement does not say what a bound should grow with.
