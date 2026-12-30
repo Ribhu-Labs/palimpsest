@@ -5,8 +5,9 @@ use std::num::NonZeroU32;
 
 use palimpsest_core::{
     generators::{
-        Body, Content, GeneratorSet, MOST_CHANCE, MOST_OCTAVES, MOST_RESIDENTS, MOST_WAVES, Params,
-        RegionParams, ResidentParams, SiteKind, SiteParams, Terrain, TerrainParams,
+        Body, Cell, Content, GalaxyParams, GeneratorSet, MOST_CELL, MOST_CHANCE, MOST_OCTAVES,
+        MOST_RESIDENTS, MOST_WAVES, Params, RegionParams, ResidentParams, SiteKind, SiteParams,
+        Terrain, TerrainParams,
     },
     path_id::{Layer, PathId},
     record::RecordType,
@@ -200,6 +201,33 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
     let site = child(&region, "site-0");
 
     let (parent, params, region) = match name {
+        // One cell, so what a request computes does not grow with the realm.
+        "galaxy" => {
+            // The first realm that has generated systems.
+            let mut realms = setting.records(RecordType::Realm).map(|(id, _)| id);
+            let realm = realms.find(|id| setting.system_grid(id).is_some());
+            let what = "the path ID of a realm with a system_grid";
+            let parent = form.field("parent", realm.unwrap_or(""), what, |text| {
+                Some((text.parse().ok()?, setting.system_grid(text)?))
+            });
+            // With no realm, only the parent is wrong.
+            let grid = parent.as_ref();
+            let grid = grid.map_or(NonZeroU32::MAX, |(_, grid): &(PathId, _)| *grid);
+            let what = "the slot of a cell of the realm, such as s0-0";
+            let cell = form.field("cell", "s0-0", what, |text| Cell::from_slot(text, grid));
+            let what = format!("a number above 0 and at most {MOST_CELL:?}, in metres");
+            let cell_size = form.float("params.cell_size", ours.galaxy.cell_size, &what);
+            let (parent, grid) = parent?;
+            let params = GalaxyParams {
+                cell_size: cell_size?,
+            };
+            let params = Params::Galaxy {
+                grid,
+                cell: cell?,
+                params,
+            };
+            (parent, params, None)
+        }
         "terrain" => {
             let what = "the path ID of a body with regions";
             let parent = form.field("parent", body, what, |text| {
@@ -318,6 +346,10 @@ fn output(content: &Content, inputs: &Inputs) -> String {
     };
     let mut rows = String::new();
     let head: &[&str] = match content {
+        Content::Galaxy(system) => {
+            rows += &row(&[slot(&system.id), floats(&system.position)]);
+            &["Slot", "Metres in the frame of the realm"]
+        }
         Content::Terrain(terrain) => {
             let region = inputs.region.iter();
             return region

@@ -12,8 +12,8 @@ use std::num::NonZeroU32;
 use palimpsest_core::{
     determinism::ContentHasher,
     generators::{
-        Body, BuildingKind, Params, RegionParams, ResidentParams, SiteKind, SiteParams,
-        TerrainParams,
+        Body, BuildingKind, Cell, GalaxyParams, Params, RegionParams, ResidentParams, SiteKind,
+        SiteParams, TerrainParams,
     },
     path_id::PathId,
 };
@@ -74,6 +74,16 @@ pub fn inputs_hash(params: &Params) -> String {
                 );
             }
         }
+        Params::Galaxy { grid, cell, params } => {
+            hasher.u64(grid.get().into());
+            let Cell { i, j } = cell;
+            hasher.u64((*i).into());
+            hasher.u64((*j).into());
+            for params in [params, &GalaxyParams::default()] {
+                let GalaxyParams { cell_size } = params;
+                floats(&mut hasher, &[*cell_size]);
+            }
+        }
         Params::Resident { buildings, params } => {
             hasher.len(buildings.len());
             for (id, kind) in buildings {
@@ -115,6 +125,14 @@ pub fn sample(generator: &str, seed: u64) -> Option<(PathId, Params)> {
     let id = |text: &str| text.parse::<PathId>().expect("a valid path ID");
     let site = "gen:/sample/system/body/r3-1200-77/site-2";
     Some(match generator {
+        "galaxy" => (
+            id("auth:/sample"),
+            Params::Galaxy {
+                grid: NonZeroU32::new(2_048)?,
+                cell: Cell { i: 1_200, j: 77 },
+                params: GalaxyParams::default(),
+            },
+        ),
         "terrain" => (
             id("auth:/sample/system/body"),
             Params::Terrain {
@@ -202,6 +220,11 @@ fn a_golden_hash_has_every_input_in_it() {
         buildings: vec![(slot.parse().unwrap(), kind)],
         params: ResidentParams { residents },
     };
+    let galaxy = |grid, i, j, cell_size| Params::Galaxy {
+        grid: NonZeroU32::new(grid).unwrap(),
+        cell: Cell { i, j },
+        params: GalaxyParams { cell_size },
+    };
     let (cave, ruin) = (SiteKind::Cave, SiteKind::Ruin);
     let inputs = [
         terrain(body(9.0, 2), 1.0, 2.0, 3),
@@ -228,6 +251,11 @@ fn a_golden_hash_has_every_input_in_it() {
         resident("gen:/b", BuildingKind::House, 1),
         resident("gen:/a", BuildingKind::Store, 1),
         resident("gen:/a", BuildingKind::House, 2),
+        galaxy(9, 2, 3, 1.0),
+        galaxy(8, 2, 3, 1.0),
+        galaxy(9, 4, 3, 1.0),
+        galaxy(9, 2, 4, 1.0),
+        galaxy(9, 2, 3, 1.5),
     ];
     for (k, one) in inputs.iter().enumerate() {
         for other in &inputs[..k] {

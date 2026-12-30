@@ -15,6 +15,11 @@ use crate::{
     region::Region,
 };
 
+mod galaxy;
+
+pub use galaxy::{Cell, GalaxyParams, MOST_CELL, System};
+use galaxy::{GALAXY, GalaxyGenerator};
+
 /// Makes one kind of content, always the same for the same input.
 pub trait Generator {
     fn name(&self) -> &'static str;
@@ -34,13 +39,14 @@ pub trait Generator {
 pub struct GeneratorSet(BTreeMap<&'static str, Box<dyn Generator>>);
 
 impl GeneratorSet {
-    /// `region`, `resident`, `site` and `terrain`.
+    /// `galaxy`, `region`, `resident`, `site` and `terrain`.
     pub fn standard() -> Self {
         let mut set = Self(BTreeMap::new());
         set.insert(Box::new(TerrainGenerator));
         set.insert(Box::new(RegionGenerator));
         set.insert(Box::new(SiteGenerator));
         set.insert(Box::new(ResidentGenerator));
+        set.insert(Box::new(GalaxyGenerator));
         set
     }
 
@@ -78,6 +84,12 @@ pub enum Params {
         buildings: Vec<(PathId, BuildingKind)>,
         params: ResidentParams,
     },
+    /// The parent is a realm with `grid` cells of systems along each side.
+    Galaxy {
+        grid: NonZeroU32,
+        cell: Cell,
+        params: GalaxyParams,
+    },
 }
 
 impl Params {
@@ -88,6 +100,7 @@ impl Params {
             Self::Region { .. } => REGION,
             Self::Site { .. } => SITE,
             Self::Resident { .. } => RESIDENT,
+            Self::Galaxy { .. } => GALAXY,
         }
     }
 }
@@ -99,6 +112,8 @@ pub enum Content {
     Region(Vec<Site>),
     Site(Vec<Building>),
     Resident(Vec<Resident>),
+    /// The one system of a cell.
+    Galaxy(System),
 }
 
 impl Content {
@@ -141,6 +156,10 @@ impl Content {
                     hasher.u64(resident.shift_start.into());
                     hasher.u64(resident.shift_length.into());
                 }
+            }
+            Self::Galaxy(system) => {
+                hasher.str(system.id.as_str());
+                floats(&mut hasher, &system.position)?;
             }
         }
         Ok(hasher.finish())
@@ -838,7 +857,7 @@ mod tests {
     }
 
     /// An input for each generator.
-    fn inputs() -> [(PathId, Params); 4] {
+    fn inputs() -> [(PathId, Params); 5] {
         let region = Region {
             face: 3,
             i: 4,
@@ -866,6 +885,11 @@ mod tests {
             ],
             params: ResidentParams::default(),
         };
+        let galaxy = Params::Galaxy {
+            grid: NonZeroU32::new(100).unwrap(),
+            cell: Cell { i: 3, j: 4 },
+            params: GalaxyParams::default(),
+        };
         let planet = id("auth:/prime/sol/planet");
         let region = planet.child(&region.slot()).unwrap();
         [
@@ -873,6 +897,7 @@ mod tests {
             (region, sites),
             (site.clone(), settlement),
             (site.clone(), residents),
+            (id("auth:/prime"), galaxy),
         ]
     }
 
@@ -881,10 +906,16 @@ mod tests {
     }
 
     #[test]
-    fn the_standard_set_has_four_generators_in_order() {
+    fn the_standard_set_has_these_generators_in_order() {
         let set = GeneratorSet::standard();
         let found: Vec<_> = set.iter().map(|g| (g.name(), g.version())).collect();
-        let expected = [("region", 1), ("resident", 1), ("site", 1), ("terrain", 1)];
+        let expected = [
+            ("galaxy", 1),
+            ("region", 1),
+            ("resident", 1),
+            ("site", 1),
+            ("terrain", 1),
+        ];
         assert_eq!(found, expected);
     }
 
@@ -903,8 +934,9 @@ mod tests {
             }
         }
         let mut set = GeneratorSet::standard();
+        let before = set.iter().count();
         set.insert(Box::new(Empty));
-        assert_eq!(set.iter().count(), 4);
+        assert_eq!(set.iter().count(), before);
         // A settlement, which the standard generator never leaves empty.
         let settlement = Params::Site {
             kind: SiteKind::Settlement,

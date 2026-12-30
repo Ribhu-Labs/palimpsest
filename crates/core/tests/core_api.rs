@@ -26,7 +26,7 @@ use palimpsest_core::{
     region::Region,
     save::Difference,
     setting::Setting,
-    sky::{self, sky},
+    sky::{self, SkyError, sky},
 };
 use proptest::{collection::vec, prelude::*};
 use toml::Value;
@@ -1289,6 +1289,139 @@ proptest! {
                 prop_assert!(entity(&core, &parent).is_some(), "{parent}");
             }
         }
+    }
+}
+
+// -- one view of every body (issue 275) -----------------------------------------
+
+/// Issue 275, A1.
+#[test]
+fn the_core_gives_every_body_and_its_sky_as_sky_and_setting_do() {
+    let mut core = new_game(&DEMO, 7);
+    let records: Vec<_> = DEMO.records(RecordType::Body).collect();
+    for wait in [0, 12_345, 29 * GameTime::DAY.0] {
+        let duration = GameTime(wait);
+        core.command(Command::Wait { duration }).unwrap();
+        let time = core.time();
+        for &(name, record) in &records {
+            let body = id(name);
+            let found = core.body(&body).unwrap();
+            assert_eq!(found.id, body);
+            let number = |field| record.get(field).and_then(Value::as_float);
+            assert_eq!(found.radius, number("radius"), "{name}");
+            assert_eq!(found.gm, number("gm"), "{name}");
+            let parent = record.get("parent").and_then(Value::as_str);
+            assert_eq!(found.parent, parent.map(id), "{name}");
+            let grid = DEMO.body(name).map(|shape| shape.region_grid);
+            assert_eq!(found.region_grid, grid, "{name}");
+
+            let axes = found.rotation.and_then(|rotation| rotation.axes(time));
+            assert_eq!(axes, sky::orientation(&DEMO, &body, time).ok(), "{name}");
+            // Its place, from the orbits out to the star, in the order that `sky` adds them.
+            let (mut place, mut on) = ([0.0; 3], found);
+            while let Some(parent) = on.parent {
+                let (orbit, gm) = on.orbit.unwrap();
+                let step = orbit.position(gm, time).unwrap().position;
+                place = [0, 1, 2].map(|k| place[k] + step[k]);
+                on = core.body(&parent).unwrap();
+            }
+            let expected = sky::position(&DEMO, &body, time).unwrap();
+            assert_eq!(place, expected.position, "{name}");
+
+            let system = id(name.rsplit_once('/').unwrap().0);
+            let there = records.iter().map(|(other, _)| id(other));
+            let there = there.filter(|o| o.as_str().rsplit_once('/').unwrap().0 == system.as_str());
+            let expected: Vec<_> = there.map(|other| core.body(&other).unwrap()).collect();
+            assert_eq!(core.system(&system), expected, "{name}");
+
+            // Only a body with regions can have the player on it.
+            if let Some(shape) = DEMO.body(name) {
+                teleport(&mut core, &at(name, [0.0, 0.0, shape.radius * 1.01]));
+                let expected = sky(&DEMO, &core.player().position, time).unwrap();
+                assert_eq!(core.sky(), Ok(expected), "{name}");
+            }
+        }
+    }
+    assert_eq!(core.body(&id("auth:/corrowan/dassery/nowhere")), None);
+    assert_eq!(core.system(&id("auth:/corrowan/nowhere")), []);
+}
+
+/// Issue 275: what `Core::sky` answers when it has no sky. In the small settings the player
+/// starts on the first moon.
+#[test]
+fn the_sky_of_a_game_says_why_there_is_none() {
+    let lacks = |body, field| {
+        let body = id(body);
+        Err(SkyError::Lacks { body, field })
+    };
+    let game = |name, first: &str, second: &str| {
+        new_game(&setting_of(name, &small_with(first, second)), 7)
+    };
+    // Neither moon goes round the other.
+    let core = game("sky-origin", "", "");
+    assert_eq!(core.sky(), Err(SkyError::NoOrigin(id("auth:/rim/lode"))));
+    // The second moon goes round the first, which does not turn.
+    let core = game("sky-turn", "gm = 1.0e9", &orbit(PEBBLE));
+    assert_eq!(core.sky(), lacks(PEBBLE, "rotation_period"));
+    // The second moon has a parent and no orbit.
+    let core = game("sky-orbit", ROTATION, &format!("parent = '{PEBBLE}'"));
+    assert_eq!(core.sky(), lacks(PEBBLE_2, "orbit"));
+    // Too far for a sky, and not for a teleport.
+    let mut core = new_game(&DEMO, 7);
+    teleport(&mut core, &at(PLANET, [0.0, 0.0, 2.0e18]));
+    assert_eq!(core.sky(), Err(SkyError::NoSuchPlace));
+}
+
+/// Issue 275: a save loads in a world that has lost the body under the player, or its regions.
+#[test]
+fn the_sky_over_a_body_that_a_load_lost_says_so() {
+    const ROCK: &str = "auth:/rim/far/rock";
+    // The small moons, and a rock that is alone in a system of its own.
+    let with_rock = |name, grid| {
+        let rock = format!(
+            "{SMALL}
+[[system]]
+id = 'auth:/rim/far'
+name = 'Far'
+[[body]]
+id = '{ROCK}'
+name = 'Rock'
+kind = 'moon'
+radius = 1_500.0
+{grid}
+"
+        );
+        setting_of(name, &rock)
+    };
+    let mut core = new_game(&with_rock("sky-rock", "region_grid = 5"), 7);
+    teleport(&mut core, &at(ROCK, [0.0, 0.0, 1_500.0]));
+    let saved = core.save().unwrap();
+    let sky_in = |setting| Core::load(setting, &saved).unwrap().0.sky();
+
+    let body = id(ROCK);
+    let field = "region_grid";
+    let found = sky_in(with_rock("sky-no-grid", ""));
+    assert_eq!(found, Err(SkyError::Lacks { body, field }));
+    let found = sky_in(setting_of("sky-no-rock", SMALL));
+    assert_eq!(found, Err(SkyError::NoSuchBody(id(ROCK))));
+}
+
+/// Issue 275: an ID of something that exists and is no body, or no system. For an ID of nothing
+/// see `the_core_gives_every_body_and_its_sky_as_sky_and_setting_do`.
+#[test]
+fn an_id_of_something_else_is_no_body_and_no_system() {
+    let core = new_game(&DEMO, 7);
+    let region = "gen:/corrowan/dassery/tannerow/r2-1100-960";
+    let others = ["auth:/corrowan", region, AUTHORED, MARKET];
+    // A body and a system have their ID in the layer that made them, and in no other.
+    for other in others
+        .into_iter()
+        .chain(["auth:/corrowan/dassery", "gen:/corrowan/dassery/tannerow"])
+    {
+        assert_eq!(core.body(&id(other)), None, "{other}");
+    }
+    for other in others.into_iter().chain([PLANET, "gen:/corrowan/dassery"]) {
+        assert_eq!(core.system(&id(other)), [], "{other}");
     }
 }
 
