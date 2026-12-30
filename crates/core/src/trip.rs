@@ -46,6 +46,10 @@ struct Node {
 /// numbered in the order of their IDs, and a walk comes before a ride.
 type Step = (Option<usize>, usize);
 
+/// Of a step: the node that it starts at, none for the walk from where the player is, and when
+/// it starts and ends. A leg is made of these only for the way that wins.
+type Times = (Option<usize>, u64, u64);
+
 /// A way from where the player is to a node. Its fields are what ways are compared by, in
 /// this order.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -175,14 +179,14 @@ impl From<LookupError> for TripError {
 /// The ways that the search has found: those still to go on from, and at each node those that
 /// none found there before beats.
 struct Ways {
-    queue: BTreeMap<Way, Vec<Leg>>,
+    queue: BTreeMap<Way, Vec<Times>>,
     kept: Vec<Vec<Way>>,
     /// How many `kept` has in all.
     count: usize,
 }
 
 impl Ways {
-    fn add(&mut self, way: Way, legs: Vec<Leg>) -> Result<(), TripError> {
+    fn add(&mut self, way: Way, times: Vec<Times>) -> Result<(), TripError> {
         let kept = &mut self.kept[way.node];
         if !kept.iter().any(|other| other.beats(&way)) {
             if self.count == MOST_WAYS {
@@ -190,25 +194,9 @@ impl Ways {
             }
             self.count += 1;
             kept.push(way.clone());
-            self.queue.insert(way, legs);
+            self.queue.insert(way, times);
         }
         Ok(())
-    }
-}
-
-fn leg(
-    line: Option<&PathId>,
-    from: Option<&PathId>,
-    to: &PathId,
-    departure: u64,
-    arrival: u64,
-) -> Leg {
-    Leg {
-        line: line.cloned(),
-        from: from.cloned(),
-        to: to.clone(),
-        departure: GameTime(departure),
-        arrival: GameTime(arrival),
     }
 }
 
@@ -272,11 +260,10 @@ impl Core {
                 continue;
             };
             // Whoever is there already takes no step.
-            let (steps, legs) = if units == 0 {
+            let (steps, times) = if units == 0 {
                 (Vec::new(), Vec::new())
             } else {
-                let leg = leg(None, None, &it.site, now, arrival);
-                (vec![(None, node)], vec![leg])
+                (vec![(None, node)], vec![(None, now, arrival)])
             };
             let count = steps.len();
             let way = Way {
@@ -286,15 +273,23 @@ impl Core {
                 steps,
                 node,
             };
-            ways.add(way, legs)?;
+            ways.add(way, times)?;
         }
 
         // The least way comes out first, and no way can get less by going on.
-        while let Some((way, legs)) = ways.queue.pop_first() {
+        while let Some((way, times)) = ways.queue.pop_first() {
             if way.node == goal {
+                let legs = way.steps.iter().zip(times);
+                let legs = legs.map(|(&(line, to), (from, departure, arrival))| Leg {
+                    line: line.map(|line| lines[line].id.clone()),
+                    from: from.map(|node| nodes[node].site.clone()),
+                    to: nodes[to].site.clone(),
+                    departure: GameTime(departure),
+                    arrival: GameTime(arrival),
+                });
                 return Ok(Trip {
                     fare: way.fare,
-                    legs,
+                    legs: legs.collect(),
                     fuel: 0,
                     risk: 0,
                 });
@@ -307,15 +302,8 @@ impl Core {
                 let fare = line.map_or(0, |line| u64::from(lines[line].fare));
                 let mut steps = way.steps.clone();
                 steps.push((line, node));
-                let mut legs = legs.clone();
-                let line = line.map(|line| &lines[line].id);
-                legs.push(leg(
-                    line,
-                    Some(&here.site),
-                    &nodes[node].site,
-                    departure,
-                    arrival,
-                ));
+                let mut times = times.clone();
+                times.push((Some(way.node), departure, arrival));
                 let way = Way {
                     arrival,
                     fare: way.fare + fare,
@@ -323,7 +311,7 @@ impl Core {
                     steps,
                     node,
                 };
-                ways.add(way, legs)
+                ways.add(way, times)
             };
             for (node, it) in nodes.iter().enumerate() {
                 let units = walk(&here.place, &it.place);
