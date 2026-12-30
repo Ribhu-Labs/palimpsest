@@ -79,7 +79,11 @@ Research made D6 to D10 in #278 under AGENTS.md rule 12. Unless said, the tests 
   beside it (`a_sleep_is_a_wait_with_a_fact_of_its_own`, `a_sleep_runs_what_is_due_as_a_wait_does`).
   - Implementer: that fact comes behind the wait and what the wait reached, and its time is when the
     player wakes. A load and a replay refuse it without such a wait
-    (`a_log_with_a_sleep_without_its_wait_does_not_load_or_replay`).
+    (`a_log_with_a_sleep_without_its_wait_does_not_load_or_replay`,
+    `a_log_whose_sleep_is_shorter_than_6_hours_does_not_load`). Waits right before a sleep are one
+    fact with its wait ([ADR 0005](0005-core-api-facts-and-state.md), D13), so the log shows no more
+    than that the sleep and those waits together were not shorter than the shortest sleep
+    (`a_sleep_is_a_wait_with_a_fact_of_its_own`).
   - Implementer: a sleep has a shortest length, or a sleep of no time would rest the player
     (`a_sleep_is_six_hours_or_more_and_no_longer_than_a_wait`).
 - **D10. What an item does is fields of its `item_kind` record:** `feeds`, `waters` and `heals`.
