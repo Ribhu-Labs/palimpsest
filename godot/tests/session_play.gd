@@ -13,7 +13,14 @@ const KEYS: Dictionary[String, Key] = {
 	"move_forward": KEY_W, "move_left": KEY_A, "move_back": KEY_S, "move_right": KEY_D,
 	"look_left": KEY_LEFT, "look_right": KEY_RIGHT, "look_up": KEY_UP, "look_down": KEY_DOWN,
 	"jump": KEY_SPACE, "take": KEY_E, "drop": KEY_Q, "wait": KEY_T,
-	"travel": KEY_M, "consult": KEY_N, "use_anomaly": KEY_U, "save": KEY_F5, "load": KEY_F9,
+	"panel": KEY_M, "consult": KEY_N, "use_anomaly": KEY_U, "save": KEY_F5, "load": KEY_F9,
+	"throw": KEY_G, "attack": KEY_F, "aim": KEY_R, "take_off": KEY_B, "use_item": KEY_V,
+	"item_previous": KEY_Z, "item_next": KEY_X,
+	"thrust_forward": KEY_W, "thrust_back": KEY_S, "strafe_left": KEY_A, "strafe_right": KEY_D,
+	"turn_left": KEY_LEFT, "turn_right": KEY_RIGHT, "turn_up": KEY_UP, "turn_down": KEY_DOWN,
+	"ascend": KEY_SPACE, "descend": KEY_C, "flight_assist": KEY_X, "fire": KEY_F,
+	"next_target": KEY_R, "land": KEY_B, "roll_left": KEY_Q, "roll_right": KEY_E,
+	"page_left": KEY_LEFT, "page_right": KEY_RIGHT,
 }
 ## Every action again, with its control on a pad: a button, or an axis and which end of it.
 const PAD: Dictionary[String, Array] = {
@@ -24,8 +31,21 @@ const PAD: Dictionary[String, Array] = {
 	"jump": ["button", JOY_BUTTON_A], "drop": ["button", JOY_BUTTON_B],
 	"take": ["button", JOY_BUTTON_X], "wait": ["button", JOY_BUTTON_Y],
 	"load": ["button", JOY_BUTTON_BACK], "save": ["button", JOY_BUTTON_START],
-	"travel": ["button", JOY_BUTTON_RIGHT_SHOULDER], "consult": ["button", JOY_BUTTON_LEFT_SHOULDER],
+	"panel": ["button", JOY_BUTTON_RIGHT_SHOULDER], "consult": ["button", JOY_BUTTON_LEFT_SHOULDER],
 	"use_anomaly": ["button", JOY_BUTTON_RIGHT_STICK],
+	"throw": ["button", JOY_BUTTON_B],
+	"attack": ["axis", JOY_AXIS_TRIGGER_RIGHT, 1.0], "aim": ["axis", JOY_AXIS_TRIGGER_LEFT, 1.0],
+	"take_off": ["button", JOY_BUTTON_DPAD_UP], "use_item": ["button", JOY_BUTTON_DPAD_DOWN],
+	"item_previous": ["button", JOY_BUTTON_DPAD_LEFT], "item_next": ["button", JOY_BUTTON_DPAD_RIGHT],
+	"thrust_forward": ["axis", JOY_AXIS_LEFT_Y, -1.0], "thrust_back": ["axis", JOY_AXIS_LEFT_Y, 1.0],
+	"strafe_left": ["axis", JOY_AXIS_LEFT_X, -1.0], "strafe_right": ["axis", JOY_AXIS_LEFT_X, 1.0],
+	"turn_up": ["axis", JOY_AXIS_RIGHT_Y, -1.0], "turn_down": ["axis", JOY_AXIS_RIGHT_Y, 1.0],
+	"turn_left": ["axis", JOY_AXIS_RIGHT_X, -1.0], "turn_right": ["axis", JOY_AXIS_RIGHT_X, 1.0],
+	"ascend": ["button", JOY_BUTTON_A], "descend": ["button", JOY_BUTTON_B],
+	"flight_assist": ["button", JOY_BUTTON_X], "fire": ["axis", JOY_AXIS_TRIGGER_RIGHT, 1.0],
+	"next_target": ["axis", JOY_AXIS_TRIGGER_LEFT, 1.0], "land": ["button", JOY_BUTTON_DPAD_UP],
+	"roll_left": ["button", JOY_BUTTON_DPAD_LEFT], "roll_right": ["button", JOY_BUTTON_DPAD_RIGHT],
+	"page_left": ["button", JOY_BUTTON_DPAD_LEFT], "page_right": ["button", JOY_BUTTON_DPAD_RIGHT],
 }
 ## The events of Godot's two actions that the travel panel reads. `README.md`, "Open the client", names
 ## these keys and buttons, so a change here is a change there.

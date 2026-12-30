@@ -4,6 +4,8 @@
 ## show that realm.
 extends "res://tests/client_session.gd"
 
+const PagedPanel := preload("res://panel.gd")
+
 ## The demo with no `narrator.toml` beside it: a key or a panel that breaks then reaches no narrator
 ## (ADR 0016, M6).
 const SETTING := "res://tests/fixtures/setting.toml"
@@ -15,18 +17,42 @@ const FIRST_REALM: Array[String] = ["Pellerby", "Tannerow", "The Margin", "Gantr
 const SECOND_REALM: Array[String] = ["Stennick", "The Far Margin"]
 const BODIES: Dictionary[String, String] = {"Pellerby": MOON, "Tannerow": PLANET, "Stennick": FAR}
 const KEYS: Dictionary[String, Key] = {
-	"travel": KEY_M, "ui_down": KEY_DOWN, "ui_accept": KEY_ENTER, "ui_cancel": KEY_ESCAPE, "use_anomaly": KEY_U,
-	"save": KEY_F5, "load": KEY_F9, "move_forward": KEY_W,
+	"panel": KEY_M, "ui_down": KEY_DOWN, "ui_accept": KEY_ENTER, "ui_cancel": KEY_ESCAPE, "use_anomaly": KEY_U,
+	"save": KEY_F5, "load": KEY_F9, "move_forward": KEY_W, "ui_up": KEY_UP, "page_left": KEY_LEFT,
+	"page_right": KEY_RIGHT, "take": KEY_E, "drop": KEY_Q, "wait": KEY_T, "consult": KEY_N,
 }
 const PAD: Dictionary[String, JoyButton] = {
-	"travel": JOY_BUTTON_RIGHT_SHOULDER, "ui_down": JOY_BUTTON_DPAD_DOWN, "ui_accept": JOY_BUTTON_A,
+	"panel": JOY_BUTTON_RIGHT_SHOULDER, "ui_down": JOY_BUTTON_DPAD_DOWN, "ui_accept": JOY_BUTTON_A,
 	"ui_cancel": JOY_BUTTON_B, "use_anomaly": JOY_BUTTON_RIGHT_STICK, "take": JOY_BUTTON_X, "wait": JOY_BUTTON_Y,
 	"save": JOY_BUTTON_START, "load": JOY_BUTTON_BACK, "consult": JOY_BUTTON_LEFT_SHOULDER,
+	"ui_up": JOY_BUTTON_DPAD_UP, "page_left": JOY_BUTTON_DPAD_LEFT, "page_right": JOY_BUTTON_DPAD_RIGHT,
 }
 ## From how high the player falls, in metres.
 const HEIGHT := 50.0
 
 var _pad := true
+
+
+## A second page, as a later part of the client would add one.
+class OneRow extends PagedPanel.Page:
+	var chosen := -1
+
+
+	func fill() -> bool:
+		clear()
+		add_item("the only row")
+		return true
+
+
+	func choose(row: int) -> bool:
+		chosen = row
+		return true
+
+
+## A page for which the core gave no answer.
+class NoAnswer extends PagedPanel.Page:
+	func fill() -> bool:
+		return false
 
 
 func _initialize() -> void:
@@ -45,6 +71,9 @@ func _initialize() -> void:
 	_expect("no narrator.toml is beside the setting", FileAccess.file_exists(ProjectSettings.globalize_path(_scene.setting).get_base_dir().path_join("narrator.toml")), false)
 	_look_at_the_offer("in the first realm", FIRST_REALM)
 	await _look_through_the_panel()
+	await _turn_the_pages()
+	await _stop_at_the_ends_of_the_list()
+	_open_without_an_answer()
 	await _travel_with_the_pad()
 	await _fall_on_two_bodies()
 	await _use_the_anomaly()
@@ -75,7 +104,7 @@ func _look_at_the_offer(when: String, names: Array[String]) -> void:
 ## With the left stick, which also walks, and with every other button that also plays.
 func _look_through_the_panel() -> void:
 	var core := _scene.core
-	_expect("the panel is closed at the start", _scene.travel.visible, false)
+	_expect("the panel is closed at the start", _scene.panel.visible, false)
 	await _tap("take")
 	var carried := _carried()
 	_expect("the player carries something", carried.size(), 1)
@@ -83,16 +112,16 @@ func _look_through_the_panel() -> void:
 	_push(JOY_AXIS_LEFT_Y, -1.0)
 	for i: int in 5:
 		await physics_frame
-	_press("travel")
+	_press("panel")
 	await physics_frame
 	await physics_frame
-	_expect("the panel is open", _scene.travel.visible, true)
+	_expect("the panel is open", _scene.panel.visible, true)
 	var place := core.player_position()
 	for i: int in 5:
 		await physics_frame
 	_expect("the player who walked stands with the panel open", core.player_position(), place)
 	_push(JOY_AXIS_LEFT_Y, 0.0)
-	_release("travel")
+	_release("panel")
 	await physics_frame
 	_expect("the first place is chosen", _chosen(), FIRST_REALM[0])
 	_look("with the panel open")
@@ -109,26 +138,114 @@ func _look_through_the_panel() -> void:
 	time = core.time()
 	for button: String in ["take", "wait", "save", "load", "consult", "use_anomaly"]:
 		await _tap(button)
-	_expect("the buttons let no hour pass", core.time() - time, 6 * 4 * STEP)
+	_pad = false
+	for key: String in ["take", "drop", "wait", "save", "load", "consult", "use_anomaly", "move_forward"]:
+		await _tap(key)
+	_pad = true
+	_expect("the buttons and keys let no hour pass", core.time() - time, 14 * 4 * STEP)
 	_expect("the game is the same one", _scene.core, core)
 	_expect("nothing is saved", DirAccess.dir_exists_absolute("user://saves"), false)
 	# The scene's own game: a load that gets through puts another in place of `core`.
 	_expect("nobody asks for news", _scene.core.news().is_empty(), true)
 	_expect("nothing is refused", _readout("Refused"), "")
-	_expect("the panel is still open", _scene.travel.visible, true)
+	_expect("the panel is still open", _scene.panel.visible, true)
 	await _tap("ui_cancel")
-	_expect("the right button closes the panel", _scene.travel.visible, false)
+	_expect("the right button closes the panel", _scene.panel.visible, false)
 	_expect("the player has not moved", core.player_position(), place)
 	_expect("and dropped nothing", _carried(), carried)
 
+	await _tap("panel")
+	_expect("the pad's own button opens the panel again", _scene.panel.visible, true)
+	await _tap("panel")
+	_expect("and closes it", _scene.panel.visible, false)
 	_pad = false
-	await _tap("travel")
-	await _tap("travel")
-	_expect("its own key closes the panel too", _scene.travel.visible, false)
-	await _tap("travel")
+	await _tap("panel")
+	await _tap("panel")
+	_expect("its own key closes the panel too", _scene.panel.visible, false)
+	await _tap("panel")
 	await _tap("ui_cancel")
-	_expect("and Escape does", _scene.travel.visible, false)
+	_expect("and Escape does", _scene.panel.visible, false)
 	_pad = true
+
+
+## Left and right change the page, with the arrow keys and with the pad's cross, and not with the
+## stick, which only moves the mark.
+func _turn_the_pages() -> void:
+	var second := OneRow.new()
+	second.name = "Second"
+	_scene.panel.tabs.add_child(second)
+	var place := _scene.core.player_position()
+	for pad: bool in [true, false]:
+		_pad = pad
+		await _tap("panel")
+		await _tap("ui_down")
+		await _tap("ui_down")
+		await _tap("ui_up")
+		await _tap("ui_down")
+		_expect("the mark on the first page", _chosen(), FIRST_REALM[2])
+		await _tap("page_left")
+		_expect("no page is left of the first", _chosen(), FIRST_REALM[2])
+		await _tap("page_right")
+		_expect("right goes to the second page", _chosen(), "the only row")
+		await _tap("ui_down")
+		await _tap("page_right")
+		_expect("no row is below the only one, and no page right of the last", _chosen(), "the only row")
+		await _tap("page_left")
+		_expect("left goes back, and the mark is where it was", _chosen(), FIRST_REALM[2])
+		await _tap("panel")
+	_pad = true
+	await _tap("panel")
+	for way: float in [1.0, -1.0, 1.0]:
+		_push(JOY_AXIS_LEFT_X, way)
+		for i: int in 5:
+			await physics_frame
+		_push(JOY_AXIS_LEFT_X, 0.0)
+		await physics_frame
+		_expect("the stick turns no page", _chosen(), FIRST_REALM[0])
+	await _tap("page_right")
+	await _tap("ui_accept")
+	_expect("the choice on the second page is that page's", second.chosen, 0)
+	_expect("and it closes the panel", _scene.panel.visible, false)
+	_expect("and takes the player nowhere", _scene.core.player_position(), place)
+	await _tap("panel")
+	_expect("the panel opens on the first page again", _chosen(), FIRST_REALM[0])
+	await _tap("panel")
+	_scene.panel.tabs.remove_child(second)
+	second.free()
+
+
+func _stop_at_the_ends_of_the_list() -> void:
+	await _tap("panel")
+	await _tap("ui_up")
+	_expect("no row is above the first", _chosen(), FIRST_REALM[0])
+	for i: int in FIRST_REALM.size() + 1:
+		await _tap("ui_down")
+	_expect("no row is below the last", _chosen(), FIRST_REALM[-1])
+	await _tap("panel")
+	# With the focus Godot would read the arrows too, beside `main.gd`.
+	_expect("the titles take no focus", _scene.panel.tabs.get_tab_bar().focus_mode, Control.FOCUS_NONE)
+	_expect("and the list none", _scene.panel.page().focus_mode, Control.FOCUS_NONE)
+
+
+## With a panel of the session's own, because the places of the demo always have an answer.
+func _open_without_an_answer() -> void:
+	var panel := PagedPanel.new()
+	var tabs := TabContainer.new()
+	tabs.name = "Tabs"
+	tabs.add_child(NoAnswer.new())
+	panel.add_child(tabs)
+	root.add_child(panel)
+	panel.open()
+	_expect("a panel no page of which has an answer stays closed", panel.visible, false)
+	var answered := OneRow.new()
+	tabs.add_child(answered)
+	tabs.move_child(answered, 0)
+	panel.open()
+	_expect("one page with an answer opens it", panel.visible, true)
+	panel.turn(1)
+	_expect("a choice where there is no row does nothing", panel.choose(), true)
+	_expect("and closes it", panel.visible, false)
+	panel.free()
 
 
 ## The lower button chooses, and is also the jump.
@@ -136,7 +253,7 @@ func _travel_with_the_pad() -> void:
 	var core := _scene.core
 	var carried := _carried()
 	var start := _place("Pellerby")
-	await _tap("travel")
+	await _tap("panel")
 	_press("ui_accept")
 	var highest := 0.0
 	for i: int in 30:
@@ -144,7 +261,7 @@ func _travel_with_the_pad() -> void:
 		if core.player_body() == MOON:
 			highest = maxf(highest, _height())
 	_release("ui_accept")
-	_expect("the panel closes with the choice", _scene.travel.visible, false)
+	_expect("the panel closes with the choice", _scene.panel.visible, false)
 	_expect("the player is on the moon", core.player_body(), MOON)
 	_expect("at the place that was offered", _distance(core.player_position(), start) < 0.01, true)
 	_expect("and did not jump", highest < 0.002, true)
@@ -245,7 +362,7 @@ func _walk_back(steps: int) -> void:
 ## Opens the panel, goes down to a place and chooses it.
 func _choose(name: String) -> void:
 	var where := _place(name)
-	await _tap("travel")
+	await _tap("panel")
 	for i: int in _offer().keys().find(name):
 		await _tap("ui_down")
 	_expect("the choice", _chosen(), name)
@@ -269,7 +386,7 @@ func _place(name: String) -> PackedFloat64Array:
 
 ## The name that is marked in the panel.
 func _chosen() -> String:
-	var list := _scene.travel.list
+	var list := _scene.panel.page()
 	return list.get_item_text(list.get_selected_items()[0]) if list.is_anything_selected() else ""
 
 
@@ -293,8 +410,8 @@ func _look(when: String) -> void:
 	var window := _window()
 	var overlay := _scene.overlay.get_global_rect()
 	_expect(when + ": the overlay is in the window", window.encloses(overlay), true)
-	if _scene.travel.visible:
-		var panel := Rect2(window.size.x + _scene.travel.offset_left, _scene.travel.offset_top, _scene.travel.size.x, _scene.travel.size.y)
+	if _scene.panel.visible:
+		var panel := Rect2(window.size.x + _scene.panel.offset_left, _scene.panel.offset_top, _scene.panel.size.x, _scene.panel.size.y)
 		_expect(when + ": the panel is in the window", window.encloses(panel), true)
 		_expect(when + ": the panel is beside the overlay", panel.intersects(overlay), false)
 
