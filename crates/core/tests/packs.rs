@@ -2932,6 +2932,34 @@ fn a_setting_gives_the_ship_and_its_module_kinds() {
     assert_eq!(setting.module_kind("sail"), None);
 }
 
+#[test]
+fn a_later_pack_changes_single_fields_of_a_ship_and_of_a_module_kind() {
+    let dir = two_packs("ship-merge");
+    let changes = "[[ship]]
+id = 'auth:/rim/skiff'
+modules = ['pusher']
+[[module_kind]]
+id = 'pusher'
+joins = []";
+    fs::write(dir.join("mods/addon/records/changes.toml"), changes).unwrap();
+    let setting = Setting::load(&dir.join("setting.toml")).unwrap_or_else(|e| panic!("{e}"));
+    let ship = setting.ship().expect("a ship");
+    assert_eq!((ship.modules, ship.bays), (vec!["pusher".to_owned()], 2));
+    let pusher = setting.module_kind("pusher").expect("a module kind");
+    assert_eq!((pusher.joins, pusher.price), (vec![], 900));
+    let changed: Vec<_> = setting
+        .conflict_report()
+        .into_iter()
+        .filter(|source| source.pack == "addon")
+        .map(|source| (source.record_type, source.field, source.overrode.to_vec()))
+        .collect();
+    let expected = [
+        (RecordType::Ship, "modules", vec!["pack".into()]),
+        (RecordType::ModuleKind, "joins", vec!["pack".into()]),
+    ];
+    assert_eq!(changed, expected);
+}
+
 /// 100 itself loads: [`WHOLE`] has it.
 #[test]
 fn a_jump_range_above_100_is_reported() {
