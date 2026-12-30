@@ -4000,7 +4000,7 @@ fn a_ship_can_be_where_the_world_has_no_body() {
     let mut core = load(&aboard);
     let ship = core.ship().unwrap().unwrap();
     assert_eq!((ship.aboard(), &ship.position), (true, &above_other_moon()));
-    // As a promoted item, it is given only where a pack has its body.
+    // As a promoted item, it is given only where the world has its body.
     assert_eq!(core.entity(&id(SHIP)), Ok(None));
     assert_eq!(core.landing_sites(), Ok(vec![]));
     assert_eq!(
@@ -4061,8 +4061,8 @@ fn assert_unchanged(core: &mut Core, command: Command, error: CommandError) {
     assert_eq!(text(core), before, "{command:?}");
 }
 
-/// ADR 0006, W6: each command and method of a game whose player is on a body that no pack has, or
-/// that has no regions now, on foot with the ship elsewhere, on foot at the ship, and aboard.
+/// ADR 0006, W6: each command and method of a game whose player is on a body that the world does
+/// not have, or that has no regions now, on foot with the ship elsewhere, on foot at the ship, and aboard.
 #[test]
 fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
     let pack = around_the_ship();

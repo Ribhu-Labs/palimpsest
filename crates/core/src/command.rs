@@ -912,7 +912,7 @@ impl Core {
     }
 
     /// The site, building, container, item, resident, vehicle or ship with this ID, if it is in
-    /// the world. A promoted item or ship is given as long as a pack has its body, but for an item
+    /// the world. A promoted item or ship is given as long as the game has its body, but for an item
     /// that is used up.
     pub fn entity(&self, id: &PathId) -> Result<Option<Entity>, LookupError> {
         if self.state.used().contains_key(id) {

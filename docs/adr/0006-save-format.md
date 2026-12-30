@@ -391,7 +391,8 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
 - **W5. Severity** medium, for the reasons in #30.
 - **W6. A missing or changed pack never refuses a load.** So the setting can have another player
   than the save, or none: the game keeps the one of the save. And the player can be on a body
-  that no pack has, or that has no regions now: they stay there. Both are lines of the report.
+  that the world does not have, of a pack or generated, or that has no regions now: they stay
+  there. Both are lines of the report.
   A drop on foot on such a body is refused with `NoSuchBody`, as a step is, and changes nothing
   (run). The table is what each command and each method of the loaded game does there (run:
   `each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard` in
@@ -403,7 +404,7 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | :--- | :--- |
   | `Teleport` | checks only the place it goes to; works to a body with regions, else `NoSuchBody` |
   | `Wait`, `Sleep`, `Use` | work |
-  | `Take` | asks reach only: `NoSuchItem` for an item whose body no pack has, else as anywhere |
+  | `Take` | asks reach only: `NoSuchItem` for an item whose body the world lacks, else as anywhere |
   | `Drop` | `NoSuchBody` for what is carried |
   | `throw` | `NoSuchBody` for what is carried |
   | `set_move_input`, `jump` | set the input, ask nothing |
@@ -415,12 +416,12 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `region` | `None` |
   | `ground` | `Ok(None)` |
   | `gravity` | `Err(NoSuchBody)` |
-  | `nearby` | empty from the world; the promoted items there that W7 gives, and the ship there where a pack has the body |
-  | `entity`, `contents` | do not ask the player's place, but for what is carried and a flown ship, which is where the player is. A ship is given only where a pack has its body |
+  | `nearby` | empty from the world; the promoted items there that W7 gives, and the ship there where the world has the body |
+  | `entity`, `contents` | do not ask the player's place, but for what is carried and a flown ship, which is where the player is. A ship is given only where the world has its body |
   | `market`, `line`, `departures`, `vehicle` | ask the packs and the game, not the player's place |
-  | `environment`, `body`, `system` | ask the packs, which have nothing of a body that no pack has |
+  | `environment`, `body`, `system` | ask the world, which has nothing of a body that it lacks |
   | `species`, `biome` | none for such a body |
-  | `trip` | `NoSuchSite` for a site that the world lacks, else `NoSuchBody` |
+  | `trip` | `NoSuchSite` for a site that the world lacks, and for a generated one (#379), else `NoSuchBody` |
   | `ConsultNarrator` | `NoSuchMarket` or `NoPrompt` if the packs lack those, else `NotAtMarket` |
   | `UseAnomaly` | `NoAnomaly` |
   | `pump`, `set_provider` | do not ask the player's place |
@@ -465,10 +466,9 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
 
 Implementer:
 
-- **A generated body is one that the world has** (#290). No pack has it, so where W6 and W7 speak
-  of a body that no pack has, the body is one that the world does not have, of a pack or generated
-  ([ADR 0019](0019-generated-systems.md), D16). `Core::load` gives `LoadError::Generate` where a
-  generator fails for the body of the player or of a promoted item
+- **A generator that fails is no missing body** (#290, [ADR 0019](0019-generated-systems.md),
+  D16). `Core::load` gives `LoadError::Generate` where a generator fails for the body of the
+  player or of a promoted item
   (`a_failing_system_generator_is_an_error_and_no_missing_body` in
   `crates/core/tests/core_api.rs`).
 - **The list has a fixed order:** the generators by name; for each pack of the save, in its
@@ -482,10 +482,10 @@ Implementer:
     gives the line too;
   - that of their body, until the player is on a body with regions;
   - that of an item, until the player takes it, or this world has again what it was dropped
-    in. An item whose body no pack has cannot be taken (W6), and one on a body without regions
+    in. An item whose body the world lacks cannot be taken (W6), and one on a body without regions
     only by a player on foot who has it in reach already, because no step, teleport or landing
     leads there.
-    So the line of an item whose body no pack has goes only when the world has again what it was
+    So the line of an item whose body the world lacks goes only when the world has again what it was
     dropped in, and so does that of an item on a body without regions, unless it is in reach.
 
   So a report that is not empty does not always say that the world has changed since the save.

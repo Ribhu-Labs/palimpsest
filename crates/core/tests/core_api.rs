@@ -5534,6 +5534,7 @@ fn a_save_on_a_generated_body_that_is_gone_loads_with_a_report() {
     };
     assert_eq!(report.differences, [changed, player, item]);
     assert_eq!(core.body(&there.body), None);
+    assert_eq!(core.environment(&there.body), None);
     assert_eq!(core.ground(&there), Ok(None));
     let missing = CommandError::NoSuchItem(lamp.clone());
     refused_unchanged(&mut core, Command::Take { item: lamp }, missing);
@@ -5647,6 +5648,8 @@ fn a_ship_lands_on_a_generated_body_and_takes_off_from_it() {
     assert_eq!(stands.site, Some(site));
     assert_eq!(stands.position, core.player().position);
     assert_eq!(stands.position.body, moon.id);
+    let given = core.entity(&stands.id).unwrap().map(|ship| ship.kind);
+    assert_eq!(given, Some(EntityKind::Ship));
     core.command(Command::TakeOff).unwrap();
     assert_eq!(wren(&core).site, None);
 }
