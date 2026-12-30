@@ -15,6 +15,7 @@ signal stepping
 const Pieces := preload("res://pieces.gd")
 const Overlay := preload("res://overlay.gd")
 const Travel := preload("res://travel.gd")
+const Controls := preload("res://controls.gd")
 const SkyView := preload("res://sky.gd")
 const Terrain := preload("res://terrain.gd")
 
@@ -33,6 +34,8 @@ var setting := ("res://.." if OS.has_feature("editor") else OS.get_executable_pa
 var save_file := "user://saves/demo.jsonl"
 
 var core: Core
+## What the scripts of the client read the input through.
+var controls := Controls.new()
 ## The render origin, a place on the player's body.
 var origin_body := ""
 var origin := PackedFloat64Array()
@@ -118,19 +121,22 @@ func check_answer(caption: String, answer: String) -> bool:
 func _physics_process(delta: float) -> void:
 	# Before the step, which takes the heading along the axes of the player's region.
 	_move_origin()
-	if travel.visible or Input.is_action_just_pressed("panel"):
+	controls.enter(_mode())
+	if travel.visible or controls.just_pressed("panel"):
 		if _use_the_panel():
 			core.set_move_input(Vector2.ZERO, heading)
 			_step()
+		# What is held as the panel opens or closes counts only after it was let go of.
+		controls.enter(_mode())
 		return
-	if Input.is_action_just_pressed("load"):
+	if controls.just_pressed("load"):
 		var game: Variant = Core.load(ProjectSettings.globalize_path(setting), ProjectSettings.globalize_path(save_file))
 		if game is Core:
 			start(game)
 			_read_narrator()
 			return
 		overlay.show_readout("Refused", _why_none(game))
-	if Input.is_action_just_pressed("save"):
+	if controls.just_pressed("save"):
 		var answer := core.save(ProjectSettings.globalize_path(save_file))
 		if not check_answer("Refused", answer):
 			return
@@ -148,6 +154,11 @@ func _step() -> void:
 		check_answer("Step", core.step())
 
 
+## The mode that the player is in. It is to be asked of the core, which does not know flight yet.
+func _mode() -> Controls.Mode:
+	return Controls.Mode.PANEL if travel.visible else Controls.Mode.FOOT
+
+
 ## Opens the travel panel, or does what a press asks of the open one. In such a frame no other key
 ## plays: the same buttons and keys also walk, jump and drop. Says whether the game goes on.
 func _use_the_panel() -> bool:
@@ -157,9 +168,9 @@ func _use_the_panel() -> bool:
 			var offer: Array[Dictionary] = places
 			travel.open(offer)
 		_show_reason("Refused", places)
-	elif Input.is_action_just_pressed("panel") or Input.is_action_just_pressed("ui_cancel"):
+	elif controls.just_pressed("panel") or controls.just_pressed("ui_cancel"):
 		travel.hide()
-	elif Input.is_action_just_pressed("ui_accept"):
+	elif controls.just_pressed("ui_accept"):
 		travel.hide()
 		var place := travel.chosen()
 		if not place.is_empty():
@@ -167,7 +178,7 @@ func _use_the_panel() -> bool:
 			var position_there: PackedFloat64Array = place["position"]
 			return check_answer("Refused", core.teleport(body, position_there))
 	else:
-		travel.move(int(Input.is_action_just_pressed("ui_down")) - int(Input.is_action_just_pressed("ui_up")))
+		travel.move(int(controls.just_pressed("ui_down")) - int(controls.just_pressed("ui_up")))
 	return true
 
 

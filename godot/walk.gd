@@ -16,17 +16,17 @@ func _ready() -> void:
 
 
 func act(delta: float) -> bool:
-	main.heading += Input.get_axis("look_left", "look_right") * TURNING * delta
-	main.pitch = clampf(main.pitch + Input.get_axis("look_down", "look_up") * TURNING * delta, -PI / 2, PI / 2)
-	if Input.is_action_just_pressed("take"):
+	main.heading += main.controls.axis("look_left", "look_right") * TURNING * delta
+	main.pitch = clampf(main.pitch + main.controls.axis("look_down", "look_up") * TURNING * delta, -PI / 2, PI / 2)
+	if main.controls.just_pressed("take"):
 		var item := first_id(_nearest_in_reach())
 		if item != "" and not main.check_answer("Refused", main.core.take(item)):
 			return false
-	if Input.is_action_just_pressed("drop"):
+	if main.controls.just_pressed("drop"):
 		var item := first_id(main.core.carried())
 		if item != "" and not main.check_answer("Refused", main.core.drop(item)):
 			return false
-	if Input.is_action_just_pressed("wait") and not main.check_answer("Refused", main.core.wait(HOUR)):
+	if main.controls.just_pressed("wait") and not main.check_answer("Refused", main.core.wait(HOUR)):
 		return false
 	return true
 
@@ -39,9 +39,9 @@ func show_lines() -> void:
 ## The input of the walk for the live step. It follows the commands of every feature: the heading is
 ## along the axes of the origin, which an anomaly can move.
 func _move() -> void:
-	if Input.is_action_just_pressed("jump"):
+	if main.controls.just_pressed("jump"):
 		main.core.jump()
-	main.core.set_move_input(Input.get_vector("move_left", "move_right", "move_back", "move_forward"), main.heading)
+	main.core.set_move_input(main.controls.vector("move_left", "move_right", "move_back", "move_forward"), main.heading)
 
 
 ## The item within the core's reach that is nearest to the player, and of two equally near the
