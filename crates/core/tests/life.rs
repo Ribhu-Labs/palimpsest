@@ -936,6 +936,25 @@ fn a_log_with_a_sleep_without_its_wait_does_not_load_or_replay() {
     assert_eq!(error, Some(ReplayError::Fact { seq: 4 }));
 }
 
+/// R5, as far as the log shows it: the `waited` before a `slept` has the time of the sleep, and of
+/// no less than 6 standard hours.
+#[test]
+fn a_log_whose_sleep_is_shorter_than_6_hours_does_not_load() {
+    let mut core = in_camp(SETTING.clone());
+    core.command(sleep(6 * HOUR)).unwrap();
+    let save = text(&core);
+    loaded(save.as_bytes());
+
+    let facts = facts_of(&save);
+    let [moved, waited, slept] = &facts[..] else {
+        panic!("{facts:?}");
+    };
+    let less = 6 * HOUR - 1;
+    let too_short = waited.1.replace(&(6 * HOUR).to_string(), &less.to_string());
+    let log = [moved.clone(), (0, too_short), (less, slept.1.clone())];
+    assert_wrong_fact(&forged(&save, less, &log), 2, "a sleep is at least");
+}
+
 /// The line `used` has the kind of the item, which the fact of its take does not name.
 #[test]
 fn a_used_line_that_does_not_fit_the_facts_does_not_load() {
