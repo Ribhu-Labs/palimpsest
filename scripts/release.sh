@@ -34,21 +34,27 @@ name="palimpsest-$version-linux-arm64"
 rm -f "dist/$name.tar.gz" "dist/$name.tar.gz.sha256"
 
 # What needs no build comes before the gate, which takes minutes.
-[ -s "$installed/linux_release.arm64" ] && [ -s "$installed/COPYRIGHT.txt" ] ||
-    fail "the export template or Godot's notices are not installed; run scripts/ci-install.sh"
+cd "$src"
+# All worktrees of the user share the install, so each file has to be the one that this commit pins.
+# The install does not fetch again while its stamp is there.
+for file in linux_release.arm64 COPYRIGHT.txt; do
+    [ -f "$installed/$file" ] || fail "the export template or Godot's notices are not installed; run scripts/ci-install.sh"
+    sum="$(sha256sum <"$installed/$file")"
+    grep -qF -- "${sum%% *}" scripts/ci-install.sh ||
+        fail "$installed/$file is not the one that scripts/ci-install.sh pins; remove $installed/.installed and run scripts/ci-install.sh"
+done
 ! grep -qaF -- "$HOME" "$installed/linux_release.arm64" ||
     fail "Godot's template holds the text $HOME, so the search for the builder's paths would find it; run this as another user"
-cd "$src"
 pieces="$(find packs -path '*/pieces/*' -name '*.json' -exec grep -LE '"inputs": *"none"' {} +)" || true
 [ -z "$pieces" ] || fail "these pieces do not say \"inputs\": \"none\", so a licence may have to go into the package: $pieces"
-
-scripts/gate.sh || fail "the gate is red"
 
 export PATH="$PATH:$HOME/.cargo/bin" CARGO_NET_OFFLINE=true RUSTUP_AUTO_INSTALL=0
 # The texts in rust-std were compared by hand, and for one toolchain (ADR 0017, D8).
 toolchain="$(rustc --version)"
 [ -n "$toolchain" ] && grep -qxF "$toolchain" packaging/licenses/rust-std/SOURCES.txt ||
     fail "packaging/licenses/rust-std/SOURCES.txt was not made for this toolchain, whose rustc --version prints: $toolchain"
+
+scripts/gate.sh || fail "the gate is red"
 
 # The export takes the release library, and the Godot that makes it loads the debug one.
 cargo build --locked --target "$triple" --target-dir target -p palimpsest-godot
@@ -121,6 +127,14 @@ grep -rlaF -e "$HOME" -e "$run" -e "$cargo_home" "$package" || rc=$?
 [ "$rc" -eq 1 ] || fail "the package holds a path of the builder, or could not be searched"
 [ -z "$(find "$package" \( -name override.cfg -o -name .git \) -print)" ] || fail "the package holds an override.cfg or a .git"
 
+# The README tells a player the oldest glibc, so its number has to be the highest that the binaries name.
+glibc="$(grep -aohE 'GLIBC_2\.[0-9]+' "$package"/{palimpsest.arm64,libpalimpsest_godot.so,palimpsest-editors} | sort -Vu | tail -1)" || true
+glibc="${glibc#GLIBC_}"
+promised="$(grep -oP 'glibc \K2\.[0-9]+' packaging/README.md | sort -u)" || true
+promised="${promised//$'\n'/, }"
+[ -n "$glibc" ] && [ "$promised" = "$glibc" ] ||
+    fail "the highest glibc that the binaries name is ${glibc:-none}, and packaging/README.md says ${promised:-none}"
+
 # Without these options the archive names the builder.
 tar --owner=0 --group=0 --numeric-owner -C "$run/package" -czf "$run/$name.tar.gz" "$name"
 (cd "$run" && sha256sum "$name.tar.gz" >"$name.tar.gz.sha256")
@@ -166,7 +180,9 @@ Checked: the gate at this commit; the exit code, the log and the three files of 
 session of the packaged game, headless, in a copy without settings/demo/narrator.toml; that the
 editors of that copy answer with a link to the pack demo; that each third-party crate that cargo
 lists for the game's library and the editors has a file named like a licence, or is under MPL-2.0;
-that what rustc --version prints is a line of licenses/rust-std/SOURCES.txt.
+that what rustc --version prints is a line of licenses/rust-std/SOURCES.txt; that the installed export
+template and notices of Godot each have a SHA-256 that stands in scripts/ci-install.sh of this commit;
+that the glibc number in README.md is the highest that the three binaries name.
 Searched: the bytes of each file of the package for the text of three paths of the builder: HOME,
 CARGO_HOME (HOME/.cargo if it is not set) and the temporary directory. None was found.
 Not searched: what is compressed, such as the scripts in palimpsest.pck; any other path or name.
@@ -177,7 +193,7 @@ archive:  $root/dist/$name.tar.gz
 checksum: $root/dist/$name.tar.gz.sha256
 size:     $(stat -c %s "$root/dist/$name.tar.gz") bytes
 SHA-256:  $(cut -d ' ' -f 1 "$root/dist/$name.tar.gz.sha256")
-needs:    $(grep -aohE 'GLIBC_2\.[0-9]+' "$copy/palimpsest.arm64" "$copy/libpalimpsest_godot.so" "$copy/palimpsest-editors" | sort -Vu | tail -1) or later, by the names in the three binaries
+needs:    GLIBC_$glibc or later, by the names in the three binaries
 version:  $version
 commit:   $commit
 tag:      v$version, for the owner to create
