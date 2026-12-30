@@ -48,7 +48,7 @@ pub(crate) struct Bodies<'a> {
 }
 
 /// The bodies of the generated system that was asked for last. A [`World`] keeps them for as long
-/// as it is there, which is one call: nothing is stored.
+/// as it is there: nothing is stored. A call that builds a second one makes them again.
 #[derive(Default)]
 pub(crate) struct Made(RefCell<Option<(PathId, Rc<[SystemBody]>)>>);
 
@@ -324,7 +324,8 @@ impl World<'_> {
 }
 
 impl Core {
-    /// Every other body of the system as the player sees it now, as [`sky::sky`] gives it.
+    /// Every other body of the system as the player sees it now. This has the generated bodies
+    /// too, which [`sky::sky`] does not know.
     pub fn sky(&self) -> Result<Vec<InSky>, SkyError> {
         sky::sky_of(self.world().bodies(), &self.player().position, self.time())
     }

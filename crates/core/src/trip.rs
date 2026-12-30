@@ -128,9 +128,11 @@ pub struct Leg {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TripError {
-    /// The world has no site with this ID.
+    /// The world has no site with this ID. A site that the world has on a generated body gets
+    /// this too (#379).
     NoSuchSite(PathId),
-    /// The body that the player is on has no regions, or the setting has no such body.
+    /// The body that the player is on has no regions, or the setting has no such body, as it has
+    /// no generated one (#379).
     NoSuchBody(PathId),
     /// No trip of at most the longest wait gets there.
     NoWay(PathId),
@@ -353,8 +355,8 @@ impl Core {
     }
 
     /// The body of the site with this ID, and the direction of the site from its centre. `None`
-    /// if the world has no such site. Not through `Core::entity`, which takes far longer for a
-    /// site the more sites a pack has in its region.
+    /// if the world has no such site, or the site is on a generated body (#379). Not through
+    /// `Core::entity`, which takes far longer for a site the more sites a pack has in its region.
     fn site_at(&self, id: &PathId) -> Result<Option<(PathId, [f64; 3])>, LookupError> {
         let body = id.as_str().rsplitn(3, '/').nth(2);
         let Some(Ok(body)) = body.map(str::parse::<PathId>) else {

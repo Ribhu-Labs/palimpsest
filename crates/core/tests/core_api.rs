@@ -5758,10 +5758,10 @@ impl Generator for Counts {
     }
 }
 
-/// Issue 290: a generated system is made once in a query, however many of its bodies the query
-/// reads, and nothing of it is kept for the next one.
+/// Issue 290: a view of the world makes a generated system once, however many of its bodies a
+/// query reads through it, and nothing of it is kept for the next query.
 #[test]
-fn a_query_makes_a_generated_system_once_and_keeps_it_for_no_other() {
+fn a_view_of_the_world_makes_a_generated_system_once_and_keeps_it_for_no_other() {
     let runs = Rc::new(Cell::new(0));
     let mut set = GeneratorSet::standard();
     set.insert(Box::new(Counts(runs.clone())));
