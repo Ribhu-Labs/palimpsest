@@ -345,6 +345,12 @@ what #134 added, it means run by the implementer of #134.
     for an `int` reads as the largest `int`; at 60 time units a second that is some
     4.9 billion years. That was seen with a check that is not committed: it needs a wait
     longer than the core takes ([ADR 0010](0010-macro-tick-and-market.md), D8).
+  - **The layout** (#268): `Core` stays one Godot class, each area has one module with its methods
+    in a secondary `#[godot_api]` block, what several areas use is in `shared.rs`, and a later Issue
+    adds a file and its `mod` line. gdext 0.5.6 refuses a signal and an `#[rpc]` in a secondary
+    block, so one that is ever needed goes into the primary block in `lib.rs` (read:
+    `godot-macros-0.5.6/src/class/data_models/inherent_impl.rs`). The opening comment of
+    `crates/godot/src/lib.rs` says how the crate is divided.
 - **D9. Frames.** `.claude/skills/verify/SKILL.md` has the commands that write the frames
   of a session, in a container with a virtual display. `--headless --write-movie` crashed,
   with the main scene and with a session (both seen). For a Mac,
