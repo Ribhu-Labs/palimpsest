@@ -266,8 +266,9 @@ what #134 added, it means run by the implementer of #134.
     method declares; `gdscript_analyzer.cpp` (`validate_call_arg`) first converts a constant
     argument to that type, which by reading is why the literal `13.0` went on; the abort is
     in `gdscript_vm.cpp` (`OPCODE_CALL`, `OPCODE_CALL_METHOD_BIND`), under `DEBUG_ENABLED`,
-    so a build without it goes on instead, and a release export is taken to be such a
-    build (not read). For `Core.new_game` with an argument of another type the break in
+    so a build without it goes on instead, and a release export is such a build
+    ([ADR 0017](0017-release-package.md), D6). For `Core.new_game` with an argument of another
+    type the break in
     `gdscript_vm.cpp` (`OPCODE_CALL_NATIVE_STATIC`) is outside `DEBUG_ENABLED`; no form ran
     that.
   - So a script takes the result of `new_game` or `load` as a `Variant`, asks whether it `is Core`,
