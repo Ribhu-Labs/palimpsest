@@ -15,11 +15,11 @@ const FIRST_REALM: Array[String] = ["Pellerby", "Tannerow", "The Margin", "Gantr
 const SECOND_REALM: Array[String] = ["Stennick", "The Far Margin"]
 const BODIES: Dictionary[String, String] = {"Pellerby": MOON, "Tannerow": PLANET, "Stennick": FAR}
 const KEYS: Dictionary[String, Key] = {
-	"travel": KEY_M, "ui_down": KEY_DOWN, "ui_accept": KEY_ENTER, "ui_cancel": KEY_ESCAPE, "use_anomaly": KEY_U,
+	"panel": KEY_M, "ui_down": KEY_DOWN, "ui_accept": KEY_ENTER, "ui_cancel": KEY_ESCAPE, "use_anomaly": KEY_U,
 	"save": KEY_F5, "load": KEY_F9, "move_forward": KEY_W,
 }
 const PAD: Dictionary[String, JoyButton] = {
-	"travel": JOY_BUTTON_RIGHT_SHOULDER, "ui_down": JOY_BUTTON_DPAD_DOWN, "ui_accept": JOY_BUTTON_A,
+	"panel": JOY_BUTTON_RIGHT_SHOULDER, "ui_down": JOY_BUTTON_DPAD_DOWN, "ui_accept": JOY_BUTTON_A,
 	"ui_cancel": JOY_BUTTON_B, "use_anomaly": JOY_BUTTON_RIGHT_STICK, "take": JOY_BUTTON_X, "wait": JOY_BUTTON_Y,
 	"save": JOY_BUTTON_START, "load": JOY_BUTTON_BACK, "consult": JOY_BUTTON_LEFT_SHOULDER,
 }
@@ -83,7 +83,7 @@ func _look_through_the_panel() -> void:
 	_push(JOY_AXIS_LEFT_Y, -1.0)
 	for i: int in 5:
 		await physics_frame
-	_press("travel")
+	_press("panel")
 	await physics_frame
 	await physics_frame
 	_expect("the panel is open", _scene.travel.visible, true)
@@ -92,7 +92,7 @@ func _look_through_the_panel() -> void:
 		await physics_frame
 	_expect("the player who walked stands with the panel open", core.player_position(), place)
 	_push(JOY_AXIS_LEFT_Y, 0.0)
-	_release("travel")
+	_release("panel")
 	await physics_frame
 	_expect("the first place is chosen", _chosen(), FIRST_REALM[0])
 	_look("with the panel open")
@@ -122,10 +122,10 @@ func _look_through_the_panel() -> void:
 	_expect("and dropped nothing", _carried(), carried)
 
 	_pad = false
-	await _tap("travel")
-	await _tap("travel")
+	await _tap("panel")
+	await _tap("panel")
 	_expect("its own key closes the panel too", _scene.travel.visible, false)
-	await _tap("travel")
+	await _tap("panel")
 	await _tap("ui_cancel")
 	_expect("and Escape does", _scene.travel.visible, false)
 	_pad = true
@@ -136,7 +136,7 @@ func _travel_with_the_pad() -> void:
 	var core := _scene.core
 	var carried := _carried()
 	var start := _place("Pellerby")
-	await _tap("travel")
+	await _tap("panel")
 	_press("ui_accept")
 	var highest := 0.0
 	for i: int in 30:
@@ -245,7 +245,7 @@ func _walk_back(steps: int) -> void:
 ## Opens the panel, goes down to a place and chooses it.
 func _choose(name: String) -> void:
 	var where := _place(name)
-	await _tap("travel")
+	await _tap("panel")
 	for i: int in _offer().keys().find(name):
 		await _tap("ui_down")
 	_expect("the choice", _chosen(), name)

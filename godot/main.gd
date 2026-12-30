@@ -118,7 +118,7 @@ func check_answer(caption: String, answer: String) -> bool:
 func _physics_process(delta: float) -> void:
 	# Before the step, which takes the heading along the axes of the player's region.
 	_move_origin()
-	if travel.visible or Input.is_action_just_pressed("travel"):
+	if travel.visible or Input.is_action_just_pressed("panel"):
 		if _use_the_panel():
 			core.set_move_input(Vector2.ZERO, heading)
 			_step()
@@ -157,7 +157,7 @@ func _use_the_panel() -> bool:
 			var offer: Array[Dictionary] = places
 			travel.open(offer)
 		_show_reason("Refused", places)
-	elif Input.is_action_just_pressed("travel") or Input.is_action_just_pressed("ui_cancel"):
+	elif Input.is_action_just_pressed("panel") or Input.is_action_just_pressed("ui_cancel"):
 		travel.hide()
 	elif Input.is_action_just_pressed("ui_accept"):
 		travel.hide()
