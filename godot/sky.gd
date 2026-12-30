@@ -1,4 +1,5 @@
-## The bodies in the sky, around the camera, with the light of the star and the background.
+## The bodies in the sky, around the camera, with the light of the star and the background, and the
+## lamp at the camera.
 extends Node3D
 
 const Palette := preload("res://palette.gd")
@@ -11,10 +12,11 @@ var discs: Dictionary[String, MeshInstance3D] = {}
 
 @onready var light: DirectionalLight3D = $Light
 @onready var world: WorldEnvironment = $World
+@onready var lamp: OmniLight3D = $Lamp
 
 
 ## Shows what `Core.sky` gave. Without a star there is no light from one, and the background is
-## black.
+## black. The lamp is on while the star is below the horizon, or there is none.
 func show_bodies(bodies: Array[Dictionary]) -> void:
 	var gone := discs.duplicate()
 	var star := Vector3.DOWN
@@ -40,6 +42,8 @@ func show_bodies(bodies: Array[Dictionary]) -> void:
 
 	if light.visible:
 		light.basis = Basis.looking_at(-star)
+	# Without a star, `star` still points down.
+	lamp.visible = star.y < 0.0
 	# By the sine of the star's elevation. Under the horizon it lights nothing from below.
 	light.light_energy = smoothstep(0.0, 0.1, star.y)
 	var day := smoothstep(-0.1, 0.3, star.y)

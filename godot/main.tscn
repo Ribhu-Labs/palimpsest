@@ -50,6 +50,11 @@ shadow_enabled = true
 [node name="World" type="WorldEnvironment" parent="Sky"]
 environment = SubResource("5")
 
+[node name="Lamp" type="OmniLight3D" parent="Sky"]
+light_energy = 2.0
+omni_range = 30.0
+omni_attenuation = 0.5
+
 [node name="Screen" type="CanvasLayer" parent="."]
 
 [node name="Overlay" type="PanelContainer" parent="Screen"]
