@@ -206,13 +206,18 @@ Unless said, the tests named here are in `crates/core/tests/wildlife.rs`.
   decide it: what lives there is fitted to them. A species of a pack can live in any biome, as its
   author says.
 - **W4. Slots.** Implementer: a body has 6, or what `params.species` of the `generator_params`
-  record `species` says, and 32 at most, which bounds what a query computes
+  record `species` says, and 32 at most
   (`a_count_of_species_slots_that_the_generator_refuses_does_not_load` in
   `crates/core/tests/packs.rs`). The count does not move what a slot draws
   (`a_slot_does_not_depend_on_how_many_there_are`, `a_slot_draws_from_its_own_child_seed`). Where
   something can live, the environment changes where a species lives and nothing else of it
-  (`the_environment_decides_only_where_a_species_lives`). A species stays in a biome that something
-  can still live in (`a_species_stays_in_a_biome_that_stays_livable`).
+  (`the_environment_decides_only_where_a_species_lives`).
+  - Implementer: a species has a first biome, drawn among those in which something can live, and
+    each other such biome can be one more. Of the biomes in which something can live after a change
+    of the environment, the only one that a species can leave is its first, and only as its first
+    moves to a biome in which nothing could live before. So where no biome becomes livable, it
+    leaves none of them
+    (`a_species_leaves_a_livable_biome_only_as_its_first_moves_to_a_new_one`).
 - **W5. Implementer: what a species is.** It has no name: #294 lists its fields, and none is one.
 
   | Field | Meaning and unit | What a record takes |
@@ -228,13 +233,13 @@ Unless said, the tests named here are in `crates/core/tests/wildlife.rs`.
   | `colour` | as 0xRRGGBB | 0 to 0xFFFFFF |
 
   - The ends of the ranges of the sizes, speeds, densities and proportions lie beyond what the
-    generator gives, and a wider range later refuses no pack that loads today. A size and a
+    generator gives. A size and a
     proportion are above 0, so that what the client shows by them has an extent. The ranges are in
     `crates/core/src/record.rs`
     (`every_field_takes_its_values_and_refuses_others` in `packs.rs`), and what each behaviour gets
     from the generator is in `crates/core/src/generators/species.rs`
-    (`a_species_is_what_its_behaviour_says`). Every generated value is one that a record takes
-    (`a_generated_species_written_as_a_record_loads_and_is_the_same`).
+    (`a_species_is_what_its_behaviour_says`). The generated species of 20 seeds, written as records,
+    load and are the same (`a_generated_species_written_as_a_record_loads_and_is_the_same`).
 - **W6. A `species` record is directly under a body with an environment and regions,** and has every
   field after the merge. The tests named here are in `crates/core/tests/packs.rs`.
   - A record at the path of a generated species replaces it whole, and one at another path adds a

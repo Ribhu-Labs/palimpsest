@@ -146,7 +146,7 @@ fn species_live_in_several_biomes_each_once_and_in_order() {
     }
     assert_eq!(homes.len(), 6, "{homes:?}");
     assert!(most > 2, "{most}");
-    // The first biome is drawn too, so that none has every species.
+    // The first biome is drawn too: no biome has all the species of these seeds.
     for kind in &BiomeKind::ALL {
         assert!(many().any(|one| !one.biomes.contains(kind)), "{kind}");
     }
@@ -203,6 +203,42 @@ fn species_live_only_where_there_is_air_and_the_temperature_allows() {
     let none = made(7, at(0.0, 280.0), MOST_SPECIES);
     assert_eq!(none.species, []);
     assert_eq!(none.biomes, made(7, MILD, 0).biomes);
+}
+
+/// Any environment that a pack can give, drawn mostly from where something can live and from
+/// around it.
+fn environments() -> impl Strategy<Value = Environment> {
+    (
+        prop_oneof![9 => 1_000.0..=1.0e9, 1 => 0.0..1_000.0],
+        0.0..=1.0,
+        prop_oneof![9 => 200.0..375.0, 1 => 0.0..=1.0e5],
+        0.0..=1.0e3,
+        0.0..=1.0,
+    )
+        .prop_map(
+            |(pressure, oxygen, temperature, radiation, toxicity)| Environment {
+                pressure,
+                oxygen,
+                temperature,
+                radiation,
+                toxicity,
+            },
+        )
+}
+
+/// The biomes in which something can live, written out again.
+fn livable(environment: Environment) -> Vec<BiomeKind> {
+    let air = environment.pressure >= 1_000.0;
+    let biomes = made(0, environment, 0).biomes.into_iter();
+    let found = biomes.filter(|biome| air && (230.0..=320.0).contains(&biome.temperature));
+    found.map(|biome| biome.kind).collect()
+}
+
+/// The first biome of the species of a slot: of those in which something can live, the one with
+/// the highest child seed.
+fn first(seed: u64, one: &Species, livable: &[BiomeKind]) -> Option<BiomeKind> {
+    let kinds = livable.iter().copied();
+    kinds.max_by_key(|kind| child_seed(seed, one.id.as_str(), "species", kind.name()))
 }
 
 // -- the biome at a place -----------------------------------------------------
@@ -275,21 +311,30 @@ proptest! {
     /// A2 of #294.
     #[test]
     fn a_slot_does_not_depend_on_how_many_there_are(
-        seed: u64, few in 0..=MOST_SPECIES, many in 0..=MOST_SPECIES,
+        seed: u64,
+        environment in environments(),
+        few in 0..=MOST_SPECIES,
+        many in 0..=MOST_SPECIES,
     ) {
         let (few, many) = (few.min(many), few.max(many));
-        let all = made(seed, MILD, many).species;
-        prop_assert_eq!(made(seed, MILD, few).species, &all[..few as usize]);
+        let all = made(seed, environment, many).species;
+        // Where nothing can live, both are empty.
+        let expected = &all[..all.len().min(few as usize)];
+        prop_assert_eq!(made(seed, environment, few).species, expected);
     }
 
-    /// A changed environment moves a species, and leaves what it is.
+    /// A species lives only where something can, there is none where nothing can, and between
+    /// two environments that have one, only its biomes differ.
     #[test]
     fn the_environment_decides_only_where_a_species_lives(
-        seed: u64, temperature in 230.0..300.0, pressure in 1_000.0..1.0e9,
+        seed: u64, one in environments(), other in environments(),
     ) {
-        let other = Environment { pressure, temperature, ..MILD };
-        let (before, after) = (made(seed, MILD, 6).species, made(seed, other, 6).species);
-        prop_assert_eq!([before.len(), after.len()], [6, 6]);
+        let (before, after) = (made(seed, one, 6).species, made(seed, other, 6).species);
+        for (species, livable) in [(&before, livable(one)), (&after, livable(other))] {
+            prop_assert_eq!(species.len(), if livable.is_empty() { 0 } else { 6 });
+            let mut homes = species.iter().flat_map(|one| &one.biomes);
+            prop_assert!(homes.all(|kind| livable.contains(kind)), "{species:?}");
+        }
         for (a, b) in before.into_iter().zip(after) {
             prop_assert_eq!(Species { biomes: b.biomes.clone(), ..a }, b);
         }
@@ -308,17 +353,22 @@ proptest! {
 }
 
 proptest! {
-    /// The draws are the same whatever the body is like, so where a species lives in a biome
-    /// and something can still live there, it still does.
+    /// Of the biomes in which something can live after a change of the environment, the only one
+    /// that a species can leave is its first, and only as its first moves to a biome in which
+    /// nothing could live before. So where no biome becomes livable, it leaves none.
     #[test]
-    fn a_species_stays_in_a_biome_that_stays_livable(seed: u64, temperature in 200.0..350.0) {
-        let other = Environment { temperature, ..MILD };
-        let (before, after) = (made(seed, MILD, 6).species, made(seed, other, 6).species);
-        let livable = lived_in(other);
-        for b in after {
-            let a = before.iter().find(|a| a.id == b.id).unwrap();
-            for kind in a.biomes.iter().filter(|kind| livable.contains(kind)) {
-                prop_assert!(b.biomes.contains(kind), "{a:?} {b:?}");
+    fn a_species_leaves_a_livable_biome_only_as_its_first_moves_to_a_new_one(
+        seed: u64, one in environments(), other in environments(),
+    ) {
+        let (was, is) = (livable(one), livable(other));
+        let (before, after) = (made(seed, one, 6).species, made(seed, other, 6).species);
+        for (a, b) in before.iter().zip(&after) {
+            prop_assert_eq!(&a.id, &b.id);
+            let left = a.biomes.iter().filter(|kind| is.contains(kind) && !b.biomes.contains(kind));
+            for &kind in left {
+                prop_assert_eq!(Some(kind), first(seed, a, &was), "{:?} {:?}", a, b);
+                let moved = first(seed, a, &is).unwrap();
+                prop_assert!(!was.contains(&moved), "{:?} {:?}", a, b);
             }
         }
     }
@@ -406,8 +456,8 @@ fn a_game_gives_the_biome_at_the_height_of_the_ground() {
     }
 }
 
-/// Every value that the generator gives is one that a `species` record takes, so a pack can
-/// hold a generated species as it is, and a game then gives it as it was.
+/// The generated species of 20 seeds, written as `species` records, load, and a game then gives
+/// them as they were.
 #[test]
 fn a_generated_species_written_as_a_record_loads_and_is_the_same() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/packs/species");
