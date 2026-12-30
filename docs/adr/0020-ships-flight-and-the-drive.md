@@ -95,7 +95,8 @@ also says what the Issue does not name, settled while it was built.
   changes it yet. The first take-off promotes the ship; until then it is what the packs give, at its
   site, with full tanks. A module kind that no pack has now weighs and pushes nothing
   (`a_promoted_ship_is_kept_in_a_changed_world` in `crates/core/tests/saves.rs`). The hull weighs
-  nothing where no pack has the ship's record now (read).
+  nothing where no pack has the ship's record now
+  (`a_ship_whose_record_is_gone_has_a_hull_that_weighs_nothing` there).
 - **D13. The places.** `TakeOff` needs the player within 15 m of the ship and puts it straight up at
   the arrival radius (D8). Implementer: where that is more than any number, on a body whose radius
   is near the largest `f64`, it is refused with `NoSuchPlace`, as a teleport there would be

@@ -3950,6 +3950,24 @@ fn a_promoted_ship_is_kept_in_a_changed_world() {
     );
 }
 
+/// ADR 0020, D12: the hull weighs nothing where no pack has the ship's record now.
+#[test]
+fn a_ship_whose_record_is_gone_has_a_hull_that_weighs_nothing() {
+    let mut core = ship_game();
+    take_off(&mut core);
+    let save = text(&core);
+    // Upwards the ship has 15 kN: at 1 m/s^2 it lifts 10 t at most, and its modules weigh 2 t.
+    let heavy = SHIP_PACK.replace("mass = 1_000.0", "mass = 20_000.0");
+    let setting = changed_ship("heavy-hull", PACK, &heavy);
+    let (mut core, _) = load_changed(&setting, GeneratorSet::standard(), &save);
+    assert_eq!(land(&mut core, CAMP), Err(CommandError::TooHeavy(id(MOON))));
+    // The same records, the ship under another ID: none is the record of the saved ship.
+    let renamed = heavy.replace(SHIP, "auth:/rim/skua");
+    let setting = changed_ship("heavy-hull-renamed", PACK, &renamed);
+    let (mut core, _) = load_changed(&setting, GeneratorSet::standard(), &save);
+    land(&mut core, CAMP).unwrap();
+}
+
 fn header_of(save: &str) -> &str {
     save.lines().next().unwrap()
 }

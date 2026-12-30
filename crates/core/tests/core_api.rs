@@ -4541,6 +4541,23 @@ fn what_the_player_may_do_aboard() {
     assert_eq!(wren(&core).site, None);
 }
 
+/// A step aboard takes the jump that was asked for, so nobody jumps after the landing.
+#[test]
+fn a_jump_asked_for_aboard_is_used_up_by_the_step() {
+    let mut core = new_game(&QUIET, 7);
+    take_off(&mut core);
+    core.jump();
+    assert_eq!(core.step(), Ok(vec![]));
+    land(&mut core, ANOMALY);
+    let down = core.player().position.clone();
+    assert_eq!(core.step(), Ok(vec![]));
+    assert_eq!(core.player().position, down);
+    // A jump asked for on foot moves the player from there.
+    core.jump();
+    assert_eq!(core.step(), Ok(vec![]));
+    assert_ne!(core.player().position, down);
+}
+
 /// A thrown item flies on by the steps, whoever has taken off meanwhile (ADR 0022, T2).
 #[test]
 fn an_item_thrown_before_a_take_off_lands_while_aboard() {
