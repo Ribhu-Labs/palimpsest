@@ -10,16 +10,22 @@ use std::{collections::BTreeMap, fmt, num::NonZeroU32};
 
 use crate::{
     determinism::{ContentHasher, NonFinite, Rng, child_seed},
+    environment::Environment,
     noise::noise,
     path_id::{InvalidPathId, PathId},
     region::Region,
 };
 
 mod galaxy;
+mod species;
 mod system;
 
 pub use galaxy::{Cell, GalaxyParams, MOST_CELL, System};
 use galaxy::{GALAXY, GalaxyGenerator};
+pub use species::{
+    Behaviour, Biome, BiomeKind, BodyPlan, Diet, MOST_SPECIES, Species, SpeciesParams, Wildlife,
+};
+use species::{SPECIES, SpeciesGenerator};
 pub use system::{BodyKind, SystemBody, SystemParams};
 pub(crate) use system::{LARGEST_RADIUS, SMALLEST_RADIUS};
 use system::{SYSTEM, SystemGenerator};
@@ -43,7 +49,7 @@ pub trait Generator {
 pub struct GeneratorSet(BTreeMap<&'static str, Box<dyn Generator>>);
 
 impl GeneratorSet {
-    /// `galaxy`, `region`, `resident`, `site`, `system` and `terrain`.
+    /// `galaxy`, `region`, `resident`, `site`, `species`, `system` and `terrain`.
     pub fn standard() -> Self {
         let mut set = Self(BTreeMap::new());
         set.insert(Box::new(TerrainGenerator));
@@ -52,6 +58,7 @@ impl GeneratorSet {
         set.insert(Box::new(ResidentGenerator));
         set.insert(Box::new(GalaxyGenerator));
         set.insert(Box::new(SystemGenerator));
+        set.insert(Box::new(SpeciesGenerator));
         set
     }
 
@@ -97,6 +104,11 @@ pub enum Params {
     },
     /// The parent is a system.
     System { params: SystemParams },
+    /// The parent is a body with this environment.
+    Species {
+        environment: Environment,
+        params: SpeciesParams,
+    },
 }
 
 impl Params {
@@ -109,6 +121,7 @@ impl Params {
             Self::Resident { .. } => RESIDENT,
             Self::Galaxy { .. } => GALAXY,
             Self::System { .. } => SYSTEM,
+            Self::Species { .. } => SPECIES,
         }
     }
 }
@@ -124,6 +137,8 @@ pub enum Content {
     Galaxy(System),
     /// The bodies of a system: the star, then each planet with its moons after it.
     System(Vec<SystemBody>),
+    /// The biomes of a body and its species.
+    Species(Wildlife),
 }
 
 impl Content {
@@ -177,6 +192,7 @@ impl Content {
                     body.write(&mut hasher)?;
                 }
             }
+            Self::Species(wildlife) => wildlife.write(&mut hasher)?,
         }
         Ok(hasher.finish())
     }
@@ -873,7 +889,7 @@ mod tests {
     }
 
     /// An input for each generator.
-    fn inputs() -> [(PathId, Params); 6] {
+    fn inputs() -> [(PathId, Params); 7] {
         let region = Region {
             face: 3,
             i: 4,
@@ -911,6 +927,16 @@ mod tests {
         };
         let planet = id("auth:/prime/sol/planet");
         let region = planet.child(&region.slot()).unwrap();
+        let species = Params::Species {
+            environment: Environment {
+                pressure: 101_325.0,
+                oxygen: 0.21,
+                temperature: 288.0,
+                radiation: 0.0,
+                toxicity: 0.0,
+            },
+            params: SpeciesParams::default(),
+        };
         [
             (planet, terrain),
             (region, sites),
@@ -918,6 +944,7 @@ mod tests {
             (site.clone(), residents),
             (id("auth:/prime"), galaxy),
             (id("auth:/prime/sol"), system),
+            (id("auth:/prime/sol/planet"), species),
         ]
     }
 
@@ -934,6 +961,7 @@ mod tests {
             ("region", 1),
             ("resident", 1),
             ("site", 1),
+            ("species", 1),
             ("system", 1),
             ("terrain", 1),
         ];

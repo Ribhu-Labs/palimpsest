@@ -6,8 +6,8 @@ use std::num::NonZeroU32;
 use palimpsest_core::{
     generators::{
         Body, Cell, Content, GalaxyParams, GeneratorSet, MOST_CELL, MOST_CHANCE, MOST_OCTAVES,
-        MOST_RESIDENTS, MOST_WAVES, Params, RegionParams, ResidentParams, SiteKind, SiteParams,
-        SystemParams, Terrain, TerrainParams,
+        MOST_RESIDENTS, MOST_SPECIES, MOST_WAVES, Params, RegionParams, ResidentParams, SiteKind,
+        SiteParams, SpeciesParams, SystemParams, Terrain, TerrainParams, Wildlife,
     },
     path_id::{Layer, PathId},
     record::RecordType,
@@ -323,6 +323,24 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
             };
             (parent, Params::Resident { buildings, params }, None)
         }
+        // One body, whose slots bound what a request computes.
+        "species" => {
+            // The first body that can have wildlife.
+            let mut bodies = setting.records(RecordType::Body).map(|(id, _)| id);
+            let body = bodies.find(|id| setting.habitat(id).is_some());
+            let what = "the path ID of a body with an environment and regions";
+            let parent = form.field("parent", body.unwrap_or(""), what, |text| {
+                Some((text.parse().ok()?, setting.habitat(text)?))
+            });
+            let species = form.integer("params.species", ours.species.species, MOST_SPECIES);
+            let (parent, environment) = parent?;
+            let params = SpeciesParams { species: species? };
+            let params = Params::Species {
+                environment,
+                params,
+            };
+            (parent, params, None)
+        }
         // One system, whose slots bound what a request computes.
         "system" => {
             // The first system that a pack has. A generated one can be typed.
@@ -442,6 +460,7 @@ fn output(content: &Content, inputs: &Inputs) -> String {
                 "Environment: pressure, oxygen, temperature, radiation, toxicity",
             ]
         }
+        Content::Species(wildlife) => return animals(wildlife, slot),
         Content::Resident(residents) => {
             for r in residents {
                 let shift = [r.shift_start, r.shift_length].map(|hours| hours.to_string());
@@ -461,6 +480,44 @@ fn output(content: &Content, inputs: &Inputs) -> String {
         return "<p>The generator makes nothing there.</p>".to_owned();
     }
     table(head, &rows)
+}
+
+/// The biomes of a body, and the species that live in them.
+fn animals(wildlife: &Wildlife, slot: impl Fn(&PathId) -> String) -> String {
+    let biomes = wildlife.biomes.iter().map(|biome| {
+        let temperature = floats(&[biome.temperature]);
+        row(&[biome.kind.name().to_owned(), temperature])
+    });
+    let biomes = table(&["Biome", "Kelvin"], &biomes.collect::<String>());
+    let species = wildlife.species.iter().map(|one| {
+        let biomes: Vec<_> = one.biomes.iter().map(|biome| biome.name()).collect();
+        row(&[
+            slot(&one.id),
+            one.body_plan.name().to_owned(),
+            floats(&[one.size]),
+            one.diet.name().to_owned(),
+            one.behaviour.name().to_owned(),
+            floats(&[one.speed]),
+            floats(&[one.density]),
+            biomes.join(", "),
+            floats(&one.proportions),
+            format!("#{:06x}", one.colour),
+        ])
+    });
+    let head = [
+        "Slot",
+        "Body plan",
+        "Size in metres",
+        "Diet",
+        "Behaviour",
+        "Metres a second",
+        "Animals per km^2",
+        "Lives in",
+        "Proportions: girth, limbs, head",
+        "Colour",
+    ];
+    let species = table(&head, &species.collect::<String>());
+    format!("<h2>Biomes</h2>\n{biomes}\n<h2>Species</h2>\n{species}")
 }
 
 fn floats(values: &[f64]) -> String {
