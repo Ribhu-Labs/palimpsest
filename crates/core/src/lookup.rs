@@ -259,7 +259,8 @@ impl World<'_> {
         Ok(found)
     }
 
-    /// Everything within `radius` of `from`, in the order of the IDs.
+    /// Everything within `radius` of `from` that is made or runs there, in no given order:
+    /// [`crate::command::Core::nearby`] sorts it with what is stored.
     pub fn nearby(
         &self,
         from: &Position,
@@ -280,7 +281,6 @@ impl World<'_> {
         }
         let vehicles = self.vehicles_near(&ground, now.time)?.into_iter();
         found.extend(vehicles.filter(near));
-        found.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(found)
     }
 
