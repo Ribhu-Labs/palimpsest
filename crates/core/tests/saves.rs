@@ -2893,6 +2893,31 @@ fn an_item_and_a_stored_market_can_have_one_id() {
     }
 }
 
+/// As `an_item_and_a_stored_market_can_have_one_id`, for an item that is used up.
+#[test]
+fn a_used_item_and_a_stored_market_can_have_one_id() {
+    let set = GeneratorSet::standard;
+    let of_item = format!(
+        "\n[[item_kind]]\nid = \"balm\"\nname = \"Balm\"\nheals = 1\n\
+         \n[[item]]\nid = \"{MARKET}\"\nkind = \"balm\"\nposition = [0.0, 0.0]\n"
+    );
+    let setting = with_records("balm-at-market", PACK, &of_item);
+    let (mut core, _) = load_changed(&setting, set(), MARKET_GOLDEN);
+    fetch(&mut core, &id(MARKET));
+    core.command(Command::Use { item: id(MARKET) }).unwrap();
+    let saved = text(&core);
+    assert_eq!(
+        entity_lines(&saved),
+        [id(LAMP), id(MARKET), id(MARKET), id(PLAYER)]
+    );
+    let (core, _) = load_changed(&setting, set(), &saved);
+    assert_eq!(core.entity(&id(MARKET)).unwrap(), None);
+    // The line of the market comes first.
+    let lines: Vec<_> = saved.lines().collect();
+    let swapped = with_line(&with_line(&saved, 4, &[]), 3, &[lines[3], lines[2]]);
+    assert_wrong(swapped, 4, "not in the order of their IDs");
+}
+
 /// Worlds for the setting of the sample save. No two are the same.
 static WORLDS: LazyLock<Vec<Setting>> = LazyLock::new(|| {
     let moon = format!("id = \"{MOON}\"\n");
