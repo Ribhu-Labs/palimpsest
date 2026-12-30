@@ -289,7 +289,9 @@ arrives. There is no other limit of our own:
 
 - A form has at most the fields of its record, because every other name and every repeated
   one is refused.
-- A value has no limit but that of the body, and the core's of 1 MiB for the text of a pack.
+- The text of a value has no limit but that of the body, and the core's of 1 MiB for the text of a
+  pack. The loader bounds some values
+  ([ADR 0004](0004-content-pack-format.md), D13 and "The first record types").
 - `toml_edit` refuses values nested more than 80 deep, and keys of more than 80 parts. The
   two together still allow thousands of tables in each other, and with the 2 MiB of a normal
   thread such a value of 13 KB ended the editors (seen). So the thread of a connection has a
