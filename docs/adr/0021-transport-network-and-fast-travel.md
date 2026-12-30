@@ -1,8 +1,8 @@
 # Transport network and fast travel
 
-`VISION.md` has one transport network that carries everyone, with lines, stops, vehicles,
-timetables, fares and capacity, and fast travel over it. This is what the core has of it. Later
-Issues of the network and of fast travel add their decisions here.
+`VISION.md` has one transport network that carries everyone, with lines, stations, vehicles,
+timetables, fares and capacity, and fast travel over it. What it calls a station is a stop here
+(D3). Later Issues of the network and of fast travel add their decisions to this record.
 
 The research team made these decisions under AGENTS.md rule 12 in #277. The points marked
 "implementer" were left open there and settled while building it. The words "line", "stop",
@@ -18,8 +18,8 @@ The research team made these decisions under AGENTS.md rule 12 in #277. The poin
   `after_a_wait_every_vehicle_is_where_its_timetable_puts_it_and_nothing_was_stepped` in
   `crates/core/tests/acceptance/b11_timetable.rs`. No generator makes a line yet.
 - **D2. A `line` record is directly under a system or a body.** `crates/core/src/record.rs` has
-  its fields. The loader refuses, after the merge, the tests of which are in
-  `crates/core/tests/packs.rs`:
+  its fields. The loader refuses the following, after the merge unless said otherwise. The tests
+  are in `crates/core/tests/packs.rs`:
   - fewer than two stops (`a_line_with_fewer_than_two_stops_is_reported`);
   - a stop that is no site of the setting (`a_stop_that_is_no_site_is_reported`);
   - no vehicle (`a_line_without_a_vehicle_is_reported`; implementer: the field takes no number
@@ -84,8 +84,11 @@ and The Margin (`the_demo_has_one_line_from_gantry_nine_to_the_margin` in
 `crates/core/tests/acceptance/b11_timetable.rs` changes only by the owner's decision once it is
 on `main`. It has a setting of its own, so the demo's line can change. It relies on:
 
-- `Core::vehicle`, `Core::entity`, `Core::facts`, `Core::state_hash`,
-  `Core::schedule_evaluations` and the wait command;
+- the fields of a line, site, body and player record;
+- `Core::vehicle`, `Core::entity` (of a vehicle, and of a site, whose position is its centre),
+  `Core::time`, `Core::setting`, `Core::facts`, `Core::state_hash`,
+  `Core::schedule_evaluations`, the wait command and its bound `MOST_WAIT`;
+- the terrain generator, for the height of the ground;
 - D5 with its implementer's points, and D6: the great circle, and no place and no entity
   between two bodies;
 - the ID of a vehicle: that of its line in the generated layer, with the slot
