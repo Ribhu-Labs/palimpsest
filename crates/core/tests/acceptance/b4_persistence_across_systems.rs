@@ -14,7 +14,7 @@ use palimpsest_core::{
     system::Body,
 };
 
-const PLANET: &str = "gen:/rim/s0-1/planet-1";
+const SYSTEM: &str = "gen:/rim/s0-1";
 
 fn setting() -> Setting {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -38,23 +38,28 @@ fn above(body: &Body, i: u32) -> Position {
     }
 }
 
-/// Stands in the first building that a walk along the equator of the planet comes by, and gives
-/// its ID.
+/// Stands in the first building that a walk along the equator of a planet of the system comes by,
+/// and gives its ID. A planet goes round the star.
 fn enter_a_building(core: &mut Core) -> PathId {
-    let planet: PathId = PLANET.parse().unwrap();
-    let planet = core.body(&planet).expect("a generated planet");
-    for i in 0..planet.region_grid.unwrap().get() {
-        go(core, &above(&planet, i));
-        let near = core.nearby(2_000.0).unwrap();
-        let building = near
-            .into_iter()
-            .find(|found| matches!(found.kind, EntityKind::Building(_)));
-        if let Some(building) = building {
-            go(core, &building.position);
-            return building.id;
+    let star: PathId = format!("{SYSTEM}/star").parse().unwrap();
+    let bodies = core.system(&SYSTEM.parse().unwrap());
+    let planets = bodies
+        .into_iter()
+        .filter(|body| body.parent.as_ref() == Some(&star));
+    for planet in planets {
+        for i in 0..planet.region_grid.unwrap().get() {
+            go(core, &above(&planet, i));
+            let near = core.nearby(2_000.0).unwrap();
+            let building = near
+                .into_iter()
+                .find(|found| matches!(found.kind, EntityKind::Building(_)));
+            if let Some(building) = building {
+                go(core, &building.position);
+                return building.id;
+            }
         }
     }
-    panic!("no building");
+    panic!("no building on a generated planet");
 }
 
 /// Takes the lamp of the authored camp where the player starts to know, and drops it in a

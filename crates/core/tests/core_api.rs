@@ -5535,6 +5535,10 @@ fn a_save_on_a_generated_body_that_is_gone_loads_with_a_report() {
     assert_eq!(report.differences, [changed, player, item]);
     assert_eq!(core.body(&there.body), None);
     assert_eq!(core.ground(&there), Ok(None));
+    let missing = CommandError::NoSuchItem(lamp.clone());
+    refused_unchanged(&mut core, Command::Take { item: lamp }, missing);
+    let missing = CommandError::NoSuchBody(there.body.clone());
+    assert_eq!(core.step(), Err(missing));
     teleport(&mut core, &start);
     assert!(!core.nearby(100.0).unwrap().is_empty());
 }
@@ -5682,5 +5686,75 @@ fn a_setting_gives_the_shape_of_every_body_of_a_game() {
     let star = "gen:/rim/s0-1/star";
     for no_regions in [star, "gen:/rim/s0-1/planet-2", "gen:/rim/lode/pebble"] {
         assert_eq!(shape(7, no_regions), Ok(None), "{no_regions}");
+    }
+}
+
+/// The `system` generator, which counts how often it runs.
+struct Counts(Rc<Cell<u32>>);
+
+impl Generator for Counts {
+    fn name(&self) -> &'static str {
+        "system"
+    }
+
+    fn version(&self) -> u32 {
+        1
+    }
+
+    fn generate(
+        &self,
+        world_seed: u64,
+        parent: &PathId,
+        params: &Params,
+    ) -> Result<Content, GenerateError> {
+        self.0.set(self.0.get() + 1);
+        GeneratorSet::standard().generate(world_seed, parent, params)
+    }
+}
+
+/// Issue 290: a generated system is made once in a query, however many of its bodies the query
+/// reads, and nothing of it is kept for the next one.
+#[test]
+fn a_query_makes_a_generated_system_once_and_keeps_it_for_no_other() {
+    let runs = Rc::new(Cell::new(0));
+    let mut set = GeneratorSet::standard();
+    set.insert(Box::new(Counts(runs.clone())));
+    let save = new_game(&GENERATED, 7).save().unwrap();
+    let (mut core, _) = Core::load_with(GENERATED.clone(), set, &save).unwrap();
+    let moon = system_body(GEN_MOON);
+    let ground = core.ground(&at(GEN_MOON, [moon.radius, 0.0, 0.0]));
+    teleport(&mut core, &ground.unwrap().unwrap());
+    for query in ["sky", "sky", "body", "gravity", "nearby"] {
+        runs.set(0);
+        match query {
+            "sky" => assert!(!core.sky().unwrap().is_empty()),
+            "body" => assert!(core.body(&moon.id).is_some()),
+            "gravity" => assert!(core.gravity().is_ok()),
+            _ => assert!(core.nearby(100.0).is_ok()),
+        }
+        assert_eq!(runs.get(), 1, "{query}");
+    }
+}
+
+/// Issue 290: a landing that a generated body refuses changes nothing.
+#[test]
+fn a_ship_does_not_land_on_a_heavy_generated_planet_or_at_a_missing_site() {
+    let planet = system_body(GEN_PLANET);
+    let moon = system_body(GEN_MOON);
+    let mut core = new_game(&GENERATED, 7);
+    take_off(&mut core);
+    teleport(
+        &mut core,
+        &at(GEN_PLANET, [0.0, 0.0, planet.radius + 9_000.0]),
+    );
+    let site = core.landing_sites().unwrap().remove(0).id;
+    let heavy = CommandError::TooHeavy(planet.id);
+    refused_unchanged(&mut core, Command::Land { site: site.clone() }, heavy);
+    // A site of the planet is none of the moon, and neither has this one.
+    teleport(&mut core, &at(GEN_MOON, [0.0, 0.0, moon.radius + 2_000.0]));
+    let region = core.region(&core.player().position).unwrap();
+    for site in [site, region.child("site-99").unwrap()] {
+        let missing = CommandError::NoSuchSite(site.clone());
+        refused_unchanged(&mut core, Command::Land { site }, missing);
     }
 }
