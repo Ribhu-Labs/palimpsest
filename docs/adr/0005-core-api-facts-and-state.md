@@ -22,6 +22,8 @@ entity there on 2026-12-24. #32 brought the opening, D1, D3, D5, D10 and D13 in 
 macro tick and its market on 2026-12-24; [ADR 0010](0010-macro-tick-and-market.md) says what
 they are. #33 brought the opening, D1, D3, D4, D5, D10 and D13 in line with the narrator and its
 fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) says what they are.
+#275 pointed D12 at the resolver of bodies and added the queries `Core::sky`, `Core::body` and
+`Core::system` to [What a query gives](#what-a-query-gives) on 2026-12-29.
 
 ## Decisions
 
@@ -169,7 +171,8 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
     replaced or joined to another.
 - **D11. Severity** medium, for the reasons in #26.
 - **D12. Only what has a parent in the world is in the world** (#26, R8). The lookup keeps
-  the invariant of ADR 0003, D2. It resolves an ID from the top down: a body that a pack has,
+  the invariant of ADR 0003, D2. It resolves an ID from the top down: a body that the resolver
+  of bodies has (`Bodies`, `crates/core/src/system.rs`),
   a region of that body's grid, a site that `Setting::sites` gives for that region, and then
   what is in the site. A generator runs only for a parent that was found that way.
   - Where a pack has a site, the generated site at its path is not in the world, and nothing
@@ -177,7 +180,7 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
   - `entity` gives `None` for an ID that is not in the world, and `nearby` lists no such
     entity. Without this rule it would answer: a generator is a pure function, and gives
     buildings for a site that does not exist too (run, in the tests of A6). A promoted item is
-    the exception: `entity` and `nearby` give it as long as a pack has its body
+    the exception: `entity` and `nearby` give it as long as the resolver has its body
     ([ADR 0006](0006-save-format.md), W7).
 - **D13. Moves and waits do not pile up** (2026-12-22, #84). `VISION.md` A3 says that visiting
   many regions without touching anything does not grow the save, and a move or a wait is no
@@ -247,7 +250,16 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
   reference that cannot be written through (#152). With it a caller asks the core's own
   functions about this game: `sky::sky`, with the player's position and `Core::time`, and
   `Frame::surface`, through `Setting::body` and `Region::at`. So there is one accessor, and no
-  wrapper for each function.
+  wrapper for each function. `Core::sky` is the exception, by the next point.
+- **`Core::sky`, `Core::body` and `Core::system` go through one resolver of bodies** (#275),
+  `Bodies` in `crates/core/src/system.rs`, and so do the lookup, the live step, the schedule and
+  the commands, so that a body that no pack makes can come in there. What `Setting` reads of a
+  body for itself stays with it: in its checks at the load, for its sites and for
+  `Setting::environment`. `sky::position`, `sky::orientation`, `sky::sky`, `Setting::body` and
+  `Setting::sites` keep their signatures, for authored systems. `Core::body` gives what a body
+  is, not where it is at a time. The test
+  `the_core_gives_every_body_and_its_sky_as_sky_and_setting_do` in
+  `crates/core/tests/core_api.rs` compares the queries with `sky` and `Setting`.
 - **`Core::ground` gives the place on the ground** straight above or below a position, with the
   terrain of this game's seed and generators (#152). A live step puts a player who is more
   than 1 mm below the ground, and neither walks nor jumps, at the same place
