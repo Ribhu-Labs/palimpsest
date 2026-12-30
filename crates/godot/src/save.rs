@@ -37,15 +37,14 @@ impl Core {
         }))
     }
 
-    /// The game of the save that was at `path` before the last one was written there, as `load`
-    /// gives it.
+    /// The game of the save that the last `save` to `path` kept, as `load` gives it.
     #[func]
     fn load_earlier(setting: GString, path: GString) -> Variant {
         let path = earlier(&path.to_string());
         Self::load(setting, GString::from(&path))
     }
 
-    /// Whether there is a save before the one at `path`.
+    /// Whether there is a file for `load_earlier`.
     #[func]
     fn has_earlier_save(path: GString) -> bool {
         Path::new(&earlier(&path.to_string())).is_file()
@@ -78,8 +77,8 @@ fn earlier(path: &str) -> String {
 }
 
 /// Puts the new bytes in place only when they are written and the old ones are kept, so that `path`
-/// has the old bytes or all of the new ones. The old ones are copied, not moved: `path` is never
-/// missing.
+/// has the old bytes or all of the new ones. The old ones are copied and not moved, so they stay at
+/// `path` until the new ones take their place.
 fn write(path: &str, mut bytes: &[u8]) -> io::Result<()> {
     if let Some(directory) = Path::new(path).parent() {
         fs::create_dir_all(directory)?;

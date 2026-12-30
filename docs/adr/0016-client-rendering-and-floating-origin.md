@@ -233,12 +233,12 @@ controls by mode in D8 and its rules are the research team's decision in #279.
     ([ADR 0015](0015-godot-binding-and-headless-tests.md), D8). It is loaded from the line of the
     page `Saves` of the panel (`godot/saves.gd`), so it needs no new key and no new button of the pad,
     and that load goes the way of F9 (`take_load` in `godot/main.gd`). Both files are in the
-    directory, so the editors list both. `_load_no_earlier_save` and `_load_the_earlier_save` in
+    directory, so the editors list both (read, `names` in `crates/editors/src/inspector.rs`). `_load_no_earlier_save` and `_load_the_earlier_save` in
     `godot/tests/session_save.gd`.
   - **The order** of `write` in `crates/godot/src/save.rs`: the new save goes to `<path>.new`, then
     the old one is copied to `<path>.earlier`, by way of `<path>.earlier.new`, and only then is the
-    new one renamed over `path`. The old one is copied and not moved, so that there is no moment
-    without a file at `path`. A save whose new file cannot be written, or whose old one cannot be
+    new one renamed over `path`. The old one is copied and not moved, so that it stays at `path`
+    until the new one takes its place. A save whose new file cannot be written, or whose old one cannot be
     kept, fails, and both saves stay (`_refuse_a_save` in `session_save.gd`, with a directory at
     `<path>.new` and at `<path>.earlier.new`). A crash, or a failure of the last rename, after the
     copy is in place leaves the old save under both names, and the one before it is gone (read).
