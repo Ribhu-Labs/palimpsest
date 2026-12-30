@@ -1340,18 +1340,42 @@ fn a_reason_says_what_is_wrong() {
 /// The message of a provider and the reason of a rejection can quote anything.
 #[test]
 fn a_reason_cannot_turn_break_or_hide_its_line() {
-    let text = "a\u{202e}b\u{2028}c\u{200b}".to_owned();
+    // U+200C and U+200D are not in rule 4 of D3 in ADR 0011, so they are shown as they are.
+    let text = "a\u{202e}b\u{2028}c\u{200b}\u{200c}\u{200d}".to_owned();
+    let shown = concat!(r"a\u{202e}b\u{2028}c\u{200b}", "\u{200c}\u{200d}");
     for (reason, says) in [
-        (
-            NoAnswer::Failed(text.clone()),
-            r"the provider failed: a\u{202e}b\u{2028}c\u{200b}",
-        ),
+        (NoAnswer::Failed(text.clone()), "the provider failed"),
         (
             NoAnswer::Rejected(Rejection::NoProposal(text)),
-            r"no proposal: a\u{202e}b\u{2028}c\u{200b}",
+            "no proposal",
         ),
     ] {
-        assert_eq!(reason.to_string(), says);
+        assert_eq!(reason.to_string(), format!("{says}: {shown}"));
+    }
+}
+
+/// Only the `Display` of a reason escapes. A client that shows a field has the raw text.
+#[test]
+fn the_reason_of_an_event_holds_the_text_as_it_came() {
+    for (answer, held) in [
+        (Err("a\u{202e}".to_owned()), "a\u{202e}"),
+        // The reason of a rejection quotes the name of a field that is not known.
+        (Ok("{\"a\u{202e}\": 1}".to_owned()), "`a\u{202e}`"),
+    ] {
+        let mut core = game();
+        set_answer(&mut core, Some(answer));
+        consult(&mut core).unwrap();
+        let events = core.pump();
+        let [Event::DemandShifted { source, .. }] = &events[..] else {
+            panic!("{events:?}");
+        };
+        let ShiftSource::Fallback(
+            NoAnswer::Failed(text) | NoAnswer::Rejected(Rejection::NoProposal(text)),
+        ) = source
+        else {
+            panic!("{source:?}");
+        };
+        assert!(text.contains(held), "{text:?}");
     }
 }
 

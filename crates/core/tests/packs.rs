@@ -2580,6 +2580,23 @@ fn an_error_escapes_what_can_turn_break_or_hide_its_line() {
         message: forged.to_owned(),
     };
     assert_eq!(error.to_string(), format!("line 3: {escaped}"));
+    let error = LoadError::Differs {
+        saved: "a\u{202e}".to_owned(),
+        here: "b\u{2028}".to_owned(),
+    };
+    let expected = r"the save has the setting a\u{202e}, and here it is b\u{2028}";
+    assert_eq!(error.to_string(), expected);
+    // The names of the place of a problem are from the author too.
+    let name = Some("\u{202e}".to_owned());
+    let problem = Problem {
+        pack: name.clone(),
+        file: name.clone(),
+        record: name.clone(),
+        field: name,
+        message: String::new(),
+    };
+    let expected = r"pack `\u{202e}`: file `\u{202e}`: record `\u{202e}`: field `\u{202e}`: ";
+    assert_eq!(problem.to_string(), expected);
 }
 
 /// A pack chooses the names, the messages, and how many lines a message has.
