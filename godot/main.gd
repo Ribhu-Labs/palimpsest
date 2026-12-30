@@ -101,6 +101,17 @@ func start(game: Variant) -> void:
 	_process(0)
 
 
+## Takes what a load of a save gave, for the key and for the page of the saves. Says whether it gave a
+## game, which then goes in place of this one.
+func take_load(game: Variant) -> bool:
+	if game is not Core:
+		overlay.show_readout("Refused", _why_none(game))
+		return false
+	start(game)
+	_read_narrator()
+	return true
+
+
 ## Not a part of `start`, which a session calls with a game of its own: that game gets no narrator.
 func _read_narrator() -> void:
 	var path := ProjectSettings.globalize_path(setting)
@@ -130,12 +141,8 @@ func _physics_process(delta: float) -> void:
 		controls.enter(_mode())
 		return
 	if controls.just_pressed("load"):
-		var game: Variant = Core.load(ProjectSettings.globalize_path(setting), ProjectSettings.globalize_path(save_file))
-		if game is Core:
-			start(game)
-			_read_narrator()
+		if take_load(Core.load(ProjectSettings.globalize_path(setting), ProjectSettings.globalize_path(save_file))):
 			return
-		overlay.show_readout("Refused", _why_none(game))
 	if controls.just_pressed("save"):
 		var answer := core.save(ProjectSettings.globalize_path(save_file))
 		if not check_answer("Refused", answer):
@@ -160,7 +167,7 @@ func _mode() -> Controls.Mode:
 
 
 ## Opens the panel, or does what a press asks of the open one. In such a frame no other key plays:
-## the same buttons and keys also walk, jump and drop. Says whether the game goes on.
+## the same buttons and keys also walk, jump and drop. Says whether the frame goes on.
 func _use_the_panel() -> bool:
 	if not panel.visible:
 		panel.open()
