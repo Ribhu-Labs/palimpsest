@@ -41,7 +41,8 @@ pub(crate) struct Life {
     ate: GameTime,
     drank: GameTime,
     slept: GameTime,
-    /// As the last use or sleep left it.
+    /// As the last use or sleep left it, with what it mended. [`Life::at`] holds it under the
+    /// ceiling.
     health: u32,
 }
 
@@ -82,6 +83,7 @@ impl Life {
 
     /// What a use at `now` gives.
     pub fn used(&mut self, now: GameTime, feeds: bool, waters: bool, heals: u32) {
+        // The health of now: what was mended above the ceiling is lost.
         let health = self.at(now).health;
         if feeds {
             self.ate = now;
@@ -89,18 +91,13 @@ impl Life {
         if waters {
             self.drank = now;
         }
-        self.heal(now, health, heals);
+        self.health = health.saturating_add(heals);
     }
 
     /// What a sleep that ends at `now` gives.
     pub fn slept(&mut self, now: GameTime) {
         let health = self.at(now).health;
         self.slept = now;
-        self.heal(now, health, SLEEP_HEALS);
-    }
-
-    /// Adds `heals` to `health`, up to the ceiling at `now`.
-    fn heal(&mut self, now: GameTime, health: u32, heals: u32) {
-        self.health = health.saturating_add(heals).min(self.at(now).ceiling);
+        self.health = health.saturating_add(SLEEP_HEALS);
     }
 }
