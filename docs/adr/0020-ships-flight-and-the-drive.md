@@ -84,7 +84,8 @@ the records of the demo named with it, and no run.
 Decided in #283. What the body of the Issue and its comments decide is the research team's; D16
 also says what the Issue does not name, settled while it was built.
 
-- **D11. Where the ship is.** Aboard means flying: no command boards or leaves it. Its place is a
+- **D11. Where the ship is.** Aboard means flying: a take-off puts the player aboard and a landing
+  sets them down, and no other command boards or leaves it. Its place is a
   site and a position on that body, or flown, and then it is where the player is. The position is in
   the body's turning frame, like the player's (D1), so neither `Position`, the fact of a move nor the
   commit of live steps changes, and a save stays of format 1. Speed and attitude are never saved, as
@@ -93,7 +94,8 @@ also says what the Issue does not name, settled while it was built.
   would be another save format ([ADR 0006](0006-save-format.md), D7). The hull is zero and nothing
   changes it yet. The first take-off promotes the ship; until then it is what the packs give, at its
   site, with full tanks. A module kind that no pack has now weighs and pushes nothing
-  (`a_promoted_ship_is_kept_in_a_changed_world` in `crates/core/tests/saves.rs`).
+  (`a_promoted_ship_is_kept_in_a_changed_world` in `crates/core/tests/saves.rs`). The hull weighs
+  nothing where no pack has the ship's record now (read).
 - **D13. The places.** `TakeOff` needs the player within 15 m of the ship and puts it straight up at
   the arrival radius (D8). Implementer: where that is more than any number, on a body whose radius
   is near the largest `f64`, it is refused with `NoSuchPlace`, as a teleport there would be
@@ -117,7 +119,8 @@ also says what the Issue does not name, settled while it was built.
   `what_is_refused_aboard_changes_nothing`, `what_the_player_may_do_aboard` and
   `an_item_thrown_before_a_take_off_lands_while_aboard`.
 - **D17. A changed world.** The load report has no line for a landed ship whose site the world no
-  longer has. What a load refuses is in ADR 0006, D13. Implementer: where a changed pack gives the
+  longer has (`a_landed_ship_whose_site_is_gone_is_in_its_region` in `crates/core/tests/saves.rs`).
+  What a load refuses is in ADR 0006, D13. Implementer: where a changed pack gives the
   ID that the saved player has to a ship that has not flown, the game has no ship, so that it
   writes no save with two such lines (`a_ship_with_the_id_of_the_saved_player_is_none` in
   `crates/core/tests/saves.rs`).

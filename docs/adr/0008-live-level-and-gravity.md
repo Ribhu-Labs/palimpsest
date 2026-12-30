@@ -88,8 +88,9 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
 - **D8. The time of live steps is live state until the commit.** A step does not move the
   stored clock. The steps since the last commit are counted beside the live position and the
   vertical speed, outside the state, and no save has the count. So the fields of the state
-  still change only in `State::act`, and in `State::tick` for a macro tick or the outcome of a
-  consult ([ADR 0005](0005-core-api-facts-and-state.md), D5).
+  still change only in `State::act`, in `State::take_off`, which applies the fact of a take-off,
+  and in `State::tick` for a macro tick or the outcome of a consult
+  ([ADR 0005](0005-core-api-facts-and-state.md), D5).
 - **D9. The commit is two facts of the player,** in this order, if there was a step since the
   last commit, and else none:
   1. `Waited`, for 24 units for each step, at the stored time, which is when the steps began;
@@ -136,7 +137,10 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   refused for a player whose distance from the centre is more than the largest `f64`.
 - **Implementer: a teleport ends a fall.** The player is at the new place at rest, and falls from
   there if it is in the air. The input stays, a jump that waits included. The use of an
-  anomaly is a teleport too ([ADR 0012](0012-realms-and-anomalies.md), D3). A command that does not
+  anomaly is a teleport too ([ADR 0012](0012-realms-and-anomalies.md), D3). A take-off ends a
+  fall too: aboard the player is at rest
+  (`a_jump_under_way_at_a_take_off_does_not_go_on_after_the_landing` in
+  `crates/core/tests/core_api.rs`). A command that does not
   move the player leaves the motion alone: while a wait passes, a player in the air stays where they
   are, and falls on with the next step.
 
@@ -171,9 +175,9 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   first ([ADR 0010](0010-macro-tick-and-market.md), P3). So the log has the move of that step before
   the fact of the rule, though the hour can be up to 23 units earlier. The same holds for the
   deadline of a consult ([ADR 0011](0011-narrator-interface.md)).
-- Each step makes the terrain of the body again. A walking step took 1.6 to 1.7 microseconds
-  in a release build on the development host, and 51 in a debug build (run, 100,000 steps on
-  the demo's planet and on its moon).
+- Each step of a player on foot makes the terrain of their body again. A walking step took 1.6
+  to 1.7 microseconds in a release build on the development host, and 51 in a debug build (run,
+  100,000 steps on the demo's planet and on its moon).
 - The test of A8 asserts before every step of a fall that the player is more than 10 mm up,
   and a fall ends only within 1 mm. Today the last step before the landing ends 142 mm up on
   the demo's planet and 45 mm on its moon (worked out from `gm`, `radius` and the 10 m of

@@ -2,7 +2,8 @@
 //! is read by queries (`docs/adr/0005-core-api-facts-and-state.md`; taking, dropping and saves:
 //! `docs/adr/0006-save-format.md`; live steps: `docs/adr/0008-live-level-and-gravity.md`; the
 //! narrator: `docs/adr/0011-narrator-interface.md`; throwing:
-//! `docs/adr/0022-life-wildlife-and-combat.md`).
+//! `docs/adr/0022-life-wildlife-and-combat.md`; take-off and landing:
+//! `docs/adr/0020-ships-flight-and-the-drive.md`).
 
 use std::{cell::Cell, collections::BTreeMap, fmt, iter};
 
@@ -63,24 +64,27 @@ pub enum Command {
     Wait { duration: GameTime },
     /// Takes an item at most [`REACH`] from the player, out of whatever it is in. The player
     /// then carries it. An item that is in the air is refused with `InTheAir`, here, by
-    /// [`Command::Drop`] and by [`Command::Use`].
+    /// [`Command::Drop`] and by [`Command::Use`]. Aboard the ship a take of an item that is not in
+    /// the air is refused with `Aboard`.
     Take { item: PathId },
     /// Puts an item that the player carries where the player is: in the building there, or
     /// else in the site, or else in the region. Refused with `NoSuchBody` where the world has no
-    /// body with regions under the player: there is nothing to put the item in.
+    /// body with regions under the player: there is nothing to put the item in. Aboard the ship
+    /// it is refused as a take is.
     Drop { item: PathId },
     /// Asks for news at `market`, at whose site the player has to be. The provider gets the
     /// request, and the outcome comes later: from [`Core::pump`], or from the step or the wait
     /// that reaches the end of [`ANSWER_TIME`](crate::narrator::ANSWER_TIME). With no provider,
     /// or if it does not take the request, the outcome comes at once. One consult is open at a
-    /// time. Refused with `NoSuchMarket`, `NoPrompt`, `NotAtMarket`, `ConsultOpen`, `EndOfTime` or
-    /// `Lookup`.
+    /// time. Refused with `Aboard`, `NoSuchMarket`, `NoPrompt`, `NotAtMarket`, `ConsultOpen`,
+    /// `EndOfTime` or `Lookup`.
     ConsultNarrator { market: PathId },
     /// Takes the player, who is at most [`ANOMALY_REACH`] from an anomaly, to the ground at the
     /// centre of the one that it leads to, as a teleport there does. Of several in reach it is the
-    /// one whose ID comes first. Refused with `NoAnomaly` where none is in reach, with
-    /// `NoSuchPlace` where the ground at the far side is too far from the centre of the body for a
-    /// number, and with `Lookup` where a generator fails.
+    /// one whose ID comes first. Refused with `Aboard` while the player is aboard, with
+    /// `NoAnomaly` where none is in reach, with `NoSuchPlace` where the ground at the far side is
+    /// too far from the centre of the body for a number, and with `Lookup` where a generator
+    /// fails.
     UseAnomaly,
     /// Uses up an item that the player carries: it feeds, waters or heals them, as the fields of
     /// its `item_kind` record say ([`Core::condition`]). Refused with `NotCarried`, or with
@@ -200,13 +204,13 @@ pub enum CommandError {
     TooFarFromShip,
     /// The body that the ship is at has no site with this ID.
     NoSuchSite(PathId),
-    /// The ship cannot take off from this body.
+    /// The ship cannot lift off this body, so it neither takes off from it nor lands on it.
     TooHeavy(PathId),
-    /// What the item of a take is, what is at the place of a drop or a consult, where an anomaly
-    /// is, or the ground under a live step, cannot be told.
+    /// What the item of a take is, what is at the place of a drop or a consult, where an anomaly,
+    /// the ship or a site to land at is, or the ground under a live step, cannot be told.
     Lookup(LookupError),
-    /// A live step and [`Core::gravity`] need this field of the body that the player is on, and
-    /// no pack gives it.
+    /// A live step on foot, a throw, a take-off, a landing and [`Core::gravity`] need this field
+    /// of the body that the player is on, and no pack gives it.
     Lacks { body: PathId, field: &'static str },
 }
 
@@ -715,13 +719,14 @@ impl Core {
     /// step into another region it is measured along that one's. A `direction` of length 1 is as
     /// fast as the player walks, a shorter one is slower, and a longer one is no faster. If one
     /// of the three numbers is not finite, the player stands still. The input stays until the
-    /// next call, also after a teleport.
+    /// next call, also after a teleport. Aboard the ship no step moves the player by it.
     pub fn set_move_input(&mut self, direction: [f64; 2], heading: f64) {
         self.live.set_move_input(direction, heading);
     }
 
     /// In the next step that is not refused the player jumps, if they are on the ground then.
-    /// In the air it does nothing, and it is not kept for the landing.
+    /// In the air it does nothing, and it is not kept for the landing. Aboard the ship nobody
+    /// jumps: that step takes the jump, and nothing comes of it.
     pub fn jump(&mut self) {
         self.live.jump();
     }
@@ -761,12 +766,12 @@ impl Core {
     /// Takes one live step, a sixtieth of a second of the player's motion, in which the game
     /// clock moves 24 time units, and says what happened in it, or changes nothing. Aboard the
     /// ship it moves the player nowhere, and asks nothing of their body for that. It is
-    /// refused with `EndOfTime` at the end of time, with `Lacks` on a body without `gm`, with
-    /// `NoSuchBody` or `Lookup` where the ground cannot be told, and with `NoSuchPlace` where
-    /// it leads to no place. The next command, a save, a [`Core::pump`] with an outcome, or a step
-    /// that reaches a whole game hour or the end of the time for an answer, or in which a thrown
-    /// item lands, makes facts of all the steps before it. Such a step then runs what is due, and
-    /// then writes where each item lies.
+    /// refused with `EndOfTime` at the end of time, with `Lacks` for a player on foot on a body
+    /// without `gm`, with `NoSuchBody` or `Lookup` where the ground cannot be told, and with
+    /// `NoSuchPlace` where it leads to no place. The next command, a save, a [`Core::pump`] with
+    /// an outcome, or a step that reaches a whole game hour or the end of the time for an answer,
+    /// or in which a thrown item lands, makes facts of all the steps before it. Such a step then
+    /// runs what is due, and then writes where each item lies.
     pub fn step(&mut self) -> Result<Vec<Event>, CommandError> {
         let now = self.time();
         let world = World {
@@ -966,7 +971,8 @@ impl Core {
     /// What is directly in the region, site, building, container or line with this ID, in the
     /// order of the IDs. A resident is in the building where they are at [`Core::time`], or in
     /// the site when they are on the way between two. For the ID of the player, what they carry.
-    /// For the ID of a body, the promoted items whose region the world no longer has.
+    /// For the ID of a body, the promoted items whose region the world no longer has, and the
+    /// ship where the world has no region for it.
     pub fn contents(&self, id: &PathId) -> Result<Vec<Entity>, LookupError> {
         let below = self.world().contents(id, self.now())?;
         // What an item is in now is a step of what it was dropped in, or its body.
@@ -1059,7 +1065,8 @@ impl Core {
     /// The game of a save, which can be any bytes, in this setting. A save of another setting is
     /// an error, and so is one that no game wrote, as far as a load checks that
     /// (`docs/adr/0006-save-format.md`, D13). What this world does not have as the save has it
-    /// is no error: the game loads with all that the save has, and the report says what differs.
+    /// is no error: the game loads with all that the save has, and the report says what differs,
+    /// with no line for the ship.
     pub fn load(setting: Setting, bytes: &[u8]) -> Result<(Self, LoadReport), LoadError> {
         Self::load_with(setting, GeneratorSet::standard(), bytes)
     }

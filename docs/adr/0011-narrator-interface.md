@@ -66,7 +66,7 @@ The words "consult", "outcome", "demand shift" and "transcript" are in
   | :--- | :--- | :--- |
   | no provider, or `submit` fails | the consult, right behind its own fact | the clock |
   | `pump` finds an answer or an error before the deadline | `pump`, after a commit of the live steps | the clock |
-  | the clock reaches the deadline | a `Wait` or a step: always the fallback | the deadline |
+  | the clock reaches the deadline | a wait, also that of a sleep or a take-off, or a step: always the fallback | the deadline |
 
   - A step that reaches the deadline commits first, as one that reaches a whole hour does
     ([ADR 0010](0010-macro-tick-and-market.md), P3). So the fact can be up to 23 units older than

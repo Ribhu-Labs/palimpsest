@@ -178,7 +178,8 @@ impl Core {
     }
 
     /// Refuses a body that the ship could not take off from. Upwards it has half of its thrust
-    /// (ADR 0020, D5). A module that no pack has now weighs and pushes nothing.
+    /// (ADR 0020, D5). A module that no pack has now weighs and pushes nothing, and the hull
+    /// weighs nothing where no pack has the ship's record now.
     fn can_lift(&self, id: &PathId, ship: &StoredShip, body: &PathId) -> Result<(), CommandError> {
         let gravity = live::gravity(self.world().bodies(), body)?;
         let hull = self.setting().record(RecordType::Ship, id.as_str());
