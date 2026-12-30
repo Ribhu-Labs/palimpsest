@@ -74,10 +74,14 @@ does is in the script; this file has what was decided and why.
       the checks around them. The override has a copy of it, made by hand. With a step that fails added
       there in A12's file, this session passed, and that step did not run (run). `_open_the_client` is a
       copy with changes too (read). No step of the gate compares a copy with A12's file (read).
-    - *What a change of A12 needs,* in the two PRs of [verification.md](../verification.md), "Changing an
-      acceptance test on main": the first takes this session out, because it does not load without A12's
-      file (run). The second puts it back, and whoever makes it compares both copies with the new file by
-      hand. Between the two, `scripts/release.sh` has no session to start.
+    - *What a change of A12 needs* is the route of [verification.md](../verification.md), "Changing an
+      acceptance test on main": the first PR takes this session out, because it does not load without A12's
+      file (run). The second, which changes A12, does not bring it back. A third, once the second is on
+      main, does, and whoever makes it compares both copies with the new file by hand. From the first until
+      the third, `scripts/release.sh` has no session to start.
+    - *Why a third* (#333, the owner's choice): while `main` has another test in A12's directory, CI judges
+      the second with `main`'s copy of that directory, which lacks the new A12, so this session would not
+      find it. `scripts/test-base-gate.sh` shows this with a stand-in gate.
     - It rests on names in A12's file that are no contract. The step `client sessions` of the gate runs it.
       With `_walk` renamed in A12's file it did not load (run).
   - *It runs in the gate too,* because a release build hides the errors of a script (research team). So in
