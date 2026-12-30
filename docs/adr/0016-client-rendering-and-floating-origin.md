@@ -15,7 +15,8 @@ D8 but for saving and loading came with #159, and D9 with #40. For each of these
 "read" are the implementer's of that Issue. The pad of D8 came with #191, and its rule for the focus
 with #206, where "read" is the research team's. [Pieces from a pack](#pieces-from-a-pack) came with
 #190, and says there whose "run" is meant. [The rest of milestone 1](#the-rest-of-milestone-1), M1 to
-M8, came with #41, with the number of differences in D9 and the new keys of D8.
+M8, came with #41, with the number of differences in D9 and the new keys of D8. The table of the
+controls by mode in D8 and its rules are the research team's decision in #279.
 
 ## Decisions
 
@@ -24,7 +25,7 @@ M8, came with #41, with the number of differences in D9 and the new keys of D8.
   other keys, gives the core the move input, and asks for one live step
   ([ADR 0008](0008-live-level-and-gravity.md)). A load that works ends the frame (D9). Godot's
   physics moves nothing. The scene is read on every drawn frame, as before. Before the step the
-  client asks once for an answer of the narrator (M3), and while the travel panel is open the frame
+  client asks once for an answer of the narrator (M3), and while the panel is open the frame
   has no key of play (M4).
   - Nothing measures how long a frame took. When one is late, Godot runs at most 8 physics
     frames before the next and drops the rest (read). So the game falls behind the clock on
@@ -136,39 +137,53 @@ M8, came with #41, with the number of differences in D9 and the new keys of D8.
   `Near` and `Ground`; those of `Gravity`, `Carried` and `In reach` stand in these lines
   themselves. The time is in standard days. The face is the operating system's monospaced one
   (`SystemFont`), so the client has no font of its own.
-  - The keys are actions in `godot/project.godot`, by physical key: W, A, S and D walk, the
-    arrow keys look, Space jumps, E takes, Q drops, T waits one game hour, N asks for news at a
-    market, U uses an anomaly, M opens the travel panel, F5 saves and F9 loads. There is no mouse
-    look. In the panel the client reads Godot's own `ui_up`, `ui_down`, `ui_accept` and `ui_cancel`.
-  - Each action also has one control on a game controller, a pad, as an event after that of its key
-    (#191; "run" in the next point is by its implementer). `"device":-1` is every pad.
-    Where this document says what a key does, the control of the same action does it too. Godot
-    names the buttons by their place, whatever is printed on them: A is the lower one, B the right
-    one, X the left one and Y the upper one. No real pad was tried: a session makes the events.
+  - **The controls** of milestone 2 (#279). The same control belongs to different actions in
+    different modes, and only the script of the current mode reads its own. Keys are in brackets.
 
-    | Action | Control | Godot's number |
-    | --- | --- | --- |
-    | `move_forward`, `move_back` | left stick up, down | axis 1, -1.0 and 1.0 |
-    | `move_left`, `move_right` | left stick left, right | axis 0, -1.0 and 1.0 |
-    | `look_up`, `look_down` | right stick up, down | axis 3, -1.0 and 1.0 |
-    | `look_left`, `look_right` | right stick left, right | axis 2, -1.0 and 1.0 |
-    | `jump` | A | button 0 |
-    | `drop` | B | button 1 |
-    | `take` | X | button 2 |
-    | `wait` | Y | button 3 |
-    | `load` | Back (View, Share) | button 4 |
-    | `save` | Start (Menu, Options) | button 6 |
-    | `use_anomaly` | right stick pressed | button 8 |
-    | `consult` | left shoulder | button 9 |
-    | `travel` | right shoulder | button 10 |
-    | `ui_accept` | A | button 0 |
-    | `ui_cancel` | B | button 1 |
+    | Control | On foot | Flying | Panel open |
+    | --- | --- | --- | --- |
+    | Left stick | walk [W A S D] | thrust and strafe [W A S D] | move the mark |
+    | Right stick | look [arrows] | turn [arrows] | none |
+    | A | jump [Space] | up [Space] | choose [Enter, keypad Enter, Space] |
+    | B | drop [Q]; throw while aiming [G] | down [C] | close [Escape] |
+    | X | take [E] | flight assistance [X] | none |
+    | Y | wait one game hour [T] | none | none |
+    | LB | consult [N] | none | none |
+    | RB | open the panel [M] | open the panel [M] | close [M] |
+    | RT | attack [F] | fire [F] | none |
+    | LT | aim, held [R] | next target [R] | none |
+    | D-pad up | take off, when at the ship [B] | land [B] | move the mark [Up] |
+    | D-pad down | use what is in hand [V] | none | move the mark [Down] |
+    | D-pad left, right | what is in hand [Z, X] | roll [Q, E] | page [Left, Right] |
+    | Right stick press | anomaly [U] | none | none |
+    | Start, Back | save [F5], load [F9] | save [F5], load [F9] | none |
 
-    Godot 4.8 gives the last two no button of its own (run by the research team), so
-    `godot/project.godot` has them again with the keys that Godot gives them.
-
-    Save and load are away from the thumbs, as F5 and F9 are away from the keys of play (D9). The
-    overlay names no button, as it names no key: `README.md` has both.
+  - **The rules** of the table:
+    - Within one mode no control belongs to two actions. The one exception is B on foot, which
+      drops, and throws while the player aims.
+    - A press that changes the mode does nothing else in that frame, and a held action counts only
+      after it was released once since the change.
+    - Which mode the player is in is asked of the core. Until the core knows flight there are two:
+      on foot, and the panel open.
+    - New readouts are small panels in the lower right, dressed like the overlay; the overlay gets
+      no new line.
+  - The keys are actions in `godot/project.godot`, by physical key, but for those of Godot's own
+    `ui_` actions. `godot/controls.gd` says which mode reads which action, and the scripts of the
+    client read the input through it. All actions of the table are there, so that a later Issue
+    reads its own and leaves the input map alone. Nothing acts yet on those of flight, of combat, of
+    taking off or of what is in hand. There is no mouse look.
+  - Each action also has a control on a game controller, a pad (#191; "run" in the point on the
+    sticks is by its implementer). `"device":-1` is every pad. Where this document says what a key
+    does, the control of the same action does it too. Godot names the buttons by their place,
+    whatever is printed on them: A is the lower one, B the right one, X the left one and Y the upper
+    one. No real pad was tried: a session makes the events.
+  - In the panel the client reads Godot's own `ui_up` and `ui_down`, its `ui_accept` and
+    `ui_cancel`, which Godot 4.8 gives no button of its own (run by the research team), so
+    `godot/project.godot` has them again with the keys that Godot gives them, and its own
+    `page_left` and `page_right`. Godot's `ui_left` and `ui_right` are not used for the page,
+    because they hear the left stick too (run for #279), which only moves the mark.
+  - Save and load are away from the thumbs, as F5 and F9 are away from the keys of play (D9). The
+    overlay names no button, as it names no key: `README.md` has those of milestone 1.
   - The sticks have a dead zone of 0.2. At 0.2 the player stands and the view stays. At 0.5 the
     player walks 1.5 m in a second, at 0.6 2.0 m, and at 1.0 4.0 m, also between two ways. The view
     turns 0.59 radians a second at 0.5, and 1.57 at 1.0 (run).
@@ -180,10 +195,8 @@ M8, came with #41, with the number of differences in D9 and the new keys of D8.
     that starts behind another program and never had the focus counts as focused until the first
     change of focus, so Start can still write over the save there, until the window is clicked once
     (read).
-  - Left for later: ship flight and all that comes with it gets its controls in milestone 2, with
-    the axes that it needs, and nothing is reserved for it now. Also not made: a menu to change the
-    controls, names of buttons on the screen, vibration, and a dead zone or a speed that the player
-    sets.
+  - Left for later: a menu to change the controls, names of buttons on the screen, vibration, and a
+    dead zone or a speed that the player sets.
   - More lines: `Carried`, with the number of items that the player carries and then their kinds, and
     `In reach`, with that of the item that E would take; `Step` and `Refused`, with the reason why the last
     step was refused, or the last command, save or load; `Saved`, with the game time of the
@@ -212,11 +225,28 @@ M8, came with #41, with the number of differences in D9 and the new keys of D8.
     its own, because the editors list a directory of saves
     ([ADR 0014](0014-editors-front-end-and-browser-test.md), Previews and saves). `VISION.md` gives
     each setting its own saves, and the client opens one setting. Whoever adds a choice of setting
-    makes the file go with it. There is one save, and it is overwritten without a question.
-  - `Core.save` makes the directory if it is missing, writes the bytes to `<path>.new`, syncs that
-    file, and renames it over `path`. So a write that fails keeps the old save (run, with a
-    directory at `<path>.new`). `Core.load` reads at most one byte more than a save can have,
-    because the bytes can be anyone's ([ADR 0006](0006-save-format.md), Limits).
+    makes the file go with it.
+  - **The save before the last one** (#288; the research team's decisions there). A save is still
+    overwritten without a question, but it is kept first, as `<path>.earlier`: a player who saves in
+    a fight, or with no oxygen left, has a way back. One earlier save, and no history. No question
+    before a save, because the A12 session saves with one press and "with no question to the player"
+    ([ADR 0015](0015-godot-binding-and-headless-tests.md), D8). It is loaded from the line of the
+    page `Saves` of the panel (`godot/saves.gd`), so it needs no new key and no new button of the
+    pad, and that load goes the way of F9 (`take_load` in `godot/main.gd`). Both files are in the
+    directory, so the editors list both (read, `names` in `crates/editors/src/inspector.rs`).
+    `_load_no_earlier_save` and `_load_the_earlier_save` in `godot/tests/session_save.gd`.
+  - **The order** of `write` in `crates/godot/src/save.rs`: the new save goes to `<path>.new`, then
+    the old one is copied to `<path>.earlier`, by way of `<path>.earlier.new`, and only then is the
+    new one renamed over `path`. The old one is copied and not moved, so that it stays at `path`
+    until the new one takes its place. A save whose new file cannot be written, or whose old one
+    cannot be kept, fails, and both saves stay (`_refuse_a_save` in `session_save.gd`, with a
+    directory at `<path>.new` and at `<path>.earlier.new`, and with a link to itself and a directory
+    at `<path>`). The old file is kept without a check that it loads, so a damaged save takes the
+    place of a good earlier one at the next save (read). A crash, or a failure of the last rename,
+    after the copy is in place leaves the old save under both names, and the one before it is gone
+    (read).
+  - `Core.load` reads at most one byte more than a save can have, because the bytes can be anyone's
+    ([ADR 0006](0006-save-format.md), Limits).
   - A failed save or load has its reason in `Refused`, and the game goes on unchanged. The core
     bounds and escapes its own reasons (ADR 0006, Limits). A long one can push the lines below it
     out of the window. We accept that.
@@ -292,33 +322,41 @@ What a person needs in the client to check A15. The research team decided M1 to 
   - The client does not say why the fallback ran. A reason can have text of the endpoint in it, and
     no fact has a reason. The text of an outcome is plain text in a `Label`, and it never stands alone:
     it can be blank to the eye, so the line also names the market and the source.
-- **M4. Travel** is a panel (`godot/travel.gd`) that lists the bodies and the authored sites of the
-  realm that the player is in, and sends `Teleport`. Milestone 1 has no ships and A15 needs two bodies;
-  real travel replaces the panel in milestone 2.
+- **M4. Travel** is the first page of the panel (`godot/panel.gd`), `godot/travel.gd`, which lists the
+  bodies and the authored sites of the realm that the player is in, and sends `Teleport`. Milestone 1
+  has no ships and A15 needs two bodies; real travel replaces that page in milestone 2.
   - A body has no place of its own. The panel offers the ground at the equator on the body's +X axis,
     because near a pole each piece turns when the origin moves (Consequences). A body without regions
     is not offered, and an authored site only if `Core::entity` gives a site for its ID: a save that
     somebody edited can have an item there.
   - While the panel is open the client gives the core no move input and no command of a key, because
     the stick, A and B and Space also walk, jump and drop. The live steps go on. The press that closes it
-    does nothing else. Implementer: so `main.gd` reads the panel's keys in the physics frame, and the
-    list has no focus, or Godot would read some of them too.
+    does nothing else. Implementer: so `main.gd` reads the panel's keys in the physics frame, and no
+    list and no title of a page has the focus, or Godot would read some of them too.
+  - Implementer (#279): a page is a list under `Screen/Panel/Tabs`, and the name of its node is its
+    title, so that a later page is one more node and leaves `main.gd` alone. The panel opens on the
+    first page. Left and right stop at the first and the last one, as the mark does at the ends of a
+    list, and each page keeps its own mark while the panel is open
+    (`_turn_the_pages` and `_stop_at_the_ends_of_the_list` in
+    `godot/tests/session_travel_realms.gd`).
 - **M5. An anomaly** has no look of its own: it is shown as a site. The line `Anomaly` and the names in the
   travel panel are how a player finds one. The line shows what is within the core's `ANOMALY_REACH`.
 - **M6. The narrator of `narrator.toml`.** `Core.read_narrator` sets the HTTP provider
-  ([ADR 0013](0013-http-narrator-provider.md)) if the file is beside the setting. The main script calls
-  it after its own new game and after a load with F9, and not in `start`, so a game that a session makes
-  has none. Without the file there is no provider and no line. With a mistake in it the line
-  `Narrator` has the message of `Config::load`, and the fallback answers. A provider opens no connection
-  before its first request, so a session may open the main scene. A session consults only with the
-  recorded fake (`Core.set_recorded_narrator`) or with no provider, and no script
-  under `godot/tests/` calls `read_narrator`.
+  ([ADR 0013](0013-http-narrator-provider.md)) if the file is beside the setting. The main script
+  calls it after its own new game and after a load, with F9 or from the page of the saves (D9), and
+  not in `start`, so a game that a session makes has none. Without the file there is no provider and
+  no line. With a mistake in it the line `Narrator` has the message of `Config::load`, and the
+  fallback answers. A provider opens no connection before its first request, so a session may open
+  the main scene. A session consults only with the recorded fake (`Core.set_recorded_narrator`) or
+  with no provider, and no script under `godot/tests/` calls `read_narrator`.
   - In `godot/tests/session_*.gd` the rule that a session tests is never all that keeps it from the HTTP
     provider. A session is also run with its rule broken, to see it red, and then that rule keeps
-    nothing. So `session_travel_realms.gd`, `session_play.gd`, `session_save.gd` and, in the gate,
+    nothing. So `session_travel_realms.gd`, `session_play.gd`, `session_save.gd`, `session_controls.gd`
+    and, in the gate,
     `session_package.gd` ([ADR 0017](0017-release-package.md), D6) play in
     `godot/tests/fixtures/setting.toml`, which has no such file beside it, and
-    `session_market_narrator.gd` consults only in a game that it made itself.
+    `session_market_narrator.gd` consults only in a game that it made itself. `session_save.gd` also
+    loads once beside a broken `narrator.toml` that it writes, which gives no provider.
   - The A12 session plays the demo's setting, so its game has the HTTP provider, and it presses the keys
     to walk, take, drop, wait, save and load. No rule that it tests leads to a consult, but a consult
     bound to one of those keys as well would send one. That is accepted for milestone 1 and left to
@@ -515,6 +553,12 @@ action against its tables, so an action without a control on a pad fails it. It 
 `ui_accept` and `ui_cancel` too, because `README.md` names them.
 `session_world.gd` stops the scene's live steps, so that it can compare exactly.
 
+`godot/tests/session_controls.gd` holds the actions of each mode in D8, that within one mode no control
+belongs to two of them but for the one exception, that an action of another mode does not count, and
+the rules of a change of mode. No part of the
+client has a readout panel yet, so it builds one and checks that it fits in the window beside the
+panel and the overlay.
+
 `godot/tests/session_pieces.gd` checks the pieces of every pack in `packs/` against
 [docs/pieces.md](../pieces.md), and proves the loader and its own rules with files that it makes itself:
 for each rule of the check in [Pieces from a pack](#pieces-from-a-pack), a file that breaks it, and
@@ -525,9 +569,9 @@ what is missing"). The fronts stand in one line, or a large piece would hide wha
 camera. The session checks the row by numbers. Whether the picture is right, only somebody who looks at
 it can say.
 
-`godot/tests/session_save.gd` saves and loads with the keys, and once with a pad, and also gives the
-scene saves of games that it made itself: of another seed, of a player too far away, and of one in
-no region.
+`godot/tests/session_save.gd` saves and loads with the keys, and once with a pad, loads the save
+before the last one from its page, and also gives the scene saves of games that it made itself: of
+another seed, of a player too far away, and of one in no region.
 `godot/tests/acceptance/a12_client_session.gd` is the acceptance test of A12: it plays the main
 scene from the start with the keys alone, saves twice, loads in a scene made anew, and puts the
 first save back.
@@ -587,11 +631,20 @@ beside them.
     than 0.5 s to end.
   - That the main scene calls it at its start and after a load, and shows its answer, is held by
     `_start_beside_a_broken_file` and `_load_beside_a_broken_file` in
-    `godot/tests/session_market_narrator.gd`.
+    `godot/tests/session_market_narrator.gd`, and after a load from the page of the saves by
+    `_load_the_earlier_save_beside_a_broken_narrator_file` in `godot/tests/session_save.gd`.
 - How the lines `News`, `Anomaly`, `Loaded` and `Narrator`, and the second realm look: no frame of
-  them was looked at for #41. Sessions read the texts of the lines, the size of the travel panel and
+  them was looked at for #41. Sessions read the texts of the lines, the size of the panel and
   that no light and no disc is there. A resident and the line `Market` were seen in frames, and the
-  travel panel in one for #249 (PR #258, A2).
+  panel with its travel page and a readout panel of `session_controls.gd` in one for #279, and with
+  its page of the saves for #288.
+- That the travel page has no answer where the core refuses the places (read, `fill` in
+  `godot/travel.gd`): no session brings the core to refuse them. That the panel stays closed where no
+  page has an answer, `session_travel_realms.gd` holds with a page of its own. In the client the page
+  of the saves always has its line (`_open_with_the_saves_alone` in `godot/tests/session_save.gd`
+  opens the panel with that page alone), so the panel opens there, and the earlier save can still be
+  loaded (read).
+- What a crash between the steps of a save leaves (D9): read, no session ends the client there.
 - That the overlay fits (D8) with other fonts than those of the Linux host, such as those of a Mac. With
   the fonts of that host it has 4 px to spare.
 - How the overlay looks with several faults at once. Its last lines can then be below the window.

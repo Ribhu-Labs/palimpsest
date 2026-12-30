@@ -19,7 +19,7 @@ use crate::{
     fact::Position,
     generators::{
         self, Building, Cell, Content, GalaxyParams, GenerateError, GeneratorSet, Params,
-        RegionParams, ResidentParams, Site, SiteKind, SiteParams, TerrainParams,
+        RegionParams, ResidentParams, Site, SiteKind, SiteParams, SystemParams, TerrainParams,
     },
     pack::{
         MOST_TEXT, NewText, Pack, PackRecord, Problem, Problems, RecordKey, read_text, record_name,
@@ -98,6 +98,7 @@ pub struct GeneratorParams {
     pub region: RegionParams,
     pub resident: ResidentParams,
     pub site: SiteParams,
+    pub system: SystemParams,
     pub terrain: TerrainParams,
 }
 
@@ -816,6 +817,13 @@ impl Setting {
                     params: params.site,
                 },
             ),
+            (
+                of("system"),
+                "params",
+                Params::System {
+                    params: params.system,
+                },
+            ),
         ];
         // Which terrain is possible depends on the body too.
         for (id, _) in self.records(RecordType::Body) {
@@ -826,6 +834,16 @@ impl Setting {
                 };
                 let params = params.terrain.clone();
                 runs.push((key, field, Params::Terrain { body, params }));
+            }
+        }
+        // The bodies that `system` makes are in no record, so the terrain is tried at both ends
+        // of their sizes. Without a `terrain` record the defaults fit both.
+        let mut realms = self.records(RecordType::Realm);
+        if realms.any(|(id, _)| self.system_grid(id).is_some()) {
+            for radius in [generators::SMALLEST_RADIUS, generators::LARGEST_RADIUS] {
+                let body = generators::Body { radius, ..body };
+                let params = params.terrain.clone();
+                runs.push((of("terrain"), "params", Params::Terrain { body, params }));
             }
         }
         let set = GeneratorSet::standard();
@@ -954,10 +972,11 @@ fn generator_params(records: &BTreeMap<RecordKey, Record>) -> GeneratorParams {
         region,
         resident,
         site,
+        system,
         terrain,
     } = GeneratorParams::default();
     let (g, r, h) = (get("galaxy"), get("region"), get("resident"));
-    let (s, t) = (get("site"), get("terrain"));
+    let (s, y, t) = (get("site"), get("system"), get("terrain"));
     let kinds = records.keys().filter(|(t, _)| *t == RecordType::ItemKind);
     GeneratorParams {
         galaxy: GalaxyParams {
@@ -981,6 +1000,12 @@ fn generator_params(records: &BTreeMap<RecordKey, Record>) -> GeneratorParams {
                 .float("params.container_chance")
                 .unwrap_or(site.container_chance),
             item_chance: s.float("params.item_chance").unwrap_or(site.item_chance),
+        },
+        system: SystemParams {
+            planet_chance: y
+                .float("params.planet_chance")
+                .unwrap_or(system.planet_chance),
+            moon_chance: y.float("params.moon_chance").unwrap_or(system.moon_chance),
         },
         terrain: TerrainParams {
             amplitude: t.float("params.amplitude").unwrap_or(terrain.amplitude),

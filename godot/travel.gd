@@ -1,44 +1,30 @@
-## The panel of the places that the player can go to. Milestone 1 has no ships, so this stands in for
-## travel (docs/adr/0016-client-rendering-and-floating-origin.md, M4). It takes no input itself:
-## `main.gd` moves its mark, opens and closes it and does what is chosen, so that a press does one thing.
-extends PanelContainer
+## The first page of the panel: the places that the player can go to. Milestone 1 has no ships, so this
+## stands in for travel (docs/adr/0016-client-rendering-and-floating-origin.md, M4).
+extends "res://panel.gd".Page
 
-const Overlay := preload("res://overlay.gd")
-
-var list := ItemList.new()
+const Main := preload("res://main.gd")
 
 ## In the order of the list, in the form of `Core.destinations`.
 var _places: Array[Dictionary] = []
 
-
-func _ready() -> void:
-	Overlay.dress(self)
-	list.custom_minimum_size = Vector2(376, 300)
-	# With the focus Godot would move the mark too: Page Down does so.
-	list.focus_mode = Control.FOCUS_NONE
-	add_child(list)
+@onready var main: Main = owner
 
 
-func open(places: Array[Dictionary]) -> void:
+func fill() -> bool:
+	clear()
+	_places = []
+	var places: Variant = main.core.destinations()
+	main._show_reason("Refused", places)
+	if places is not Array:
+		return false
 	_places = places
-	list.clear()
-	for place: Dictionary in places:
+	for place: Dictionary in _places:
 		var title: String = place["name"]
-		list.add_item(title)
-	show()
-	if not places.is_empty():
-		list.select(0)
+		add_item(title)
+	return true
 
 
-## Moves the mark so many places down, and no farther than an end of the list.
-func move(places: int) -> void:
-	var marked := list.get_selected_items()
-	if not marked.is_empty():
-		list.select(clampi(marked[0] + places, 0, _places.size() - 1))
-		list.ensure_current_is_visible()
-
-
-## The marked place, or an empty one if the list has none.
-func chosen() -> Dictionary:
-	var marked := list.get_selected_items()
-	return _places[marked[0]] if not marked.is_empty() else {}
+func choose(row: int) -> bool:
+	var body: String = _places[row]["body"]
+	var position_there: PackedFloat64Array = _places[row]["position"]
+	return main.check_answer("Refused", main.core.teleport(body, position_there))
