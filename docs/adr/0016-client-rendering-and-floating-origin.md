@@ -453,6 +453,7 @@ argument is given as exactly that type.
 | `sky` | none | an `Array[Dictionary]`: `id` (`String`), `kind` (`String`), `direction` (`Vector3`), `angular_radius` (`float`) |
 | `gravity` | none | a `float` |
 | `pack_directories` | none | a `PackedStringArray`: the directory of each pack, in load order, as a path of the operating system |
+| `entity_kinds` | none | a `PackedStringArray`: every kind that an entity of the setting can have, as the `kind` of `nearby` |
 | `differences` | none | an `int`: how many differences the load found, 0 for a new game |
 | `markets_near` | `radius: float` | an `Array[Dictionary]`: `id`, `name` of the site and `good` (`String`), `stock` and `price` (`int`) |
 | `news` | none | a `Dictionary`: `market`, `name` of its site, `source` and `text` (`String`), `open` (`bool`); empty if the player never asked |
