@@ -49,6 +49,12 @@ class OneRow extends PagedPanel.Page:
 		return true
 
 
+## A page for which the core gave no answer.
+class NoAnswer extends PagedPanel.Page:
+	func fill() -> bool:
+		return false
+
+
 func _initialize() -> void:
 	# This session writes a save, so it does not start where somebody has some.
 	if DirAccess.dir_exists_absolute("user://saves"):
@@ -66,6 +72,8 @@ func _initialize() -> void:
 	_look_at_the_offer("in the first realm", FIRST_REALM)
 	await _look_through_the_panel()
 	await _turn_the_pages()
+	await _stop_at_the_ends_of_the_list()
+	_open_without_an_answer()
 	await _travel_with_the_pad()
 	await _fall_on_two_bodies()
 	await _use_the_anomaly()
@@ -208,6 +216,40 @@ func _turn_the_pages() -> void:
 	await _tap("panel")
 	_scene.panel.tabs.remove_child(second)
 	second.free()
+
+
+func _stop_at_the_ends_of_the_list() -> void:
+	await _tap("panel")
+	await _tap("ui_up")
+	_expect("no row is above the first", _chosen(), FIRST_REALM[0])
+	for i: int in FIRST_REALM.size() + 1:
+		await _tap("ui_down")
+	_expect("no row is below the last", _chosen(), FIRST_REALM[-1])
+	await _tap("panel")
+	# With the focus Godot would read the arrows too, beside `main.gd`.
+	_expect("the titles take no focus", _scene.panel.tabs.get_tab_bar().focus_mode, Control.FOCUS_NONE)
+	_expect("and the list none", _scene.panel.page().focus_mode, Control.FOCUS_NONE)
+
+
+## With a panel of the session's own, because the places of the demo always have an answer.
+func _open_without_an_answer() -> void:
+	var panel := PagedPanel.new()
+	var tabs := TabContainer.new()
+	tabs.name = "Tabs"
+	tabs.add_child(NoAnswer.new())
+	panel.add_child(tabs)
+	root.add_child(panel)
+	panel.open()
+	_expect("a panel no page of which has an answer stays closed", panel.visible, false)
+	var answered := OneRow.new()
+	tabs.add_child(answered)
+	tabs.move_child(answered, 0)
+	panel.open()
+	_expect("one page with an answer opens it", panel.visible, true)
+	panel.turn(1)
+	_expect("a choice where there is no row does nothing", panel.choose(), true)
+	_expect("and closes it", panel.visible, false)
+	panel.free()
 
 
 ## The lower button chooses, and is also the jump.

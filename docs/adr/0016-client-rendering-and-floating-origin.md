@@ -334,7 +334,8 @@ What a person needs in the client to check A15. The research team decided M1 to 
     title, so that a later page is one more node and leaves `main.gd` alone. The panel opens on the
     first page. Left and right stop at the first and the last one, as the mark does at the ends of a
     list, and each page keeps its own mark while the panel is open
-    (`_turn_the_pages` in `godot/tests/session_travel_realms.gd`).
+    (`_turn_the_pages` and `_stop_at_the_ends_of_the_list` in
+    `godot/tests/session_travel_realms.gd`).
 - **M5. An anomaly** has no look of its own: it is shown as a site. The line `Anomaly` and the names in the
   travel panel are how a player finds one. The line shows what is within the core's `ANOMALY_REACH`.
 - **M6. The narrator of `narrator.toml`.** `Core.read_narrator` sets the HTTP provider
@@ -550,7 +551,8 @@ action against its tables, so an action without a control on a pad fails it. It 
 `session_world.gd` stops the scene's live steps, so that it can compare exactly.
 
 `godot/tests/session_controls.gd` holds the actions of each mode in D8, that within one mode no control
-belongs to two of them but for the one exception, and the rules of a change of mode. No part of the
+belongs to two of them but for the one exception, that an action of another mode does not count, and
+the rules of a change of mode. No part of the
 client has a readout panel yet, so it builds one and checks that it fits in the window beside the
 panel and the overlay.
 
@@ -634,9 +636,11 @@ beside them.
   that no light and no disc is there. A resident and the line `Market` were seen in frames, and the
   panel with its travel page and a readout panel of `session_controls.gd` in one for #279, and with
   its page of the saves for #288.
-- That the panel opens where the core refuses the places, so that the earlier save can still be
-  loaded: the page of the saves always has its line (read, `fill` in `godot/saves.gd`). No session
-  brings the core to refuse the places.
+- That the travel page has no answer where the core refuses the places (read, `fill` in
+  `godot/travel.gd`): no session brings the core to refuse them. That the panel stays closed where no
+  page has an answer, `session_travel_realms.gd` holds with a page of its own. In the client the page
+  of the saves always has its line, so the panel opens there, and the earlier save can still be
+  loaded (read, `fill` in `godot/saves.gd`).
 - What a crash between the steps of a save leaves (D9): read, no session ends the client there.
 - That the overlay fits (D8) with other fonts than those of the Linux host, such as those of a Mac. With
   the fonts of that host it has 4 px to spare.
