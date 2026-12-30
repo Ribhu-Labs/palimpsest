@@ -27,6 +27,7 @@ use palimpsest_core::{
     save::Difference,
     setting::Setting,
     sky::{self, SkyError, sky},
+    transport::LineKind,
 };
 use proptest::{collection::vec, prelude::*};
 use toml::Value;
@@ -1001,13 +1002,21 @@ fn the_authored_site_has_what_the_packs_put_there() {
     let authored = sites.iter().find(|site| site.id == id(AUTHORED)).unwrap();
     let terrain = terrain(&DEMO, 7, &id(PLANET));
     let near = core.nearby(100.0).unwrap();
-    assert_eq!(near.len(), expected.len(), "{near:?}");
+    // And the vehicle of the demo's line that is at the centre of the site at the start (ADR
+    // 0021). Its ID comes after those of the site.
+    assert_eq!(near.len(), expected.len() + 1, "{near:?}");
+    let vehicle = &near[expected.len()];
     for (found, (under, kind, place)) in near.iter().zip(expected) {
         let id_of = id(&format!("{AUTHORED}{under}"));
         let position = placed(&DEMO, &terrain, &id(PLANET), authored, place);
         assert_entity(found, &id_of, &kind, &position);
         assert_eq!(entity(&core, &id_of).as_ref(), Some(found));
     }
+    let id_of = id("gen:/corrowan/dassery/tannerow/margin-line/vehicle-0");
+    let centre = placed(&DEMO, &terrain, &id(PLANET), authored, [0.0, 0.0]);
+    let kind = EntityKind::Vehicle(LineKind::Train);
+    assert_entity(vehicle, &id_of, &kind, &centre);
+    assert_eq!(entity(&core, &id_of).as_ref(), Some(vehicle));
 }
 
 #[test]
@@ -1280,9 +1289,18 @@ proptest! {
             let mut parents = BTreeSet::new();
             for found in core.nearby(100.0).unwrap() {
                 prop_assert_eq!(entity(&core, &found.id), Some(found.clone()));
-                if !matches!(found.kind, EntityKind::Site(_)) {
-                    let (parent, _) = found.id.as_str().rsplit_once('/').unwrap();
-                    parents.insert(id(parent));
+                let (parent, _) = found.id.as_str().rsplit_once('/').unwrap();
+                match found.kind {
+                    EntityKind::Site(_) => {}
+                    // A vehicle is under its line, which is a record of a pack and no entity.
+                    EntityKind::Vehicle(_) => {
+                        let under = id(parent);
+                        prop_assert_eq!(found.parent.path(), under.path());
+                        prop_assert!(core.line(&found.parent).is_some(), "{}", found.parent);
+                    }
+                    _ => {
+                        parents.insert(id(parent));
+                    }
                 }
             }
             for parent in parents {

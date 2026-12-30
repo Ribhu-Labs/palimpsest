@@ -54,7 +54,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | layer | One of three sources of an entity's state, each overriding the one before: generated, authored, saved. |
 | entity | Anything in the world with an identity: body, region, building, NPC, item, ship, quest, faction, market. |
 | path ID | An entity's ID, made from where it sits in the hierarchy, for example `gen:/prime/sol-7/planet-3/region-12/site-3/tavern/table-2`. |
-| parent | Three things. In a path ID: the step above, which never changes. Of a site, building, container, item or resident: what it is directly in now (`Entity::parent`, `Core::contents`), a region, site, building or container, the player for an item that they carry, or the body for a promoted item whose region the world no longer has, and the site for a resident on the way between home and work. The fact of a drop has the one that the item was dropped in (`Dropped::parent`). The ID of an item does not follow it when it is moved, so this can differ from the step above. In the record of a body: the body that it goes round, if there is one; the step above in its ID is the system. The parent of a frame is none of these, but the frame that it is nested in ([ADR 0007](docs/adr/0007-frames-and-celestial-motion.md), D1). |
+| parent | Three things. In a path ID: the step above, which never changes. Of a site, building, container, item, resident or vehicle: what it is directly in now (`Entity::parent`, `Core::contents`), a region, site, building or container, the line for a vehicle, the player for an item that they carry, or the body for a promoted item whose region the world no longer has, and the site for a resident on the way between home and work. The fact of a drop has the one that the item was dropped in (`Dropped::parent`). The ID of an item does not follow it when it is moved, so this can differ from the step above. In the record of a body: the body that it goes round, if there is one; the step above in its ID is the system. The parent of a frame is none of these, but the frame that it is nested in ([ADR 0007](docs/adr/0007-frames-and-celestial-motion.md), D1). |
 | position | A point on a body: the body's path ID, and three coordinates in metres from its centre, along axes that turn with it. Of a body itself: where its centre is in the frame of its system, or from the body that it goes round. That is computed, never stored. |
 | slot | The named place a generator gives an entity within its parent. Part of a generated path ID; never a spawn order number. |
 | decision | A choice made by the player, an NPC, the narrator or a simulation rule. |
@@ -97,7 +97,11 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | transcript | What the recorded fake of the narrator plays in a test: a list of replies, each with the request that it was for, if it is a recording. A fixture, no golden data ([ADR 0011](docs/adr/0011-narrator-interface.md), D8). |
 | life | An NPC's home, household and family, job, education, time off, relationships and life events. Macro state. |
 | life event | A change in an NPC's life: birth, growing up, graduating, hiring, losing a job, moving, marriage, children, retirement, death. |
-| transport network | The lines, stations, vehicles, timetables, fares and capacity that everyone travels by. Macro state. |
+| transport network | The lines, stops, vehicles, timetables, fares and capacity that everyone travels by. Macro state. |
+| line | One route of the transport network, with its stops, vehicles, seats and fare. A `line` record of a pack describes it, directly under a system or a body ([ADR 0021](docs/adr/0021-transport-network-and-fast-travel.md)). |
+| stop | A site that a line goes to, at its centre. Not a station, which is a kind of body. |
+| vehicle | What runs on a line. Where it is follows from the game time, and is never stored. While it is on the ground it is an entity, with a slot under its line. |
+| departure | A vehicle leaving a stop at a time, for the next one. |
 | trip | One journey over the transport network or by own means, with route, time and cost. |
 | sim-first | The fast-travel flavour where the core computes the trip, runs the elapsed time and resolves what happens on the way. |
 | world-grounded | The fast-travel flavour where fast travel exists only through in-world transport. |

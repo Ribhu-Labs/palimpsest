@@ -917,6 +917,39 @@ fn every_field_takes_its_values_and_refuses_others() {
         ),
         ("item_kind", "a", vec![a_name]),
         (
+            "line",
+            "auth:/a",
+            vec![
+                a_name,
+                (
+                    "kind",
+                    &["'tram'", "'train'", "'bus'", "'shuttle'", "'ferry'"],
+                    &["'taxi'", "1"],
+                    "must be one of tram, train, bus, shuttle, ferry",
+                ),
+                (
+                    "stops",
+                    &["[]", "['auth:/a/b', 'auth:/a/b']"],
+                    &["'auth:/a'", "['gen:/a/b']", "['a', 1]"],
+                    "must be a list in brackets",
+                ),
+                (
+                    "minutes",
+                    &["1", "4294967295"],
+                    &["0", "4294967296", "1.0"],
+                    "must be an integer from 1 to 4294967295",
+                ),
+                (
+                    "vehicles",
+                    &["1", "4294967295"],
+                    &["0", "4294967296", "1.0"],
+                    "must be an integer from 1 to 4294967295",
+                ),
+                count("capacity"),
+                count("fare"),
+            ],
+        ),
+        (
             "ship",
             "auth:/a",
             vec![
@@ -1095,6 +1128,10 @@ fn the_field_paths_are_the_fields_that_the_loader_takes() {
         "jump_range",
     ];
     assert_eq!(RecordType::ModuleKind.field_paths("a"), module_kind);
+    let line = [
+        "name", "kind", "stops", "minutes", "vehicles", "capacity", "fare",
+    ];
+    assert_eq!(RecordType::Line.field_paths("auth:/a/b/c"), line);
     let terrain = ["params.amplitude", "params.wavelength", "params.octaves"];
     let params = RecordType::GeneratorParams;
     assert_eq!(params.field_paths("terrain"), terrain);
@@ -1268,6 +1305,15 @@ joins = ['front'] # required
 thrust = 600_000.0 # optional
 fuel_capacity = 60 # optional
 jump_range = 100.0 # optional
+[[line]]
+id = 'auth:/rim/lode/tram'
+name = 'Tram' # required
+kind = 'tram' # required
+stops = ['auth:/rim/lode/anvil/r0-0-0/camp', 'auth:/rim/lode/anvil/r0-0-1/anomaly'] # required
+minutes = 5 # required
+vehicles = 2 # required
+capacity = 40 # required
+fare = 3 # required
 ";
 
 #[test]
@@ -3114,6 +3160,121 @@ fn a_jump_range_above_100_is_reported() {
     assert_eq!(message, "must not be above 100 light years");
 }
 
+// -- lines of the transport network (ADR 0021) --------------------------------
+
+const TRAM: &str = r#"line "auth:/rim/lode/tram""#;
+const CAMP: &str = "'auth:/rim/lode/anvil/r0-0-0/camp', ";
+const STOPS: &str =
+    "stops = ['auth:/rim/lode/anvil/r0-0-0/camp', 'auth:/rim/lode/anvil/r0-0-1/anomaly']";
+
+#[test]
+fn a_line_with_fewer_than_two_stops_is_reported() {
+    for (stops, count) in [
+        ("stops = []", 0),
+        ("stops = ['auth:/rim/lode/anvil/r0-0-0/camp']", 1),
+    ] {
+        let (place, message) = ship_problem("line-stops", STOPS, stops);
+        assert_eq!(place, in_the_record(TRAM, "stops"));
+        assert_eq!(
+            message,
+            format!("a line needs two stops or more, not {count}")
+        );
+    }
+}
+
+#[test]
+fn a_stop_that_is_no_site_is_reported() {
+    let hut = "'auth:/rim/lode/anvil/r0-0-0/camp/hut', ";
+    let from = format!("stops = [{CAMP}");
+    let (place, message) = ship_problem("line-site", &from, &format!("stops = [{hut}"));
+    assert_eq!(place, in_the_record(TRAM, "stops"));
+    let expected = "no site has the ID auth:/rim/lode/anvil/r0-0-0/camp/hut";
+    assert_eq!(message, expected);
+}
+
+#[test]
+fn a_line_without_a_vehicle_is_reported() {
+    let from = "vehicles = 2 # required";
+    let (place, message) = ship_problem("line-vehicles", from, "vehicles = 0");
+    assert_eq!(place, in_the_record(TRAM, "vehicles"));
+    assert_eq!(message, "must be an integer from 1 to 4294967295, not 0");
+}
+
+#[test]
+fn a_line_with_more_than_1000_vehicles_is_reported() {
+    let from = "vehicles = 2 # required";
+    let most = WHOLE.replace(from, "vehicles = 1000");
+    load_records(&scratch("line-most"), &most).unwrap_or_else(|e| panic!("{e}"));
+    let (place, message) = ship_problem("line-many", from, "vehicles = 1001");
+    assert_eq!(place, in_the_record(TRAM, "vehicles"));
+    assert_eq!(message, "must not be above 1000 vehicles");
+}
+
+#[test]
+fn a_line_with_the_id_of_a_body_is_reported() {
+    let from = "id = 'auth:/rim/lode/tram'";
+    let (place, message) = ship_problem("line-body", from, "id = 'auth:/rim/lode/anvil'");
+    let line = r#"line "auth:/rim/lode/anvil""#;
+    assert_eq!(place, in_the_record(line, "id"));
+    assert_eq!(message, "a body has this ID");
+}
+
+#[test]
+fn a_line_is_directly_under_a_system_or_a_body() {
+    // `WHOLE` has its line under the system.
+    let from = "id = 'auth:/rim/lode/tram'";
+    let under_the_body = WHOLE.replace(from, "id = 'auth:/rim/lode/anvil/tram'");
+    load_records(&scratch("line-under-body"), &under_the_body).unwrap_or_else(|e| panic!("{e}"));
+    let (place, message) = ship_problem("line-realm", from, "id = 'auth:/rim/tram'");
+    assert_eq!(place, in_the_record(r#"line "auth:/rim/tram""#, "id"));
+    let expected = "must be directly under a system or a body that a pack has";
+    assert_eq!(message, expected);
+}
+
+#[test]
+fn a_stop_outside_what_the_line_is_under_is_reported() {
+    let from = "id = 'auth:/rim/lode/tram'";
+    let text = WHOLE.replace(from, "id = 'auth:/rim/lode/pebble/tram'");
+    let Err(Problems(problems)) = load_records(&scratch("line-outside"), &text) else {
+        panic!("it loads");
+    };
+    let messages: Vec<_> = problems.iter().map(|p| p.message.as_str()).collect();
+    let expected = ["r0-0-0/camp", "r0-0-1/anomaly"].map(|stop| {
+        format!("must be under auth:/rim/lode/pebble, as the line is: auth:/rim/lode/anvil/{stop}")
+    });
+    assert_eq!(messages, expected);
+    assert!(problems.iter().all(|p| p.field.as_deref() == Some("stops")));
+}
+
+/// D4 of ADR 0021: between systems travel is by jump drive.
+#[test]
+fn a_stop_in_another_system_is_reported() {
+    let other = "[[system]]
+id = 'auth:/rim/far'
+name = 'Far'
+[[body]]
+id = 'auth:/rim/far/rock'
+name = 'Rock'
+kind = 'moon'
+radius = 1_000_000.0
+region_grid = 100
+[[site]]
+id = 'auth:/rim/far/rock/r0-0-0/camp'
+name = 'Camp'
+kind = 'wild'
+position = [0.5, 0.5]
+";
+    let there = "'auth:/rim/far/rock/r0-0-0/camp', ";
+    let text = WHOLE.replace(&format!("stops = [{CAMP}"), &format!("stops = [{there}"));
+    let (place, message) = only_problem(load_records(
+        &scratch("line-far"),
+        &format!("{text}{other}"),
+    ));
+    assert_eq!(place, in_the_record(TRAM, "stops"));
+    let expected = "must be under auth:/rim/lode, as the line is: auth:/rim/far/rock/r0-0-0/camp";
+    assert_eq!(message, expected);
+}
+
 // -- the demo -----------------------------------------------------------------
 
 #[test]
@@ -3172,6 +3333,24 @@ fn the_demo_has_one_ship_at_gantry_nine_clear_of_its_buildings() {
             "{id}: {distance} m, and the ship reaches {reach} m"
         );
     }
+}
+
+/// R3 of issue 277.
+#[test]
+fn the_demo_has_one_line_from_gantry_nine_to_the_margin() {
+    let setting = demo();
+    let lines: Vec<_> = setting
+        .records(RecordType::Line)
+        .map(|(id, _)| id)
+        .collect();
+    let line = "auth:/corrowan/dassery/tannerow/margin-line";
+    assert_eq!(lines, [line]);
+    let core = Core::new_game(setting, 7).unwrap();
+    let stops = [
+        "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0",
+        "auth:/corrowan/dassery/tannerow/r2-1088-951/anomaly",
+    ];
+    assert_eq!(core.line(&id(line)).unwrap().stops, stops.map(id));
 }
 
 #[test]

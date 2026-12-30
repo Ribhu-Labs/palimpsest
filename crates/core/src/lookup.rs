@@ -16,23 +16,24 @@ use crate::{
     region::Region,
     schedule::{LocalHour, Now},
     setting::{Record, Setting},
+    transport::LineKind,
 };
 
-/// Anything in a region: a site, or what is in one.
+/// Anything in a region, a site or what is in one, or a vehicle of a line that is on the ground.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Entity {
     pub id: PathId,
     pub kind: EntityKind,
-    /// What it is directly in: a region, a site, a building or a container. That of an item
-    /// that the player carries is the player, and that of a promoted item whose region the
-    /// world no longer has is the body. That of a resident is their home or the building they
-    /// work in, or the site when they are on the way between the two.
+    /// What it is directly in: a region, a site, a building or a container, and of a vehicle
+    /// its line. That of an item that the player carries is the player, and that of a promoted
+    /// item whose region the world no longer has is the body. That of a resident is their home
+    /// or the building they work in, or the site when they are on the way between the two.
     pub parent: PathId,
     /// On the ground. That of a site or a building is its centre. An item that the player
     /// dropped is where it was dropped, and one that they carry is where they are. A resident
     /// is where their schedule puts them at the time of the query: at the centre of a building,
-    /// or on the straight line between two.
+    /// or on the straight line between two. A vehicle is where its timetable puts it then.
     pub position: Position,
 }
 
@@ -45,6 +46,8 @@ pub enum EntityKind {
     /// The name of its item kind.
     Item(String),
     Resident,
+    /// A vehicle of a line of the transport network.
+    Vehicle(LineKind),
 }
 
 /// Why a query has no answer.
@@ -100,7 +103,7 @@ struct InSite {
 
 /// The ground of one body.
 pub(crate) struct Ground {
-    body: PathId,
+    pub(crate) body: PathId,
     radius: f64,
     region_grid: NonZeroU32,
     terrain: Terrain,
@@ -113,7 +116,7 @@ impl Ground {
     }
 
     /// Where the unit vector `direction` meets the ground.
-    fn at(&self, direction: [f64; 3]) -> Position {
+    pub(crate) fn at(&self, direction: [f64; 3]) -> Position {
         let height = self.radius_at(direction);
         Position {
             body: self.body.clone(),
@@ -146,7 +149,7 @@ impl Ground {
 /// The axes of the plane that touches the reference sphere at the centre of a site. The
 /// first one points the way that `i` of the region grows. The second is a quarter turn to
 /// the left of it, seen from above.
-fn plane(site: &Site) -> [[f64; 3]; 2] {
+pub(crate) fn plane(site: &Site) -> [[f64; 3]; 2] {
     let up = site.direction;
     // The face looks along this axis, and `i` counts along the next one.
     let axis = usize::from(Region::at(up, NonZeroU32::MIN).face / 2);
@@ -200,19 +203,25 @@ impl World<'_> {
 
     /// The entity with this ID. No two have the same.
     pub fn entity(&self, id: &PathId, now: Now) -> Result<Option<Entity>, GenerateError> {
+        if let Some(vehicle) = self.vehicle_with_id(id, now.time)? {
+            return Ok(Some(vehicle));
+        }
         let inside = |ground: &Ground, site: &Site| {
             self.with_residents(ground, site, now, |resident| resident.id == *id)
         };
         Ok(self.at_path(id, inside, |made| made.id == *id)?.pop())
     }
 
-    /// Everything that is directly in the region, site, building or container with this ID.
+    /// Everything that is directly in the region, site, building, container or line with this
+    /// ID.
     pub fn contents(&self, id: &PathId, now: Now) -> Result<Vec<Entity>, GenerateError> {
         let inside = |ground: &Ground, site: &Site| {
             let can_be = |r: &Resident| [&site.id, &r.home, &r.work].contains(&id);
             self.with_residents(ground, site, now, can_be)
         };
-        self.at_path(id, inside, |made| made.parent == *id)
+        let mut found = self.at_path(id, inside, |made| made.parent == *id)?;
+        found.extend(self.vehicles_of(id, now.time)?);
+        Ok(found)
     }
 
     /// The `wanted` ones of the sites of a region, if `id` is that of a region, or else of a
@@ -269,6 +278,8 @@ impl World<'_> {
                 .into_iter();
             found.extend(made.map(|made| ground.place(&site, made)).filter(near));
         }
+        let vehicles = self.vehicles_near(&ground, now.time)?.into_iter();
+        found.extend(vehicles.filter(near));
         found.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(found)
     }
