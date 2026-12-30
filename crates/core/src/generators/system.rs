@@ -413,16 +413,23 @@ mod tests {
             assert_eq!((&system[0].parent, system[0].orbit), (&None, None));
             let planets: Vec<_> = of_kind(&system, BodyKind::Planet).map(number).collect();
             assert_eq!(planets, (1..=8).collect::<Vec<_>>());
+            // Each slot has draws of its own.
+            let periods: BTreeSet<_> = system.iter().map(|b| b.rotation.period.to_bits()).collect();
+            assert_eq!(periods.len(), system.len());
+            let mut last_planet = None;
             for body in &system[1..] {
                 let slot = body.id.slot().to_owned();
                 assert_eq!(body.id.as_str(), format!("gen:/prime/s3-4/{slot}"));
                 let parent = parent(&system, body);
                 match body.kind {
                     BodyKind::Planet => {
+                        last_planet = Some(&body.id);
                         assert_eq!(slot, format!("planet-{}", number(body)));
                         assert_eq!(parent.kind, BodyKind::Star);
                     }
                     BodyKind::Moon => {
+                        // Each planet has its moons after it.
+                        assert_eq!(body.parent.as_ref(), last_planet, "{slot}");
                         assert_eq!(parent.kind, BodyKind::Planet);
                         assert!((1..=4).contains(&number(body)), "{slot}");
                         let of = parent.id.slot();
@@ -435,6 +442,13 @@ mod tests {
         }
         // The last planet has room for all four moon slots.
         assert!(slots.contains("planet-8-moon-4"), "{slots:?}");
+        // Another system of the same world has its own bodies.
+        let other = "gen:/prime/s4-3".parse().unwrap();
+        let other = GeneratorSet::standard().generate(7, &other, &params(1.0, 1.0));
+        let Ok(Content::System(other)) = other else {
+            panic!("{other:?}");
+        };
+        assert_ne!(other[0].gm, bodies(7, 1.0, 1.0)[0].gm);
     }
 
     #[test]
@@ -473,7 +487,13 @@ mod tests {
         fn planet_orbits_are_spaced_by_a_fixed_ratio_and_none_cross(seed: u64) {
             let system = bodies(seed, 1.0, 1.0);
             let orbits: Vec<_> = of_kind(&system, BodyKind::Planet).map(|p| p.orbit.unwrap()).collect();
-            prop_assert!((0.95 * 0.3..1.05 * 0.3).contains(&(orbits[0].semi_major_axis / AU)));
+            // Its slot: 0.3 AU, then 1.7 times as far each, 5 % either way.
+            let mut slot = 0.3 * AU;
+            for orbit in &orbits {
+                let off = orbit.semi_major_axis / slot;
+                prop_assert!((0.95..1.05).contains(&off), "{}", off);
+                slot *= 1.7;
+            }
             for pair in orbits.windows(2) {
                 let ratio = pair[1].semi_major_axis / pair[0].semi_major_axis;
                 prop_assert!((1.7 * 0.95 / 1.05..=1.7 * 1.05 / 0.95).contains(&ratio), "{}", ratio);
@@ -719,12 +739,14 @@ mod tests {
         // A moon, which has every value there is.
         let moon = of_kind(&all, BodyKind::Moon).next().unwrap().clone();
         let hash = |body: SystemBody| Content::System(vec![body]).hash().unwrap();
-        let changes: [fn(&mut SystemBody); 20] = [
+        let changes: [fn(&mut SystemBody); 22] = [
             |b| b.id = "gen:/other".parse().unwrap(),
             |b| b.kind = BodyKind::Planet,
             |b| b.parent = None,
+            |b| b.parent = Some("gen:/other".parse().unwrap()),
             |b| b.radius += 1.0,
             |b| b.region_grid = None,
+            |b| b.region_grid = b.region_grid.and_then(|grid| grid.checked_add(1)),
             |b| b.gm += 1.0e9,
             |b| b.rotation.period += 1.0,
             |b| b.rotation.axial_tilt += 0.5,

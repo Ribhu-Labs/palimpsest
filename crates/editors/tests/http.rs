@@ -2133,6 +2133,20 @@ fn a_preview_of_the_system_shows_its_bodies() {
     );
     assert_hash(&html, &hash);
     assert_eq!(cells(&html), rows);
+
+    // The form holds what the packs say, not the defaults of the generator.
+    let copy = Directory::new("preview-chances");
+    fs::create_dir_all(copy.0.join("pack/records")).unwrap();
+    let pack = "id = \"pack\"\nversion = \"0.1.0\"\n";
+    fs::write(copy.0.join("pack/pack.toml"), pack).unwrap();
+    let record = "[[generator_params]]\nid = \"system\"\n\
+                  params.planet_chance = 0.25\nparams.moon_chance = 0.75\n";
+    fs::write(copy.0.join("pack/records/a.toml"), record).unwrap();
+    let setting = copy.0.join("setting.toml");
+    fs::write(&setting, "id = \"chances\"\npacks = [\"pack\"]\n").unwrap();
+    let form = page(&Editors::start(&setting), &preview("system", &[]));
+    assert_eq!(held(&form, "params.planet_chance"), "0.25");
+    assert_eq!(held(&form, "params.moon_chance"), "0.75");
 }
 
 /// A request computes one system, which has a star, at most 8 planets and at most 4 moons of
