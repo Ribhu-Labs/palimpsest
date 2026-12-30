@@ -149,7 +149,7 @@ fn an_authored_system_is_whole_and_no_other_system_changes_with_it() {
     assert!(found.iter().any(|found| found.id == lamp), "{found:?}");
     assert_eq!(near(&mut with, &lode), Some(found));
 
-    // Every other generated system is the same: its place, its bodies and what is on them.
+    // Every other generated system is the same: its place, its bodies and what is near a point.
     let mut inhabited = 0;
     for (i, j) in (0..grid).flat_map(|i| (0..grid).map(move |j| (i, j))) {
         let system = id(&format!("gen:/rim/s{i}-{j}"));
