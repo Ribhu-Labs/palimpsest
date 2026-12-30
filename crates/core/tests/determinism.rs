@@ -175,6 +175,76 @@ fn hash_of_bodies(realm: &str, body: &str, coordinates: [f64; 3]) -> String {
     hasher.finish()
 }
 
+/// Where the vehicles of two lines are and what leaves their stop, with the seats taken. The
+/// lines are of this test, so that another line in the demo pack leaves it as it is: one on the
+/// ground of the demo's planet, whose vehicles do not divide the round trip, and one to its moon.
+#[test]
+fn the_vehicles_of_a_line_are_at_the_recorded_places() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let home = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0";
+    let records = format!(
+        "[[site]]
+id = 'auth:/corrowan/dassery/pellerby/r0-1-1/pad'
+name = 'Pad'
+kind = 'wild'
+position = [0.5, 0.5]
+[[line]]
+id = 'auth:/corrowan/dassery/tannerow/ground'
+name = 'Ground'
+kind = 'tram'
+stops = ['{home}', 'auth:/corrowan/dassery/tannerow/r2-1088-951/anomaly']
+minutes = 7
+vehicles = 11
+capacity = 90
+fare = 1
+[[line]]
+id = 'auth:/corrowan/dassery/sky'
+name = 'Sky'
+kind = 'shuttle'
+stops = ['{home}', 'auth:/corrowan/dassery/pellerby/r0-1-1/pad']
+minutes = 100
+vehicles = 3
+capacity = 12
+fare = 1
+"
+    );
+    let path = root.join("settings/demo/setting.toml");
+    let setting = Setting::load_with_text(&path, "demo", "records/transport.toml", &records);
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let mut hasher = ContentHasher::default();
+    for wait in [0, 77_777, 29 * GameTime::DAY.0] {
+        let duration = GameTime(wait);
+        core.command(Command::Wait { duration }).unwrap();
+        for (line, vehicles) in [("tannerow/ground", 11), ("sky", 3)] {
+            let line = format!("auth:/corrowan/dassery/{line}").parse().unwrap();
+            for number in 0..vehicles {
+                for time in [core.time().0, 1_234_567_891, 18_934_560_000_000] {
+                    let found = core.vehicle(&line, number, GameTime(time)).unwrap();
+                    let found = found.unwrap();
+                    hasher.str(found.from.as_str());
+                    hasher.str(found.to.as_str());
+                    let on_ground = found.position.map(|position| position.coordinates);
+                    hasher.len(on_ground.iter().len());
+                    for x in on_ground.iter().flatten().chain([&found.part]) {
+                        hasher.f64(*x).unwrap();
+                    }
+                }
+            }
+        }
+        let departures = core.departures(&home.parse().unwrap(), 20);
+        hasher.len(departures.len());
+        for departure in departures {
+            hasher.str(departure.line.as_str());
+            hasher.str(departure.to.as_str());
+            hasher.u64(departure.time.0);
+            hasher.u64(departure.vehicle.into());
+            hasher.u64(departure.seats_taken.into());
+        }
+    }
+    assert_eq!(hasher.finish(), "0df285b2e23f3454");
+}
+
 /// `saves.rs` checks what the sample save holds. This also checks that its load report has only the
 /// generators that its header does not name, which fails first if a pack hash or the version of a
 /// generator that it names is another one.

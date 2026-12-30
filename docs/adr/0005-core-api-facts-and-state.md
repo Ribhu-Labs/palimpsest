@@ -225,12 +225,16 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
 
 ## What a query gives
 
-- **Five kinds of entity:** sites, buildings, containers, items and residents, each with its
-  ID, kind and position. For any other ID `entity` gives `None`, also for that of a body, a
+- **Six kinds of entity:** sites, buildings, containers, items, residents and vehicles, each with
+  its ID, kind and position. For any other ID `entity` gives `None`, also for that of a body, a
   region, a market or the player, which exist. The player and a market have queries of their own
   (`Core::player`, and `Core::market` of [ADR 0010](0010-macro-tick-and-market.md), P11), and
   `sky::position` says where a body is ([ADR 0007](0007-frames-and-celestial-motion.md), D4). Where a
-  resident is follows from the game time ([ADR 0009](0009-lazy-resident-schedules.md)).
+  resident is follows from the game time ([ADR 0009](0009-lazy-resident-schedules.md)), and so
+  does where a vehicle of a line is, which is an entity while it is on the ground
+  ([ADR 0021](0021-transport-network-and-fast-travel.md), D8;
+  `a_vehicle_near_the_player_is_an_entity_under_its_line` and
+  `between_two_bodies_a_vehicle_is_on_no_ground` in `crates/core/tests/transport.rs`).
 - **An entity is on the ground.** Generators and packs give a place in a site in metres from
   its centre, on a plane without a height (ADR 0003, Consequences). The core puts that plane
   against the reference sphere at the centre of the site, and moves each place straight up or

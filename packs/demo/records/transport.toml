@@ -1,0 +1,15 @@
+# The lines of the transport network: docs/adr/0021-transport-network-and-fast-travel.md.
+
+# From Gantry Nine, where the player starts, to The Margin.
+[[line]]
+id = "auth:/corrowan/dassery/tannerow/margin-line"
+name = "Margin Line"
+kind = "train"
+stops = [
+    "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0",
+    "auth:/corrowan/dassery/tannerow/r2-1088-951/anomaly",
+]
+minutes = 40
+vehicles = 2
+capacity = 60
+fare = 15

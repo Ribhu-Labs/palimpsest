@@ -27,6 +27,7 @@ use palimpsest_core::{
     save::Difference,
     setting::Setting,
     sky::{self, SkyError, sky},
+    transport::LineKind,
 };
 use proptest::{collection::vec, prelude::*};
 use toml::Value;
@@ -184,6 +185,30 @@ fn a_setting_with_one_more_item_kind_lists_one_more_kind() {
     let more = format!("{SMALL}[[item_kind]]\nid = 'rope'\nname = 'Rope'\n");
     let found = setting_of("more-kinds", &more).entity_kinds();
     assert_eq!(found, listed(&["rope", "wire"]));
+}
+
+/// Issue 277 on R1 of issue 280: a setting with a line has its vehicles.
+#[test]
+fn a_setting_with_a_line_lists_the_kind_of_its_vehicles() {
+    let records = "[[site]]
+id = 'auth:/rim/lode/pebble/r0-1-1/a'
+name = 'A'
+kind = 'wild'
+position = [0.5, 0.5]
+[[line]]
+id = 'auth:/rim/lode/pebble/ferry'
+name = 'Ferry'
+kind = 'ferry'
+stops = ['auth:/rim/lode/pebble/r0-1-1/a', 'auth:/rim/lode/pebble/r0-3-3/site-1']
+minutes = 1
+vehicles = 2
+capacity = 1
+fare = 1
+";
+    let without = setting_of("no-line", SMALL).entity_kinds();
+    let with = setting_of("line", &format!("{SMALL}{records}")).entity_kinds();
+    let vehicle = EntityKind::Vehicle(LineKind::Ferry);
+    assert_eq!(with, [without, vec![vehicle]].concat());
 }
 
 #[test]
@@ -1024,13 +1049,21 @@ fn the_authored_site_has_what_the_packs_put_there() {
     let authored = sites.iter().find(|site| site.id == id(AUTHORED)).unwrap();
     let terrain = terrain(&DEMO, 7, &id(PLANET));
     let near = core.nearby(100.0).unwrap();
-    assert_eq!(near.len(), expected.len(), "{near:?}");
+    // And the vehicle of the demo's line that is at the centre of the site at the start (ADR
+    // 0021). Its ID comes after those of the site.
+    assert_eq!(near.len(), expected.len() + 1, "{near:?}");
+    let vehicle = &near[expected.len()];
     for (found, (under, kind, place)) in near.iter().zip(expected) {
         let id_of = id(&format!("{AUTHORED}{under}"));
         let position = placed(&DEMO, &terrain, &id(PLANET), authored, place);
         assert_entity(found, &id_of, &kind, &position);
         assert_eq!(entity(&core, &id_of).as_ref(), Some(found));
     }
+    let id_of = id("gen:/corrowan/dassery/tannerow/margin-line/vehicle-0");
+    let centre = placed(&DEMO, &terrain, &id(PLANET), authored, [0.0, 0.0]);
+    let kind = EntityKind::Vehicle(LineKind::Train);
+    assert_entity(vehicle, &id_of, &kind, &centre);
+    assert_eq!(entity(&core, &id_of).as_ref(), Some(vehicle));
 }
 
 #[test]
@@ -1303,9 +1336,18 @@ proptest! {
             let mut parents = BTreeSet::new();
             for found in core.nearby(100.0).unwrap() {
                 prop_assert_eq!(entity(&core, &found.id), Some(found.clone()));
-                if !matches!(found.kind, EntityKind::Site(_)) {
-                    let (parent, _) = found.id.as_str().rsplit_once('/').unwrap();
-                    parents.insert(id(parent));
+                let (parent, _) = found.id.as_str().rsplit_once('/').unwrap();
+                match found.kind {
+                    EntityKind::Site(_) => {}
+                    // A vehicle is under its line, which is a record of a pack and no entity.
+                    EntityKind::Vehicle(_) => {
+                        let under = id(parent);
+                        prop_assert_eq!(found.parent.path(), under.path());
+                        prop_assert!(core.line(&found.parent).is_some(), "{}", found.parent);
+                    }
+                    _ => {
+                        parents.insert(id(parent));
+                    }
                 }
             }
             for parent in parents {

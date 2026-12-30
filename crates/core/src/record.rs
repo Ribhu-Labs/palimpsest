@@ -9,6 +9,7 @@ use crate::{
     generators::{BuildingKind, SiteKind},
     narrator::{self, MOST_TEXT, PROMPT, REFUSED},
     path_id::{Layer, MOST_SEGMENT, PathId, is_segment},
+    transport::{LINE_KINDS, LineKind},
 };
 
 /// What a record describes. A pack file has a list of tables for each:
@@ -34,10 +35,13 @@ pub enum RecordType {
     Ship,
     /// What a module of a ship is, such as an engine.
     ModuleKind,
+    /// A line of the transport network (ADR 0021). It is directly under a system or a body, and
+    /// its stops are sites under the same.
+    Line,
 }
 
 impl RecordType {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Realm,
         Self::System,
         Self::Body,
@@ -51,6 +55,7 @@ impl RecordType {
         Self::NarratorPrompt,
         Self::Ship,
         Self::ModuleKind,
+        Self::Line,
     ];
 
     /// Its name in a pack file.
@@ -69,6 +74,7 @@ impl RecordType {
             Self::NarratorPrompt => "narrator_prompt",
             Self::Ship => "ship",
             Self::ModuleKind => "module_kind",
+            Self::Line => "line",
         }
     }
 
@@ -300,6 +306,28 @@ impl RecordType {
                     ]
                 }
             }
+            Self::Line => {
+                const {
+                    &[
+                        NAME,
+                        required(
+                            "kind",
+                            Kind::OneOf(|| LINE_KINDS.map(LineKind::name).to_vec()),
+                        ),
+                        // Authored sites, in the order in which a vehicle comes to them from
+                        // the first. Two or more: checked after the merge.
+                        required("stops", Kind::List(&Kind::AuthoredId)),
+                        // Game minutes that each leg from one stop to the next takes.
+                        required("minutes", Kind::Integer(1)),
+                        // At most `transport::MOST_VEHICLES`: checked after the merge.
+                        required("vehicles", Kind::Integer(1)),
+                        // Seats of one vehicle.
+                        required("capacity", Kind::Integer(0)),
+                        // In the smallest unit of money.
+                        required("fare", Kind::Integer(0)),
+                    ]
+                }
+            }
         }
     }
 }
@@ -490,7 +518,7 @@ impl Kind {
 mod tests {
     use super::*;
 
-    /// No field has such a list yet, so no pack file shows this.
+    /// The `stops` of a line are such a list.
     #[test]
     fn a_list_of_path_ids_takes_authored_ids_alone() {
         let list = Kind::List(&Kind::AuthoredId);

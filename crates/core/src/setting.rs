@@ -21,6 +21,7 @@ use crate::{
         self, Building, Cell, Content, GalaxyParams, GenerateError, GeneratorSet, Params,
         RegionParams, ResidentParams, Site, SiteKind, SiteParams, SystemParams, TerrainParams,
     },
+    lookup::is_step,
     pack::{
         MOST_TEXT, NewText, Pack, PackRecord, Problem, Problems, RecordKey, read_text, record_name,
         with_large_stack,
@@ -28,6 +29,7 @@ use crate::{
     path_id::{Layer, PathId},
     record::{Kind, RecordType, SITE_KINDS},
     region::Region,
+    transport::{LINE_KINDS, Line, MOST_VEHICLES},
 };
 
 /// The content of a setting's file.
@@ -428,6 +430,24 @@ impl Setting {
         })
     }
 
+    /// The line with this ID, if a pack has it.
+    pub(crate) fn line(&self, id: &str) -> Option<Line> {
+        let record = self.record(RecordType::Line, id)?;
+        let kind = record.get("kind")?.as_str()?;
+        let stops = record.strings("stops")?.into_iter();
+        let stops: Option<Vec<PathId>> = stops.map(|stop| stop.parse().ok()).collect();
+        Some(Line {
+            id: id.parse().ok()?,
+            name: record.get("name")?.as_str()?.to_owned(),
+            kind: LINE_KINDS.into_iter().find(|k| k.name() == kind)?,
+            stops: stops?,
+            minutes: record.integer("minutes")?,
+            vehicles: record.integer("vehicles")?,
+            capacity: record.integer("capacity")?,
+            fare: record.integer("fare")?,
+        })
+    }
+
     /// The player's ID and where the record puts the player, if a pack has one.
     pub(crate) fn player(&self) -> Option<(PathId, Position)> {
         let (id, record) = self.records(RecordType::Player).next()?;
@@ -539,6 +559,7 @@ impl Setting {
                 | RecordType::GeneratorParams
                 | RecordType::NarratorPrompt
                 | RecordType::ModuleKind => &[],
+                RecordType::Line => &[RecordType::System, RecordType::Body],
             };
             let parent = id.rsplit_once('/').map_or("", |(parent, _)| parent);
             if record_type == RecordType::Realm && parent != "auth:" {
@@ -591,6 +612,28 @@ impl Setting {
                 for kind in modules {
                     if self.record(RecordType::ModuleKind, &kind).is_none() {
                         add("modules", format!("no module_kind has the ID {kind}"));
+                    }
+                }
+            }
+            if record_type == RecordType::Line {
+                if self.record(RecordType::Body, id).is_some() {
+                    add("id", "a body has this ID".to_owned());
+                }
+                if let Some(stops) = record.strings("stops") {
+                    if stops.len() < 2 {
+                        let count = stops.len();
+                        add(
+                            "stops",
+                            format!("a line needs two stops or more, not {count}"),
+                        );
+                    }
+                    for stop in stops {
+                        if self.record(RecordType::Site, &stop).is_none() {
+                            add("stops", format!("no site has the ID {stop}"));
+                        } else if !is_step(parent, &stop) {
+                            let why = "as the line is";
+                            add("stops", format!("must be under {parent}, {why}: {stop}"));
+                        }
                     }
                 }
             }
@@ -774,6 +817,18 @@ impl Setting {
                 let key = (RecordType::ModuleKind, id.to_owned());
                 let message = format!("must not be above {MOST_JUMP_RANGE} light years");
                 problems.push(self.problem(&key, "jump_range", message));
+            }
+        }
+
+        for (id, record) in self.records(RecordType::Line) {
+            // So that a query that looks at every vehicle of a line ends soon.
+            if record
+                .integer("vehicles")
+                .is_some_and(|vehicles| vehicles > MOST_VEHICLES)
+            {
+                let key = (RecordType::Line, id.to_owned());
+                let message = format!("must not be above {MOST_VEHICLES} vehicles");
+                problems.push(self.problem(&key, "vehicles", message));
             }
         }
 
