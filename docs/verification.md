@@ -28,16 +28,17 @@ that.
   part, and a part that no test has, are `major` review findings.
 - It lands in the PR that makes it pass, and that PR shows it red without the
   change.
-- The gate runs it by name, so a change that stops it from building fails
-  instead of skipping it. The step goes through a function of `scripts/gate.sh`:
-  - in a Rust crate, `native_tests` (`native_tests -p <crate> --test acceptance
-    -- --include-ignored`), never a bare `cargo test`, which can pass with no
-    test run;
-  - in the Godot project, where the test is a session script, `client_session`
-    (`client_session res://tests/acceptance/<name>.gd`), never a bare
-    `scripts/godot-session.sh`: the function also asks for the line `SESSION-OK`
-    once, so a runner that ran nothing fails. The step `client sessions` does not
-    run such a test: it takes only `godot/tests/session_*.gd`.
+- The gate runs it through a function of `scripts/gate.sh`:
+  - in a Rust crate, in a step that names the target, so a change that stops it
+    from building fails instead of skipping it: `native_tests` (`native_tests -p
+    <crate> --test acceptance -- --include-ignored`), never a bare `cargo test`,
+    which can pass with no test run;
+  - in the Godot project, where the test is a session script, in the step
+    `acceptance session of the client`. It runs every `.gd` file in
+    `godot/tests/acceptance/` as a session, so a new one needs no change to the
+    gate, and helpers do not live there
+    ([ADR 0015](adr/0015-godot-binding-and-headless-tests.md), D6). The step
+    `client sessions` does not run such a test.
 - Once on main, it is the owner's contract: a PR that edits or deletes it is
   judged by main's copy (see the base gate below). A change that needs to
   alter, move or delete one is a `needs-discussion` Issue.
@@ -353,15 +354,15 @@ Mac, where the runner does not work, the block in [mac.md](mac.md), "Run one ses
 the skill `mac-client`, which both set `HOME`. A session that writes to `user://saves` stops if that
 directory is there. Whoever moves the saves changes that check too, and in the A12 session only by the owner's
 decision.
-The step `acceptance session of the client` does the same with one session by name,
-`godot/tests/acceptance/a12_client_session.gd`. `scripts/test-gate-tests.sh` proves both
+The step `acceptance session of the client` does the same with every `.gd` file in
+`godot/tests/acceptance/`, so helpers do not live there. `scripts/test-gate-tests.sh` proves both
 steps with a stand-in for the runner, and
 `scripts/test-godot-session.sh` proves the runner with the sessions in
 `godot/tests/judge/`, which are red but for `own_run.gd` and `clean_env.gd`. Left to
-review: a session that prints the line and checked nothing, a session script removed
-while another stays, and a session or script that turns error logging off
-(`Engine.print_error_messages = false`), so that a `push_error` after it does not
-reach the log that the runner judges. Why it is so is in
+review: a session that prints the line and checked nothing, a session script of either
+step removed while another of that step stays, and a session or script that turns error
+logging off (`Engine.print_error_messages = false`), so that a `push_error` after it does
+not reach the log that the runner judges. Why it is so is in
 [ADR 0015](adr/0015-godot-binding-and-headless-tests.md).
 
 A script calls the binding as ADR 0015, D8, says. `godot/project.godot` sets four of
@@ -449,7 +450,7 @@ The PR template lists what every PR shows. A palimpsest PR also shows:
 - Read for what no check covers yet, by rule: 2 (game state held in Godot
   nodes), 4 and 8 (what their rows [above](#keep-the-checks-honest) leave to
   review), 9 (a narrator call on the frame path or during load, and in each session under
-  `godot/tests/`, the acceptance session included, whether it could reach the HTTP provider if a
+  `godot/tests/`, an acceptance session included, whether it could reach the HTTP provider if a
   rule broke: [ADR 0016](adr/0016-client-rendering-and-floating-origin.md), M6) and 13
   (original work).
 - A PR that adds pieces changes only files under `packs/<pack>/pieces/` and `art/<pack>/`. No diff

@@ -154,19 +154,21 @@ step "determinism and acceptance tests of the core, release" native_tests --rele
 client_session() {
     scripts/godot-session.sh "$1" 2>&1 | awk '{ print } $0 == "SESSION-OK" { ok++ } END { exit ok != 1 }'
 }
+# <files of a glob>: each is a session. A glob with no match arrives as its own text, which is no file.
 client_sessions() {
     local s n=0 rc=0
-    for s in godot/tests/session_*.gd; do
+    for s in "$@"; do
         [ -f "$s" ] || continue
         n=$((n + 1))
+        echo "gate: running $s"
         client_session "res://${s#godot/}" || { echo "gate: $s did not pass" >&2; rc=1; }
     done
-    [ "$n" -gt 0 ] || { echo "gate: no godot/tests/session_*.gd, so no session ran" >&2; return 1; }
+    [ "$n" -gt 0 ] || { echo "gate: no $*, so no session ran" >&2; return 1; }
     return "$rc"
 }
 step "client session runner self-test" scripts/test-godot-session.sh
-step "client sessions" client_sessions
-step "acceptance session of the client" client_session res://tests/acceptance/a12_client_session.gd
+step "client sessions" client_sessions godot/tests/session_*.gd
+step "acceptance session of the client" client_sessions godot/tests/acceptance/*.gd
 
 # -- summary: paste this table into the PR body / review ----------------------
 

@@ -474,6 +474,73 @@ fn a_ship_turns_by_the_right_hand_rule() {
     }
 }
 
+/// The body of `over_the_planet`.
+const PLANET: Attractor = Attractor {
+    gm: PLANET_GM,
+    radius: PLANET_RADIUS,
+    ground: PLANET_RADIUS,
+};
+
+/// The order within a step (D3 of the ADR). With assistance the ship starts with a speed along
+/// its nose, a part of which the turn puts across it, so the axes that measure it count too.
+#[test]
+fn a_step_turns_the_ship_and_then_thrusts() {
+    let from = Motion {
+        velocity: [0.0, 10.0, 0.0],
+        ..over_the_planet(NO_INPUT, 0)
+    };
+    for assistance in [true, false] {
+        let input = Input {
+            thrust: [0.0, 1.0, 0.0],
+            turn: [0.0, 0.0, 1.0],
+            assistance,
+        };
+        let to = step(from, TYPICAL, PLANET, input, DT);
+        let right = out_of_ship(to.attitude, [1.0, 0.0, 0.0]);
+        let nose = out_of_ship(to.attitude, [0.0, 1.0, 0.0]);
+        // With assistance the speed across the nose goes, and the weight is carried.
+        let other = if assistance {
+            times(right, -dot(from.velocity, right))
+        } else {
+            pull(PLANET, from.place)
+        };
+        // 30 m/s^2 forwards.
+        let expected = sum(sum(from.velocity, times(nose, 30.0 * DT)), other);
+        let found = to.velocity;
+        assert!(off(found, expected) < 1.0e-9, "{found:?} {expected:?}");
+    }
+}
+
+/// The length of a step is the argument (D2 of the ADR): here ten times that of a live one.
+#[test]
+fn a_step_uses_the_length_that_it_is_given() {
+    let long = 10.0 * DT;
+    let from = over_the_planet(NO_INPUT, 0);
+    let coast = Input {
+        turn: [0.0, 0.0, 1.0],
+        assistance: false,
+        ..NO_INPUT
+    };
+    let to = step(from, TYPICAL, PLANET, coast, long);
+    let fallen = times(pull(PLANET, from.place), 10.0);
+    assert!(off(to.velocity, fallen) < 1.0e-9, "{:?}", to.velocity);
+    let moved = sum(from.place, times(to.velocity, long));
+    assert!(off(to.place, moved) < 1.0e-6, "{:?}", to.place);
+    // 1 rad/s to the left. A step turns a little less than that (D3), here by 4e-4.
+    let nose = out_of_ship(to.attitude, [0.0, 1.0, 0.0]);
+    assert!(
+        off(nose, [-long.sin(), long.cos(), 0.0]) < 1.0e-3,
+        "{nose:?}"
+    );
+
+    let moving = Motion {
+        velocity: [0.0, 1.0, 0.0],
+        ..from
+    };
+    let rest = step(moving, TYPICAL, PLANET, NO_INPUT, long).velocity;
+    assert!(length(rest) < 1.0e-9, "{rest:?}");
+}
+
 #[test]
 fn a_long_input_is_one_of_length_1_and_one_that_is_no_number_is_none() {
     for assistance in [true, false] {
