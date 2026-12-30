@@ -2415,7 +2415,7 @@ fn the_parent_of_what_is_in_a_site_is_directly_in_a_region_of_a_body() {
         get(&editors, &preview(generator, &fields))
     };
     let why = "field `parent`: must be the path ID of a site, in the layer gen, in a region of a \
-               body of the setting";
+               body with regions";
     let mut taken = Vec::new();
     for generator in ["site", "resident"] {
         for parent in [

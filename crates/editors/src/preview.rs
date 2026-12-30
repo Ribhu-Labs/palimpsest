@@ -145,7 +145,7 @@ impl Form<'_> {
 
     /// The parent of what is in a site. `ours` is the ID of a site.
     fn site(&mut self, bodies: Bodies, ours: &str) -> Option<PathId> {
-        let what = "the path ID of a site, in the layer gen, in a region of a body of the setting";
+        let what = "the path ID of a site, in the layer gen, in a region of a body with regions";
         self.field("parent", ours, what, |text| {
             let site = generated(text)?;
             let (region, _) = site.path().rsplit_once('/')?;
