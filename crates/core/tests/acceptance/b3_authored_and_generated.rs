@@ -1,11 +1,12 @@
 //! B3: an authored system is exactly what the packs say, in place of the generated one at its
 //! path, and every other system of the realm is the same with and without it.
 
-use std::{fs, path::Path, process};
+use std::{fs, num::NonZeroU32, path::Path, process};
 
 use palimpsest_core::{
     command::{Command, CommandError, Core},
     fact::Position,
+    lookup::Entity,
     path_id::PathId,
     setting::Setting,
 };
@@ -62,19 +63,19 @@ fn setting(name: &str, own: Option<&str>) -> Setting {
     setting.unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// What is near the middle of one region of the first body with regions of this system.
-fn near(core: &mut Core, system: &PathId) -> String {
+/// What is near the middle of one region of the first body with regions of this system, if the
+/// system has such a body.
+fn near(core: &mut Core, system: &PathId) -> Option<Vec<Entity>> {
     let body = core
         .system(system)
         .into_iter()
-        .find(|body| body.region_grid.is_some())
-        .unwrap();
+        .find(|body| body.region_grid.is_some())?;
     let to = Position {
         body: body.id,
         coordinates: [body.radius.unwrap(), 0.0, 0.0],
     };
     core.command(Command::Teleport { to }).unwrap();
-    format!("{:?}", core.nearby(3_000.0).unwrap())
+    Some(core.nearby(3_000.0).unwrap())
 }
 
 #[test]
@@ -99,6 +100,7 @@ fn an_authored_system_is_whole_and_no_other_system_changes_with_it() {
     );
     assert_eq!(body.region_grid.unwrap().get(), 5);
     assert!(body.rotation.is_none() && body.orbit.is_none());
+    assert_eq!(with.environment(&body.id), None);
 
     // Nothing of the generated system at its path is there.
     assert!(with.system(&replaced).is_empty());
@@ -112,7 +114,43 @@ fn an_authored_system_is_whole_and_no_other_system_changes_with_it() {
         assert_eq!(with.command(Command::Teleport { to }), refused);
     }
 
-    // Every other system is the same: its place and its bodies.
+    // The other authored system of the realm is what its packs say, with and without it.
+    let lode = id("auth:/rim/lode");
+    let bodies = with.system(&lode);
+    let said: Vec<_> = bodies
+        .iter()
+        .map(|body| {
+            let grid = body.region_grid.map(NonZeroU32::get);
+            (body.id.as_str(), body.radius, grid, body.gm)
+        })
+        .collect();
+    let moon = |id, gm| (id, Some(1_500.0), Some(5), Some(gm));
+    assert_eq!(
+        said,
+        [
+            moon("auth:/rim/lode/pebble", 2.25e6),
+            moon("auth:/rim/lode/pebble-2", 4.5e6),
+        ]
+    );
+    for body in &bodies {
+        assert_eq!(
+            (&body.parent, body.rotation, body.orbit),
+            (&None, None, None)
+        );
+        assert_eq!(with.environment(&body.id), None, "{}", body.id);
+    }
+    assert_eq!(without.system(&lode), bodies);
+    assert_eq!(
+        with.system_position(&lode).unwrap(),
+        without.system_position(&lode).unwrap()
+    );
+    let found = near(&mut without, &lode).unwrap();
+    let lamp = id("auth:/rim/lode/pebble/r0-3-3/site-1/lamp");
+    assert!(found.iter().any(|found| found.id == lamp), "{found:?}");
+    assert_eq!(near(&mut with, &lode), Some(found));
+
+    // Every other generated system is the same: its place, its bodies and what is on them.
+    let mut inhabited = 0;
     for (i, j) in (0..grid).flat_map(|i| (0..grid).map(move |j| (i, j))) {
         let system = id(&format!("gen:/rim/s{i}-{j}"));
         if system == replaced {
@@ -121,12 +159,18 @@ fn an_authored_system_is_whole_and_no_other_system_changes_with_it() {
         let place = without.system_position(&system).unwrap();
         assert!(place.is_some(), "{system}");
         assert_eq!(with.system_position(&system).unwrap(), place, "{system}");
-        assert_eq!(with.system(&system), without.system(&system), "{system}");
+        let bodies = without.system(&system);
+        assert_eq!(with.system(&system), bodies, "{system}");
+        for body in &bodies {
+            let environment = without.environment(&body.id);
+            assert_eq!(with.environment(&body.id), environment, "{}", body.id);
+        }
+        let found = near(&mut without, &system);
+        assert_eq!(near(&mut with, &system), found, "{system}");
+        let own = format!("{system}/");
+        let mut found = found.into_iter().flatten();
+        inhabited += usize::from(found.any(|found| found.id.as_str().starts_with(&own)));
     }
-    // And what is on them.
-    for system in ["gen:/rim/s0-1", "gen:/rim/s3-3", "gen:/rim/s4-4"] {
-        let found = near(&mut without, &id(system));
-        assert!(found.contains("gen:/rim/"), "{system}: {found}");
-        assert_eq!(near(&mut with, &id(system)), found, "{system}");
-    }
+    // Not only empty land.
+    assert!(inhabited > 10, "{inhabited}");
 }
