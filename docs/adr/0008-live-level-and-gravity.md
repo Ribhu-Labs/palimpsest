@@ -52,8 +52,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
     nothing, and is not kept for the landing.
 - **D3. Gravity** is `gm / radius^2` of the body that the player is on, from its record or, for a
   generated body, from the generator `system` ([ADR 0019](0019-generated-systems.md), D16), and
-  points at the centre of the body. On foot it is the same at every height, and `Core::gravity`
-  gives it; aboard the ship it is that at the ship's height
+  points at the centre of the body. On foot, and for what is thrown, it is the same at every height,
+  and `Core::gravity` gives it; aboard the ship it is that at the ship's height
   ([ADR 0020](0020-ships-flight-and-the-drive.md), D21). A step is semi-implicit Euler: the speed
   changes first, and the new speed moves the player. In the game of seed 7 a fall from 10 m took 106
   steps on the demo's planet and 220 on its moon, where `sqrt(2 h / g)` is 106.3 and 220.0 steps
