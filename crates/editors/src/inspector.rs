@@ -379,9 +379,9 @@ fn difference(difference: &Difference) -> String {
             item,
             saved,
             here: Some(here),
-        } => format!("item {item}: dropped in {saved}, which is not here. It is now in {here}"),
+        } => format!("item {item}: was in {saved}, which is not here. It is now in {here}"),
         Difference::ItemParent { item, saved, .. } => format!(
-            "item {item}: dropped in {saved}, on a body that is not here. It is only in the save"
+            "item {item}: was in {saved}, on a body that is not here. It is only in the save"
         ),
         _ => "a difference that the editors have no words for".to_owned(),
     }

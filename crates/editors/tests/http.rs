@@ -3169,8 +3169,7 @@ fn the_load_report_has_a_line_for_each_difference() {
     assert_eq!(changed, expected);
     let (shed, gone) = (format!("\"parent\":\"{DEPOT}\""), format!("{DEPOT}/gone"));
     let changed = report(&|_| (), &[(&shed, &format!("\"parent\":\"{gone}\""))]);
-    let expected =
-        format!("item {item}: dropped in {gone}, which is not here. It is now in {DEPOT}");
+    let expected = format!("item {item}: was in {gone}, which is not here. It is now in {DEPOT}");
     assert_eq!(changed, expected);
     let lost = "auth:/corrowan/dassery/lost";
     let bodies = (
@@ -3180,9 +3179,7 @@ fn the_load_report_has_a_line_for_each_difference() {
     let changed = report(&|_| (), &[(&bodies.0, &bodies.1)]);
     let expected = [
         format!("the player is on {lost}, which is no body with regions here"),
-        format!(
-            "item {item}: dropped in {DEPOT}, on a body that is not here. It is only in the save"
-        ),
+        format!("item {item}: was in {DEPOT}, on a body that is not here. It is only in the save"),
     ];
     assert_eq!(changed, expected.join("\n"));
 }
