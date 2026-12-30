@@ -127,10 +127,12 @@ named here are in `crates/core/tests/core_api.rs`.
   The core has no height of a hand, so on level ground a throw has to go upwards to go far.
 - **T2. It flies by the rule of a fall** and keeps its speed over the ground, along one great
   circle, with the gravity and the ground of the body that it was thrown on, whatever the player
-  does meanwhile. While a wait passes it stays where it is, as a player in a fall does.
+  does meanwhile. A step that is refused for the player moves neither
+  (`a_refused_step_leaves_the_item_where_it_is`). While a wait passes the item hangs where it is:
+  only a live step moves it, and a wait takes none, as for a player in a fall (ADR 0008).
   `a_thrown_item_flies_by_the_rule_of_a_fall_from_anywhere`,
-  `what_the_player_does_in_mid_flight_does_not_move_the_item`. There is no air drag and no
-  damage (#281).
+  `what_the_player_does_in_mid_flight_does_not_move_the_item`, which has the wait. There is no air
+  drag and no damage (#281).
   - Implementer, rejected: a velocity in three coordinates, pulled to the centre. The gravity is
     the same at every height (ADR 0008, D3), and so an item could go round a small body and not
     come down (worked out).
@@ -150,10 +152,11 @@ named here are in `crates/core/tests/core_api.rs`.
   was. `a_landing_is_a_fact_of_the_player_behind_the_steps`,
   `items_that_land_in_one_step_are_written_in_the_order_of_their_ids`,
   `a_landing_in_the_step_of_a_tick_or_a_deadline_replays_and_loads`.
-  - Implementer: a throw is refused where the step could not end it: where a drop could not tell
-    what is there (`a_throw_is_refused_where_a_drop_is` in `saves.rs`), and where the item could
-    not take its first step (`a_throw_from_no_place_for_a_flight_is_refused`). Else every later
-    step would be refused.
+  - Implementer: a throw is refused where a drop at its start could not tell what is there
+    (`a_throw_is_refused_where_a_drop_is` in `saves.rs`), and where the item could not take its
+    first step (`a_throw_from_no_place_for_a_flight_is_refused`): else the steps would be refused.
+    Nothing further along the way is checked at the throw, and a later step or a landing place
+    that failed would have the steps refused until a load (worked out).
 - **T5. A replay and a load take the place from the fact** (ADR 0006, D13). Implementer: a replay
   also checks what the item is said to lie in against the world, as it does for a drop
   (`a_log_with_a_throw_that_did_not_happen_is_not_replayed`).
@@ -161,10 +164,10 @@ named here are in `crates/core/tests/core_api.rs`.
   `crates/core/tests/acceptance/b24_thrown_objects.rs`: an item within 100 m of the start of the
   demo with seed 7; gravities of the demo's planet and moon that make the moon's range more than
   twice the planet's; no event in the steps of its two throws but the landing; and no ground that
-  rises into the way of either, since it works the range out from the gravity and from how much
-  higher or lower the item came down. It is red otherwise, so whoever changes the `gm`,
+  either item hits on its way up, since it works the range out from the gravity and from how much
+  higher or lower the item came down again. It is red otherwise, so whoever changes the `gm`,
   `radius` or terrain of one of the two bodies, or the start of the demo, runs it.
 
-Not verified: how a throw feels to a player, and flights on x86_64 beyond the one that
+Not verified: how a throw feels to a player, and flights on x86_64 beyond those that
 `crates/core/tests/determinism.rs` records. A body whose gravity is next to nothing keeps an item
 in the air until the game is loaded again (worked out).
