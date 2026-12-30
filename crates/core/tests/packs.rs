@@ -307,7 +307,7 @@ fn each_mistake_in_a_pack_is_reported_with_its_place() {
             "unknown-generator.toml",
             r#"generator_params "weather""#,
             "id",
-            "must be one of region, resident, site, terrain",
+            "must be one of galaxy, region, resident, site, terrain",
         ],
         [
             "unknown-parameter.toml",
@@ -647,8 +647,39 @@ fn every_field_takes_its_values_and_refuses_others() {
         "must be two of these in brackets: a finite float, such as 1.0",
     );
     let fields = [
-        ("realm", "auth:/a", vec![a_name]),
-        ("system", "auth:/a", vec![a_name]),
+        (
+            "realm",
+            "auth:/a",
+            vec![
+                a_name,
+                (
+                    "system_grid",
+                    &["1", "4294967295"],
+                    &["0", "-1", "4294967296", "1.0", "'1'"],
+                    "must be an integer from 1 to 4294967295",
+                ),
+            ],
+        ),
+        (
+            "system",
+            "auth:/a",
+            vec![
+                a_name,
+                (
+                    "position",
+                    &["[0.0, -1.7976931348623157e308, 1.0]"],
+                    &[
+                        "[0.0, 0.0]",
+                        "[0.0, 0.0, 0.0, 0.0]",
+                        "[1, 0.0, 0.0]",
+                        "[0.0, 0.0, nan]",
+                        "[inf, 0.0, 0.0]",
+                        "0.0",
+                    ],
+                    "must be three of these in brackets: a finite float, such as 1.0",
+                ),
+            ],
+        ),
         (
             "body",
             "auth:/a",
@@ -949,6 +980,7 @@ fn every_field_takes_its_values_and_refuses_others() {
                 positive("jump_range"),
             ],
         ),
+        ("generator_params", "galaxy", vec![finite("cell_size")]),
         (
             "generator_params",
             "region",
@@ -1091,9 +1123,11 @@ const WHOLE: &str = "
 [[realm]]
 id = 'auth:/rim'
 name = 'Rim' # required
+system_grid = 10 # optional
 [[system]]
 id = 'auth:/rim/lode'
 name = 'Lode' # required
+position = [1.0e16, 2.0e16, -3.0e15] # optional
 [[body]]
 id = 'auth:/rim/lode/anvil'
 name = 'Anvil' # required
@@ -1181,6 +1215,9 @@ position = [3_000_000.0, 0.0, 0.0] # required
 [[item_kind]]
 id = 'wire'
 name = 'Wire' # required
+[[generator_params]]
+id = 'galaxy'
+params.cell_size = 1.0e16 # optional
 [[generator_params]]
 id = 'region'
 params.settlement = 0.1 # optional
@@ -1316,6 +1353,39 @@ fn without(text: &str, field: &str) -> String {
 fn load_records(dir: &Path, records: &str) -> Result<Setting, Problems> {
     fs::write(dir.join("pack/records/a.toml"), records).unwrap();
     Setting::load(&dir.join("setting.toml"))
+}
+
+#[test]
+fn a_realm_says_how_many_cells_of_systems_it_has_and_packs_set_their_size() {
+    assert_eq!(
+        RecordType::Realm.field_paths("auth:/a"),
+        ["name", "system_grid"]
+    );
+    assert_eq!(
+        RecordType::System.field_paths("auth:/a/b"),
+        ["name", "position"]
+    );
+    let dir = scratch("galaxy");
+    let realms = "[[realm]]\nid = 'auth:/rim'\nname = 'Rim'\nsystem_grid = 12\n\
+                  [[realm]]\nid = 'auth:/bare'\nname = 'Bare'\n";
+    let setting = load_records(&dir, realms).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(setting.system_grid("auth:/rim"), 12.try_into().ok());
+    assert_eq!(setting.system_grid("auth:/bare"), None);
+    assert_eq!(setting.system_grid("auth:/nowhere"), None);
+    assert_eq!(setting.generator_params().galaxy.cell_size, 5.0e16);
+
+    let params = |size: &str| {
+        format!("{realms}[[generator_params]]\nid = 'galaxy'\nparams.cell_size = {size}\n")
+    };
+    let setting = load_records(&dir, &params("2.5e15")).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(setting.generator_params().galaxy.cell_size, 2.5e15);
+    // Of the right kind, and outside what the generator takes.
+    for size in ["0.0", "-1.0", "1.1e18"] {
+        let (place, message) = only_problem(load_records(&dir, &params(size)));
+        let record = r#"generator_params "galaxy""#;
+        assert_eq!(place, ["pack", "records/a.toml", record, "params"]);
+        assert!(message.contains("a cell of a realm"), "{size}: {message}");
+    }
 }
 
 #[test]

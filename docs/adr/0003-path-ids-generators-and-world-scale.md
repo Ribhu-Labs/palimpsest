@@ -54,8 +54,9 @@ The research team made decisions D1 to D11 on 2026-12-22 under AGENTS.md rule 12
     only the items that become that kind, and the order of the list does not
     matter.
 - **D4. `GeneratorSet`** holds the generators in a `BTreeMap` by name.
-  `standard()` has the four below, and `insert` replaces the one with the same
-  name.
+  `standard()` has the four below and those of later ADRs, such as `galaxy`
+  ([ADR 0019](0019-generated-systems.md)), and `insert` replaces the one with the
+  same name.
 - **D5. Scale.** SI units, metres in `f64`, 1:1: a planet has its true radius.
   `VISION.md` already decides on 64-bit coordinates, which make a scaled-down
   world unnecessary.
@@ -84,6 +85,9 @@ The research team made decisions D1 to D11 on 2026-12-22 under AGENTS.md rule 12
   `resident` gets the settlement's buildings as a parameter. It does not run
   `site` itself, because a new version of `site` would then change its output
   without a new version of its own.
+
+  A generator added later is in its own ADR: `galaxy` is in
+  [ADR 0019](0019-generated-systems.md).
 - **D9. Hashes.** Every output has a content hash (ADR 0002, D5). Implementer:
   terrain has a height everywhere, so its hash takes the heights in the middle
   of the 384 regions of a grid of 8.

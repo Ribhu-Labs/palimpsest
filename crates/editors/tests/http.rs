@@ -22,8 +22,8 @@ use palimpsest_core::{
     determinism::SplitMix64,
     fact::{Cause, Fact},
     generators::{
-        Body, Content, GeneratorSet, Params, RegionParams, ResidentParams, SiteKind, SiteParams,
-        TerrainParams,
+        Body, Cell, Content, GalaxyParams, GeneratorSet, Params, RegionParams, ResidentParams,
+        SiteKind, SiteParams, TerrainParams,
     },
     lookup::EntityKind,
     narrator::FakeProvider,
@@ -2432,6 +2432,97 @@ fn the_form_states_the_ranges_that_the_core_takes() {
             assert_eq!(status, expected, "{field}={value}: {html}");
         }
     }
+}
+
+/// A setting with a realm that has as many cells of generated systems as a realm can have, and
+/// before it one that has none.
+fn stars(test: &str) -> (Directory, PathBuf) {
+    let copy = Directory::new(test);
+    fs::create_dir_all(copy.0.join("stars/records")).unwrap();
+    let pack = "id = \"stars\"\nversion = \"0.1.0\"\n";
+    fs::write(copy.0.join("stars/pack.toml"), pack).unwrap();
+    let records = "[[realm]]\nid = \"auth:/bare\"\nname = \"Bare\"\n\n\
+                   [[realm]]\nid = \"auth:/rim\"\nname = \"Rim\"\nsystem_grid = 4294967295\n\n\
+                   [[generator_params]]\nid = \"galaxy\"\nparams.cell_size = 1.0e16\n";
+    fs::write(copy.0.join("stars/records/world.toml"), records).unwrap();
+    let setting = copy.0.join("setting.toml");
+    fs::write(&setting, "id = \"stars\"\npacks = [\"stars\"]\n").unwrap();
+    (copy, setting)
+}
+
+/// R4 of #276: whatever is typed and however many cells the realm has, one request computes the
+/// system of one cell.
+#[test]
+fn a_preview_of_the_galaxy_shows_the_system_of_one_cell() {
+    let (_copy, setting) = stars("preview-galaxy");
+    let editors = Editors::start(&setting);
+    let form = page(&editors, &preview("galaxy", &[]));
+    assert_eq!(held(&form, "parent"), "auth:/rim");
+    assert_eq!(held(&form, "cell"), "s0-0");
+    assert_eq!(held(&form, "params.cell_size"), "1e16");
+
+    let params = Params::Galaxy {
+        grid: u32::MAX.try_into().unwrap(),
+        cell: Cell {
+            i: u32::MAX - 1,
+            j: 7,
+        },
+        params: GalaxyParams { cell_size: 2e15 },
+    };
+    let fields = [
+        ("seed", "18446744073709551615"),
+        ("parent", "auth:/rim"),
+        ("cell", "s4294967294-7"),
+        ("params.cell_size", "2e15"),
+    ];
+    let html = page(&editors, &preview("galaxy", &fields));
+    let (content, hash) = made(u64::MAX, "auth:/rim", params);
+    assert_hash(&html, &hash);
+    let Content::Galaxy(system) = content else {
+        panic!("{content:?}")
+    };
+    let row = vec!["s4294967294-7".to_owned(), debug(&system.position)];
+    assert_eq!(cells(&html), [row]);
+    for (field, value) in fields {
+        assert_eq!(held(&html, field), value);
+    }
+}
+
+#[test]
+fn a_preview_of_the_galaxy_refuses_what_is_no_cell_of_a_realm() {
+    let (_copy, setting) = stars("preview-galaxy-refused");
+    let editors = Editors::start(&setting);
+    let parent = "field `parent`: must be the path ID of a realm with a system_grid";
+    let cell = "field `cell`: must be the slot of a cell of the realm";
+    let size = "a cell of a realm is above 0 and at most 1e18 m across";
+    for (field, value, why) in [
+        ("parent", "auth:/bare", parent),
+        ("parent", "gen:/rim", parent),
+        ("parent", "nowhere", parent),
+        ("cell", "s4294967295-0", cell),
+        ("cell", "r0-0-0", cell),
+        ("params.cell_size", "0.0", size),
+        ("params.cell_size", "1.1e18", size),
+        (
+            "params.cell_size",
+            "inf",
+            "field `params.cell_size`: must be",
+        ),
+    ] {
+        let query = preview("galaxy", &[("seed", "7"), (field, value)]);
+        let (status, html) = get(&editors, &query);
+        assert_eq!(status, 422, "{field}={value}: {html}");
+        let shown = text(&html);
+        assert_eq!(shown[1], "Not run", "{html}");
+        assert!(shown[2].starts_with(why), "{field}={value}: {}", shown[2]);
+        assert!(!shown.contains(&"Hash"), "{html}");
+        assert!(cells(&html).is_empty(), "{html}");
+    }
+    // The range that the form states, at its end.
+    let query = preview("galaxy", &[("seed", "7"), ("params.cell_size", "1e18")]);
+    let html = page(&editors, &query);
+    let stated = "a number above 0 and at most 1e18, in metres";
+    assert!(text(&html).contains(&stated), "{html}");
 }
 
 #[test]
