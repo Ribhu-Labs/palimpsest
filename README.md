@@ -14,7 +14,7 @@ a foundation on which other people build their own settings and mods. See
   the client and the editors.
 - [docs/pieces.md](docs/pieces.md): how a piece, such as the look of a building, is ordered,
   made, checked, sent, changed and removed.
-- `art/`: the scripts that make the pieces, `art/<pack>/<ID>.py`. It comes with the first of them.
+- `art/`: the scripts that make the pieces, `art/<pack>/<ID>.py`.
 - [crates/core/](crates/core/): the core, a Rust library with no game engine in it.
 - [crates/core/src/command.rs](crates/core/src/command.rs): `Core`, which is one game.
   `Core::new_game` starts it, and `Core::command` and `Core::step` drive it.

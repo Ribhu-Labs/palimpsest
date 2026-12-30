@@ -48,9 +48,10 @@ table [below](#the-rules-of-a-piece).
 The last frames of the same session show all of these side by side, in the order of the lines, next to
 a post of 1.8 m and in light like the client's by day. On Linux the skill
 [verify](../.claude/skills/verify/SKILL.md) writes them, with this session in place of the one that it
-names. For a Mac the commands are in [mac.md](mac.md#run-one-session-by-hand). Nobody has looked at
-this picture yet, on either machine. The session checks by numbers that the post and every piece stand
-on the ground, beside each other and in the camera's view.
+names. For a Mac the commands are in [mac.md](mac.md#run-one-session-by-hand). On Linux the
+architect and the quality reviewer of PR #205 looked at this picture (the review of 2026-12-26 on that
+PR). For a Mac that look is open as #228. The session checks by numbers that the post and every piece
+stand on the ground, beside each other and in the camera's view.
 
 What is ordered is the open Issues in the form below. Which piece comes next is the owner's choice.
 
@@ -279,7 +280,7 @@ blender --background --factory-startup --python <file>
 ```
 
 Let it write into the folder in which you run that command, for example with
-`out = os.path.abspath("container.glb")` (from knowledge of Python and Blender, not seen on the Mac).
+`out = os.path.abspath("container.glb")`, as `art/demo/container.py` has it (seen on the Mac).
 Then copy the `.glb` into the clone.
 
 With it the piece can still be changed if the Mac is lost, and a reviewer can read it, which nobody can
