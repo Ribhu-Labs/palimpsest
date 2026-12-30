@@ -13,7 +13,7 @@ use crate::{
     command::{CommandError, in_reach},
     fact::{
         Cause, ChangedMarket, Fact, FactKind, MacroFact, Place, PlayerFact, Position, State,
-        StoredDemand, StoredItem, StoredMarket,
+        StoredDemand, StoredItem, StoredMarket, UsedItem,
     },
     generators::{GenerateError, GeneratorSet},
     lookup::{Parents, World},
@@ -210,6 +210,7 @@ const DEMAND: &str = "demand";
 const ITEM: &str = "item";
 const MARKET: &str = "market";
 const PLAYER: &str = "player";
+const USED: &str = "used";
 
 /// What the player carries is in the lines of the items.
 #[derive(Serialize, Deserialize)]
@@ -225,6 +226,7 @@ enum AnyState<'a> {
     Item(&'a StoredItem),
     Market(&'a StoredMarket),
     Demand(&'a StoredDemand),
+    Used(&'a UsedItem),
     Player(PlayerState),
 }
 
@@ -288,6 +290,8 @@ pub(crate) fn write(
     entities.extend(markets.map(|(id, market)| (id, MARKET, AnyState::Market(market))));
     let demand = state.demand().iter();
     entities.extend(demand.map(|(id, demand)| (id, DEMAND, AnyState::Demand(demand))));
+    let used = state.used().iter();
+    entities.extend(used.map(|(id, used)| (id, USED, AnyState::Used(used))));
     entities.sort_by_key(|(id, kind, _)| (*id, *kind));
     for (id, kind, state) in entities {
         let (id, kind) = (id.clone(), kind.to_owned());
@@ -367,6 +371,7 @@ pub(crate) fn read(
     let mut items = BTreeMap::new();
     let mut markets = BTreeMap::new();
     let mut demand = BTreeMap::new();
+    let mut used = BTreeMap::new();
     // A tick of a rule can come next for the whole hours after the first of these and up to the
     // second.
     let mut hours: Option<(GameTime, GameTime)> = None;
@@ -385,8 +390,8 @@ pub(crate) fn read(
                     return Err(wrong(line, "an entity comes after a fact"));
                 }
                 // An item can be where a market was before the packs changed, and a market has a
-                // line for its shift too.
-                let two = |last: &str| last < kind.as_str() && kind != PLAYER;
+                // line for its shift too. The line of the player shares its ID with none.
+                let two = |last: &str| last < kind.as_str() && kind != PLAYER && last != PLAYER;
                 let in_order = |(last_id, last_kind): &(PathId, String)| {
                     *last_id < id || *last_id == id && two(last_kind)
                 };
@@ -413,14 +418,13 @@ pub(crate) fn read(
                     }
                     ITEM => {
                         let item: StoredItem = state_of(line, text)?;
-                        if !is_segment(&item.item_kind) {
-                            let kind = item.item_kind;
-                            let message = format!(
-                                "{kind:?} is no plain name of at most {MOST_SEGMENT} bytes"
-                            );
-                            return Err(wrong(line, message));
-                        }
+                        check_item_kind(&item.item_kind).map_err(|message| wrong(line, message))?;
                         items.insert(id.clone(), item);
+                    }
+                    USED => {
+                        let item: UsedItem = state_of(line, text)?;
+                        check_item_kind(&item.item_kind).map_err(|message| wrong(line, message))?;
+                        used.insert(id.clone(), item);
                     }
                     MARKET => {
                         let market: StoredMarket = state_of(line, text)?;
@@ -464,7 +468,9 @@ pub(crate) fn read(
                 let kind: PlayerFact = kind_of(line, text)?;
                 let item_kind = match &kind {
                     PlayerFact::Took { item } => {
-                        items.get(item).map(|item| item.item_kind.as_str())
+                        let kind = items.get(item).map(|item| item.item_kind.as_str());
+                        // Of an item that the player used up later, its `used` line has it.
+                        kind.or_else(|| used.get(item).map(|item| item.item_kind.as_str()))
                     }
                     _ => None,
                 };
@@ -543,6 +549,7 @@ pub(crate) fn read(
         ("items", *state.items() == items),
         ("markets", *state.markets() == markets),
         ("demand", *state.demand() == demand),
+        ("used items", *state.used() == used),
     ] {
         if !same {
             return Err(LoadError::Facts { what });
@@ -700,7 +707,7 @@ fn follow(
                 Ok(())
             };
         }
-        PlayerFact::Waited { .. } => return Ok(()),
+        PlayerFact::Waited { .. } | PlayerFact::Used { .. } | PlayerFact::Slept => return Ok(()),
     };
     check_centre(place)?;
     *last_place = Some(place.clone());
@@ -716,6 +723,17 @@ fn changes(state: &State, changed: &[ChangedMarket]) -> bool {
         state.markets().get(id) != Some(&StoredMarket { stock, price })
     };
     !changed.is_empty() && changed.is_sorted_by(|a, b| a.id < b.id) && changed.iter().all(is_new)
+}
+
+/// Refuses an item kind that no pack can give.
+fn check_item_kind(kind: &str) -> Result<(), String> {
+    if is_segment(kind) {
+        Ok(())
+    } else {
+        Err(format!(
+            "{kind:?} is no plain name of at most {MOST_SEGMENT} bytes"
+        ))
+    }
 }
 
 /// Refuses the centre of a body, which is no place in any world.

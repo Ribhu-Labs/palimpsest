@@ -430,6 +430,15 @@ impl Setting {
         })
     }
 
+    /// What a use of an item of this kind gives, as the fields `feeds`, `waters` and `heals` of
+    /// its record. A kind that no pack has gives nothing.
+    pub(crate) fn use_of(&self, item_kind: &str) -> (bool, bool, u32) {
+        let record = self.record(RecordType::ItemKind, item_kind);
+        let is = |path| record.and_then(|record| record.get(path)?.as_bool()) == Some(true);
+        let heals = record.and_then(|record| record.integer("heals"));
+        (is("feeds"), is("waters"), heals.unwrap_or(0))
+    }
+
     /// The line with this ID, if a pack has it.
     pub(crate) fn line(&self, id: &str) -> Option<Line> {
         let record = self.record(RecordType::Line, id)?;

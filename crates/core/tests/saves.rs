@@ -28,6 +28,9 @@ const MARKET_GOLDEN: &str = include_str!("../../../golden/saves/v1-market.jsonl"
 const NARRATOR_GOLDEN: &str = include_str!("../../../golden/saves/v1-narrator.jsonl");
 const TRANSCRIPT: &str = include_str!("fixtures/narrator/session.json");
 
+/// The sample save of format 1 with items that are used up, and a sleep.
+const USE_GOLDEN: &str = include_str!("../../../golden/saves/v1-use.jsonl");
+
 /// The files of the one pack of the setting that the sample save was made with.
 const MANIFEST: &str = include_str!("fixtures/saves/v1/pack/pack.toml");
 const PACK: &str = include_str!("fixtures/saves/v1/pack/records/world.toml");
@@ -93,6 +96,13 @@ static WITH_MARKET: LazyLock<Setting> = LazyLock::new(|| {
 static WITH_NARRATOR: LazyLock<Setting> = LazyLock::new(|| {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let setting = Setting::load(&fixtures.join("saves/v1-narrator/setting.toml"));
+    setting.unwrap_or_else(|e| panic!("{e}"))
+});
+
+/// [`SAMPLE`] with things to use.
+static WITH_USE: LazyLock<Setting> = LazyLock::new(|| {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-use/setting.toml"));
     setting.unwrap_or_else(|e| panic!("{e}"))
 });
 
@@ -947,6 +957,87 @@ fn the_session_makes_the_sample_save_with_a_narrator() {
     assert_eq!(text(&core), written_now(NARRATOR_GOLDEN));
     let replayed = Core::replay(WITH_NARRATOR.clone(), 7, core.facts()).unwrap();
     assert_eq!(text(&replayed), written_now(NARRATOR_GOLDEN));
+}
+
+/// A thing to use in the camp of [`WITH_USE`].
+fn thing(name: &str) -> PathId {
+    id(&format!("{CAMP}/{name}"))
+}
+
+/// The session that made `golden/saves/v1-use.jsonl`: a new game, two rations, a flask and a kit
+/// taken, a wait of 30 days, a ration and the kit used, a sleep, and the flask used. One ration is
+/// still carried.
+fn use_session() -> Core {
+    let mut core = Core::new_game(WITH_USE.clone(), 7).unwrap();
+    let to = entity(&core, &id(LAMP)).position;
+    go(&mut core, &to);
+    for name in ["ration-1", "ration-2", "flask-1", "kit-1"] {
+        take(&mut core, &thing(name)).unwrap();
+    }
+    wait(&mut core, 30 * GameTime::DAY.0);
+    for name in ["ration-1", "kit-1"] {
+        core.command(Command::Use { item: thing(name) }).unwrap();
+    }
+    let duration = GameTime(6 * HOUR);
+    core.command(Command::Sleep { duration }).unwrap();
+    let item = thing("flask-1");
+    core.command(Command::Use { item }).unwrap();
+    core
+}
+
+/// AGENTS.md, rule 7, for what a use and a sleep leave.
+#[test]
+fn the_sample_save_with_a_use_loads_and_holds_the_session() {
+    let load = Core::load(WITH_USE.clone(), USE_GOLDEN.as_bytes());
+    let (core, report) = load.unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(report.differences, with_added(USE_GOLDEN, vec![]));
+    assert_eq!(text(&core), written_now(USE_GOLDEN));
+    let (month, night) = (30 * GameTime::DAY.0, 6 * HOUR);
+    assert_eq!(core.time(), GameTime(month + night));
+    let c = core.condition();
+    // Weakened by the month to 25, fed, healed, rested, and no longer thirsty.
+    let condition = [c.health, c.ceiling, c.hunger, c.thirst, c.fatigue];
+    assert_eq!(condition, [73, 98, 8, 0, 0]);
+    assert_eq!(core.player().carried, BTreeSet::from([thing("ration-2")]));
+    for name in ["ration-1", "flask-1", "kit-1"] {
+        assert_eq!(core.entity(&thing(name)).unwrap(), None);
+    }
+
+    let lamp = entity(&new_game(7), &id(LAMP)).position;
+    let by_player = |seq, time, kind| Fact::by_player(seq, GameTime(time), kind);
+    let took = |name| PlayerFact::Took { item: thing(name) };
+    let waited = |units| PlayerFact::Waited {
+        duration: GameTime(units),
+    };
+    let used = |name, feeds, waters, heals| PlayerFact::Used {
+        item: thing(name),
+        feeds,
+        waters,
+        heals,
+    };
+    let facts = [
+        by_player(0, 0, PlayerFact::Moved { to: lamp }),
+        by_player(1, 0, took("ration-1")),
+        by_player(2, 0, took("ration-2")),
+        by_player(3, 0, took("flask-1")),
+        by_player(4, 0, took("kit-1")),
+        by_player(5, 0, waited(month)),
+        by_player(6, month, used("ration-1", true, false, 0)),
+        by_player(7, month, used("kit-1", false, false, 30)),
+        by_player(8, month, waited(night)),
+        by_player(9, month + night, PlayerFact::Slept),
+        by_player(10, month + night, used("flask-1", false, true, 0)),
+    ];
+    assert_eq!(core.facts(), facts);
+}
+
+/// As `the_session_makes_the_sample_save`.
+#[test]
+fn the_session_makes_the_sample_save_with_a_use() {
+    let core = use_session();
+    assert_eq!(text(&core), written_now(USE_GOLDEN));
+    let replayed = Core::replay(WITH_USE.clone(), 7, core.facts()).unwrap();
+    assert_eq!(text(&replayed), written_now(USE_GOLDEN));
 }
 
 // -- what loads though no new game writes it --------------------------------------------

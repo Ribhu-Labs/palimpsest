@@ -62,8 +62,9 @@ but a promoted item. Its D2 has one exception, which D8 here names: `LoadError::
   - Without `float_roundtrip`, 20% of 5,000,000 `f64` values came back different (run by the
     research team, #27), and a save of a loaded game would not have the same bytes.
 - **D5. The lines.** `golden/saves/v1.jsonl` has one of each kind but those of a market and of the
-  rule `market`, which are in `golden/saves/v1-market.jsonl`, and those of a consult, its outcomes
-  and a shift, which are in `golden/saves/v1-narrator.jsonl`.
+  rule `market`, which are in `golden/saves/v1-market.jsonl`, those of a consult, its outcomes and
+  a shift, which are in `golden/saves/v1-narrator.jsonl`, and those of a used item, a use and a
+  sleep, which are in `golden/saves/v1-use.jsonl`.
   1. The header: `format`, the ID of the `setting`, the `seed`, the `time`, the version of each
      of the `generators`, and of each of the `packs` in load order its `id`, `version` and
      content `hash` (D14).
@@ -89,8 +90,8 @@ but a promoted item. Its D2 has one exception, which D8 here names: `LoadError::
   ([ADR 0014](0014-editors-front-end-and-browser-test.md), "Previews and saves"). A PR that adds a
   kind of entity line or of fact to
   format 1 adds a new sample file under `golden/saves/` that holds it, with a test that loads it,
-  and never adds a line to `v1.jsonl` (R15). `v1-market.jsonl` (#32) and `v1-narrator.jsonl` (#33)
-  are such files.
+  and never adds a line to `v1.jsonl` (R15). `v1-market.jsonl` (#32), `v1-narrator.jsonl` (#33) and
+  `v1-use.jsonl` (#278) are such files.
 - **D8. `Core::save()` gives bytes,** and `Core::load(setting, bytes)` gives the game and a load
   report. The caller decides where the bytes live. Neither calls the narrator. Implementer:
   - The report says what differs between the save and the world that it is loaded into
@@ -218,7 +219,9 @@ but a promoted item. Its D2 has one exception, which D8 here names: `LoadError::
   `v1-narrator.jsonl` is in `crates/core/tests/fixtures/saves/v1-narrator/`: the pack of `v1`, and
   one with a `gm`, a market and the texts for the narrator. The same holds for its files (#33), and
   the acceptance tests of A10 play there too ([ADR 0011](0011-narrator-interface.md) and
-  [ADR 0013](0013-http-narrator-provider.md), "What A10 relies on").
+  [ADR 0013](0013-http-narrator-provider.md), "What A10 relies on"). That of `v1-use.jsonl` is in
+  `crates/core/tests/fixtures/saves/v1-use/`: the pack of `v1`, and one with things to use. The same
+  holds for its files (#278).
 
 ## Markets and the facts of a rule
 

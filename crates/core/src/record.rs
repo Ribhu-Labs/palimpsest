@@ -120,7 +120,18 @@ impl RecordType {
                     ]
                 }
             }
-            Self::ItemKind => const { &[NAME] },
+            Self::ItemKind => {
+                const {
+                    &[
+                        NAME,
+                        // What a use of such an item gives: `life` says what each one does.
+                        optional("feeds", Kind::Bool),
+                        optional("waters", Kind::Bool),
+                        // In points of health.
+                        optional("heals", Kind::Integer(0)),
+                    ]
+                }
+            }
             Self::Body => {
                 const {
                     &[
@@ -406,6 +417,7 @@ const MOST_NAME: usize = 64;
 /// The values that a field takes. A TOML integer is not a float.
 pub(crate) enum Kind {
     Text,
+    Bool,
     /// The `name` of a record. It can be empty.
     Name,
     /// What the fallback says: a text that keeps to rule 4 of D3 in ADR 0011 when it is filled in.
@@ -442,6 +454,7 @@ impl Kind {
         let text = value.as_str();
         let (fits, what) = match self {
             Self::Text => (text.is_some(), "a string".to_owned()),
+            Self::Bool => (value.is_bool(), "true or false".to_owned()),
             Self::Name => (
                 text.is_some_and(|text| {
                     text.chars().count() <= MOST_NAME && !text.contains(narrator::is_refused)

@@ -584,6 +584,11 @@ fn every_field_takes_its_values_and_refuses_others() {
         let what = "must be an integer from 0 to 4294967295";
         (field, INTEGER.0, INTEGER.1, what)
     };
+    let flag = |field| {
+        let good: &[_] = &["true", "false"];
+        let bad: &[_] = &["1", "0", "'true'", "[true]"];
+        (field, good, bad, "must be true or false, not ")
+    };
     // Longer than a name, and with characters that a name may not have.
     let any_text: &str = format!(r#""a\nb\u202Ec{}""#, "d".repeat(64)).leak();
     let texts: &[&str] = &["''", "'Any text'", any_text];
@@ -915,7 +920,11 @@ fn every_field_takes_its_values_and_refuses_others() {
                 ),
             ],
         ),
-        ("item_kind", "a", vec![a_name]),
+        (
+            "item_kind",
+            "a",
+            vec![a_name, flag("feeds"), flag("waters"), count("heals")],
+        ),
         (
             "line",
             "auth:/a",
@@ -1136,6 +1145,8 @@ fn the_field_paths_are_the_fields_that_the_loader_takes() {
     let params = RecordType::GeneratorParams;
     assert_eq!(params.field_paths("terrain"), terrain);
     assert!(params.field_paths("weather").is_empty());
+    let item_kind = ["name", "feeds", "waters", "heals"];
+    assert_eq!(RecordType::ItemKind.field_paths("a"), item_kind);
     let market = [&["good"][..], &MARKET_NUMBERS].concat();
     assert_eq!(RecordType::Market.field_paths("auth:/a/b"), market);
     let prompt = [
@@ -1257,6 +1268,9 @@ position = [3_000_000.0, 0.0, 0.0] # required
 [[item_kind]]
 id = 'wire'
 name = 'Wire' # required
+feeds = true # optional
+waters = true # optional
+heals = 1 # optional
 [[generator_params]]
 id = 'galaxy'
 params.cell_size = 1.0e16 # optional
@@ -3398,6 +3412,30 @@ fn the_demo_setting_loads() {
     assert!(items.contains(&"seal-gauge".to_owned()), "{items:?}");
 }
 
+/// The ration pack feeds, the water flask waters and the patch kit heals, and the other kinds
+/// give nothing (ADR 0022). No kind is added for that: `site` picks from all of them.
+#[test]
+fn the_items_of_the_demo_give_what_their_names_say() {
+    let setting = demo();
+    let gives: Vec<_> = setting
+        .records(RecordType::ItemKind)
+        .map(|(id, record)| {
+            let of = |field| record.get(field).cloned();
+            (id, of("feeds"), of("waters"), of("heals"))
+        })
+        .collect();
+    let yes = Some(Value::from(true));
+    let expected = [
+        ("cable-spool", None, None, None),
+        ("hand-lamp", None, None, None),
+        ("patch-kit", None, None, Some(Value::from(40))),
+        ("ration-pack", yes.clone(), None, None),
+        ("seal-gauge", None, None, None),
+        ("water-flask", None, yes, None),
+    ];
+    assert_eq!(gives, expected);
+}
+
 /// D5 of ADR 0012: the poles are in the middle of the faces 4 and 5.
 #[test]
 fn every_site_of_the_demo_is_on_a_face_without_a_pole() {
@@ -3544,8 +3582,17 @@ fn any_record() -> impl Strategy<Value = (&'static str, Table)> {
             let id = Some(("id".into(), id.into()));
             ("module_kind", table(vec![id, a, b, c, d, e, f]))
         });
-    let item_kind = (SEGMENT, field("name", any_name()))
-        .prop_map(move |(id, a)| ("item_kind", table(vec![Some(("id".into(), id.into())), a])));
+    let item_kind = (
+        SEGMENT,
+        field("name", any_name()),
+        field("feeds", any::<bool>()),
+        field("waters", any::<bool>()),
+        field("heals", 0..=u32::MAX),
+    )
+        .prop_map(move |(id, a, b, c, d)| {
+            let id = Some(("id".into(), id.into()));
+            ("item_kind", table(vec![id, a, b, c, d]))
+        });
     let prompt = (
         field("system", any::<String>()),
         // A text that a shift can have: with a letter, and no line end of Unicode's own.

@@ -16,6 +16,7 @@ pub mod fact;
 pub mod flight;
 pub mod frame;
 pub mod generators;
+pub mod life;
 mod live;
 pub mod lookup;
 pub mod market;

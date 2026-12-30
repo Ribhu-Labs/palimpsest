@@ -12,6 +12,7 @@ use crate::{
     clock::GameTime,
     command::CommandError,
     determinism::{ContentHasher, NonFinite},
+    life::{LEAST_SLEEP, Life},
     narrator::{self, AcceptedShift, ShiftDemand},
     path_id::PathId,
 };
@@ -52,6 +53,13 @@ pub struct Player {
 pub(crate) struct StoredItem {
     pub item_kind: String,
     pub place: Place,
+}
+
+/// A promoted item that the player has used up: it is nowhere any more.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct UsedItem {
+    pub item_kind: String,
 }
 
 /// Where a promoted item is.
@@ -163,6 +171,17 @@ pub enum PlayerFact {
     },
     /// The player asked for news at `market`. What came of it is a later fact.
     Consulted { market: PathId },
+    /// The player used up `item`, which they carried. `feeds`, `waters` and `heals` are what its
+    /// kind gave then, so that a change of a pack changes no old fact.
+    Used {
+        item: PathId,
+        feeds: bool,
+        waters: bool,
+        heals: u32,
+    },
+    /// The player slept, and woke at the time of the fact. How long the sleep took is in the
+    /// `Waited` before it.
+    Slept,
 }
 
 /// What changes macro state only. A save has these as they are here, as it has those of the
@@ -267,6 +286,8 @@ pub(crate) struct State {
     player: Player,
     /// The promoted items.
     items: BTreeMap<PathId, StoredItem>,
+    /// The items that the player has used up. None of them is in `items`.
+    used: BTreeMap<PathId, UsedItem>,
     /// The markets that a macro tick has changed.
     markets: BTreeMap<PathId, StoredMarket>,
     /// The shifts, by market. A pack need not have the market any more.
@@ -277,6 +298,8 @@ pub(crate) struct State {
     /// When the narrator last changed each market. It follows from the facts too, and is kept so
     /// that no proposal has to look for it.
     narrated: BTreeMap<PathId, GameTime>,
+    /// It follows from the facts too: `condition` would else look over the whole log.
+    life: Life,
 }
 
 impl State {
@@ -291,11 +314,13 @@ impl State {
                 carried: BTreeSet::new(),
             },
             items: BTreeMap::new(),
+            used: BTreeMap::new(),
             markets: BTreeMap::new(),
             demand: BTreeMap::new(),
             facts: Vec::new(),
             consult: None,
             narrated: BTreeMap::new(),
+            life: Life::default(),
         }
     }
 
@@ -340,6 +365,9 @@ impl State {
                 if self.player.carried.contains(item) {
                     return Err(CommandError::AlreadyCarried(item.clone()));
                 }
+                if self.used.contains_key(item) {
+                    return Err(CommandError::NoSuchItem(item.clone()));
+                }
                 match (self.items.get_mut(item), item_kind) {
                     (Some(stored), _) => stored.place = Place::Carried,
                     (None, Some(item_kind)) => {
@@ -380,6 +408,39 @@ impl State {
                     market: market.clone(),
                     deadline: GameTime(time.0.saturating_add(narrator::ANSWER_TIME.0)),
                 });
+            }
+            PlayerFact::Used {
+                item,
+                feeds,
+                waters,
+                heals,
+            } => {
+                if !self.player.carried.contains(item) {
+                    return Err(CommandError::NotCarried(item.clone()));
+                }
+                if !feeds && !waters && *heals == 0 {
+                    return Err(CommandError::GivesNothing(item.clone()));
+                }
+                let stored = self.items.remove(item).expect("a carried item is stored");
+                let used = UsedItem {
+                    item_kind: stored.item_kind,
+                };
+                self.used.insert(item.clone(), used);
+                self.player.carried.remove(item);
+                self.life.used(time, *feeds, *waters, *heals);
+            }
+            PlayerFact::Slept => {
+                // The wait of a sleep is the last fact of the player, with at most the ticks and
+                // the fallback that it reached behind it.
+                let last = self.facts.iter().rev().find_map(|fact| match &fact.kind {
+                    FactKind::Player(kind) => Some(kind),
+                    FactKind::Macro(_) => None,
+                });
+                if !matches!(last, Some(PlayerFact::Waited { duration }) if *duration >= LEAST_SLEEP)
+                {
+                    return Err(CommandError::SleepTooShort);
+                }
+                self.life.slept(time);
             }
         }
         self.log(time, kind);
@@ -459,6 +520,15 @@ impl State {
         &self.items
     }
 
+    /// The items that are used up.
+    pub fn used(&self) -> &BTreeMap<PathId, UsedItem> {
+        &self.used
+    }
+
+    pub fn life(&self) -> &Life {
+        &self.life
+    }
+
     /// The markets that a macro tick has changed.
     pub fn markets(&self) -> &BTreeMap<PathId, StoredMarket> {
         &self.markets
@@ -505,6 +575,15 @@ impl State {
                     hash_position(&mut hasher, position)?;
                 }
             }
+        }
+        // Without one the hash is that of a game before there were uses.
+        if !self.used.is_empty() {
+            hasher.str("used");
+            hasher.len(self.used.len());
+        }
+        for (id, UsedItem { item_kind }) in &self.used {
+            hasher.str(id.as_str());
+            hasher.str(item_kind);
         }
         // Without one the hash is that of a game before there were markets.
         if !self.markets.is_empty() {
