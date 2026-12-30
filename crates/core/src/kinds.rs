@@ -11,8 +11,8 @@ use crate::{
 impl Setting {
     /// Every kind that an entity of this setting can have, whether or not the world of a game
     /// has one: the sites, the buildings, the container, the item kinds of the packs in the
-    /// order of their IDs, the resident, and the vehicle of each kind of line that the packs
-    /// have.
+    /// order of their IDs, the resident, the vehicle of each kind of line that the packs
+    /// have, and the ship, if they have one.
     pub fn entity_kinds(&self) -> Vec<EntityKind> {
         let items = self.records(RecordType::ItemKind);
         let sites = SITE_KINDS.into_iter().map(EntityKind::Site);
@@ -28,6 +28,7 @@ impl Setting {
             .chain(items)
             .chain(rest)
             .chain(vehicles.map(EntityKind::Vehicle))
+            .chain(self.ship().map(|_| EntityKind::Ship))
             .collect()
     }
 }
@@ -48,6 +49,7 @@ const _: fn(EntityKind) = |kind| match kind {
     | EntityKind::Container
     | EntityKind::Item(_)
     | EntityKind::Resident
+    | EntityKind::Ship
     | EntityKind::Vehicle(
         LineKind::Tram | LineKind::Train | LineKind::Bus | LineKind::Shuttle | LineKind::Ferry,
     ) => {}

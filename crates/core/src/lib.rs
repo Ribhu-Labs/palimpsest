@@ -30,6 +30,7 @@ pub mod region;
 pub mod save;
 mod schedule;
 pub mod setting;
+pub mod ship;
 pub mod sky;
 pub mod system;
 pub mod transport;

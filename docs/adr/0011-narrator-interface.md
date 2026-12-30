@@ -50,8 +50,8 @@ The words "consult", "outcome", "demand shift" and "transcript" are in
 
 - **D2. The player asks for news at a market,** with `Command::ConsultNarrator`. That is a fact of
   the player, and the command returns at once. It is refused, and adds no fact of its own, with
-  `NoSuchMarket`, `NoPrompt` (no pack has the texts), `NotAtMarket`, `ConsultOpen`, `EndOfTime`, or
-  `Lookup` (what is at the player's place cannot be told, as for a drop). Implementer:
+  `Aboard`, `NoSuchMarket`, `NoPrompt` (no pack has the texts), `NotAtMarket`, `ConsultOpen`,
+  `EndOfTime`, or `Lookup` (what is at the player's place cannot be told, as for a drop). Implementer:
   - The player is at the market if they are at its site, or in a building of it, as for a drop
     ([ADR 0006](0006-save-format.md), D1).
   - At the largest `u64` of time it is refused with `EndOfTime`: its deadline would not come after
@@ -66,7 +66,7 @@ The words "consult", "outcome", "demand shift" and "transcript" are in
   | :--- | :--- | :--- |
   | no provider, or `submit` fails | the consult, right behind its own fact | the clock |
   | `pump` finds an answer or an error before the deadline | `pump`, after a commit of the live steps | the clock |
-  | the clock reaches the deadline | a `Wait` or a step: always the fallback | the deadline |
+  | the clock reaches the deadline | a wait, also that of a sleep or a take-off, or a step: always the fallback | the deadline |
 
   - A step that reaches the deadline commits first, as one that reaches a whole hour does
     ([ADR 0010](0010-macro-tick-and-market.md), P3). So the fact can be up to 23 units older than

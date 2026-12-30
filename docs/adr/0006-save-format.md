@@ -18,11 +18,12 @@ The points marked "implementer" were left open there and settled while building 
 This adds to [ADR 0005](0005-core-api-facts-and-state.md). The commands are the variants of
 `Command` in `crates/core/src/command.rs`: ADR 0005, D7, decided `Teleport` and `Wait`, D1 here
 `Take` and `Drop`, [ADR 0011](0011-narrator-interface.md) `ConsultNarrator`,
-[ADR 0012](0012-realms-and-anomalies.md), D3, `UseAnomaly`, and
-[ADR 0022](0022-life-wildlife-and-combat.md), D8 and D9, `Use` and `Sleep`. D9 of ADR 0005 still
+[ADR 0012](0012-realms-and-anomalies.md), D3, `UseAnomaly`,
+[ADR 0022](0022-life-wildlife-and-combat.md), D8 and D9, `Use` and `Sleep`, and
+[ADR 0020](0020-ships-flight-and-the-drive.md), D13, `TakeOff` and `Land`. D9 of ADR 0005 still
 says that nothing generated is stored, but a promoted item is. Its "An entity is on the ground"
-holds for every entity but a promoted item. Its D2 has one exception, which D8 here names:
-`LoadError::Differs` lost a field.
+holds for every entity but a promoted item and, while it is flown, the ship. Its D2 has one
+exception, which D8 here names: `LoadError::Differs` lost a field.
 
 ## Decisions
 
@@ -55,9 +56,9 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
   `nearby` leaves out what the player carries.
 - **D3. Promotion.** The first fact that changes an entity copies its whole state into the
   saved layer, and from then on the layers below do not count for it. For an item that is its
-  kind and its place. A query promotes nothing. Implementer: only a take can be the first fact,
-  because a drop needs an item that was taken. An authored item is promoted like a generated
-  one.
+  kind and its place. A query promotes nothing. Implementer: only a take can be the first fact
+  of an item, because a drop needs an item that was taken. An authored item is promoted like a
+  generated one.
 - **D4. Format 1 is JSON Lines:** one JSON value on each line, written with `serde_json` and
   its `float_roundtrip`.
   - Golden data is append-only by line, and the base gate compares it by line. A binary format
@@ -67,13 +68,15 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
 - **D5. The lines.** `golden/saves/v1.jsonl` has one of each kind but those of a market and of the
   rule `market`, which are in `golden/saves/v1-market.jsonl`, those of a consult, its outcomes and
   a shift, which are in `golden/saves/v1-narrator.jsonl`, those of a used item, a use and a
-  sleep, which are in `golden/saves/v1-use.jsonl`, and that of a throw, which is in
-  `golden/saves/v1-throw.jsonl`.
+  sleep, which are in `golden/saves/v1-use.jsonl`, that of a throw, which is in
+  `golden/saves/v1-throw.jsonl`, and those of a ship, a take-off and a landing, which are in
+  `golden/saves/v1-ship.jsonl`.
   1. The header: `format`, the ID of the `setting`, the `seed`, the `time`, the version of each
      of the `generators`, and of each of the `packs` in load order its `id`, `version` and
      content `hash` (D14).
   2. An `entity` line for the player, for each promoted item (of the kind `used` once it is used up,
-     [ADR 0022](0022-life-wildlife-and-combat.md), D8), for each stored market and for each shift,
+     [ADR 0022](0022-life-wildlife-and-combat.md), D8), for each stored market, for each shift and
+     for the ship from its first take-off on ([ADR 0020](0020-ships-flight-and-the-drive.md), D12),
      in the order of their IDs, with `id`, `kind` and `state`. The state of the player is the
      position. What they carry is in the lines of the items.
   3. A `fact` line for each fact, in the order of the log, with `seq`, `time`, `cause` and
@@ -96,7 +99,7 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
   kind of entity line or of fact to
   format 1 adds a new sample file under `golden/saves/` that holds it, with a test that loads it,
   and never adds a line to `v1.jsonl` (R15). `v1-market.jsonl` (#32), `v1-narrator.jsonl` (#33),
-  `v1-use.jsonl` (#278) and `v1-throw.jsonl` (#281) are such files.
+  `v1-use.jsonl` (#278), `v1-throw.jsonl` (#281) and `v1-ship.jsonl` (#283) are such files.
 - **D8. `Core::save()` gives bytes,** and `Core::load(setting, bytes)` gives the game and a load
   report. The caller decides where the bytes live. Neither calls the narrator. Implementer:
   - The report says what differs between the save and the world that it is loaded into
@@ -106,10 +109,11 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
     [ADR 0005](0005-core-api-facts-and-state.md), D2, made because nothing outside the core and
     its tests named the variant.
   - `load` applies the facts again, with the code that applied them in the game
-    (`State::act`, and `State::tick` for a fact of a rule or of the narrator). It compares each
+    (`State::act`, `State::take_off` for a take-off, and `State::tick` for a fact of a rule or of
+    the narrator). It compares each
     fact, its `seq` and its time with what that code makes, and where a fact says that things are
     with where the lines before it put them (D13). At the end it compares the time, the place of the
-    player, the items, the markets and the shifts with the header and the entity lines.
+    player, the items, the markets, the shifts and the ship with the header and the entity lines.
   - A save that loads need not replay. `Core::replay` plays a log in the world as it is, and a
     load checks no fact against the world (D13). A replay to the same state is promised only for
     the log of a game from `Core::new_game`, with the same setting, seed and generators.
@@ -135,20 +139,24 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
   `v1-market.jsonl`. The core then made the same file. The session of
   `golden/saves/v1-throw.jsonl` is there too (#281): the lamp and the coil taken, the lamp thrown
   from where it lay, and after it landed the coil dropped there, so that a load that took the
-  landing for the player's place would refuse the drop. The core made that file.
+  landing for the player's place would refuse the drop. The core made that file. The session of
+  `golden/saves/v1-ship.jsonl` is there too (#283): a take-off from the camp, a teleport aboard to
+  the other moon, a wait of an hour, and a landing there. The core made that file.
 - **D10. Severity** medium, for the reasons in #27.
 - **D11. A replay checks a take and a drop as the game does** (R8). `Core::replay` turns each move,
   take and drop into its command and sends it through `Core::command`. It applies a wait itself,
   because the fact of one can be longer than the command allows, and a throw, which has no command
   ([ADR 0022](0022-life-wildlife-and-combat.md), T5), and makes the facts of the rule
-  `market` by running the ticks ([ADR 0010](0010-macro-tick-and-market.md), D9 and P4). A consult goes
+  `market` by running the ticks ([ADR 0010](0010-macro-tick-and-market.md), D9 and P4). A take-off and
+  a landing it applies itself too, because their wait is a fact before them: it asks for that wait,
+  and checks the rest as their commands do. A consult goes
   through the checks of its command, and its request goes to no provider. What becomes of it is in
   [ADR 0011](0011-narrator-interface.md), "Save, load and replay".
 - **D12. The state hash covers the promoted items** (R9): the ID, the kind and the place of
   each, and the ID and the item kind of one that is used up
   (`the_state_hash_covers_the_used_items` in `crates/core/tests/life.rs`). What the player carries
   follows from the places. It covers the stored markets
-  ([ADR 0010](0010-macro-tick-and-market.md), P12) and the shifts too.
+  ([ADR 0010](0010-macro-tick-and-market.md), P12), the shifts and the ship too.
 - **D13. A load refuses a log that no game can have, as far as the log alone shows it** (R10): a
   `seq` that is not the place of the fact, a time that is not that of the clock at that point,
   or moves and waits that ADR 0005, D13 would have joined or taken out. The error names the
@@ -158,10 +166,12 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
   works out from the world. Implementer: so a load also refuses
   - a take of an item that the player carries, and a drop or a throw of one that they do not
     carry;
-  - a drop where the log does not have the player: at another place than the last move or drop
-    before it, or, with no move in the log, than the place in the player's line. For this last
-    one the error names the place of the player and no line;
-  - a move to the centre of a body, a drop or a throw there, or a player's line with that place.
+  - a drop where the log does not have the player: at another place than the last move, drop,
+    take-off or landing before it, or, with no move, take-off or landing in the log, than the
+    place in the player's line. For this last one the error names the place of the player and no
+    line;
+  - a move, a take-off or a landing to the centre of a body, a drop or a throw there, or a
+    player's line with that place.
     Where a thrown item landed is no place of the player
     (`a_load_refuses_a_throw_that_cannot_follow` and the sample save with a throw, in
     `crates/core/tests/saves.rs`);
@@ -170,12 +180,24 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
   - a use of an item that the player does not carry, a use that gives nothing, a take of an item
     that is used up, and a sleep without a wait of 6 standard hours or more before it
     ([ADR 0022](0022-life-wildlife-and-combat.md), D8 and D9);
+  - with the player aboard the ship, a take, a drop, a consult and a take-off, and on foot a
+    landing ([ADR 0020](0020-ships-flight-and-the-drive.md), D16);
+  - a take-off or a landing without a wait of 30 standard minutes or more before it, or one that
+    leaves the body that the log has the player on; a take-off from farther than 15 m from where the
+    ship stands, once the log has landed it; and a landing at what can be no site of that body
+    (`a_load_refuses_a_take_off_that_cannot_be` and `a_load_refuses_aboard_what_cannot_be`, in
+    `crates/core/tests/saves.rs`);
+  - a take-off without a line of the ship, a line of the ship without a take-off, and a ship's line
+    that the facts do not lead to, with a module that is no plain name, or, as for a player's line,
+    with anything but an ID in the `auth` layer with two segments; a second line of a ship; and,
+    through the order of the lines, one with the ID of the player
+    (`a_load_refuses_a_line_of_a_ship_that_cannot_be`, there);
   - a player's line with an ID that no player can have: anything but an ID in the `auth` layer
     with two segments, which is what "directly under a realm" comes to in every world. Else a
     save could give the player the ID of an item of the world, and after a take of that item
     the save had two lines with one ID and did not load again (run, #30);
   - a second line of a player, whatever its ID: a game has one, and the load would drop the other.
-    Two lines with one ID do not load, but for a shift, a market and an item, which can be used up
+    Two lines with one ID do not load, but for a shift, a market, a ship and an item, which can be used up
     ([below](#the-narrators-facts-and-the-shift)). Their order refuses them (D5), or, for an `item`
     and a `used` line, the facts;
   - a header that names one pack twice;
@@ -194,9 +216,11 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
   - whether the setting has the body of a place in the log, but for the player's last place;
   - where a throw landed, how far that is from the player, and whether time passed before it;
   - the reach of a take of an item that was not dropped before;
-  - the place where the game started. The log says it only with a drop before the first move,
-    and with no move it is the place in the player's line;
+  - the place where the game started. The log says it only with a drop before the first move or
+    take-off, and with no move and no take-off it is the place in the player's line;
   - the kind of an item, which is in its entity line;
+  - whether the world has the site of a landing, where a take-off or a landing put the ship, the
+    fuel that a landing left, and the modules and the hull in the ship's line;
   - what a use gave, which is in its fact (`a_load_takes_what_a_use_gave_from_its_fact` in
     `crates/core/tests/life.rs`), and how long a sleep was, where waits right before it are one fact
     with its wait;
@@ -247,7 +271,9 @@ holds for every entity but a promoted item. Its D2 has one exception, which D8 h
   `crates/core/tests/fixtures/saves/v1-use/`: the pack of `v1`, and one with things to use. The same
   holds for its files (#278). That of `v1-throw.jsonl` is in
   `crates/core/tests/fixtures/saves/v1-throw/`: the pack of `v1`, and one that gives a moon a `gm`.
-  The same holds for its files (#281).
+  The same holds for its files (#281). That of `v1-ship.jsonl` is in
+  `crates/core/tests/fixtures/saves/v1-ship/`: the pack of `v1`, and one with a ship, a `gm` for both
+  moons and a site on the other one. The same holds for its files (#283).
 
 ## Markets and the facts of a rule
 
@@ -282,10 +308,10 @@ and a rule are is in [ADR 0010](0010-macro-tick-and-market.md).
   `LoadError::Facts` with `markets`.
 - **An item and a market can have one ID** (P15). The packs changed, and the player took an item that
   is now where the market was. Its save has to load again (D13). So the line of a market can come
-  after that of an item with the same ID, in that order. With a shift there can be three
-  ([below](#the-narrators-facts-and-the-shift)). The item can be used up: its `used` line comes
-  after that of the market (`a_used_item_and_a_stored_market_can_have_one_id` in
-  `crates/core/tests/saves.rs`). Every other two lines with one ID are refused.
+  after that of an item with the same ID, in that order. The item can be used up: its `used` line
+  comes after that of the market (`a_used_item_and_a_stored_market_can_have_one_id` in
+  `crates/core/tests/saves.rs`). Which lines can share an ID is under "Lines with one ID"
+  ([below](#the-narrators-facts-and-the-shift)).
 - **A stored market whose record is gone** stays in the save, and is no line of the load report. The
   line of the pack says what changed.
 
@@ -308,9 +334,9 @@ does not know these kinds, or the cause `narrator`, stops and names them.
   line `market`, which would be a change to a line. A market without a shift has none.
 - **A save has no other sign of an open request.** The last `consulted` has no outcome behind it, and
   the load works out the deadline from its time.
-- **Lines with one ID** are in the order of their kinds: `demand`, `item`, `market`, `used`. Any two
-  or three of them can have one ID, no kind twice and never `item` with `used`, and the line of the
-  player shares its ID with none.
+- **Lines with one ID** are in the order of their kinds: `demand`, `item`, `market`, `ship`, `used`.
+  They can share one ID, no kind twice and never `item` with `used`, and the line of the player
+  shares its ID with none.
 - **A load asks the log alone,** with the validator that the game has. It refuses, as "the fact
   cannot follow those before it" or with the text of the `CommandError` or the `Rejection`:
   - a consult while one is open, at the largest `u64` of time, or about the player's own ID, which
@@ -362,29 +388,40 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
 - **W6. A missing or changed pack never refuses a load.** So the setting can have another player
   than the save, or none: the game keeps the one of the save. And the player can be on a body
   that no pack has, or that has no regions now: they stay there. Both are lines of the report.
-  A drop on such a body is refused with `NoSuchBody`, as a step is, and changes nothing (run).
-  What each call does there (run: `crates/core/tests/saves.rs` has a test for each):
+  A drop on foot on such a body is refused with `NoSuchBody`, as a step is, and changes nothing
+  (run). The table is what each command and each method of the loaded game does there (run:
+  `each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard` in
+  `crates/core/tests/saves.rs`). Aboard the ship, `Take`, `Drop`, `UseAnomaly`,
+  `ConsultNarrator`, `TakeOff` and `throw` are refused with `Aboard` before the world is asked.
+  Each other call does aboard what it does on foot, but where its row says otherwise.
 
   | Call | There |
   | :--- | :--- |
   | `Teleport` | checks only the place it goes to; works to a body with regions, else `NoSuchBody` |
-  | `Wait` | works |
+  | `Wait`, `Sleep`, `Use` | work |
   | `Take` | asks reach only: `NoSuchItem` for an item whose body no pack has, else as anywhere |
-  | `Drop` | `NoSuchBody` |
+  | `Drop` | `NoSuchBody` for what is carried |
   | `throw` | `NoSuchBody` for what is carried |
   | `set_move_input`, `jump` | set the input, ask nothing |
-  | `step` | `NoSuchBody`, changes nothing, keeps the jump |
+  | `step` | `NoSuchBody`, changes nothing, keeps the jump; aboard the ship it works |
+  | `TakeOff` | `NoSuchBody` at a ship that stands there, else as anywhere |
+  | `Land` | `NotAboard` on foot; aboard `NoSuchSite` for every site |
+  | `ship` | gives the ship |
+  | `landing_sites` | none while the ship is at such a body |
   | `region` | `None` |
   | `ground` | `Ok(None)` |
   | `gravity` | `Err(NoSuchBody)` |
-  | `nearby` | empty from the world, and the promoted items there that W7 gives |
-  | `entity`, `contents` | do not ask the player's place, but for what they carry |
-  | `market` | asks the packs and the stored markets, not the player's place (read) |
-  | `ConsultNarrator` | `NoSuchMarket` or `NoPrompt` if the packs lack those, else `NotAtMarket` (read) |
+  | `nearby` | empty from the world; the promoted items there that W7 gives, and the ship there where a pack has the body |
+  | `entity`, `contents` | do not ask the player's place, but for what is carried and a flown ship, which is where the player is. A ship is given only where a pack has its body |
+  | `market`, `line`, `departures`, `vehicle` | ask the packs and the game, not the player's place |
+  | `environment`, `body`, `system` | ask the packs, which have nothing of a body that no pack has |
+  | `species`, `biome` | none for such a body |
+  | `trip` | `NoSuchSite` for a site that the world lacks, else `NoSuchBody` |
+  | `ConsultNarrator` | `NoSuchMarket` or `NoPrompt` if the packs lack those, else `NotAtMarket` |
   | `UseAnomaly` | `NoAnomaly` |
-  | `pump`, `set_provider` | do not ask the player's place (read) |
-  | `sky::sky` with `Core::setting` | its own error |
-  | `time`, `player`, `facts`, `state_hash`, `setting`, `save` | ask no world |
+  | `pump`, `set_provider` | do not ask the player's place |
+  | `sky`, and `sky::sky` with `Core::setting` | its own error |
+  | `time`, `player`, `facts`, `state_hash`, `setting`, `condition`, `schedule_evaluations`, `macro_ticks`, `market_visits`, `save` | ask no world |
 
 - **W7. What an item is in now is computed, never stored.** A load changes no state and writes no
   fact, so a save right after it has the lines of the old one after the header (run). The item's
@@ -399,10 +436,10 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   - With no such step it is the body, as long as a pack has it, with or without regions. If no
     pack has the body, no query gives the item. It stays in the save, and the report has it
     with no place here.
-  - A query works out a parent only for the promoted items that pass every test that needs no
-    parent (carried, body, distance; for `contents`, whether the ID asked for is a step of the
-    saved parent, or the body). So `contents` of a site also works out that of an item in a
-    building there, and then leaves it out. Nothing is kept between two queries.
+  - Of the promoted items, a query works out a parent only for those that pass every test that
+    needs no parent (carried, body, distance; for `contents`, whether the ID asked for is a step
+    of the saved parent, or the body). So `contents` of a site also works out that of an item in
+    a building there, and then leaves it out. Nothing is kept between two queries.
   - **A load or a query makes a site at most once for the items** (#224, D1 and D2), however many
     things in it they name. For them the generator `site` runs at most once for each different
     site, `region` for each different region and `terrain` for each different body, beside what the
@@ -436,7 +473,8 @@ Implementer:
   - that of their body, until the player is on a body with regions;
   - that of an item, until the player takes it, or this world has again what it was dropped
     in. An item whose body no pack has cannot be taken (W6), and one on a body without regions
-    only by a player who has it in reach already, because no step and no teleport leads there.
+    only by a player on foot who has it in reach already, because no step, teleport or landing
+    leads there.
     So the line of an item whose body no pack has goes only when the world has again what it was
     dropped in, and so does that of an item on a body without regions, unless it is in reach.
 
@@ -520,10 +558,11 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
 
 - The names of the facts and their fields in `crates/core/src/fact.rs` are the names in the
   save. Renaming one is a new format. So is renaming a field or a variant of `Cause`, `Position`,
-  `StoredItem`, `UsedItem`, `Place`, `StoredMarket`, `ChangedMarket` or `StoredDemand` there or of
+  `StoredItem`, `UsedItem`, `Place`, `StoredMarket`, `ChangedMarket`, `StoredDemand`, `StoredShip`
+  or `ShipPlace` there or of
   `ShiftDemand` in `narrator.rs`, or the rules `market` and `narrator-fallback`, or a field or a
   variant of the types of the lines in `crates/core/src/save.rs`, or a kind of entity there
-  (`demand`, `item`, `market`, `player` and `used`), and so is another way to write an
+  (`demand`, `item`, `market`, `player`, `ship` and `used`), and so is another way to write an
   `AcceptedShift`, a `GameTime`, a `PathId` or a `Version`. The name of a Rust type is in no line.
 - A new field of `State` goes into the save, the load, and `State::hash`. Three do not, because they
   follow from the facts: the open consult, when the narrator last changed each market, and what the
@@ -535,8 +574,9 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
 
 ## Not verified
 
-- That a save loads on x86_64 is checked for `v1.jsonl` only, in the test target `determinism`. That
-  target also compares the fact lines of saves that are written there, and none of their other lines.
+- That a save loads on x86_64 is checked for `v1.jsonl` and `v1-ship.jsonl` only, in the test
+  target `determinism`. That target also compares the fact lines of saves that are written there,
+  and none of their other lines.
 - The first ID counts between a generated and an authored place (D1): no test. With
   `.next()` in place of `.min()` for sites in `World::building_or_site`, every test of
   `saves` stayed green (a reviewer of PR #144, in a scratch clone).
@@ -546,5 +586,5 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
 - The memory of a load into a changed world was measured once, by a reviewer of PR #163: at
   most 1.03 GB at the greatest size, with the 264 MB held before the load.
 - A saved player under another `terrain` generator: no test. The load leaves their place as it
-  was, and the first live step is the one of any player off the ground
+  was, and for a player on foot the first live step is the one of any player off the ground
   ([ADR 0008](0008-live-level-and-gravity.md); read).

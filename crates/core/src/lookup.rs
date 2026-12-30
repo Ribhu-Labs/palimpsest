@@ -19,19 +19,24 @@ use crate::{
     transport::LineKind,
 };
 
-/// Anything in a region, a site or what is in one, or a vehicle of a line that is on the ground.
+/// Anything in a region, a site or what is in one, a vehicle of a line that is on the ground, or
+/// the ship.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Entity {
     pub id: PathId,
     pub kind: EntityKind,
     /// What it is directly in: a region, a site, a building or a container, and of a vehicle
-    /// its line. That of an item that the player carries is the player, that of one in the air
+    /// its line, and of the ship its site, or the region under it while it is flown. That of an
+    /// item that the player carries is the player, that of one in the air
     /// is the region under it, and that of a promoted item whose region the world no longer has
-    /// is the body. That of a resident is their home or the building they work in, or the site
-    /// when they are on the way between the two.
+    /// is the body. A landed ship whose site the world no longer has is in the region of that
+    /// site, and the ship is in the body where the world has no region for it. That of a resident
+    /// is their home or the building they work in, or the site when they are on the way between
+    /// the two.
     pub parent: PathId,
-    /// On the ground, but for an item in the air. That of a site or a building is its centre.
+    /// On the ground, but for an item in the air and the ship while it is flown, which is where
+    /// the player is. That of a site or a building is its centre.
     /// An item that the player dropped is where it was dropped, one that they threw is where it
     /// landed, or where its flight has brought it, and one that they carry is where they are. A
     /// resident is where their schedule puts them at the time of the query: at the centre of a
@@ -51,6 +56,8 @@ pub enum EntityKind {
     Resident,
     /// A vehicle of a line of the transport network.
     Vehicle(LineKind),
+    /// The ship, which stands at a site or is flown. [`Entity::parent`] says what it is in.
+    Ship,
 }
 
 /// Why a query has no answer.
@@ -127,16 +134,20 @@ impl Ground {
         }
     }
 
+    /// Where a place on the plane of `site` is on the ground.
+    fn on_site(&self, site: &Site, [a, b]: [f64; 2]) -> Position {
+        let (up, [first, second]) = (site.direction, plane(site));
+        let point = [0, 1, 2].map(|k| up[k] * self.radius + first[k] * a + second[k] * b);
+        self.at(unit(point))
+    }
+
     /// Puts an entity of `site` on the ground. Its place is on the plane of the site.
     fn place(&self, site: &Site, made: InSite) -> Entity {
-        let (up, [first, second]) = (site.direction, plane(site));
-        let [a, b] = made.place;
-        let point = [0, 1, 2].map(|k| up[k] * self.radius + first[k] * a + second[k] * b);
         Entity {
+            position: self.on_site(site, made.place),
             id: made.id,
             kind: made.kind,
             parent: made.parent,
-            position: self.at(unit(point)),
         }
     }
 
@@ -231,7 +242,7 @@ impl World<'_> {
     }
 
     /// Everything that is directly in the region, site, building, container or line with this
-    /// ID.
+    /// ID, but for the ship, which [`crate::command::Core::contents`] adds.
     pub fn contents(&self, id: &PathId, now: Now) -> Result<Vec<Entity>, GenerateError> {
         let inside = |ground: &Ground, site: &Site| {
             let can_be = |r: &Resident| [&site.id, &r.home, &r.work].contains(&id);
@@ -300,6 +311,48 @@ impl World<'_> {
         let vehicles = self.vehicles_near(&ground, now.time)?.into_iter();
         found.extend(vehicles.filter(near));
         Ok(found)
+    }
+
+    /// The place on the ground at `place` on the plane of the site with this ID, in metres from
+    /// its centre. `None` if the world has no such site, or the ground there is no place.
+    pub fn on_site(&self, id: &PathId, place: [f64; 2]) -> Result<Option<Position>, GenerateError> {
+        let Some((body, region, Some(_))) = way(id) else {
+            return Ok(None);
+        };
+        let Some(ground) = self.ground(&self.bodies().id_at(body)?)? else {
+            return Ok(None);
+        };
+        let Some(region) = Region::from_slot(region, ground.region_grid) else {
+            return Ok(None);
+        };
+        let sites = self.sites(&ground, region)?;
+        let found = sites.iter().find(|site| site.id == *id);
+        let position = found.map(|site| ground.on_site(site, place));
+        Ok(position.filter(|position| self.region(position).is_some()))
+    }
+
+    /// The authored sites of the body of `from`, and the sites of the region that it is over,
+    /// each once, in the order of their IDs.
+    pub fn sites_to_land_at(&self, from: &Position) -> Result<Vec<Entity>, GenerateError> {
+        let Some(ground) = self.ground(&from.body)? else {
+            return Ok(Vec::new());
+        };
+        let Some(region) = self.region(from) else {
+            return Ok(Vec::new());
+        };
+        let mut sites = self.sites(&ground, region)?;
+        let prefix = format!("{}/", ground.body);
+        for (id, _) in self.setting.records(RecordType::Site) {
+            if id.starts_with(&prefix) {
+                let site = self.setting.site(id);
+                sites.push(site.expect("checked when the setting loaded"));
+            }
+        }
+        // An authored site of the region is there twice.
+        sites.sort_by(|a, b| a.id.cmp(&b.id));
+        sites.dedup_by(|a, b| a.id == b.id);
+        let entity = |site: &Site| Ok(ground.place(site, site_itself(site)?));
+        sites.iter().map(entity).collect()
     }
 
     /// The building that a position is in, or else the site. How high it is does not matter,
@@ -530,9 +583,9 @@ impl<'a> Parents<'a> {
         Ok(Self { known })
     }
 
-    /// What one of the items is in that was dropped in `parent`, at a place on `body`: the nearest
-    /// step of the ID of `parent` that is in the world, itself included, or else the body. `None`
-    /// if no pack has the body.
+    /// What one of the items is in that was dropped in `parent`, or the ship that stands there,
+    /// at a place on `body`: the nearest step of the ID of `parent` that is in the world, itself
+    /// included, or else the body. `None` if no pack has the body.
     pub fn now(&self, parent: &PathId, body: &PathId) -> Option<PathId> {
         self.known.get(&(parent, body)).cloned()
     }

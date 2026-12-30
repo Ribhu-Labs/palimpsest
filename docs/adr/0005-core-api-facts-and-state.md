@@ -42,8 +42,8 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
   It changes in no other call. Reads are `&self` methods. The core does no file I/O apart from the
   loader reading packs.
 - **D2. The API only grows.** `Command`, `Event`, the kinds of fact, the causes and the
-  error types are `#[non_exhaustive]`, and so are `Player`, `Entity` and `EntityKind`. A
-  later Issue adds a variant, a field or a method. It changes and removes none.
+  error types are `#[non_exhaustive]`, and so are `Player`, `Entity`, `EntityKind` and
+  `ShipState`. A later Issue adds a variant, a field or a method. It changes and removes none.
 - **D3. Game time** is `GameTime`, a `u64` count of time units, for a time and for a
   duration. 60 units are one game second, and a standard day has 86,400 game seconds. Only a
   wait and the commit of live steps move the stored clock
@@ -97,8 +97,9 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
       guard the fields of a state, not the state as a whole. Run: a method of `Core` compiles
       that puts the state of a new game there, and so does one that puts there the state that
       `save::read` gives (the second by the implementer of #142).
-    - Code in the core outside `fact.rs` can call `State::act` with a `PlayerFact` where there
-      is no command of the player, no commit of the player's live steps
+    - Code in the core outside `fact.rs` can call `State::act` with a `PlayerFact`, or
+      `State::take_off`, which applies that of a take-off, where there is no command of the
+      player, no commit of the player's live steps
       ([ADR 0008](0008-live-level-and-gravity.md), D9), no replay and no load of a save. If a
       rule does that, the log names the player as the cause (run, with a `Took` from a method of
       `Core` that is no command).
@@ -135,7 +136,9 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
   place that is too far to walk to. Implementer: it goes to any position whose coordinates are
   finite and not all zero, on a body with regions, and leaves the player at that height, also
   above or under the ground. A star has no regions, so nobody can go there yet.
-  Another way to a far place came later, the anomaly ([ADR 0012](0012-realms-and-anomalies.md), D3).
+  Other ways to a far place came later: the anomaly ([ADR 0012](0012-realms-and-anomalies.md), D3),
+  and the ship, which can land at any site of its body
+  ([ADR 0020](0020-ships-flight-and-the-drive.md), D13).
 - **D8. A move right after a move replaces it.** A `Moved` fact says where the player is
   since when. While it is the last fact, the next move takes its place and its `seq`.
   `VISION.md` A3 needs it: a player who visits many regions and touches nothing leaves one
@@ -153,7 +156,8 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
   ([ADR 0008](0008-live-level-and-gravity.md), D12). So after a live step and before the
   next commit, a replay of `Core::facts()` reaches the state of the last commit, which has
   another hash (run). Implementer:
-  - The hash covers the seed, the time, the player's ID, body and coordinates, and the ID,
+  - The hash covers the seed, the time, the player's ID, body and coordinates, the ship from its
+    first take-off on ([ADR 0020](0020-ships-flight-and-the-drive.md), D12), and the ID,
     item kind and place of each promoted item ([ADR 0006](0006-save-format.md)), of one that is used
     up the ID and item kind alone ([ADR 0022](0022-life-wildlife-and-combat.md), D8), the ID, stock
     and price of each stored market ([ADR 0010](0010-macro-tick-and-market.md), P12), and the
@@ -184,8 +188,8 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
     generated is under that path, whichever layer an ID names.
   - `entity` gives `None` for an ID that is not in the world, and `nearby` lists no such
     entity. Without this rule it would answer: a generator is a pure function, and gives
-    buildings for a site that does not exist too (run, in the tests of A6). A promoted item is
-    the exception: `entity` and `nearby` give it as long as the resolver has its body
+    buildings for a site that does not exist too (run, in the tests of A6). A promoted item, or a
+    promoted ship, is the exception: `entity` and `nearby` give it as long as the resolver has its body
     ([ADR 0006](0006-save-format.md), W7) and it is not used up
     ([ADR 0022](0022-life-wildlife-and-combat.md), D8).
 - **D13. Moves and waits do not pile up** (2026-12-22, #84). `VISION.md` A3 says that visiting
@@ -216,9 +220,9 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
   - **Commands and events are the same as before** (D2). Only what `Core::facts` holds after
     them is not.
   - **The facts of a rule end the tail** (#32), and so do a consult and its outcome (#33). So the
-    log grows with game time, with what the player touches and with how often they ask for news, by
-    at most three moves and waits between two other facts, and not with the number of places
-    visited.
+    log grows with game time, with what the player touches, the ship at each take-off and landing
+    among it, and with how often they ask for news, by at most three moves and waits between two
+    other facts, and not with the number of places that they walk or teleport to.
   - **Rejected:**
     - *Accept the growth.* A3 would then hold only for a player who never lets time pass between
       two places.
@@ -231,8 +235,8 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
 
 ## What a query gives
 
-- **Six kinds of entity:** sites, buildings, containers, items, residents and vehicles, each with
-  its ID, kind and position. For any other ID `entity` gives `None`, also for that of a body, a
+- **Seven kinds of entity:** sites, buildings, containers, items, residents, vehicles and the ship
+  ([ADR 0020](0020-ships-flight-and-the-drive.md), D11), each with its ID, kind and position. For any other ID `entity` gives `None`, also for that of a body, a
   region, a market or the player, which exist. The player and a market have queries of their own
   (`Core::player`, and `Core::market` of [ADR 0010](0010-macro-tick-and-market.md), P11), and
   `sky::position` says where a body is ([ADR 0007](0007-frames-and-celestial-motion.md), D4). Where a
@@ -242,14 +246,16 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
   `a_vehicle_near_the_player_is_an_entity_under_its_line` and
   `between_two_bodies_a_vehicle_is_on_no_ground` in `crates/core/tests/transport.rs`).
 - **An entity is on the ground,** but for an item in the air
-  ([ADR 0022](0022-life-wildlife-and-combat.md), T3). Generators and packs give a place in a site in metres from
+  ([ADR 0022](0022-life-wildlife-and-combat.md), T3) and the ship while it is flown
+  ([ADR 0020](0020-ships-flight-and-the-drive.md), D11). Generators and packs give a place in a site in metres from
   its centre, on a plane without a height (ADR 0003, Consequences). The core puts that plane
   against the reference sphere at the centre of the site, and moves each place straight up or
   down to the ground. The first axis points the way that `i` of the region grows. The second
   is a quarter turn to the left of it, seen from above.
-- **`nearby` measures a straight line** from the player, so nothing is near a player who is
-  far above or below the ground. It gives a list in the order of the IDs. For a radius that
-  is negative or NaN the list is empty.
+- **`nearby` measures a straight line** from the player, so nothing on the ground is near a
+  player who is far above or below it. The ship that is flown is where the player is, so it is
+  near at every height ([ADR 0020](0020-ships-flight-and-the-drive.md), D11). It gives a list in
+  the order of the IDs. For a radius that is negative or NaN the list is empty.
 - **It reads every region that can matter,** also on another face of the body, and not only
   the neighbours of the player's region, because no list of neighbours is right for every
   radius. A property test compares it with every entity of a small moon.
@@ -272,14 +278,14 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
   `the_core_gives_every_body_and_its_sky_as_sky_and_setting_do` in
   `crates/core/tests/core_api.rs` compares the queries with `sky` and `Setting`.
 - **`Core::ground` gives the place on the ground** straight above or below a position, with the
-  terrain of this game's seed and generators (#152). A live step puts a player who is more
+  terrain of this game's seed and generators (#152). A live step puts a player on foot who is more
   than 1 mm below the ground, and neither walks nor jumps, at the same place
   ([ADR 0008](0008-live-level-and-gravity.md), D4). It is `None` where `Core::region` gives
   `None`: at the centre of the body, for coordinates that are not finite, and for a body that
   the setting does not have or that has no regions. Implementer: also where the ground is so
   far from the centre that `f64` has no number for it (D6).
 - **`Core::gravity` gives the gravity under the player** in m/s^2 (#152). It is the number that
-  a live step uses, from the same function ([ADR 0008](0008-live-level-and-gravity.md), D3).
+  a live step on foot uses, from the same function ([ADR 0008](0008-live-level-and-gravity.md), D3).
   Where a step is refused for want of it, the query gives the same error: `NoSuchBody` or
   `Lacks`. A pack can give a `gm` and a `radius` with which the number is infinite or 0 (run),
   since the loader takes each from the smallest normal `f64`, about 2.2e-308, to the largest.

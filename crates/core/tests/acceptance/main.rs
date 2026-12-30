@@ -15,3 +15,4 @@ mod b11_timetable;
 mod b23_gravity_and_walking;
 mod b24_thrown_objects;
 mod b2_sound_systems;
+mod b6_take_off_and_landing;

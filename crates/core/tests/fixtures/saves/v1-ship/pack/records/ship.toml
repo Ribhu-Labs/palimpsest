@@ -1,0 +1,49 @@
+# What the sample save golden/saves/v1-ship.jsonl has and v1.jsonl does not. That save has the
+# hash of the files of this pack, so with one changed byte, here or in pack.toml, its load report
+# has a line for the pack.
+
+# A gravity, which a take-off and a landing need: 1 m/s^2 here and 2 m/s^2 on the other moon.
+[[body]]
+id = "auth:/rim/lode/pebble"
+gm = 2.25e6
+
+[[body]]
+id = "auth:/rim/lode/pebble-2"
+gm = 4.5e6
+
+# 3 t and 30 kN, so 5 m/s^2 upwards: it can lift off from both moons.
+[[ship]]
+id = "auth:/rim/tern"
+name = "Tern"
+site = "auth:/rim/lode/pebble/r0-3-3/site-1"
+position = [-20.0, 0.0]
+mass = 1_000.0
+bays = 2
+modules = ["engine", "tank"]
+
+[[module_kind]]
+id = "engine"
+name = "Engine"
+role = "engine"
+mass = 1_500.0
+price = 1
+size = [1, 1, 1]
+joins = ["front"]
+thrust = 30_000.0
+
+[[module_kind]]
+id = "tank"
+name = "Tank"
+role = "fuel-tank"
+mass = 500.0
+price = 1
+size = [1, 1, 1]
+joins = ["back"]
+fuel_capacity = 40
+
+# A site to land at on the other moon.
+[[site]]
+id = "auth:/rim/lode/pebble-2/r0-3-3/yard"
+name = "Yard"
+kind = "wild"
+position = [0.5, 0.5]

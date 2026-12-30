@@ -69,8 +69,8 @@ pub fn consult(game: &mut Core) {
         .unwrap();
 }
 
-/// A game in which each kind of fact happened but a shift of the narrator's own, and that has each
-/// kind of entity.
+/// A game with waits, a take, a teleport, a drop and a consult that ends in the fallback: not each
+/// kind of fact or of entity.
 pub fn a_game(setting: &Path) -> Core {
     let mut game = new_game_of(setting);
     let item: PathId = format!("{DEPOT}/dropped-kit").parse().unwrap();
