@@ -108,8 +108,8 @@ which is #412's.
     however near the origin that is. The origin itself is on the grid.
   - The binding asks the core for the whole patch in one call, `Core::grounds`, which makes a
     generated system and the terrain once (#302). On the demo's planet one patch takes about
-    150 ms in the debug build, which is the one that the client opens with today, and 3.6 ms in a
-    release build. With one call for each place it was about 250 ms and 9.0 ms (medians of 20
+    145 ms in the debug build, which is the one that the client opens with today, and 3.6 ms in a
+    release build. With one call for each place it was about 250 ms and 9.1 ms (medians of 20
     calls of `Core.ground`, run for #302 on the development host, pinned to one core). So a move of
     the origin still stops the debug client for more than a tenth of a second. The mesh is built on
     top of that: 3.3 ms in the debug build and 3.1 ms in a release build (run before #302, one
