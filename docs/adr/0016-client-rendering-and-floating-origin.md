@@ -607,16 +607,25 @@ beside them.
 
 - **A Godot build with 64-bit vectors (rejected).** `VISION.md` wants the standard build.
 - **The origin in the binding (rejected).** It would be a second state beside the game.
-- **Fewer calls of `nearby` and `sky` (not needed).** One frame of the scene, without the drawing,
-  took 2.1 ms in the debug build and 0.13 ms in a release build (run, the mean of 200 frames at
-  the start). Two calls of `nearby` at 1.0 ms are nearly all of the 2.1 ms. A frame at 60 a second
-  has 16.7 ms. With `in_reach`, `carried` and the new lines a frame took 3.1 ms in the debug build,
-  and a physics frame less than 0.1 ms (run for #159, in the same way). `Core.markets_near` and
-  `Core.anomalies_in_reach`, each one more `nearby` of the core, came into the lines of each drawn
-  frame after that. The one figure from after them is of a reviewer of PR #243 (finding 6 of
-  round 1), and the implementer of #249 did not run it: with the debug library, in the settlement of
-  `session_residents.gd`, `_process` took 14.3 ms, of which `markets_near` 2.75 ms,
-  `anomalies_in_reach` 2.72 ms and `_hydrate` 6.0 ms. That finding has no release build.
+- **Fewer calls of `nearby` and `sky` (`nearby` taken, #384; `sky` not needed).** A drawn frame
+  asks what is near five times, for 200, 250, 3, 60 and 5 m. The binding now asks the core once for
+  them: at the first question after a change of the game it asks for 250 m, keeps the answer until
+  the next change and takes the narrower ones from it (`Game` in `crates/godot/src/shared.rs`,
+  whose tests hold it). A wider question goes to the core as it is, and so does every question where
+  250 m are refused (D3). Why: the five cost most of the frame where much is near. Nothing was
+  rendered: a release build, headless, on one aarch64 core, seed 7, `main` at e1ea86c (without
+  #292 and #295), medians of 600, two rounds.
+
+  | | start, 11 within 250 m: before | after | settlement, 85 within 250 m: before | after |
+  | :--- | ---: | ---: | ---: | ---: |
+  | whole engine frame | 312 to 313 us | 152 us | 1,242 to 1,252 us | 550 to 553 us |
+  | `_process` | 285 to 287 us | 127 us | 1,202 to 1,209 us | 506 to 509 us |
+  | the five queries of a frame | 233 to 235 us | 76 us | 1,082 to 1,088 us | 387 to 391 us |
+  | `in_reach` alone after a change | 36 to 37 us | 47 us | 177 us | 180 us |
+
+  The last row is the cost: a narrow question that is the first after a change, such as that of the
+  take key, now reads 250 m. Rejected: keeping the widest radius asked, as one very wide question
+  would widen every later one, or would need a second radius to forget it.
 - **A shader for the sky (rejected).** Balls and one colour do it, and a wrong shader fails only
   when it is loaded.
 
@@ -644,7 +653,8 @@ beside them.
 - The client with a graphics card, and on a machine with a display: every frame that we looked at was
   drawn by a software renderer in a container. On a Mac it ran in a window and saved screenshots
   (2026-12-24, the owner's report), which does not say what they show or what drew them.
-- How long a frame takes with many entities near.
+- How long a frame takes with something drawn, or with more entities near than the 85 of
+  "Fewer calls of `nearby` and `sky`".
 - Whether the brightness of the lamp (D5) is pleasant: the owner's to judge on a display (#287).
   It was looked at only in frames of a software renderer.
 - That the main scene's own game has the HTTP provider beside a good `narrator.toml`: read, in
