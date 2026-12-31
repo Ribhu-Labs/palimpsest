@@ -3291,6 +3291,28 @@ fn with_species(body: &str, id: &str, biomes: &str) -> String {
     )
 }
 
+/// A generated line is at `line-<k>` for a port slot `k` above the lowest one (ADR 0021, D2).
+#[test]
+fn a_species_with_the_path_of_a_generated_line_is_reported() {
+    let dir = scratch("species-line");
+    let body = "region_grid = 10\nenvironment = { pressure = 0.0, oxygen = 0.0, \
+                temperature = 0.0, radiation = 0.0, toxicity = 0.0 }";
+    let load = |slot: &str| {
+        let id = format!("auth:/rim/lode/anvil/{slot}");
+        let text = with_species(body, &id, "['polar-lowland']");
+        load_records(&dir, &text)
+    };
+    for slot in ["line-2", "line-31"] {
+        let (place, message) = only_problem(load(slot));
+        let record = format!(r#"species "auth:/rim/lode/anvil/{slot}""#);
+        assert_eq!(place, ["pack", "records/a.toml", record.as_str(), "id"]);
+        assert_eq!(message, "a generated line can have this path");
+    }
+    for slot in ["line-1", "line-32", "line-02", "line"] {
+        load(slot).unwrap_or_else(|e| panic!("{slot}: {e}"));
+    }
+}
+
 #[test]
 fn a_species_is_under_a_body_that_can_have_wildlife() {
     let dir = scratch("species-body");

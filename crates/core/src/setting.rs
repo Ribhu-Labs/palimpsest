@@ -19,8 +19,9 @@ use crate::{
     fact::Position,
     generators::{
         self, Behaviour, BiomeKind, BodyPlan, Building, Cell, Content, Diet, GalaxyParams,
-        GenerateError, GeneratorSet, LineParams, Params, PortParams, RegionParams, ResidentParams,
-        Site, SiteKind, SiteParams, Species, SpeciesParams, SystemParams, TerrainParams,
+        GenerateError, GeneratorSet, LineParams, MOST_PORTS, Params, PortParams, RegionParams,
+        ResidentParams, Site, SiteKind, SiteParams, Species, SpeciesParams, SystemParams,
+        TerrainParams,
     },
     life::HARMS,
     lookup::is_step,
@@ -686,6 +687,13 @@ impl Setting {
                 && Region::from_slot(slot, body.region_grid).is_some()
             {
                 add("id", "a region of its body has this path".to_owned());
+            }
+            // Those of `line` are in the `gen` layer too. A line of a pack takes their place.
+            if record_type == RecordType::Species
+                && let Some((_, slot)) = id.rsplit_once('/')
+                && (2..=MOST_PORTS).any(|port| slot == format!("line-{port}"))
+            {
+                add("id", "a generated line can have this path".to_owned());
             }
             if record_type == RecordType::Line {
                 if self.record(RecordType::Body, id).is_some() {

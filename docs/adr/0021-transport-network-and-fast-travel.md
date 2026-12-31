@@ -44,10 +44,13 @@ for D12 to D16, D24 and D25.
   (`a_line_with_the_path_of_a_region_is_reported`), and no query of the core looks a port slot or
   a species up by its ID (read).
 
-  A generated line has more to keep to, a rule for #295: it has a slot name of its own, used by
-  no other generator under a body. It is in the `gen` layer, so at the slot of a port or of a
-  generated species it would have the very same ID, not only the same path. No generator makes
-  a line yet (D1), so nothing holds this rule, or the one above, for a generated line.
+  A generated line has more to keep to (#295): it has a slot name of its own, used by no other
+  generator under a body. It is in the `gen` layer, so at the slot of a port or of a generated
+  species it would have the very same ID, not only the same path. The generator `line` gives the
+  line to `port-<k>` the slot `line-<k>` (D21;
+  `each_port_is_joined_to_the_lowest_port_that_the_body_has`), which is no name of a region. The
+  loader refuses a `species` record at `line-2` to `line-31`, the slots that a generated line can
+  have (`a_species_with_the_path_of_a_generated_line_is_reported`).
 - **D3. The word is stop.** A station is a kind of body in `CONTEXT.md`.
 - **D4. A line stays inside one system.** Between systems travel is by jump drive (`VISION.md`).
   - Implementer: a stop is under what its line is under, so that the stops of a line under a
@@ -200,8 +203,8 @@ for D12 to D16, D24 and D25.
   - It takes the ports, each with its direction and its number of buildings, as parameters, as
     `resident` takes the buildings of `site` ([ADR 0003](0003-path-ids-generators-and-world-scale.md),
     D8), and does not run `site` or `port` itself, for the reason given there.
-  - Implementer: the line to `port-<k>` has the slot `line-<k>`, under the body. A slot of its
-    own: a generated line at the slot of a port would have the ID of the port.
+  - Implementer: the line to `port-<k>` has the slot `line-<k>`, under the body, which keeps the
+    rule of D2.
   - Rejected: joining each port to each other one, which names far more stops (D16).
 - **D22. Implementer: the kind of a line follows from the distance along the ground and, on a
   short line, from the buildings of its two ports; its departures are closer together between

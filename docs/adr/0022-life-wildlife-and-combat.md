@@ -379,8 +379,10 @@ Unless said, the tests named here are in `crates/core/tests/wildlife.rs`.
   - Implementer: the loader refuses a species under a body without an environment or regions, which
     `Core::species` would never give. It also refuses an empty list of biomes, a name that is no
     biome, the ID of a line, which can also be directly under a body, and the path of a region of
-    its body (#377; `a_species_is_under_a_body_that_can_have_wildlife`). What else is directly
-    under a body is in [ADR 0021](0021-transport-network-and-fast-travel.md), D2.
+    its body (#377; `a_species_is_under_a_body_that_can_have_wildlife`), and the path that a
+    generated line can have (#295; `a_species_with_the_path_of_a_generated_line_is_reported`).
+    What else is directly under a body is in
+    [ADR 0021](0021-transport-network-and-fast-travel.md), D2.
 
 Left out: destruction of habitat, which `VISION.md` has among what changes populations. Research
 found nothing in milestone 2 that destroys habitat, as building is milestone 3 (#294, Open
