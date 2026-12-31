@@ -7,6 +7,9 @@ use crate::clock::GameTime;
 /// The shortest [`Command::Sleep`](crate::command::Command::Sleep).
 pub const LEAST_SLEEP: GameTime = GameTime(6 * GameTime::HOUR.0);
 
+/// What harms, as an item kind names what it `protects` against.
+pub(crate) const HARMS: [&str; 4] = ["oxygen", "temperature", "radiation", "toxins"];
+
 /// Full health, and the most of each need.
 const MOST: u32 = 100;
 /// The least that the needs leave of the ceiling of health, so that they never kill.

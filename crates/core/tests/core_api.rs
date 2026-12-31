@@ -1042,6 +1042,7 @@ fn the_authored_site_has_what_the_packs_put_there() {
             [12.0, 5.0],
         ),
         ("/crane-shed/spool", item("cable-spool"), [10.0, 0.5]),
+        ("/crane-shed/suit", item("pressure-suit"), [15.0, 10.0]),
         ("/dropped-kit", item("patch-kit"), [1.5, 1.0]),
         (
             "/supply-counter",

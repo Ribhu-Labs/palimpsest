@@ -164,6 +164,11 @@ impl RecordType {
                         optional("waters", Kind::Bool),
                         // In points of health.
                         optional("heals", Kind::Integer(0)),
+                        // Against what a carried item of this kind protects.
+                        optional(
+                            "protects",
+                            Kind::List(&Kind::OneOf(|| crate::life::HARMS.to_vec())),
+                        ),
                     ]
                 }
             }
