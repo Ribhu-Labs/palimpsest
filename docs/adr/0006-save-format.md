@@ -240,8 +240,8 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   - the place where the game started. The log says it only with a drop before the first move or
     take-off, and with no move and no take-off it is the place in the player's line;
   - the kind of an item, which is in its entity line;
-  - whether the world has the site of a landing, where a take-off or a landing put the ship, the
-    fuel that a landing left, and the modules and the hull in the ship's line;
+  - whether the world has the site of a landing, where a take-off, a jump or a landing put the
+    ship, the fuel that a landing left, and the modules and the hull in the ship's line;
   - what an `endured` says, within its range, and whether what harms the player changed where
     there is none;
   - what a use gave, which is in its fact (`a_load_takes_what_a_use_gave_from_its_fact` in

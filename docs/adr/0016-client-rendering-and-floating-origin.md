@@ -293,7 +293,8 @@ controls by mode in D8 and its rules are the research team's decision in #279.
     the line `Position` has 939 characters, and pushes `Near`, `Ground` and `Sky` out of the
     window (run), and `Pieces` with them if it is there (read).
   - A ship at a body without regions is in no region either, and has a gravity (ADR 0020, D27).
-    What the client shows there is not verified.
+    The binding's `Core.sky` is `sky::sky`, which has no sky there (D27). What else the client
+    shows there is not verified.
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
