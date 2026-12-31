@@ -1,0 +1,120 @@
+# A realm with generated systems and one authored system, with a ship of a few modules.
+
+[[realm]]
+id = "auth:/dock"
+name = "Dock"
+system_grid = 4
+
+[[system]]
+id = "auth:/dock/home"
+name = "Home"
+
+# No regions. It is small, so that the axes of two places that are 1 km apart differ.
+[[body]]
+id = "auth:/dock/home/ember"
+name = "Ember"
+kind = "star"
+radius = 40_000.0
+gm = 3.2e9
+rotation_period = 50_000.0
+axial_tilt = 0.0
+
+# The ship starts here. Gravity is 1 m/s2.
+[[body]]
+id = "auth:/dock/home/slip"
+name = "Slip"
+kind = "planet"
+parent = "auth:/dock/home/ember"
+radius = 100_000.0
+region_grid = 64
+gm = 1.0e10
+rotation_period = 40_000.0
+axial_tilt = 0.3
+orbit.semi_major_axis = 1.0e7
+orbit.eccentricity = 0.0
+orbit.inclination = 0.0
+orbit.ascending_node = 0.0
+orbit.argument_of_periapsis = 0.0
+orbit.mean_anomaly_at_epoch = 0.0
+
+# Gravity is 10 m/s2, too much for this ship.
+[[body]]
+id = "auth:/dock/home/anvil"
+name = "Anvil"
+kind = "moon"
+parent = "auth:/dock/home/slip"
+radius = 100_000.0
+region_grid = 64
+gm = 1.0e11
+rotation_period = 40_000.0
+axial_tilt = 0.0
+orbit.semi_major_axis = 1.0e6
+orbit.eccentricity = 0.0
+orbit.inclination = 0.0
+orbit.ascending_node = 0.0
+orbit.argument_of_periapsis = 0.0
+orbit.mean_anomaly_at_epoch = 0.0
+
+[[player]]
+id = "auth:/dock/player"
+body = "auth:/dock/home/slip"
+# Far from the ship.
+position = [1.0, 0.0, 0.0]
+
+[[site]]
+id = "auth:/dock/home/slip/r0-32-32/berth"
+name = "Berth"
+kind = "wild"
+position = [0.5, 0.5]
+
+[[site]]
+id = "auth:/dock/home/slip/r0-40-32/quay"
+name = "Quay"
+kind = "wild"
+position = [0.5, 0.5]
+
+[[site]]
+id = "auth:/dock/home/anvil/r0-32-32/slab"
+name = "Slab"
+kind = "wild"
+position = [0.5, 0.5]
+
+[[building]]
+id = "auth:/dock/home/slip/r0-32-32/berth/shed"
+kind = "ruin"
+position = [10.0, 0.0]
+footprint = [6.0, 6.0]
+
+[[ship]]
+id = "auth:/dock/skiff"
+name = "Skiff"
+site = "auth:/dock/home/slip/r0-32-32/berth"
+position = [0.0, 40.0]
+mass = 1_000.0
+bays = 3
+modules = ["engine", "tank"]
+
+# 30 kN on 3.2 t: about 9 m/s2 forwards, and half of that upwards.
+[[module_kind]]
+id = "engine"
+name = "Engine"
+role = "engine"
+mass = 1_500.0
+price = 1
+size = [1, 1, 1]
+joins = ["front", "back"]
+thrust = 30_000.0
+
+[[module_kind]]
+id = "tank"
+name = "Tank"
+role = "fuel-tank"
+mass = 700.0
+price = 1
+size = [1, 1, 1]
+joins = ["front", "back"]
+fuel_capacity = 25
+
+[[generator_params]]
+id = "terrain"
+params = { amplitude = 10.0, wavelength = 2_000.0, octaves = 1 }

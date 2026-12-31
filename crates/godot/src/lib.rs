@@ -12,6 +12,7 @@ mod narrator;
 mod player;
 mod save;
 mod shared;
+mod ship;
 mod sky;
 mod travel;
 mod view;
