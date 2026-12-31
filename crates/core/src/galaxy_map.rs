@@ -15,14 +15,21 @@ use crate::{
 /// The catalogue designation of a generated system or body, from its ID alone: `gen:/prime/s3-4`
 /// is `PRIME 3-4`, and a body of it adds its slot.
 pub(crate) fn designation(id: &PathId) -> String {
-    let mut steps = id.path().split('/');
-    let mut name = steps.next().unwrap_or_default().to_ascii_uppercase();
-    if let Some(cell) = steps.next() {
-        name = format!("{name} {}", cell.strip_prefix('s').unwrap_or(cell));
+    // One allocation: a designation is shorter than its ID, and a view of a system asks for each.
+    let mut name = String::with_capacity(id.as_str().len());
+    for (at, step) in id.path().split('/').enumerate() {
+        // The second step is a cell, `s<i>-<j>`.
+        let step = match step.strip_prefix('s') {
+            Some(cell) if at == 1 => cell,
+            _ => step,
+        };
+        name.push_str(step);
+        if at == 0 {
+            name.make_ascii_uppercase();
+        }
+        name.push(' ');
     }
-    if let Some(slot) = steps.next() {
-        name = format!("{name} {slot}");
-    }
+    name.pop();
     name
 }
 
