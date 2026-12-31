@@ -1360,6 +1360,8 @@ fn every_query_of_a_line_gives_a_generated_one() {
     let found = found.unwrap_or_else(|| panic!("no vehicle in {near:?}"));
     assert_eq!(found.kind, EntityKind::Vehicle(line.kind));
     assert_eq!(found.parent, line.id);
+    // No vehicle has a direction before #318 (ADR 0018, D10).
+    assert_eq!(found.direction, None);
     assert_eq!(entity(&core, &vehicle), Some(found.clone()));
     let held = core.contents(&line.id).unwrap();
     assert_eq!(held.len(), line.vehicles as usize);
