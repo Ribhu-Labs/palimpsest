@@ -223,7 +223,7 @@ AGENTS.md rule 12, and the owner decided E8 to E10 on 2026-12-30. E4 and the poi
 `crates/core/tests/fixtures/saves/v1-endured/`, the thresholds and rates of E1, the camp of that
 setting, whose lamp lies outside its hut and whose coil and suit lie in it, a second moon whose
 environment harms otherwise, and a ship that takes off from the camp. The setting has no generated
-site, so no later generator puts a building there.
+site: its chances for `region` are 0.
 
 ## A throw
 
