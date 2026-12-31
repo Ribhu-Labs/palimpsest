@@ -3510,7 +3510,8 @@ fn the_parent_of_a_system_is_in_the_layer_gen() {
     }
 }
 
-/// R2 of #290: the terrain and the regions of a generated body, which no record has.
+/// R2 of #290: the terrain and the regions of a generated body, which no record has. And of
+/// #379, its species.
 #[test]
 fn the_preview_takes_a_generated_body_as_the_parent() {
     let (_copy, setting) = stars("preview-generated-body");
@@ -3552,14 +3553,45 @@ fn the_preview_takes_a_generated_body_as_the_parent() {
         let fields = [("seed", "7"), ("parent", site.as_str())];
         page(&editors, &preview(generator, &fields));
     }
+    // Issue 379: the species of a generated body, in the environment that `system` gives it. The
+    // bodies of this system include one that has species and one that has none.
+    let params = Params::System {
+        params: ours.generator_params().system.clone(),
+    };
+    let (Content::System(wild), _) = made(7, "gen:/rim/s1-1", params) else {
+        panic!("no bodies")
+    };
+    let mut with_species = [false; 2];
+    for body in wild.iter().filter(|b| b.region_grid.is_some()) {
+        let parent = body.id.to_string();
+        let species = Params::Species {
+            environment: body.environment,
+            params: ours.generator_params().species.clone(),
+        };
+        let (Content::Species(wildlife), hash) = made(7, &parent, species) else {
+            panic!("no species")
+        };
+        let fields = [("seed", "7"), ("parent", parent.as_str())];
+        let html = page(&editors, &preview("species", &fields));
+        assert_hash(&html, &hash);
+        assert_eq!(rows_below(&html, "Species").len(), wildlife.species.len());
+        with_species[usize::from(!wildlife.species.is_empty())] = true;
+    }
+    assert_eq!(with_species, [true; 2]);
+
     // A body of another seed, a slot that no body fills, and a star, which has no regions.
-    for (seed, parent) in [
-        ("8", parent.as_str()),
-        ("7", "gen:/rim/s0-0/planet-9"),
-        ("7", "gen:/rim/s0-0/star"),
-    ] {
-        let fields = [("seed", seed), ("parent", parent)];
-        let (status, html) = get(&editors, &preview("terrain", &fields));
-        assert_eq!(status, 422, "{seed} {parent}: {html}");
+    let auth = parent.replacen("gen:", "auth:", 1);
+    for generator in ["terrain", "species"] {
+        for (seed, parent) in [
+            ("8", parent.as_str()),
+            ("7", "gen:/rim/s0-0/planet-9"),
+            ("7", "gen:/rim/s0-0/star"),
+            // No pack has this body, so the game has it in the layer gen only.
+            ("7", &auth),
+        ] {
+            let fields = [("seed", seed), ("parent", parent)];
+            let (status, html) = get(&editors, &preview(generator, &fields));
+            assert_eq!(status, 422, "{generator} {seed} {parent}: {html}");
+        }
     }
 }

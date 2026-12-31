@@ -4454,8 +4454,7 @@ impl Generator for NoRegions {
 }
 
 /// Issue 290: ADR 0006, W6, for a generated body that the player is on, which is gone or has no
-/// regions now. Left out are `species`, `biome` and `trip`, which still read the record of a body
-/// (#379), and `system_position`, which asks for no body.
+/// regions now. Left out is `system_position`, which asks for no body.
 #[test]
 fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
     let pack = around_the_ship();
@@ -4565,6 +4564,15 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
             };
             assert_eq!(core.sky(), Err(error));
             assert_eq!(sky(core.setting(), &here, core.time()), Err(gone));
+            // Issue 379: no wildlife there, no way from there to a site of a pack, and no
+            // generated site to go to.
+            assert!(whole.biome(&body, here.coordinates).unwrap().is_some());
+            assert_eq!(core.species(&body), Ok(vec![]));
+            assert_eq!(core.biome(&body, here.coordinates), Ok(None));
+            let trip = TripError::NoSuchBody(body.clone());
+            assert_eq!(core.trip(&id(CAMP)), Err(trip));
+            let trip = TripError::NoSuchSite(id(MOON_SITE));
+            assert_eq!(core.trip(&id(MOON_SITE)), Err(trip));
 
             // The ship.
             let ship = core.ship().unwrap().unwrap();

@@ -17,12 +17,14 @@ use std::{
 use palimpsest_core::{
     clock::GameTime,
     command::{Command, CommandError, Core, Event, MOST_WAIT, NewGameError, ReplayError},
+    environment::Environment,
     fact::{Cause, ChangedMarket, Fact, FactKind, MacroFact, PlayerFact, Position},
     flight::{self, Attractor, Input, Motion, arrival_radius},
     frame::Frame,
     generators::{
-        Building, BuildingKind, Cell as SystemCell, Content, GenerateError, Generator,
-        GeneratorSet, Item, Params, Resident, Site, SiteKind, SystemBody, Terrain,
+        Biome, BiomeKind, Building, BuildingKind, Cell as SystemCell, Content, GenerateError,
+        Generator, GeneratorSet, Item, Params, Resident, Site, SiteKind, SystemBody, Terrain,
+        Wildlife,
     },
     lookup::{Entity, EntityKind, LookupError},
     narrator::FakeProvider,
@@ -34,6 +36,7 @@ use palimpsest_core::{
     ship::{FlightState, ShipState},
     sky::{self, SkyError, sky},
     transport::LineKind,
+    trip::TripError,
 };
 use proptest::{collection::vec, prelude::*};
 use toml::Value;
@@ -5389,6 +5392,8 @@ proptest! {
         authored in proptest::bool::weighted(0.25),
         authored_body: bool,
         planet_chance in prop_oneof![Just(0.0), Just(0.6), Just(1.0)],
+        direction in prop_oneof![any_direction(), any::<[f64; 3]>(), Just([0.0; 3])],
+        region_site in 1..3_u32,
     ) {
         let mut records = format!(
             "{SMALL}[[generator_params]]
@@ -5438,6 +5443,58 @@ region_grid = 5
         let found = made.iter().find(|one| one.id == body);
         prop_assert_eq!(core.body(&body).map(|one| one.id), found.map(|one| one.id.clone()));
         prop_assert_eq!(core.environment(&body), found.map(|one| one.environment));
+
+        // Issue 379: wildlife is where a body is and has regions.
+        let habitat = found.filter(|one| one.region_grid.is_some());
+        let made_there = habitat.map(|one| wildlife(&setting, seed, &body, one.environment));
+        let species = made_there.map_or_else(Vec::new, |made| made.species);
+        prop_assert_eq!(core.species(&body), Ok(species));
+        let biome = habitat.and_then(|one| {
+            let params = Params::Terrain {
+                body: shape_of(one),
+                params: setting.generator_params().terrain.clone(),
+            };
+            let terrain = match GeneratorSet::standard().generate(seed, &body, &params) {
+                Ok(Content::Terrain(terrain)) => terrain,
+                other => panic!("{other:?}"),
+            };
+            let kind = BiomeKind::at(direction, terrain.height(unit(direction)))?;
+            Some(Biome::new(kind, &one.environment))
+        });
+        prop_assert_eq!(core.biome(&body, direction), Ok(biome));
+
+        // And a site is one to go to where the region generator puts it. The player is on
+        // another body and no line runs, so there is no way there. A pack's own `pebble` has
+        // generated sites too.
+        let own_pebble = authored && authored_body && slot == "pebble";
+        let region = body.child("r0-0-0").unwrap();
+        let site = region.child(&format!("site-{region_site}")).unwrap();
+        let shape = if own_pebble {
+            setting.body(&format!("auth:/{system}/pebble"))
+        } else {
+            habitat.map(shape_of)
+        };
+        let there = shape.is_some_and(|shape| {
+            let parent = if own_pebble {
+                id(&format!("auth:/{system}/pebble/r0-0-0"))
+            } else {
+                region.clone()
+            };
+            let params = Params::Region {
+                body: shape,
+                params: setting.generator_params().region.clone(),
+            };
+            match GeneratorSet::standard().generate(seed, &parent, &params) {
+                Ok(Content::Region(sites)) => sites.iter().any(|one| one.id == site),
+                other => panic!("{other:?}"),
+            }
+        });
+        let refused = if there {
+            TripError::NoWay(site.clone())
+        } else {
+            TripError::NoSuchSite(site.clone())
+        };
+        prop_assert_eq!(core.trip(&site), Err(refused));
 
         let to = Position { body: body.clone(), coordinates: [1.0, 2.0e7, -3.0] };
         let before = state(&core);
@@ -5571,6 +5628,11 @@ fn a_failing_system_generator_is_an_error_and_no_missing_body() {
     );
     let system = id(GEN_SYSTEM);
     assert!(core.system(&system).is_empty());
+    // Issue 379.
+    assert_eq!(core.species(&there.body), Err(error.clone()));
+    assert_eq!(core.biome(&there.body, [1.0, 0.0, 0.0]), Err(error.clone()));
+    let refused = TripError::Lookup(LookupError::Generate(error.clone()));
+    assert_eq!(core.trip(&site.id), Err(refused));
 
     let (set, _) = failing("galaxy");
     let (core, _) = Core::load_with(GENERATED.clone(), set, &core.save().unwrap()).unwrap();
@@ -5833,13 +5895,22 @@ fn a_view_of_the_world_makes_a_generated_system_once_and_keeps_it_for_no_other()
     let moon = system_body(GEN_MOON);
     let ground = core.ground(&at(GEN_MOON, [moon.radius, 0.0, 0.0]));
     teleport(&mut core, &ground.unwrap().unwrap());
-    for query in ["sky", "sky", "body", "gravity", "nearby"] {
+    let grid = moon.region_grid.unwrap();
+    let region = Region::at(core.player().position.coordinates, grid);
+    let site = region_sites(&moon, region).swap_remove(0).id;
+    // Issue 379 adds the last three.
+    for query in [
+        "sky", "sky", "body", "gravity", "nearby", "species", "biome", "trip",
+    ] {
         runs.set(0);
         match query {
             "sky" => assert!(!core.sky().unwrap().is_empty()),
             "body" => assert!(core.body(&moon.id).is_some()),
             "gravity" => assert!(core.gravity().is_ok()),
-            _ => assert!(core.nearby(100.0).is_ok()),
+            "nearby" => assert!(core.nearby(100.0).is_ok()),
+            "species" => assert!(core.species(&moon.id).is_ok()),
+            "biome" => assert!(core.biome(&moon.id, [1.0, 0.0, 0.0]).unwrap().is_some()),
+            _ => assert!(core.trip(&site).is_ok()),
         }
         assert_eq!(runs.get(), 1, "{query}");
     }
@@ -5866,6 +5937,176 @@ fn a_ship_does_not_land_on_a_heavy_generated_planet_or_at_a_missing_site() {
         let missing = CommandError::NoSuchSite(site.clone());
         refused_unchanged(&mut core, Command::Land { site }, missing);
     }
+}
+
+// -- wildlife and trips on generated bodies (#379) ------------------------------------------
+
+/// What the `species` generator gives for a body with this environment.
+fn wildlife(setting: &Setting, seed: u64, body: &PathId, environment: Environment) -> Wildlife {
+    let params = Params::Species {
+        environment,
+        params: setting.generator_params().species.clone(),
+    };
+    match GeneratorSet::standard().generate(seed, body, &params) {
+        Ok(Content::Species(wildlife)) => wildlife,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// A generated planet of [`GENERATED`] at seed 7 with air and a temperature that a species can
+/// live in. [`GEN_PLANET`] is too hot.
+const GEN_WILD: &str = "gen:/rim/s1-1/planet-4";
+
+/// Issue 379, A1: a generated body has the species and the biomes of the environment that
+/// `system` gave it. One without air has biomes and no species.
+#[test]
+fn a_generated_body_has_species_and_a_biome_on_land() {
+    let core = new_game(&GENERATED, 7);
+    for (name, has_air) in [(GEN_WILD, true), (GEN_MOON, false)] {
+        let body = system_body(name);
+        let expected = wildlife(&GENERATED, 7, &body.id, body.environment);
+        assert_eq!(expected.species.is_empty(), !has_air, "{name}");
+        assert_eq!(core.species(&body.id), Ok(expected.species), "{name}");
+
+        let up = unit([1.0, 2.0, 3.0]);
+        let over = at(name, up.map(|x| x * body.radius));
+        let ground = core.ground(&over).unwrap().unwrap();
+        let kind = BiomeKind::at(up, from_centre(&ground) - body.radius).unwrap();
+        let biome = Biome::new(kind, &body.environment);
+        assert_eq!(core.biome(&body.id, up), Ok(Some(biome)), "{name}");
+    }
+
+    // With air and without regions it has none, as a body of a pack has none then.
+    let bare = with_other(&core, "system", |seed, parent, params| {
+        let made = GeneratorSet::standard().generate(seed, parent, params)?;
+        let Content::System(mut bodies) = made else {
+            panic!("{made:?}");
+        };
+        bodies.iter_mut().for_each(|body| body.region_grid = None);
+        Ok(Content::System(bodies))
+    });
+    assert_eq!(bare.species(&id(GEN_WILD)), Ok(vec![]));
+}
+
+/// How long a walk on a generated body takes, in time units (ADR 0008, D5 and ADR 0021, D13):
+/// 4 m/s at 6 m/s^2 or more, less with the root of a lower gravity, and at least 1.5 m/s.
+fn walked(body: &SystemBody, from: [f64; 3], to: [f64; 3]) -> f64 {
+    let gravity = body.gm / (body.radius * body.radius);
+    let speed = (4.0 * (gravity / 6.0).sqrt()).clamp(1.5, 4.0);
+    let dot: f64 = (0..3).map(|k| from[k] * to[k]).sum();
+    let cross = [1, 2, 0].map(|k| from[k] * to[(k + 1) % 3] - from[(k + 1) % 3] * to[k]);
+    let angle = distance(cross, [0.0; 3]).atan2(dot);
+    angle * body.radius / speed * (60 * STEP) as f64
+}
+
+proptest! {
+    /// Issue 379, A2: on any generated body with regions, the trip from a generated site to one
+    /// of its region or of the next one is a walk, or nothing to the same one, and a site that is
+    /// not there is refused.
+    #[test]
+    fn a_trip_between_two_sites_of_a_generated_body_is_a_walk(
+        seed in any::<u64>(),
+        (i, j) in (0..16_u32, 0..16_u32),
+        which in any::<prop::sample::Index>(),
+        face in 0..6_u8,
+        (ri, rj) in any::<(prop::sample::Index, prop::sample::Index)>(),
+        (a, b) in any::<(prop::sample::Index, prop::sample::Index)>(),
+    ) {
+        let system = format!("gen:/rim/s{i}-{j}");
+        let params = Params::System { params: GENERATED.generator_params().system.clone() };
+        let mut bodies = match GeneratorSet::standard().generate(seed, &id(&system), &params) {
+            Ok(Content::System(bodies)) => bodies,
+            other => panic!("{other:?}"),
+        };
+        bodies.retain(|body| body.region_grid.is_some());
+        prop_assume!(!bodies.is_empty());
+        let body = which.get(&bodies);
+        let grid = body.region_grid.unwrap().get();
+        // Two regions beside each other, so that the two sites can be in one region or in two.
+        let ri = ri.index(grid as usize - 1) as u32;
+        let rj = rj.index(grid as usize) as u32;
+        let regions = [ri, ri + 1].map(|i| Region { face, i, j: rj });
+        let sites: Vec<_> = regions
+            .iter()
+            .flat_map(|region| {
+                let params = Params::Region {
+                    body: shape_of(body),
+                    params: GENERATED.generator_params().region.clone(),
+                };
+                let parent = body.id.child(&region.slot()).unwrap();
+                match GeneratorSet::standard().generate(seed, &parent, &params) {
+                    Ok(Content::Region(sites)) => sites,
+                    other => panic!("{other:?}"),
+                }
+            })
+            .collect();
+        prop_assume!(!sites.is_empty());
+        let (from, to) = (a.get(&sites), b.get(&sites));
+
+        let mut core = new_game(&GENERATED, seed);
+        teleport(&mut core, &over(body, from));
+        let trip = core.trip(&to.id).unwrap();
+        prop_assert_eq!((trip.fare, trip.fuel, trip.risk), (0, 0, 0));
+        if from.id == to.id {
+            prop_assert_eq!(trip.legs, []);
+        } else {
+            prop_assert_eq!(trip.legs.len(), 1);
+            let leg = &trip.legs[0];
+            prop_assert_eq!((&leg.line, &leg.from, &leg.to), (&None, &None, &to.id));
+            prop_assert_eq!(leg.departure, core.time());
+            let units = (leg.arrival.0 - leg.departure.0) as f64;
+            let expected = walked(body, from.direction, to.direction);
+            prop_assert!((units - expected).abs() <= 2.0, "{} {}", units, expected);
+        }
+
+        // Refused: no such site in the region, no such region, no such body, and the path of a
+        // generated site in the layer of the packs. The last one is refused so on a body of a pack.
+        let region = regions[0];
+        let region = body.id.child(&region.slot()).unwrap();
+        let auth = from.id.as_str().replacen("gen:", "auth:", 1);
+        for missing in [
+            region.child("site-99").unwrap(),
+            body.id.child(&format!("r0-{grid}-0")).unwrap().child("site-1").unwrap(),
+            id(&format!("{system}/planet-99/r0-0-0/site-1")),
+            id(&auth),
+            id(&format!("{AUTHORED_MOON}/r0-3-3/no-site")),
+        ] {
+            let refused = TripError::NoSuchSite(missing.clone());
+            prop_assert_eq!(core.trip(&missing), Err(refused));
+        }
+    }
+}
+
+/// A body of a pack of [`GENERATED`].
+const AUTHORED_MOON: &str = "auth:/rim/lode/pebble";
+
+/// Set to make the `system` generator of one test fail.
+static NO_SYSTEMS: AtomicBool = AtomicBool::new(false);
+
+/// Issue 379: nobody walks from one body to another, and where the generator fails for the body
+/// that the player is on, the trip says so.
+#[test]
+fn a_trip_from_a_generated_body_to_a_site_of_a_pack_has_no_way() {
+    let body = system_body(GEN_PLANET);
+    let there = over(&body, &generated_settlement(&body));
+    let mut core = new_game(&GENERATED, 7);
+    teleport(&mut core, &there);
+    let camp = id(CAMP);
+    assert_eq!(core.trip(&camp), Err(TripError::NoWay(camp.clone())));
+    let moon = system_body(GEN_MOON);
+    let site = generated_settlement(&moon).id;
+    assert_eq!(core.trip(&site), Err(TripError::NoWay(site.clone())));
+
+    let broken = with_other(&core, "system", |seed, parent, params| {
+        if NO_SYSTEMS.load(Ordering::Relaxed) {
+            return Err("".parse::<PathId>().unwrap_err().into());
+        }
+        GeneratorSet::standard().generate(seed, parent, params)
+    });
+    NO_SYSTEMS.store(true, Ordering::Relaxed);
+    let failed = GenerateError::from("".parse::<PathId>().unwrap_err());
+    let failed = TripError::Lookup(LookupError::Generate(failed));
+    assert_eq!(broken.trip(&camp), Err(failed));
 }
 
 // -- flight in live steps (ADR 0020, "Flight in live steps") -------------------------------

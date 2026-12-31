@@ -4,6 +4,7 @@
 use std::num::NonZeroU32;
 
 use palimpsest_core::{
+    environment::Environment,
     generators::{
         Body, Cell, Content, GalaxyParams, GeneratorSet, MOST_CELL, MOST_CHANCE, MOST_OCTAVES,
         MOST_RESIDENTS, MOST_SPECIES, MOST_WAVES, Params, RegionParams, ResidentParams, SiteKind,
@@ -180,7 +181,7 @@ fn generated(text: &str) -> Option<PathId> {
 }
 
 /// The bodies with regions of a game of the setting and of the seed in the form: a body of a
-/// generated system has its size from both.
+/// generated system has its size and its environment from both.
 #[derive(Clone, Copy)]
 struct Bodies<'a> {
     setting: &'a Setting,
@@ -192,6 +193,11 @@ impl Bodies<'_> {
     fn get(self, id: &PathId) -> Option<Body> {
         let shape = self.setting.body_in_game(self.set, self.seed, id);
         shape.ok().flatten()
+    }
+
+    fn habitat(self, id: &PathId) -> Option<Environment> {
+        let environment = self.setting.habitat_in_game(self.set, self.seed, id);
+        environment.ok().flatten()
     }
 
     /// The body that the path of a region has before its slot, and that slot. A body of a pack
@@ -357,12 +363,14 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
         }
         // One body, whose slots bound what a request computes.
         "species" => {
-            // The first body that can have wildlife.
-            let mut bodies = setting.records(RecordType::Body).map(|(id, _)| id);
-            let body = bodies.find(|id| setting.habitat(id).is_some());
+            // The first body of a pack that can have wildlife.
+            let mut of_packs = setting.records(RecordType::Body).map(|(id, _)| id);
+            let body = of_packs.find(|id| setting.habitat(id).is_some());
             let what = "the path ID of a body with an environment and regions";
             let parent = form.field("parent", body.unwrap_or(""), what, |text| {
-                Some((text.parse().ok()?, setting.habitat(text)?))
+                let id = text.parse().ok()?;
+                let environment = bodies.habitat(&id)?;
+                Some((id, environment))
             });
             let species = form.integer("params.species", ours.species.species, MOST_SPECIES);
             let (parent, environment) = parent?;

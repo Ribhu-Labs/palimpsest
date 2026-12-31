@@ -400,8 +400,7 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   `crates/core/tests/saves.rs`:
   `each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard` for a pack's body,
   and `each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions` for a generated
-  one, where `species`, `biome` and `trip` were run and no test holds them, #379;
-  `system_position` asks for no body, and neither test calls it). Aboard the
+  one; `system_position` asks for no body, and neither test calls it). Aboard the
   ship, `Take`, `Drop`, `UseAnomaly`,
   `ConsultNarrator`, `TakeOff` and `throw` are refused with `Aboard` before the world is asked.
   Each other call does aboard what it does on foot, but where its row says otherwise.
@@ -428,7 +427,7 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `market`, `line`, `departures`, `vehicle` | ask the packs and the game, not the player's place |
   | `environment`, `body`, `system` | ask the world, which has nothing of a body that it lacks |
   | `species`, `biome` | none for such a body |
-  | `trip` | `NoSuchSite` for a site that the world lacks, and for one on a generated body (#379), else `NoSuchBody` |
+  | `trip` | `NoSuchSite` for a site that the world lacks, else `NoSuchBody` |
   | `ConsultNarrator` | `NoSuchMarket` or `NoPrompt` if the packs lack those, else `NotAtMarket` |
   | `UseAnomaly` | `NoAnomaly` |
   | `pump`, `set_provider`, `system_position` | do not ask the player's place |
