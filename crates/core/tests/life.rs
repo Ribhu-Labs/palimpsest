@@ -1457,13 +1457,18 @@ fn health_mended_above_the_ceiling_is_not_kept_from_the_harm() {
     let setting = endured_with("mended", &kit);
     let mut core = new_game(&setting);
     fetch(&mut core, &format!("{CAMP}/hut/kit"));
+    // A day in the hut, which the needs leave a ceiling of 55 after, and then the use outside, in
+    // the harm.
+    wait(&mut core, DAY);
+    go_outside(&mut core);
     core.command(Command::Use {
         item: item("hut/kit"),
     })
     .unwrap();
-    go_outside(&mut core);
+    assert_eq!(health(&core), 55);
     wait(&mut core, HOUR / 10);
-    assert_eq!(health(&core), 89);
+    // 55 - 11.7, rounded up: nothing of the 30 above the ceiling is there to take.
+    assert_eq!(health(&core), 44);
 }
 
 /// E5: a wait ends at the unit in which the health is gone.
@@ -1648,6 +1653,26 @@ fn a_throw_at_the_moment_of_death() {
     let again = loaded_in(&ENDURED, &core.save().unwrap());
     assert!(again.condition().dead);
     assert!(again.player().carried.contains(&id(LAMP)));
+
+    // The mask is in the air in the step in which the player dies: the harm changes in that step,
+    // and no `endured` is written for it.
+    let masked = || {
+        let mut core = new_game(&ENDURED);
+        fetch(&mut core, MASK);
+        go_outside(&mut core);
+        core
+    };
+    let mut probe = masked();
+    wait(&mut probe, DAY);
+    let death = probe.time().0;
+    let mut core = masked();
+    wait(&mut core, death - 24);
+    core.throw(id(MASK), 1.0, 0.7).unwrap();
+    assert_eq!(core.step(), Ok(vec![]));
+    let [_, temperature, radiation, toxins] = ON_PEBBLE;
+    let with_the_mask = [0, temperature, radiation, toxins];
+    assert_eq!((core.condition().dead, harms(&core)), (true, with_the_mask));
+    loaded_in(&ENDURED, &core.save().unwrap());
 }
 
 /// E5: a consult that is open at the death can still get its answer, which changes a market, and
@@ -2100,6 +2125,38 @@ fn any_environment() -> impl Strategy<Value = [f64; 5]> {
     );
     let any = (0.0..=1.0e9, 0.0..=1.0, 0.0..=1.0e5, 0.0..=1.0e3, 0.0..=1.0);
     prop_oneof![3 => mild, 1 => any].prop_map(|(a, b, c, d, e)| [a, b, c, d, e])
+}
+
+/// E4: a harm so slow that the ceiling falls faster than it takes for a day, and slower after
+/// that. It then takes from what the first day left, not from full health.
+#[test]
+fn a_slow_harm_takes_from_what_the_needs_left() {
+    // 1 point per hour.
+    let slow = environment(PEBBLE, [101_325.0, 0.21, 288.0, 0.0, 0.501]);
+    let mut core = new_game(&endured_with("slow", &slow));
+    assert_eq!(harms(&core), [0, 0, 0, 1]);
+    let mut reference = Reference {
+        needs: Stepped {
+            since: [0; 3],
+            health: 100,
+        },
+        left: 100 * HOUR,
+        harm: [0, 0, 0, 1],
+        inside: false,
+        carried: [false; 4],
+        used: [false; 4],
+    };
+    reference.act(&mut core, Exposed::Wait(3 * 86_400));
+    // Far less than the 28 that the harm alone would have left, and than the ceiling of 25.
+    let left = u32::try_from(reference.left.div_ceil(HOUR)).unwrap();
+    assert!(left < 10, "{left}");
+    assert_eq!((health(&core), core.condition().ceiling), (left, 25));
+    // Death comes within the hours that are left, and the wait ends there.
+    wait(&mut core, DAY);
+    let after = core.time().0 - 3 * DAY;
+    assert!(core.condition().dead);
+    assert!(after <= u64::from(left) * HOUR, "{after}");
+    assert!(after > u64::from(left - 1) * HOUR, "{after}");
 }
 
 proptest! {
