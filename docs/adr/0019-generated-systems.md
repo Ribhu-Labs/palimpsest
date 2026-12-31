@@ -137,6 +137,7 @@ bodies ([ADR 0005](0005-core-api-facts-and-state.md), D12).
     in the form.
   - Implementer (#379): so can a generated body be the parent of `species`, which takes its
     environment from the seed in the form too (the same test).
+  - Implementer (#289): so can a generated body be the parent of `port` (the same test).
 
 A save from before one of these generators gets a line in its load report and needs no
 migration ([ADR 0006](0006-save-format.md), W1; `added_generators` in
@@ -218,11 +219,11 @@ decision (AGENTS.md, rule 10):
 
 Implementer: "does not grow the save" in B4 is read as this: the save after visits to a
 hundred systems is the save after the visits to the last ten of them. The comparison is not
-with one visit, because #286 may write one fact when the player enters or leaves a harmful
-environment. So growth that stops within ten visits passes B4. Today the save is also that
+with one visit, because a player who enters or leaves a harm writes a fact
+([ADR 0022](0022-life-wildlife-and-combat.md), E3). So growth that stops within ten visits passes B4. Today the save is also that
 after one visit, which
 `a_hundred_visits_to_generated_systems_leave_the_save_that_one_leaves` in
-`crates/core/tests/saves.rs` holds; #286 may change it.
+`crates/core/tests/saves.rs` holds.
 
 ## What the acceptance test of B2 relies on
 

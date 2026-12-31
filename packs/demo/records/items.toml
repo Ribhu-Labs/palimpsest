@@ -12,6 +12,11 @@ name = "Patch kit"
 heals = 40
 
 [[item_kind]]
+id = "pressure-suit"
+name = "Pressure suit"
+protects = ["oxygen", "temperature", "radiation", "toxins"]
+
+[[item_kind]]
 id = "ration-pack"
 name = "Ration pack"
 feeds = true

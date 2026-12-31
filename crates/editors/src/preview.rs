@@ -7,8 +7,9 @@ use palimpsest_core::{
     environment::Environment,
     generators::{
         Body, Cell, Content, GalaxyParams, GeneratorSet, MOST_CELL, MOST_CHANCE, MOST_OCTAVES,
-        MOST_RESIDENTS, MOST_SPECIES, MOST_WAVES, Params, RegionParams, ResidentParams, SiteKind,
-        SiteParams, SpeciesParams, SystemParams, Terrain, TerrainParams, Wildlife,
+        MOST_PORTS, MOST_RESIDENTS, MOST_SPECIES, MOST_WAVES, Params, PortParams, RegionParams,
+        ResidentParams, SiteKind, SiteParams, SpeciesParams, SystemParams, Terrain, TerrainParams,
+        Wildlife,
     },
     path_id::{Layer, PathId},
     record::RecordType,
@@ -56,6 +57,10 @@ pub fn answer(setting: &Setting, query: &Query) -> Option<Answer> {
              <p>The residents live and work in the buildings that the site generator makes for a \
              settlement there, with the parameters of the setting.</p>\n"
         ),
+        "port" => "<p>The table has, for each slot, the regions in which the game looks for its \
+                   port. The preview shows no ports: it does not look up which of these regions \
+                   has a settlement.</p>\n"
+            .to_owned(),
         "system" => "<p>In the game only a cell of a realm with a system_grid has a generated \
                      system, and none where a pack has a system. The form does not look up \
                      whether the game has this system.</p>\n"
@@ -294,6 +299,19 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
             let params = Params::Terrain { body, params };
             (parent, params, Some((region?, grid)))
         }
+        // The slots of one body, which bound what a request computes.
+        "port" => {
+            let what = "the path ID of a body with regions";
+            let parent = form.field("parent", body, what, |text| {
+                let id = text.parse().ok()?;
+                let body = bodies.get(&id)?;
+                Some((id, body))
+            });
+            let ports = form.integer("params.ports", ours.port.ports, MOST_PORTS);
+            let (parent, body) = parent?;
+            let params = PortParams { ports: ports? };
+            (parent, Params::Port { body, params }, None)
+        }
         "region" => {
             let what = "the path ID of a region, in the layer gen, of a body with regions";
             let parent = form.field("parent", &region, what, |text| {
@@ -503,6 +521,13 @@ fn output(content: &Content, inputs: &Inputs) -> String {
             ]
         }
         Content::Species(wildlife) => return animals(wildlife, slot),
+        Content::Port(slots) => {
+            for one in slots {
+                let regions: Vec<_> = one.regions.iter().map(|region| region.slot()).collect();
+                rows += &row(&[slot(&one.id), regions.join(", ")]);
+            }
+            &["Slot", "Candidate regions, the first tried first"]
+        }
         Content::Resident(residents) => {
             for r in residents {
                 let shift = [r.shift_start, r.shift_length].map(|hours| hours.to_string());

@@ -11,7 +11,9 @@ to D15 on 2026-12-23 (R8 to R12 in its comments, where R14 and R15 changed D9 an
 comment there, for the rework of PR #112, rewrote D8 and D13 (what it adds to R10, and R16).
 W1 to W8 are D1 to D8 of #30, with its rulings of 2026-12-23 and 2026-12-24, which also changed
 D8, D13 and D15 here. #32 added the markets and the facts of a rule on 2026-12-24, and #33 the
-shifts and the facts of a consult on that day and on 2026-12-25.
+shifts and the facts of a consult on that day and on 2026-12-25. #286 added the fact `endured`,
+with D5, D7, D9, D11, D13 and D15, on 2026-12-30
+([ADR 0022](0022-life-wildlife-and-combat.md#exposure-protection-and-death)).
 The points marked "implementer" were left open there and settled while building it. "Run" and
 "read" mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
@@ -69,8 +71,9 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   rule `market`, which are in `golden/saves/v1-market.jsonl`, those of a consult, its outcomes and
   a shift, which are in `golden/saves/v1-narrator.jsonl`, those of a used item, a use and a
   sleep, which are in `golden/saves/v1-use.jsonl`, that of a throw, which is in
-  `golden/saves/v1-throw.jsonl`, and those of a ship, a take-off and a landing, which are in
-  `golden/saves/v1-ship.jsonl`.
+  `golden/saves/v1-throw.jsonl`, those of a ship, a take-off and a landing, which are in
+  `golden/saves/v1-ship.jsonl`, and that of an `endured`, which is in
+  `golden/saves/v1-endured.jsonl`.
   1. The header: `format`, the ID of the `setting`, the `seed`, the `time`, the version of each
      of the `generators`, and of each of the `packs` in load order its `id`, `version` and
      content `hash` (D14).
@@ -82,9 +85,9 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   3. A `fact` line for each fact, in the order of the log, with `seq`, `time`, `cause` and
      `kind`.
 
-  For a player who touches nothing and asks for no news, the fact lines between two facts of a rule
-  are the moves and waits of ADR 0005, D13: at most a `waited`, a `moved` and a `waited`, however
-  many places the player visited.
+  For a player who touches nothing, does not sleep and asks for no news, the fact lines between two
+  facts of a rule are the moves, waits and `endured`s of ADR 0005, D13, however many places the
+  player visited. D13 says how many there can be.
 - **D6. The same game gives the same bytes.** Lines are written from structs and sorted maps,
   never from `serde_json::Value`, whose order of keys another crate can change with a feature.
   Seeds and hashes are text, because JavaScript, and so an editor, reads a number above 2^53
@@ -99,7 +102,8 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   kind of entity line or of fact to
   format 1 adds a new sample file under `golden/saves/` that holds it, with a test that loads it,
   and never adds a line to `v1.jsonl` (R15). `v1-market.jsonl` (#32), `v1-narrator.jsonl` (#33),
-  `v1-use.jsonl` (#278), `v1-throw.jsonl` (#281) and `v1-ship.jsonl` (#283) are such files.
+  `v1-use.jsonl` (#278), `v1-throw.jsonl` (#281), `v1-ship.jsonl` (#283) and `v1-endured.jsonl`
+  (#286) are such files.
 - **D8. `Core::save()` gives bytes,** and `Core::load(setting, bytes)` gives the game and a load
   report. The caller decides where the bytes live. Neither calls the narrator. Implementer:
   - The report says what differs between the save and the world that it is loaded into
@@ -145,11 +149,15 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   the other moon, a wait of an hour, and a landing there. The core made that file. The session of
   `golden/saves/v1-generated.jsonl` is there too (#290), a save with what a game holds on generated
   bodies: a landing on a generated moon, and on a generated planet an item dropped in a house and
-  another carried. The core made that file.
+  another carried. The core made that file. The session of `golden/saves/v1-endured.jsonl` is there
+  too (#286): on a moon that harms, a wait, a mask and a suit taken in a hut, the suit dropped
+  outside and taken again, a sleep, a take-off, a landing on the other moon, and there the suit
+  dropped, a wait and two live steps. The core made that file.
 - **D10. Severity** medium, for the reasons in #27.
 - **D11. A replay checks a take and a drop as the game does** (R8). `Core::replay` turns each move,
-  take and drop into its command and sends it through `Core::command`. It applies a wait itself,
-  because the fact of one can be longer than the command allows, and a throw, which has no command
+  take and drop into its command and does what the command does. It applies a wait itself,
+  because the fact of one can be longer than the command allows, an `endured`, which has no command
+  ([ADR 0022](0022-life-wildlife-and-combat.md), E3), and a throw, which has no command
   ([ADR 0022](0022-life-wildlife-and-combat.md), T5), and makes the facts of the rule
   `market` by running the ticks ([ADR 0010](0010-macro-tick-and-market.md), D9 and P4). A take-off and
   a landing it applies itself too, because their wait is a fact before them: it asks for that wait,
@@ -163,7 +171,7 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   ([ADR 0010](0010-macro-tick-and-market.md), P12), the shifts and the ship too.
 - **D13. A load refuses a log that no game can have, as far as the log alone shows it** (R10): a
   `seq` that is not the place of the fact, a time that is not that of the clock at that point,
-  or moves and waits that ADR 0005, D13 would have joined or taken out. The error names the
+  or moves, waits and `endured`s that ADR 0005, D13 would have joined or taken out. The error names the
   line. The rule for what else is checked: every game that `Core::load` gives can be played on,
   and every save of it loads again. So a load checks a fact only against what a command takes
   from the stored state, or against what holds in every world, and never against what a command
@@ -184,6 +192,8 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   - a use of an item that the player does not carry, a use that gives nothing, a take of an item
     that is used up, and a sleep without a wait of 6 standard hours or more before it
     ([ADR 0022](0022-life-wildlife-and-combat.md), D8 and D9);
+  - an `endured` that no game has, and of a dead player a take, a drop, a consult, a use, a sleep,
+    a take-off and a landing ([ADR 0022](0022-life-wildlife-and-combat.md), E3 and E5);
   - with the player aboard the ship, a take, a drop, a consult and a take-off, and on foot a
     landing ([ADR 0020](0020-ships-flight-and-the-drive.md), D16);
   - a take-off or a landing without a wait of 30 standard minutes or more before it, or one that
@@ -225,6 +235,8 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   - the kind of an item, which is in its entity line;
   - whether the world has the site of a landing, where a take-off or a landing put the ship, the
     fuel that a landing left, and the modules and the hull in the ship's line;
+  - what an `endured` says, within its range, and whether what harms the player changed where
+    there is none;
   - what a use gave, which is in its fact (`a_load_takes_what_a_use_gave_from_its_fact` in
     `crates/core/tests/life.rs`), and how long a sleep was, where waits right before it are one fact
     with its wait;
@@ -280,6 +292,10 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   moons and a site on the other one. The same holds for its files (#283). That of
   `v1-generated.jsonl` is in `crates/core/tests/fixtures/saves/v1-generated/`: the packs of
   `v1-ship`, and one that gives the realm a `system_grid`. The same holds for its files (#290).
+  That of `v1-endured.jsonl` is in `crates/core/tests/fixtures/saves/v1-endured/`: the packs of
+  `v1-ship`, and one that gives both moons an environment that harms. The same holds for its files
+  (#286), and the acceptance test of B18 plays there too
+  ([ADR 0022](0022-life-wildlife-and-combat.md), "What the acceptance test of B18 relies on").
   The record file that `v1-market`, `v1-narrator`, `v1-throw` and `v1-use` each add says at its
   top that with a changed byte the load report is no longer empty. Those reports are not empty
   without one either: each has a line for every generator that the header of its sample does not

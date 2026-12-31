@@ -1,4 +1,4 @@
-//! The lines of the transport network, and where their vehicles are
+//! The lines of the transport network, where their vehicles are, and the ports of a body
 //! (`docs/adr/0021-transport-network-and-fast-travel.md`).
 
 use std::iter;
@@ -8,7 +8,7 @@ use crate::{
     command::Core,
     determinism::{Rng, child_seed},
     fact::Position,
-    generators::{GenerateError, Site},
+    generators::{Content, GenerateError, Params, Site, SiteKind},
     lookup::{Entity, EntityKind, Ground, LookupError, World, dot, is_step, plane, unit},
     path_id::{Layer, PathId},
     record::RecordType,
@@ -69,6 +69,16 @@ pub(crate) const LINE_KINDS: [LineKind; 5] = [
     LineKind::Ferry,
 ];
 
+/// A settlement of a body where generated lines are to stop.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Port {
+    /// The ID of the body plus the port slot.
+    pub id: PathId,
+    /// A settlement of the body.
+    pub site: PathId,
+}
+
 /// A vehicle that leaves a stop.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -98,6 +108,40 @@ impl Core {
     /// The line with this ID, if the game has it.
     pub fn line(&self, id: &PathId) -> Option<Line> {
         self.setting().line(id.as_str())
+    }
+
+    /// The ports of the body with this ID, in the order of their slots, and no site twice. Empty
+    /// for an ID that is no body of the game, and for a body without regions.
+    pub fn ports(&self, body: &PathId) -> Result<Vec<Port>, GenerateError> {
+        let world = self.world();
+        let (Some(shape), Some(ground)) = (world.bodies().try_shape(body)?, world.ground(body)?)
+        else {
+            return Ok(Vec::new());
+        };
+        let params = Params::Port {
+            body: shape,
+            params: world.setting.generator_params().port.clone(),
+        };
+        let Content::Port(slots) = world.generators.generate(world.seed, body, &params)? else {
+            unreachable!("the port generator makes port slots");
+        };
+        let mut ports: Vec<Port> = Vec::new();
+        for slot in slots {
+            for region in slot.regions {
+                // The sites are in the order of their paths, so the first settlement is fixed.
+                let mut sites = world.sites(&ground, region)?.into_iter();
+                if let Some(site) = sites.find(|site| site.kind == SiteKind::Settlement) {
+                    if ports.iter().all(|port| port.site != site.id) {
+                        ports.push(Port {
+                            id: slot.id,
+                            site: site.id,
+                        });
+                    }
+                    break;
+                }
+            }
+        }
+        Ok(ports)
     }
 
     /// The next `count` departures at a stop, from now on, over all lines, in the order of their

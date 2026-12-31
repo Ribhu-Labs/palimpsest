@@ -1,8 +1,8 @@
 //! The core: one game, which changes by commands, live steps and answers of the narrator, and
 //! is read by queries (`docs/adr/0005-core-api-facts-and-state.md`; taking, dropping and saves:
 //! `docs/adr/0006-save-format.md`; live steps: `docs/adr/0008-live-level-and-gravity.md`; the
-//! narrator: `docs/adr/0011-narrator-interface.md`; throwing:
-//! `docs/adr/0022-life-wildlife-and-combat.md`; take-off and landing:
+//! narrator: `docs/adr/0011-narrator-interface.md`; throwing, the condition of the player and
+//! their death: `docs/adr/0022-life-wildlife-and-combat.md`; take-off and landing:
 //! `docs/adr/0020-ships-flight-and-the-drive.md`).
 
 use std::{cell::Cell, collections::BTreeMap, fmt, iter};
@@ -13,7 +13,7 @@ use crate::{
     fact::{Fact, FactKind, MacroFact, Place, Player, PlayerFact, Position, State, StoredItem},
     flight::Input,
     generators::{GenerateError, GeneratorSet},
-    life::{Condition, LEAST_SLEEP},
+    life::{self, Condition, Harm, LEAST_SLEEP},
     live::{self, Live},
     lookup::{Entity, EntityKind, LookupError, Parents, World, dot, is_step, unit, within},
     market::{self, Market},
@@ -61,7 +61,8 @@ pub enum Command {
     /// Puts the player at `to`, in no time. It need not be on the ground. Aboard the ship, the
     /// ship goes with them, and is at rest and level there.
     Teleport { to: Position },
-    /// Lets `duration` pass, at most [`MOST_WAIT`].
+    /// Lets `duration` pass, at most [`MOST_WAIT`], or as much of it as the player lives
+    /// (ADR 0022, E5).
     Wait { duration: GameTime },
     /// Takes an item at most [`REACH`] from the player, out of whatever it is in. The player
     /// then carries it. An item that is in the air is refused with `InTheAir`, here, by
@@ -91,7 +92,8 @@ pub enum Command {
     /// its `item_kind` record say ([`Core::condition`]). Refused with `NotCarried`, or with
     /// `GivesNothing` if its kind gives none of the three.
     Use { item: PathId },
-    /// Lets `duration` pass as [`Command::Wait`] does, and leaves the player rested. At least
+    /// Lets `duration` pass as [`Command::Wait`] does, and leaves the player rested, if they
+    /// live through it. At least
     /// [`LEAST_SLEEP`], else refused with `SleepTooShort`.
     Sleep { duration: GameTime },
     /// Takes off in the ship, which the player is at most [`SHIP_REACH`](crate::ship::SHIP_REACH)
@@ -100,7 +102,8 @@ pub enum Command {
     /// the floor of a flown ship where that is higher (ADR 0020, D8). The player is then aboard.
     /// Refused with `Aboard`, `NoShip`, `TooFarFromShip`, `TooHeavy`, `Lacks`, `NoSuchBody`,
     /// `NoSuchPlace` where the ground or that height is more than any number, `EndOfTime` or
-    /// `Lookup`.
+    /// `Lookup`. Where the player dies in the 30 minutes, the time passes to there and nothing
+    /// takes off.
     ///
     /// The ship is then at rest and level. While the player is aboard, a live step flies it, as
     /// [`Core::step`] says, and moves the clock, and
@@ -217,6 +220,12 @@ pub enum CommandError {
     /// A live step on foot, a throw, a take-off, a landing and [`Core::gravity`] need this field
     /// of the body that the player is on, and no pack gives it.
     Lacks { body: PathId, field: &'static str },
+    /// The player is dead, so no command, live step or throw goes on. A load does.
+    Dead,
+    /// No game can have a condition as an `endured` says it: with no health left, or with more
+    /// than the needs leave, or with a harm that no environment gives. A command does not give
+    /// this.
+    BadCondition,
 }
 
 /// Why no game starts.
@@ -278,6 +287,8 @@ impl fmt::Display for CommandError {
             Self::TooHeavy(id) => write!(f, "the ship is too heavy to lift off from {id}"),
             Self::Lookup(error) => error.fmt(f),
             Self::Lacks { body, field } => write!(f, "{body} has no {field}"),
+            Self::Dead => f.write_str("the player is dead"),
+            Self::BadCondition => f.write_str("no game has a condition like this"),
         }
     }
 }
@@ -328,6 +339,15 @@ impl Core {
     /// Starts a game. The player is on the ground, above or below the place that the
     /// `player` record gives: how high the ground is depends on the seed.
     pub fn new_game(setting: Setting, seed: u64) -> Result<Self, NewGameError> {
+        let mut core = Self::start(setting, seed)?;
+        // A game that starts in a harm says so in its first fact.
+        let harm = core.harm(&core.world());
+        core.endure(harm);
+        Ok(core)
+    }
+
+    /// A new game without a fact.
+    fn start(setting: Setting, seed: u64) -> Result<Self, NewGameError> {
         let generators = GeneratorSet::standard();
         let (id, start) = setting.player().ok_or(NewGameError::NoPlayer)?;
         let world = World::new(&setting, &generators, seed);
@@ -350,7 +370,8 @@ impl Core {
     /// The game in which `facts` happened, from its start. They are the whole fact log
     /// of a game with this setting and this seed.
     pub fn replay(setting: Setting, seed: u64, facts: &[Fact]) -> Result<Self, ReplayError> {
-        let mut core = Self::new_game(setting, seed).map_err(ReplayError::NewGame)?;
+        // Each `endured` is taken from the log, and none is made here.
+        let mut core = Self::start(setting, seed).map_err(ReplayError::NewGame)?;
         let mut at = 0;
         // The macro ticks have run up to here.
         let mut ticked = GameTime(0);
@@ -359,16 +380,19 @@ impl Core {
             let now = core.time();
             let done = match fact.kind().clone() {
                 FactKind::Player(kind) => match kind {
-                    PlayerFact::Moved { to } => core.command(Command::Teleport { to }).map(drop),
+                    PlayerFact::Moved { to } => core.apply(Command::Teleport { to }).map(drop),
                     // Not by a command: waits that were joined can be longer than one, and what
                     // they reach can come after the next fact. The wait of a sleep is in such a
                     // fact, and `State::act` asks that it is there.
                     PlayerFact::Waited { .. } | PlayerFact::Slept => core.state.act(kind, None),
-                    PlayerFact::Took { item } => core.command(Command::Take { item }).map(drop),
+                    // Nor this: what harms the player is taken from the log, and `State::act`
+                    // checks its range.
+                    PlayerFact::Endured { .. } => core.state.act(kind, None),
+                    PlayerFact::Took { item } => core.apply(Command::Take { item }).map(drop),
                     PlayerFact::Dropped { item, .. } => {
-                        core.command(Command::Drop { item }).map(drop)
+                        core.apply(Command::Drop { item }).map(drop)
                     }
-                    PlayerFact::Used { item, .. } => core.command(Command::Use { item }).map(drop),
+                    PlayerFact::Used { item, .. } => core.apply(Command::Use { item }).map(drop),
                     // Nor this: the command would have the outcome at once.
                     PlayerFact::Consulted { market } => core.consult(&market).map(drop),
                     // Nor these: their wait is applied already, as that of a sleep. The
@@ -493,9 +517,21 @@ impl Core {
     }
 
     /// Does what the player wants and says what happened, or changes nothing. In both cases
-    /// the live steps before it go into the fact log first.
+    /// the live steps before it go into the fact log first. A command that changes what harms the
+    /// player writes `endured` behind what it did. Every command of a dead player is refused.
     pub fn command(&mut self, command: Command) -> Result<Vec<Event>, CommandError> {
         self.live.commit(&mut self.state);
+        if self.dead() {
+            return Err(CommandError::Dead);
+        }
+        let events = self.apply(command)?;
+        let harm = self.harm(&self.world());
+        self.endure(harm);
+        Ok(events)
+    }
+
+    /// The command itself, after the live steps before it, or nothing.
+    fn apply(&mut self, command: Command) -> Result<Vec<Event>, CommandError> {
         // The stored state still has an item in the air as carried.
         if let Command::Take { item } | Command::Drop { item } | Command::Use { item } = &command
             && self.live.flight(item).is_some()
@@ -529,7 +565,9 @@ impl Core {
                     return Err(CommandError::SleepTooShort);
                 }
                 outcome = self.wait(duration)?;
-                self.state.act(PlayerFact::Slept, None)?;
+                if !self.dead() {
+                    self.state.act(PlayerFact::Slept, None)?;
+                }
                 Event::TimePassed { now: self.time() }
             }
             Command::Use { item } => {
@@ -584,10 +622,13 @@ impl Core {
             Command::TakeOff => {
                 let (to, found) = self.departure()?;
                 outcome = self.wait(ship::SEQUENCE)?;
+                let passed = Event::TimePassed { now: self.time() };
+                if self.dead() {
+                    return Ok(outcome.into_iter().chain([passed]).collect());
+                }
                 self.state.take_off(to, Some(found))?;
                 self.live.stop();
                 self.live.follow(self.state.player());
-                let passed = Event::TimePassed { now: self.time() };
                 let events = [passed, Event::TookOff];
                 return Ok(outcome.into_iter().chain(events).collect());
             }
@@ -607,20 +648,83 @@ impl Core {
             }
             Command::UseAnomaly => {
                 let to = self.other_anomaly()?;
-                return self.command(Command::Teleport { to });
+                return self.apply(Command::Teleport { to });
             }
         };
         self.live.follow(self.state.player());
         Ok(outcome.into_iter().chain([event]).collect())
     }
 
-    /// Lets `duration` pass and runs what is due in it, or changes nothing.
+    /// What harms the player where they are now, unless something protects them (ADR 0022, E1
+    /// and E2). `world` is the one of this game.
+    fn harm(&self, world: &World) -> Harm {
+        if self.state.aboard() {
+            return Harm::default();
+        }
+        let player = self.player();
+        let environment = world.bodies().environment(&player.position.body);
+        let mut harm = environment.map_or_else(Harm::default, |e| life::harm_of(&e));
+        // Not what is in the air: the live player does not carry it.
+        for item in &player.carried {
+            let Some(stored) = self.state.items().get(item) else {
+                continue;
+            };
+            let protects = self.setting.protects(&stored.item_kind);
+            for (harm, protects) in harm.iter_mut().zip(protects) {
+                if protects {
+                    *harm = 0;
+                }
+            }
+        }
+        // Last, as it reads the sites about the player: a live step asks each time.
+        if harm != Harm::default() && world.in_building(&player.position) {
+            return Harm::default();
+        }
+        harm
+    }
+
+    /// Writes `endured` where `harm`, what harms the player now, is not what the last one says.
+    /// Of a dead player it writes none.
+    fn endure(&mut self, harm: Harm) {
+        if harm == self.state.life().harm() || self.dead() {
+            return;
+        }
+        self.live.commit(&mut self.state);
+        let [oxygen, temperature, radiation, toxins] = harm;
+        let fact = PlayerFact::Endured {
+            health: self.state.life().health_at(self.time()),
+            oxygen,
+            temperature,
+            radiation,
+            toxins,
+        };
+        let done = self.state.act(fact, None);
+        done.expect("a living player, and a harm of an environment");
+    }
+
+    fn dead(&self) -> bool {
+        self.state.life().dead(self.time())
+    }
+
+    /// Lets `duration` pass, or what of it the player lives, and runs what is due in that, or
+    /// changes nothing.
     fn wait(&mut self, duration: GameTime) -> Result<Option<Event>, CommandError> {
         let ends = self.time().0.checked_add(duration.0).is_some();
         if ends && duration > MOST_WAIT {
             return Err(CommandError::WaitTooLong);
         }
+        // A throw or another pack can have changed the harm since the last `endured`. Not
+        // before a wait that is refused for its end: that would leave the fact behind.
+        if ends {
+            let harm = self.harm(&self.world());
+            self.endure(harm);
+        }
         let from = self.time();
+        // A wait ends where the player dies (ADR 0022, E5).
+        let duration = match self.state.life().dies() {
+            Some(dies) if ends => duration.min(GameTime(dies.0 - from.0)),
+            _ => duration,
+        };
         self.state.act(PlayerFact::Waited { duration }, None)?;
         Ok(self.run_due(from, self.time()))
     }
@@ -763,10 +867,13 @@ impl Core {
     /// `heading`, which is as that of [`Core::set_move_input`], at the angle `pitch` in radians
     /// above their horizon. Both are any finite number. This is input and no fact: the live
     /// steps move the item, and the one in which it lands writes [`PlayerFact::Threw`]. Until
-    /// then it is not in [`Player::carried`], but a save has it as carried. Refused with
+    /// then it is not in [`Player::carried`], but a save has it as carried. Refused with `Dead`,
     /// `InTheAir`, `Aboard`, `NotCarried`, `NoAim`, `NoSuchPlace`, `Lookup` where a drop would
     /// be, and with `Lacks` or `NoSuchBody` as a step on foot.
     pub fn throw(&mut self, item: PathId, heading: f64, pitch: f64) -> Result<(), CommandError> {
+        if self.dead() {
+            return Err(CommandError::Dead);
+        }
         if self.live.flight(&item).is_some() {
             return Err(CommandError::InTheAir(item));
         }
@@ -791,27 +898,34 @@ impl Core {
     /// clock moves 24 time units, and says what happened in it, or changes nothing. Aboard the
     /// ship it flies the ship, and the player with it, by the input of
     /// [`Core::set_flight_input`]; the ship holds still over a body that is gone, or has no
-    /// regions or no `gm`, and without thrust (ADR 0020). It is refused with `EndOfTime` at the
+    /// regions or no `gm`, and without thrust (ADR 0020). It is refused with `Dead` where the
+    /// player is dead, with `EndOfTime` at the
     /// end of time, with `Lacks` for a player on foot on a body without `gm`, with `NoSuchBody`
     /// for one on foot on a body that is gone or has no regions, with `Lookup` where the ground
     /// cannot be told, and with `NoSuchPlace` where it leads to no place or, aboard, to a
     /// velocity that is no number. The next command, a save, a [`Core::pump`] with an outcome,
     /// or a step that reaches a whole game hour or the end of the time for an answer, or in which
-    /// a thrown item lands, makes facts of all the steps before it. Such a step then runs what is
-    /// due, and then writes where each item lies.
+    /// a thrown item lands, the player dies or what harms them changes, makes facts of all the
+    /// steps before it. Such a step then runs what is due, writes where each item lies, and
+    /// writes `endured` where the harm has changed.
     pub fn step(&mut self) -> Result<Vec<Event>, CommandError> {
+        if self.dead() {
+            return Err(CommandError::Dead);
+        }
         let now = self.time();
         let aboard = self.state.ship().filter(|_| self.state.aboard());
         let aboard = aboard.map(|(id, ship)| self.mass_and_thrust(id, ship));
         let world = World::new(&self.setting, &self.generators, self.state.seed());
         let (landed, threw) = self.live.step(&world, now, aboard)?;
+        let harm = self.harm(&world);
         let to = self.time();
         let consult = self.state.consult();
         let is_late = consult.is_some_and(|consult| consult.deadline <= to);
         let is_due = is_late || to.0 / GameTime::HOUR.0 > now.0 / GameTime::HOUR.0;
         let mut outcome = None;
         let mut down = Vec::new();
-        if is_due || !threw.is_empty() {
+        // The step in which the player dies goes into the log.
+        if is_due || !threw.is_empty() || self.dead() {
             self.live.commit(&mut self.state);
             outcome = self.run_due(now, to);
             // Behind what was due: a replay and a load know a step by the move before that.
@@ -824,6 +938,7 @@ impl Core {
             }
             self.live.follow(self.state.player());
         }
+        self.endure(harm);
         let landed = landed.then_some(Event::Landed);
         Ok(outcome.into_iter().chain(down).chain(landed).collect())
     }
@@ -875,8 +990,8 @@ impl Core {
     }
 
     /// The fact log, in order, without the live steps since the last commit, which a command, a
-    /// step and a [`Core::pump`] can make. Each can change the moves and waits at its end: with no
-    /// other fact in between, they are at most a wait, a move and a wait.
+    /// step and a [`Core::pump`] can make. Each can change the moves, waits and `endured`s at its
+    /// end (ADR 0005, D13).
     pub fn facts(&self) -> &[Fact] {
         self.state.facts()
     }
@@ -922,8 +1037,9 @@ impl Core {
         Ok(gm / height / height)
     }
 
-    /// The health, hunger, thirst and fatigue of the player at [`Core::time`]. It follows from
-    /// the facts of use and sleep and the time since, and is stored nowhere.
+    /// The health, hunger, thirst and fatigue of the player at [`Core::time`], what each harm
+    /// takes from them, and whether they are dead. It follows from the facts of use, sleep and
+    /// exposure and the time since, and is stored nowhere.
     pub fn condition(&self) -> Condition {
         self.state.life().at(self.time())
     }

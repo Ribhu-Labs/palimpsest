@@ -19,9 +19,10 @@ use crate::{
     fact::Position,
     generators::{
         self, Behaviour, BiomeKind, BodyPlan, Building, Cell, Content, Diet, GalaxyParams,
-        GenerateError, GeneratorSet, Params, RegionParams, ResidentParams, Site, SiteKind,
-        SiteParams, Species, SpeciesParams, SystemParams, TerrainParams,
+        GenerateError, GeneratorSet, Params, PortParams, RegionParams, ResidentParams, Site,
+        SiteKind, SiteParams, Species, SpeciesParams, SystemParams, TerrainParams,
     },
+    life::HARMS,
     lookup::is_step,
     pack::{
         MOST_TEXT, NewText, Pack, PackRecord, Problem, Problems, RecordKey, read_text, record_name,
@@ -98,6 +99,7 @@ pub struct Setting {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GeneratorParams {
     pub galaxy: GalaxyParams,
+    pub port: PortParams,
     pub region: RegionParams,
     pub resident: ResidentParams,
     pub site: SiteParams,
@@ -311,8 +313,8 @@ impl Setting {
         sources.collect()
     }
 
-    /// The generators' parameters. The kinds of item that `site` picks from are all
-    /// the `item_kind` records.
+    /// The generators' parameters. The kinds of item that `site` picks from are the
+    /// `item_kind` records that protect against nothing.
     pub fn generator_params(&self) -> &GeneratorParams {
         &self.params
     }
@@ -467,6 +469,16 @@ impl Setting {
         let is = |path| record.and_then(|record| record.get(path)?.as_bool()) == Some(true);
         let heals = record.and_then(|record| record.integer("heals"));
         (is("feeds"), is("waters"), heals.unwrap_or(0))
+    }
+
+    /// Against which of the harms a carried item of this kind protects, as the field `protects`
+    /// of its record. A kind that no pack has protects against none.
+    pub(crate) fn protects(&self, item_kind: &str) -> [bool; 4] {
+        let record = self.record(RecordType::ItemKind, item_kind);
+        let list = record.and_then(|record| record.get("protects")?.as_array());
+        HARMS.map(|harm| {
+            list.is_some_and(|list| list.iter().any(|name| name.as_str() == Some(harm)))
+        })
     }
 
     /// The line with this ID, if a pack has it.
@@ -904,6 +916,14 @@ impl Setting {
                 },
             ),
             (
+                of("port"),
+                "params",
+                Params::Port {
+                    body,
+                    params: params.port,
+                },
+            ),
+            (
                 of("region"),
                 "params",
                 Params::Region {
@@ -1116,6 +1136,7 @@ fn generator_params(records: &BTreeMap<RecordKey, Record>) -> GeneratorParams {
     };
     let GeneratorParams {
         galaxy,
+        port,
         region,
         resident,
         site,
@@ -1126,10 +1147,18 @@ fn generator_params(records: &BTreeMap<RecordKey, Record>) -> GeneratorParams {
     let (g, r, h) = (get("galaxy"), get("region"), get("resident"));
     let (s, y, t) = (get("site"), get("system"), get("terrain"));
     let w = get("species");
-    let kinds = records.keys().filter(|(t, _)| *t == RecordType::ItemKind);
+    let p = get("port");
+    // No generated site has a kind that protects (ADR 0022, E7).
+    let kinds = records.iter().filter(|((t, _), record)| {
+        let protects = record.strings("protects");
+        *t == RecordType::ItemKind && protects.is_none_or(|list| list.is_empty())
+    });
     GeneratorParams {
         galaxy: GalaxyParams {
             cell_size: g.float("params.cell_size").unwrap_or(galaxy.cell_size),
+        },
+        port: PortParams {
+            ports: p.integer("params.ports").unwrap_or(port.ports),
         },
         region: RegionParams {
             settlement: r.float("params.settlement").unwrap_or(region.settlement),
@@ -1141,7 +1170,7 @@ fn generator_params(records: &BTreeMap<RecordKey, Record>) -> GeneratorParams {
             residents: h.integer("params.residents").unwrap_or(resident.residents),
         },
         site: SiteParams {
-            item_kinds: kinds.map(|(_, id)| id.clone()).collect(),
+            item_kinds: kinds.map(|((_, id), _)| id.clone()).collect(),
             building_chance: s
                 .float("params.building_chance")
                 .unwrap_or(site.building_chance),

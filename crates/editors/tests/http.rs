@@ -23,8 +23,8 @@ use palimpsest_core::{
     environment::Environment,
     fact::{Cause, Fact},
     generators::{
-        Body, Cell, Content, GalaxyParams, GeneratorSet, Params, RegionParams, ResidentParams,
-        SiteKind, SiteParams, SpeciesParams, SystemParams, TerrainParams,
+        Body, Cell, Content, GalaxyParams, GeneratorSet, Params, PortParams, RegionParams,
+        ResidentParams, SiteKind, SiteParams, SpeciesParams, SystemParams, TerrainParams,
     },
     lookup::EntityKind,
     narrator::FakeProvider,
@@ -1967,6 +1967,26 @@ fn a_preview_shows_what_the_core_makes_of_the_values_of_the_setting() {
         };
         let html = show("terrain", &[("parent", PLANET)]);
         assert_hash(&html, &made(seed, PLANET, params).1);
+
+        let params = Params::Port {
+            body,
+            params: ours.port.clone(),
+        };
+        let (content, hash) = made(seed, PLANET, params);
+        let html = show("port", &[("parent", PLANET)]);
+        assert_hash(&html, &hash);
+        let Content::Port(slots) = content else {
+            panic!("{content:?}")
+        };
+        let rows = slots.iter().map(|one| {
+            let regions: Vec<_> = one.regions.iter().map(|region| region.slot()).collect();
+            vec![one.id.slot().to_owned(), regions.join(", ")]
+        });
+        assert!(!slots.is_empty());
+        assert_eq!(cells(&html), rows.collect::<Vec<_>>());
+        // The table has no ports.
+        let note = "it does not look up which of these regions has a settlement";
+        assert!(html.contains(note), "{html}");
     }
 }
 
@@ -2205,6 +2225,15 @@ fn what_is_typed_into_the_form_reaches_the_generator() {
             },
         ),
         (
+            "port",
+            PLANET,
+            &[("params.ports", "7")],
+            Params::Port {
+                body,
+                params: PortParams { ports: 7 },
+            },
+        ),
+        (
             "region",
             "gen:/corrowan/dassery/tannerow/r0-3-4",
             &[
@@ -2311,6 +2340,20 @@ fn what_a_generator_cannot_take_is_refused_with_its_reason() {
         ("terrain", "params.amplitude", "-1.0", "no terrain can have"),
         ("terrain", "params.octaves", "1.5", "a whole number from 0"),
         ("terrain", "params.octaves", "33", "no terrain can have"),
+        ("port", "parent", "nowhere", "the path ID of a body"),
+        ("port", "parent", outer, "a body with regions"),
+        (
+            "port",
+            "params.ports",
+            "many",
+            "a whole number from 0 to 31",
+        ),
+        (
+            "port",
+            "params.ports",
+            "32",
+            "at most 31 port slots, not 32",
+        ),
         ("region", "parent", PLANET, "a body with regions"),
         (
             "region",
@@ -2381,6 +2424,7 @@ fn a_parent_is_in_the_layer_in_which_the_game_has_it() {
     let site = format!("{region}/site-0");
     let cases = [
         ("terrain", &PLANET["auth:/".len()..], ["auth", "gen"]),
+        ("port", &PLANET["auth:/".len()..], ["auth", "gen"]),
         ("region", region, ["gen", "auth"]),
         ("site", &site, ["gen", "auth"]),
         ("resident", &site, ["gen", "auth"]),
@@ -2534,6 +2578,13 @@ fn the_form_states_the_ranges_that_the_core_takes() {
             "a whole number from 0 to 1000",
             1000.0,
             1001.0,
+        ),
+        (
+            "port",
+            "params.ports",
+            "a whole number from 0 to 31",
+            31.0,
+            32.0,
         ),
     ];
     cases.extend(none.map(|(field, _)| ("region", field, share, 1.0, 1.01)));
@@ -3511,7 +3562,7 @@ fn the_parent_of_a_system_is_in_the_layer_gen() {
 }
 
 /// R2 of #290: the terrain and the regions of a generated body, which no record has. And of
-/// #379, its species.
+/// #379, its species, and of #289, its port slots.
 #[test]
 fn the_preview_takes_a_generated_body_as_the_parent() {
     let (_copy, setting) = stars("preview-generated-body");
@@ -3543,7 +3594,15 @@ fn the_preview_takes_a_generated_body_as_the_parent() {
         body: shape,
         params: ours.generator_params().region.clone(),
     };
-    for (generator, parent, params) in [("terrain", &parent, terrain), ("region", &region, sites)] {
+    let ports = Params::Port {
+        body: shape,
+        params: ours.generator_params().port.clone(),
+    };
+    for (generator, parent, params) in [
+        ("terrain", &parent, terrain),
+        ("port", &parent, ports),
+        ("region", &region, sites),
+    ] {
         let fields = [("seed", "7"), ("parent", parent.as_str())];
         let html = page(&editors, &preview(generator, &fields));
         assert_hash(&html, &made(7, parent, params).1);
@@ -3581,7 +3640,7 @@ fn the_preview_takes_a_generated_body_as_the_parent() {
 
     // A body of another seed, a slot that no body fills, and a star, which has no regions.
     let auth = parent.replacen("gen:", "auth:", 1);
-    for generator in ["terrain", "species"] {
+    for generator in ["terrain", "species", "port"] {
         for (seed, parent) in [
             ("8", parent.as_str()),
             ("7", "gen:/rim/s0-0/planet-9"),

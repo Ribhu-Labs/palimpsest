@@ -88,7 +88,7 @@ impl RecordType {
             Self::ItemKind | Self::ModuleKind => Kind::PlainName,
             Self::GeneratorParams => Kind::OneOf(|| {
                 vec![
-                    "galaxy", "region", "resident", "site", "species", "system", "terrain",
+                    "galaxy", "port", "region", "resident", "site", "species", "system", "terrain",
                 ]
             }),
             Self::NarratorPrompt => Kind::OneOf(|| vec![PROMPT]),
@@ -164,6 +164,11 @@ impl RecordType {
                         optional("waters", Kind::Bool),
                         // In points of health.
                         optional("heals", Kind::Integer(0)),
+                        // Against what a carried item of this kind protects.
+                        optional(
+                            "protects",
+                            Kind::List(&Kind::OneOf(|| crate::life::HARMS.to_vec())),
+                        ),
                     ]
                 }
             }
@@ -260,6 +265,7 @@ impl RecordType {
             // generator's default, and the generator says which values it takes.
             Self::GeneratorParams => match id {
                 "galaxy" => const { &[optional("params.cell_size", Kind::Float(FINITE))] },
+                "port" => const { &[optional("params.ports", Kind::Integer(0))] },
                 "region" => {
                     const {
                         &[
@@ -271,7 +277,7 @@ impl RecordType {
                     }
                 }
                 "resident" => const { &[optional("params.residents", Kind::Integer(0))] },
-                // Its item kinds are the `item_kind` records.
+                // Its item kinds are those of the `item_kind` records that protect against nothing.
                 "site" => {
                     const {
                         &[
