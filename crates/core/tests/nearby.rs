@@ -7,101 +7,160 @@ use std::{
     fs,
     path::Path,
     process,
-    sync::{
-        LazyLock,
-        atomic::{AtomicU32, Ordering},
-    },
+    sync::LazyLock,
 };
 
 use palimpsest_core::{
     clock::GameTime,
-    command::{Command, Core},
+    command::{Command, Core, MOST_WAIT},
     fact::Position,
-    generators::SiteKind,
+    flight::Input,
     lookup::{Entity, EntityKind, within},
-    path_id::PathId,
+    path_id::{Layer, PathId},
     setting::Setting,
 };
-use proptest::{array::uniform2, prelude::*, sample::Index};
+use proptest::{
+    array::{uniform2, uniform3},
+    prelude::*,
+    sample::Index,
+};
 
 const PLANET: &str = "auth:/corrowan/dassery/tannerow";
 /// The radius of the planet.
 const RADIUS: f64 = 3_900_000.0;
-/// How many regions a side of a face has: in the demo, and here besides, where a region is some
-/// 200 m wide, so that a thing of a generated site can be across a border from the site.
-const GRIDS: [u32; 2] = [2_048, 30_000];
-/// The authored site where the demo's ship stands.
-const GANTRY: &str = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0";
+/// How many regions a side of a face of the planet has: in the demo, and in two more settings
+/// here, where a region is some 200 m and some 20 m wide.
+const DEMO_GRID: u32 = 2_048;
+const FINE_GRID: u32 = 30_000;
+const SMALL_GRID: u32 = 300_000;
+/// The ship of the demo, and that of the setting with generated systems.
+const SHIP: &str = "auth:/corrowan/tallow-wren";
+const TERN: &str = "auth:/rim/tern";
 const LINE: &str = "auth:/corrowan/dassery/tannerow/margin-line";
+/// An item of the settings of `demo_with`, 5 km from the centre of its authored site.
+const FAR: &str = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/far-lamp";
+/// A thing's distance is a radius up to this. A farther one is mostly seen from high up, where a
+/// query that wide reads many regions.
+const MOST_EDGE: f64 = 400.0;
 
-/// The demo, and the demo with the finer grid of regions.
-static SETTINGS: LazyLock<[Setting; 2]> = LazyLock::new(|| {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let demo = Setting::load(&root.join("settings/demo/setting.toml")).unwrap();
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("nearby-{}", process::id()));
-    fs::create_dir_all(dir.join("fine/records")).unwrap();
-    // A pack is named by a path relative to the setting: up to the root and down again.
-    let up = "../".repeat(dir.components().count());
-    let packs = root.canonicalize().unwrap().join("packs");
-    let packs = format!("{up}{}", packs.to_str().unwrap().trim_start_matches('/'));
-    let setting = format!("id = 'demo'\npacks = ['{packs}/demo', '{packs}/demo-addon', 'fine']\n");
-    let grid = GRIDS[1];
-    let body = format!("[[body]]\nid = '{PLANET}'\nregion_grid = {grid}\n");
-    fs::write(dir.join("setting.toml"), setting).unwrap();
-    fs::write(
-        dir.join("fine/pack.toml"),
-        "id = 'fine'\nversion = '1.0.0'\n",
-    )
-    .unwrap();
-    fs::write(dir.join("fine/records/body.toml"), body).unwrap();
-    let fine = Setting::load(&dir.join("setting.toml")).unwrap_or_else(|e| panic!("{e}"));
-    fs::remove_dir_all(&dir).unwrap();
-    [demo, fine]
-});
-
-/// What the player is put near.
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Target {
-    /// Whatever is at a place anywhere, which can be nothing.
-    Anywhere,
-    /// Whatever is at a border of a region.
-    Border,
-    Site,
-    Authored,
-    /// A thing of a site that is across a border from the region that its ID names.
-    Stray,
-    Resident,
-    Vehicle,
-    Dropped,
-    Ship,
+fn load(path: &str) -> Setting {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(path);
+    Setting::load(&path).unwrap_or_else(|e| panic!("{e}"))
 }
 
-const TARGETS: [Target; 9] = [
-    Target::Anywhere,
-    Target::Border,
-    Target::Site,
-    Target::Authored,
-    Target::Stray,
-    Target::Resident,
-    Target::Vehicle,
-    Target::Dropped,
-    Target::Ship,
-];
+/// The demo with another grid of regions on its planet and the item `FAR`, as a pack can give them.
+fn demo_with(grid: u32) -> Setting {
+    let name = format!("nearby-{}-{grid}", process::id());
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    fs::create_dir_all(dir.join("grid/records")).unwrap();
+    // A pack is named by a path relative to the setting: up to the root and down again.
+    let up = "../".repeat(dir.components().count());
+    let packs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs");
+    let packs = packs.canonicalize().unwrap();
+    let packs = format!("{up}{}", packs.to_str().unwrap().trim_start_matches('/'));
+    let setting = format!("id = 'demo'\npacks = ['{packs}/demo', '{packs}/demo-addon', 'grid']\n");
+    let pack = "id = 'grid'\nversion = '1.0.0'\n";
+    let body = format!("[[body]]\nid = '{PLANET}'\nregion_grid = {grid}\n");
+    let item = format!("[[item]]\nid = '{FAR}'\nkind = 'hand-lamp'\nposition = [5000.0, 0.0]\n");
+    fs::write(dir.join("setting.toml"), setting).unwrap();
+    fs::write(dir.join("grid/pack.toml"), pack).unwrap();
+    fs::write(dir.join("grid/records/body.toml"), body).unwrap();
+    fs::write(dir.join("grid/records/item.toml"), item).unwrap();
+    let setting = load(dir.join("setting.toml").to_str().unwrap());
+    fs::remove_dir_all(&dir).unwrap();
+    setting
+}
+
+static DEMO: LazyLock<Setting> = LazyLock::new(|| load("../../settings/demo/setting.toml"));
+static FINE: LazyLock<Setting> = LazyLock::new(|| demo_with(FINE_GRID));
+static SMALL: LazyLock<Setting> = LazyLock::new(|| demo_with(SMALL_GRID));
+/// Generated systems, as `core_api.rs` has them.
+static GENERATED: LazyLock<Setting> =
+    LazyLock::new(|| load("tests/fixtures/saves/v1-generated/setting.toml"));
+
+/// The setting and the body of a case.
+#[derive(Clone, Copy, Debug)]
+enum On {
+    Demo,
+    /// A body of a generated system: the system of a cell, and which of its bodies.
+    Generated(u8, Index),
+}
+
+/// A body with regions.
+struct Globe {
+    id: PathId,
+    radius: f64,
+    /// How far a region is across, about.
+    across: f64,
+}
+
+fn globe(id: PathId, radius: f64, grid: u32) -> Globe {
+    let across = FRAC_PI_2 * radius / f64::from(grid);
+    Globe { id, radius, across }
+}
+
+fn planet(grid: u32) -> Globe {
+    globe(id(PLANET), RADIUS, grid)
+}
+
+/// The body of a case, in its game.
+fn globe_of(core: &Core, on: On) -> Globe {
+    let (cell, pick) = match on {
+        On::Demo => return planet(DEMO_GRID),
+        On::Generated(cell, pick) => (cell, pick),
+    };
+    // Where the system of the cell has no body with regions, that of the next cell that has one.
+    let bodies = (0..=u8::MAX)
+        .map(|step| cell.wrapping_add(step))
+        .map(|cell| {
+            let system = id(&format!("gen:/rim/s{}-{}", cell / 16, cell % 16));
+            let mut bodies = core.system(&system);
+            bodies.retain(|body| body.region_grid.is_some());
+            bodies
+        })
+        .find(|bodies| !bodies.is_empty())
+        .expect("a system has a body with regions");
+    let body = pick.get(&bodies);
+    let grid = body.region_grid.expect("kept above").get();
+    globe(body.id.clone(), body.radius.expect("it has regions"), grid)
+}
+
+/// What a case puts the player near.
+#[derive(Clone, Copy, Debug)]
+enum Hub {
+    /// A place anywhere, which can have nothing near it.
+    Anywhere,
+    /// A border of a region.
+    Border,
+    Site,
+    /// The demo's authored site with the ship, and on a generated body a site.
+    Authored,
+    /// A vehicle of the demo's line, and on a generated body a site.
+    Vehicle,
+    /// An item that the player on foot has moved, or one that lies where it was.
+    Dropped,
+}
 
 #[derive(Clone, Debug)]
 struct Case {
-    fine: bool,
-    waited: u64,
-    /// The direction of a place from the centre of the planet.
+    seed: u64,
+    on: On,
+    /// How many of the longest waits pass, and how long one more is.
+    waits: (u32, u64),
+    aboard: bool,
+    /// The direction of a place from the centre of the body.
     spot: [f64; 3],
-    target: Target,
+    hub: Hub,
     /// Which of several sites, vehicles or things.
     pick: [Index; 2],
-    /// Where the player is from the target: an angle, and the square root of a part of 300 m.
+    /// Where the player is from the thing: an angle, and the square root of a part of 300 m.
     bearing: f64,
     away: f64,
     /// Metres above the ground, or below it.
     height: f64,
+    /// What the pilot asks for in the live steps, and how many there are.
+    input: Input,
+    steps: u32,
     radii: [f64; 2],
 }
 
@@ -131,26 +190,54 @@ fn radius() -> impl Strategy<Value = f64> {
 }
 
 fn any_case() -> impl Strategy<Value = Case> {
-    // Residents and vehicles move with the time.
-    let waited = prop_oneof![1 => Just(0), 4 => 0..2 * GameTime::DAY.0];
-    let target = proptest::sample::select(TARGETS.to_vec());
-    let pick = uniform2(any::<Index>());
-    let height = prop_oneof![4 => Just(0.0), 1 => -300.0..300.0_f64];
-    let place = (direction(), target, pick, 0.0..TAU, 0.0..1.0_f64, height);
-    // A query of small regions costs more.
-    let fine = proptest::bool::weighted(0.25);
-    (fine, waited, place, uniform2(radius())).prop_map(
-        |(fine, waited, (spot, target, pick, bearing, away, height), radii)| Case {
-            // A generated site of the demo's regions is too far from a border for that.
-            fine: fine || target == Target::Stray,
-            waited,
-            spot,
-            target,
-            pick,
-            bearing,
-            away,
-            height,
-            radii,
+    let cell = (any::<u8>(), any::<Index>()).prop_map(|(cell, body)| On::Generated(cell, body));
+    let on = prop_oneof![3 => Just(On::Demo), 2 => cell];
+    // Up to ten years.
+    let longest = prop_oneof![12 => Just(0), 3 => 1..4_u32, 1 => 4..=120_u32];
+    let waits = (longest, 0..MOST_WAIT.0);
+    let game = (any::<u64>(), on, waits, proptest::bool::weighted(0.3));
+    let hub = prop_oneof![
+        Just(Hub::Anywhere),
+        Just(Hub::Border),
+        Just(Hub::Site),
+        Just(Hub::Authored),
+        Just(Hub::Vehicle),
+        Just(Hub::Dropped),
+    ];
+    let height = prop_oneof![
+        10 => Just(0.0),
+        2 => -300.0..300.0_f64,
+        2 => 0.0..1.0e4_f64,
+        1 => 1.0e4..1.0e6_f64,
+    ];
+    let picks = uniform2(any::<Index>());
+    let place = (direction(), hub, picks, 0.0..TAU, 0.0..1.0_f64, height);
+    let axes = || uniform3(-1.0..=1.0_f64);
+    let input = (axes(), axes(), any::<bool>()).prop_map(|(thrust, turn, assistance)| Input {
+        thrust,
+        turn,
+        assistance,
+    });
+    // A step costs, so many of them are rare.
+    let steps = prop_oneof![16 => Just(0), 15 => 1..=60_u32, 1 => 60..=600_u32];
+    (game, place, input, steps, uniform2(radius())).prop_map(
+        |((seed, on, waits, aboard), place, input, steps, radii)| {
+            let (spot, hub, pick, bearing, away, height) = place;
+            Case {
+                seed,
+                on,
+                waits,
+                aboard,
+                spot,
+                hub,
+                pick,
+                bearing,
+                away,
+                height,
+                input,
+                steps,
+                radii,
+            }
         },
     )
 }
@@ -184,203 +271,352 @@ fn tangents(up: [f64; 3]) -> [[f64; 3]; 2] {
     [first, unit(cross(up, first))]
 }
 
-/// The place on the ground about so many metres from `from` at a bearing.
-fn walk(core: &Core, from: [f64; 3], metres: f64, bearing: f64) -> Position {
+/// The ground of a body under or over these coordinates.
+fn ground(core: &Core, globe: &Globe, coordinates: [f64; 3]) -> Position {
+    let body = globe.id.clone();
+    let to = Position { body, coordinates };
+    core.ground(&to).unwrap().expect("the body has ground")
+}
+
+/// The ground about so many metres from `from` at a bearing.
+fn walk(core: &Core, globe: &Globe, from: [f64; 3], metres: f64, bearing: f64) -> Position {
     let [first, second] = tangents(from);
     let size = length(from);
     let (sin, cos) = bearing.sin_cos();
-    let to =
-        [0, 1, 2].map(|k| from[k] / size * RADIUS + metres * (first[k] * cos + second[k] * sin));
-    let to = Position {
-        body: id(PLANET),
-        coordinates: to,
-    };
-    core.ground(&to).unwrap().expect("the planet has ground")
+    let to = [0, 1, 2]
+        .map(|k| from[k] / size * globe.radius + metres * (first[k] * cos + second[k] * sin));
+    ground(core, globe, to)
 }
 
 fn teleport(core: &mut Core, to: Position) {
     core.command(Command::Teleport { to }).unwrap();
 }
 
-/// How far a region of the grid is across, about.
-fn across(case: &Case) -> f64 {
-    FRAC_PI_2 * RADIUS / f64::from(GRIDS[usize::from(case.fine)])
+/// The sites in the region of `from` and in those after it at a bearing, a region at a time.
+fn sites(core: &Core, globe: &Globe, from: [f64; 3], bearing: f64) -> impl Iterator<Item = Entity> {
+    (0..200).flat_map(move |step| {
+        let way = f64::from(step) * globe.across;
+        let there = walk(core, globe, from, way, bearing);
+        let mut inside = core.contents(&core.region(&there).unwrap()).unwrap();
+        inside.retain(|it| matches!(it.kind, EntityKind::Site(_)));
+        inside
+    })
 }
 
-/// A place where the region changes, found from the spot at a bearing.
-fn border(core: &Core, case: &Case) -> Position {
-    let start = walk(core, case.spot, 0.0, 0.0);
-    let region = core.region(&start);
-    let (mut inside, mut outside) = (0.0, 2.0 * across(case));
+/// A place where the region changes, found from the spot of the case at its bearing.
+fn border(core: &Core, globe: &Globe, case: &Case) -> Position {
+    let at = |metres: f64| walk(core, globe, case.spot, metres, case.bearing);
+    let region = core.region(&at(0.0));
+    let (mut inside, mut outside) = (0.0, 2.0 * globe.across);
     for _ in 0..30 {
         let middle = (inside + outside) / 2.0;
-        let there = walk(core, case.spot, middle, case.bearing);
-        if core.region(&there) == region {
+        if core.region(&at(middle)) == region {
             inside = middle;
         } else {
             outside = middle;
         }
     }
-    walk(core, case.spot, outside, case.bearing)
+    at(outside)
 }
 
-/// The position of a site of the wanted kind, in the region of the spot or in one of those
-/// after it at a bearing.
-fn site(core: &Core, case: &Case, wanted: fn(SiteKind) -> bool) -> Option<Position> {
-    (0..20).find_map(|step| {
-        let way = f64::from(step) * across(case);
-        let there = walk(core, case.spot, way, case.bearing);
-        let inside = core.contents(&core.region(&there)?).unwrap();
-        let sites: Vec<Entity> = inside
-            .into_iter()
-            .filter(|it| matches!(it.kind, EntityKind::Site(kind) if wanted(kind)))
-            .collect();
-        (!sites.is_empty()).then(|| case.pick[0].get(&sites).position.clone())
-    })
-}
-
-/// Whether a thing of a site is across a border from the region that its ID names.
-fn is_stray(core: &Core, thing: &Entity) -> bool {
-    let region = core.region(&thing.position).expect("it is on the planet");
-    let in_a_region = !matches!(thing.kind, EntityKind::Ship | EntityKind::Vehicle(_));
-    in_a_region && !thing.id.path().starts_with(&format!("{}/", region.path()))
-}
-
-/// Puts the player near what the case is about, and gives the ID of that thing, if there is one.
+/// Puts the player near what the case is about, and gives the ID of a thing there, if there is one.
 fn arrange(core: &mut Core, case: &Case) -> Option<PathId> {
-    if case.waited > 0 {
-        let duration = GameTime(case.waited);
+    let (longest, rest) = case.waits;
+    let waits = (0..longest).map(|_| MOST_WAIT).chain([GameTime(rest)]);
+    for duration in waits {
         core.command(Command::Wait { duration }).unwrap();
     }
-    let authored = |core: &Core| core.entity(&id(GANTRY)).unwrap().unwrap().position;
-    let anywhere = walk(core, case.spot, 0.0, 0.0);
-    let hub = match case.target {
-        Target::Anywhere => None,
-        Target::Border => Some(border(core, case)),
-        Target::Site | Target::Dropped => site(core, case, |_| true),
-        // These have several buildings, so they reach farthest from their centre.
-        Target::Stray => site(core, case, |kind| {
-            matches!(kind, SiteKind::Settlement | SiteKind::Ruin)
-        }),
-        Target::Resident => site(core, case, |kind| kind == SiteKind::Settlement),
-        Target::Authored | Target::Ship => Some(authored(core)),
-        Target::Vehicle => {
+    let generated = matches!(case.on, On::Generated(..));
+    if case.aboard {
+        // The ship goes with a player who is aboard, to any body.
+        let ship = id(if generated { TERN } else { SHIP });
+        let ship = core.entity(&ship).unwrap().expect("the game has its ship");
+        teleport(core, ship.position);
+        core.command(Command::TakeOff).unwrap();
+    }
+    let globe = globe_of(core, case.on);
+    let anywhere = walk(core, &globe, case.spot, 0.0, 0.0);
+    let site = |core: &Core| {
+        let found = sites(core, &globe, case.spot, case.bearing);
+        let found: Vec<Entity> = found.take(2).collect();
+        (!found.is_empty()).then(|| case.pick[0].get(&found).position.clone())
+    };
+    let hub = match case.hub {
+        Hub::Anywhere => None,
+        Hub::Border => Some(border(core, &globe, case)),
+        Hub::Authored if !generated => {
+            let ship = core.entity(&id(SHIP)).unwrap().expect("the demo has it");
+            Some(ship.position)
+        }
+        Hub::Vehicle if !generated => {
             let vehicles = core.contents(&id(LINE)).unwrap();
             let some = !vehicles.is_empty();
             some.then(|| case.pick[0].get(&vehicles).position.clone())
         }
+        Hub::Site | Hub::Dropped | Hub::Authored | Hub::Vehicle => site(core),
     };
     let hub = hub.unwrap_or(anywhere);
     teleport(core, hub.clone());
     let mut things = core.nearby(150.0).unwrap();
-    things.retain(|thing| match case.target {
-        Target::Stray => is_stray(core, thing),
-        Target::Resident => thing.kind == EntityKind::Resident,
-        Target::Vehicle => matches!(thing.kind, EntityKind::Vehicle(_)),
-        Target::Ship => thing.kind == EntityKind::Ship,
-        Target::Dropped => matches!(thing.kind, EntityKind::Item(_)),
+    things.retain(|thing| match case.hub {
+        Hub::Vehicle if !generated => matches!(thing.kind, EntityKind::Vehicle(_)),
+        Hub::Dropped => matches!(thing.kind, EntityKind::Item(_)),
         _ => true,
     });
     let thing = (!things.is_empty()).then(|| case.pick[1].get(&things).clone());
     let mut at = thing.as_ref().map_or(hub, |thing| thing.position.clone());
-    if let Some(thing) = thing.as_ref().filter(|_| case.target == Target::Dropped) {
+    let moved = thing
+        .as_ref()
+        .filter(|_| matches!(case.hub, Hub::Dropped) && !case.aboard);
+    if let Some(thing) = moved {
         let item = thing.id.clone();
         teleport(core, at.clone());
         core.command(Command::Take { item: item.clone() }).unwrap();
-        at = walk(core, at.coordinates, 60.0 * case.away, case.bearing + 1.0);
+        at = walk(
+            core,
+            &globe,
+            at.coordinates,
+            60.0 * case.away,
+            case.bearing + 1.0,
+        );
         teleport(core, at.clone());
         core.command(Command::Drop { item }).unwrap();
     }
     // The square makes a short way more likely than a long one.
     let metres = 300.0 * case.away * case.away;
-    let mut player = walk(core, at.coordinates, metres, case.bearing);
+    let mut player = walk(core, &globe, at.coordinates, metres, case.bearing);
     let size = length(player.coordinates);
     player.coordinates = player.coordinates.map(|x| x * (1.0 + case.height / size));
     teleport(core, player);
+    core.set_flight_input(case.input);
+    for _ in 0..case.steps {
+        core.step().unwrap();
+    }
     thing.map(|thing| thing.id)
 }
 
-/// How many cases had something in the widest answer, and how many lost something by a
-/// narrowing.
-static FILLED: AtomicU32 = AtomicU32::new(0);
-static CUT: AtomicU32 = AtomicU32::new(0);
-/// By target, how many cases had the thing at the very edge: in at its distance, and out just
-/// under it.
-static AT_THE_EDGE: [AtomicU32; TARGETS.len()] = [const { AtomicU32::new(0) }; TARGETS.len()];
-
-fn the_law_holds(case: &Case) -> Result<(), TestCaseError> {
-    let setting = SETTINGS[usize::from(case.fine)].clone();
-    let mut core = Core::new_game(setting, 7).unwrap();
-    let target = arrange(&mut core, case);
+/// The law for every pair of `others`, and where there is a thing within `MOST_EDGE`, of its
+/// distance and the floats next to it too. The thing is in the answer at its distance, and not
+/// just under it.
+fn holds(core: &Core, thing: Option<&PathId>, others: &[f64]) -> Result<(), TestCaseError> {
     let here = core.player().position.clone();
-    // Every case has the wide radius that the binding keeps.
-    let mut radii = vec![250.0];
-    radii.extend(case.radii);
-    // Where there is a thing, the radii have its distance and the ones next to it.
-    let edge = target.map(|it| {
-        let thing = core.entity(&it).unwrap().expect("it was near");
+    let mut radii = others.to_vec();
+    let edge = thing.map(|it| {
+        let thing = core.entity(it).unwrap().expect("it was near");
         (it, apart(&thing.position, &here))
     });
+    let edge = edge.filter(|(_, at)| *at <= MOST_EDGE);
     if let Some((_, at)) = edge {
         radii.extend([at.next_down(), at, at.next_up()]);
     }
-    radii.sort_by(f64::total_cmp);
     let answers: Vec<_> = radii.iter().map(|radius| core.nearby(*radius)).collect();
-    let mut cut = false;
     for (wide, answer) in radii.iter().zip(&answers) {
         let Ok(all) = answer else { continue };
         for (narrow, own) in radii.iter().zip(&answers).filter(|(it, _)| *it <= wide) {
             let near = all.iter().filter(|it| within(&it.position, &here, *narrow));
             let near: Vec<Entity> = near.cloned().collect();
-            cut |= near.len() < all.len();
             prop_assert_eq!(own, &Ok(near), "narrow {} of wide {}", narrow, wide);
         }
     }
     if let Some((thing, at)) = edge {
-        let has = |radius: f64| {
-            let answer = &answers[radii.partition_point(|it| it.total_cmp(&radius).is_lt())];
-            let near = answer.as_ref().unwrap();
-            near.iter().any(|it| it.id == thing)
+        // Of the last three answers, those just under the distance and at it.
+        let has = |from_the_end: usize| {
+            let near = answers[answers.len() - from_the_end].as_ref();
+            near.unwrap().iter().any(|it| it.id == *thing)
         };
-        prop_assert!(has(at) && !has(at.next_down()), "{thing} is at {at}");
-        let target = TARGETS.iter().position(|it| *it == case.target).unwrap();
-        AT_THE_EDGE[target].fetch_add(1, Ordering::Relaxed);
+        prop_assert!(!has(3) && has(2), "{} is at {}", thing, at);
     }
-    let widest = answers.last().unwrap().as_ref();
-    FILLED.fetch_add(
-        u32::from(widest.is_ok_and(|it| !it.is_empty())),
-        Ordering::Relaxed,
-    );
-    CUT.fetch_add(u32::from(cut), Ordering::Relaxed);
     Ok(())
 }
 
 proptest! {
-    // Without `#[test]`: the test below runs it, and then looks at what the cases had.
-    fn every_narrow_answer_is_the_wide_one_cut(case in any_case()) {
-        the_law_holds(&case)?;
+    #[test]
+    fn a_narrow_query_gives_what_a_wide_one_has_within_its_radius(case in any_case()) {
+        let setting = match case.on {
+            On::Demo => &DEMO,
+            On::Generated(..) => &GENERATED,
+        };
+        let mut core = Core::new_game(Setting::clone(setting), case.seed).unwrap();
+        let thing = arrange(&mut core, &case);
+        // 250 m is what the binding keeps.
+        let [first, second] = case.radii;
+        holds(&core, thing.as_ref(), &[250.0, first, second])?;
+    }
+}
+
+// -- one real thing of each kind ------------------------------------------
+
+fn game(setting: &Setting) -> Core {
+    Core::new_game(setting.clone(), 7).unwrap()
+}
+
+/// A site and what is in it, in its buildings and in their containers.
+fn all_of(core: &Core, site: Entity) -> Vec<Entity> {
+    let mut found = vec![site];
+    let mut next = 0;
+    while let Some(it) = found.get(next) {
+        let inside = core.contents(&it.id).unwrap();
+        found.extend(inside);
+        next += 1;
+    }
+    found
+}
+
+/// The first `count` things that are wanted, each with its site, of the sites from the start of
+/// the game on.
+fn find(
+    core: &Core,
+    globe: &Globe,
+    count: usize,
+    wanted: impl Fn(&Entity, &Entity) -> bool,
+) -> Vec<(Entity, Entity)> {
+    let start = core.player().position.coordinates;
+    let found: Vec<_> = sites(core, globe, start, 0.0)
+        .flat_map(|site| {
+            let things = all_of(core, site.clone()).into_iter();
+            things.map(move |thing| (site.clone(), thing))
+        })
+        .filter(|(site, thing)| wanted(site, thing))
+        .take(count)
+        .collect();
+    assert_eq!(found.len(), count, "there are such things");
+    found
+}
+
+/// Stands a few metres off a thing of the demo's planet, and asks the law there.
+fn at_its_edge(core: &mut Core, thing: &Entity) {
+    let from = walk(
+        core,
+        &planet(DEMO_GRID),
+        thing.position.coordinates,
+        7.0,
+        1.0,
+    );
+    teleport(core, from);
+    holds(core, Some(&thing.id), &[250.0]).unwrap();
+}
+
+/// The law at the edge of the first thing of a kind that a generated site has.
+fn at_the_edge_of_a(kind: fn(&EntityKind) -> bool) {
+    let mut core = game(&DEMO);
+    let wanted = |site: &Entity, thing: &Entity| site.id.layer() == Layer::Gen && kind(&thing.kind);
+    for (_, thing) in find(&core, &planet(DEMO_GRID), 1, wanted) {
+        at_its_edge(&mut core, &thing);
     }
 }
 
 #[test]
-fn a_narrow_query_gives_what_a_wide_one_has_within_its_radius() {
-    every_narrow_answer_is_the_wide_one_cut();
-    let cases = ProptestConfig::default().cases;
-    let [filled, cut] = [&FILLED, &CUT].map(|count| count.load(Ordering::Relaxed));
-    let edges = AT_THE_EDGE
-        .each_ref()
-        .map(|count| count.load(Ordering::Relaxed));
-    let edges: Vec<(Target, u32)> = TARGETS.into_iter().zip(edges).collect();
-    println!("{cases} cases, {filled} with something, {cut} cut, at the edge: {edges:?}");
-    // Else the law was asked of too little.
-    assert!(
-        filled > cases / 2 && cut > cases / 2,
-        "{filled} {cut} of {cases}"
+fn the_law_holds_at_a_site() {
+    at_the_edge_of_a(|kind| matches!(kind, EntityKind::Site(_)));
+}
+
+#[test]
+fn the_law_holds_at_a_building() {
+    at_the_edge_of_a(|kind| matches!(kind, EntityKind::Building(_)));
+}
+
+#[test]
+fn the_law_holds_at_a_container() {
+    at_the_edge_of_a(|kind| *kind == EntityKind::Container);
+}
+
+#[test]
+fn the_law_holds_at_an_item() {
+    at_the_edge_of_a(|kind| matches!(kind, EntityKind::Item(_)));
+}
+
+#[test]
+fn the_law_holds_at_a_resident() {
+    at_the_edge_of_a(|kind| *kind == EntityKind::Resident);
+}
+
+#[test]
+fn the_law_holds_at_a_vehicle() {
+    let mut core = game(&DEMO);
+    let vehicles = core.contents(&id(LINE)).unwrap();
+    at_its_edge(&mut core, &vehicles[0]);
+}
+
+#[test]
+fn the_law_holds_at_an_item_that_was_dropped() {
+    let mut core = game(&DEMO);
+    let near = core.nearby(250.0).unwrap();
+    let mut items = near
+        .iter()
+        .filter(|it| matches!(it.kind, EntityKind::Item(_)));
+    let item = items.next().expect("an item is near the start").clone();
+    teleport(&mut core, item.position.clone());
+    let take = Command::Take {
+        item: item.id.clone(),
+    };
+    core.command(take).unwrap();
+    let away = walk(
+        &core,
+        &planet(DEMO_GRID),
+        item.position.coordinates,
+        30.0,
+        0.0,
     );
-    for (target, count) in edges {
-        assert!(
-            count > cases / 100,
-            "{target:?} at the edge in {count} of {cases} cases"
-        );
+    teleport(&mut core, away);
+    let drop = Command::Drop {
+        item: item.id.clone(),
+    };
+    core.command(drop).unwrap();
+    let dropped = core.entity(&item.id).unwrap().expect("it lies there");
+    at_its_edge(&mut core, &dropped);
+}
+
+#[test]
+fn the_law_holds_at_the_landed_ship() {
+    let mut core = game(&DEMO);
+    let ship = core.entity(&id(SHIP)).unwrap().expect("the demo has it");
+    at_its_edge(&mut core, &ship);
+}
+
+/// Stands a metre from each thing, on its far side from the centre of its site, so that the site
+/// is farther off than the thing, and asks the law there.
+fn from_beyond(core: &mut Core, globe: &Globe, things: Vec<(Entity, Entity)>, wide: f64) {
+    for (site, thing) in things {
+        let (from, to) = (site.position.coordinates, thing.position.coordinates);
+        let out = [0, 1, 2].map(|k| to[k] - from[k]);
+        let beyond = [0, 1, 2].map(|k| to[k] + out[k] / length(out));
+        let beyond = ground(core, globe, beyond);
+        teleport(core, beyond);
+        holds(core, Some(&thing.id), &[wide]).unwrap();
     }
+}
+
+#[test]
+fn the_law_holds_for_a_thing_across_a_border_from_its_site() {
+    let mut core = game(&FINE);
+    let globe = planet(FINE_GRID);
+    let stray = |site: &Entity, thing: &Entity| {
+        site.id.layer() == Layer::Gen && core.region(&thing.position) != core.region(&site.position)
+    };
+    let strays = find(&core, &globe, 3, stray);
+    from_beyond(&mut core, &globe, strays, 100.0);
+}
+
+/// The site generator puts a thing at most 56.5 m from the centre of its site: 45.5 m and 33.5 m
+/// along the two axes of a corner lot (`generators.rs`, `SiteGenerator`). On regions this small
+/// the site's region can then be more than 30 m from a player a metre beyond the thing, where a
+/// `SITE_REACH` of 30 m misses it.
+#[test]
+fn the_law_holds_at_the_far_edge_of_a_site() {
+    let mut core = game(&SMALL);
+    let globe = planet(SMALL_GRID);
+    let far = |site: &Entity, thing: &Entity| {
+        site.id.layer() == Layer::Gen && apart(&site.position, &thing.position) > 50.0
+    };
+    let things = find(&core, &globe, 4, far);
+    from_beyond(&mut core, &globe, things, 40.0);
+}
+
+/// A pack can put a thing any distance from the centre of its site, and a query reads every
+/// authored site of the body (`lookup.rs`, `sites_near`).
+#[test]
+fn the_law_holds_at_a_thing_far_from_its_authored_site() {
+    let mut core = game(&FINE);
+    let lamp = core.entity(&id(FAR)).unwrap().expect("the pack has it");
+    at_its_edge(&mut core, &lamp);
 }
