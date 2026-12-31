@@ -632,6 +632,35 @@ fn a_command_error_says_what_is_wrong() {
 }
 
 #[test]
+fn a_refit_error_says_what_is_wrong() {
+    // A name that no pack has can be any text, so it is shown bounded and escaped.
+    let odd = "a\nb".to_owned();
+    let shown = [
+        CommandError::NotAtSettlement,
+        CommandError::NoSuchBay(7),
+        CommandError::NoSuchModuleKind(odd),
+        CommandError::AlreadyFitted("tank".to_owned()),
+        CommandError::NoJoint {
+            front: "engine".to_owned(),
+            rear: "tank".to_owned(),
+        },
+        CommandError::CannotPayFor("drive".to_owned()),
+        CommandError::TooMuchMoney,
+    ]
+    .map(|error| error.to_string());
+    let expected = [
+        "the ship is at no settlement",
+        "the ship has no bay 7 to change",
+        "no module kind has the ID a\\nb",
+        "the bay has the module tank already",
+        "the module tank does not join behind the module engine",
+        "the player cannot pay for the module drive",
+        "the player cannot hold that much money",
+    ];
+    assert_eq!(shown, expected);
+}
+
+#[test]
 fn a_log_with_a_take_or_a_drop_that_did_not_happen_is_not_replayed() {
     let mut core = new_game(7);
     fetch(&mut core, &id(COIL));
@@ -4370,10 +4399,18 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
                     CommandError::NotAboard
                 }
             };
+            // Beside a ship that stands on such a body the world has no settlement for it.
+            let fit = aboard_or(if at_the_ship {
+                CommandError::NotAtSettlement
+            } else {
+                CommandError::TooFarFromShip
+            });
+            assert_eq!(core.refit_plan(0, ""), Err(fit.clone()));
             let item = || lamp.clone();
             let consult = |market| Command::ConsultNarrator { market: id(market) };
             let to = here.clone();
             let mut refused = vec![
+                (refit_command(0, ""), fit),
                 (Command::Drop { item: item() }, aboard_or(no_body())),
                 (Command::UseAnomaly, aboard_or(CommandError::NoAnomaly)),
                 (
@@ -4805,10 +4842,18 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
                     CommandError::NotAboard
                 }
             };
+            // Beside a ship that stands on such a body the world has no settlement for it.
+            let fit = aboard_or(if at_the_ship {
+                CommandError::NotAtSettlement
+            } else {
+                CommandError::TooFarFromShip
+            });
+            assert_eq!(core.refit_plan(0, ""), Err(fit.clone()));
             let item = || lamp.clone();
             let consult = |market| Command::ConsultNarrator { market: id(market) };
             let to = here.clone();
             let mut refused = vec![
+                (refit_command(0, ""), fit),
                 (Command::Drop { item: item() }, aboard_or(no_body())),
                 (Command::UseAnomaly, aboard_or(CommandError::NoAnomaly)),
                 (
@@ -6435,9 +6480,13 @@ static WITH_REFIT: LazyLock<Setting> = LazyLock::new(|| {
 
 const DOCK: &str = "auth:/rim/lode/pebble/r0-3-3/dock";
 
-fn refit(core: &mut Core, bay: u32, module: &str) -> Result<Vec<Event>, CommandError> {
+fn refit_command(bay: u32, module: &str) -> Command {
     let module = module.to_owned();
-    core.command(Command::Refit { bay, module })
+    Command::Refit { bay, module }
+}
+
+fn refit(core: &mut Core, bay: u32, module: &str) -> Result<Vec<Event>, CommandError> {
+    core.command(refit_command(bay, module))
 }
 
 /// Puts the player at the place of the ship, if it stands.
@@ -6936,6 +6985,9 @@ fn a_load_refuses_a_refit_on_a_ride() {
     let mut core = with_ticket(&setting);
     refit(&mut core, 1, "").unwrap();
     board(&mut core);
+    // The command and the query refuse too.
+    assert_eq!(core.refit_plan(0, ""), Err(CommandError::Riding));
+    assert_unchanged(&mut core, refit_command(0, ""), CommandError::Riding);
     let save = text(&core);
     let fact = refitted(&core, &["cockpit"], 0, (0, 0, core.money()));
     let changed = with_facts_after(&core, &save, &[fact]);

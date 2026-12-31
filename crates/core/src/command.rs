@@ -427,11 +427,14 @@ impl fmt::Display for CommandError {
             Self::NotAtSettlement => f.write_str("the ship is at no settlement"),
             Self::NoSuchBay(bay) => write!(f, "the ship has no bay {bay} to change"),
             Self::NoSuchModuleKind(id) => write!(f, "no module kind has the ID {}", shown(id)),
-            Self::AlreadyFitted(id) => write!(f, "the bay has a {id} already"),
+            Self::AlreadyFitted(id) => write!(f, "the bay has the module {id} already"),
             Self::NoJoint { front, rear } => {
-                write!(f, "a {rear} cannot sit behind a {front}: they do not join")
+                write!(
+                    f,
+                    "the module {rear} does not join behind the module {front}"
+                )
             }
-            Self::CannotPayFor(id) => write!(f, "the player cannot pay for a {id}"),
+            Self::CannotPayFor(id) => write!(f, "the player cannot pay for the module {id}"),
             Self::TooMuchMoney => f.write_str("the player cannot hold that much money"),
         }
     }
@@ -1731,6 +1734,41 @@ mod tests {
         let jump = Command::JumpTo { body };
         assert_eq!(core.command(jump), Err(CommandError::EndOfTime));
         assert_eq!(read(&core), before);
+    }
+
+    /// ADR 0020, D32. No game and no save reaches so much money, so the test puts the balance
+    /// there itself, with a purchase of nothing.
+    #[test]
+    fn a_refit_that_would_bring_more_money_than_can_be_counted_is_refused() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/saves/v1-refit");
+        let setting = Setting::load(&root.join("setting.toml"));
+        let setting = setting.unwrap_or_else(|e| panic!("{e}"));
+        // The tank brings 30.
+        for (balance, fits) in [(u64::MAX - 30, true), (u64::MAX - 29, false)] {
+            let mut core = Core::new_game(setting.clone(), 7).unwrap();
+            let to = core.ship().unwrap().unwrap().position;
+            core.command(Command::Teleport { to }).unwrap();
+            let line: PathId = "auth:/rim/lode/pebble/loop".parse().unwrap();
+            let bought = PlayerFact::Bought {
+                to: line.clone(),
+                line,
+                price: 0,
+                balance,
+            };
+            core.state.act(bought, None).unwrap();
+            let sold = core.command(Command::Refit {
+                bay: 1,
+                module: String::new(),
+            });
+            if fits {
+                assert_eq!(sold, Ok(vec![Event::Refitted]));
+                assert_eq!(core.money(), u64::MAX);
+            } else {
+                assert_eq!(sold, Err(CommandError::TooMuchMoney));
+                assert_eq!(core.money(), balance);
+                assert_eq!(core.ship().unwrap().unwrap().modules.len(), 3);
+            }
+        }
     }
 
     /// A2 of issue 292. No command opens a consult aboard, and a take-off takes longer than the
