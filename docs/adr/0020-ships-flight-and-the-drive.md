@@ -222,12 +222,13 @@ marked "implementer" was settled while it was built. The code is in `crates/core
   `a_jump_is_a_wait_of_two_hours_and_a_fact_of_the_player_and_the_plan_says_so_before`
   and `a_jump_that_cannot_be_is_refused_and_changes_nothing` are in `crates/core/tests/core_api.rs`.
   - Implementer: what a load refuses of a `jumped` is in ADR 0006, D13.
-  - Implementer: nobody dies in a jump, and no consult is open when one starts. Nothing harms a
-    player aboard ([ADR 0022](0022-life-wildlife-and-combat.md), E2), and a wait records that
-    before it starts; a consult is refused aboard (D16), and the take-off before a jump takes
-    longer than the time for an answer. The command treats death and a deadline as a take-off
-    does, and no test can reach the death. What becomes of a consult is in
-    `a_consult_before_a_flight_has_its_outcome_before_the_jump_and_none_starts_aboard`
+  - Implementer: the command has no rule for a death in a jump, as `TakeOff` has one. Nothing
+    harms a player aboard ([ADR 0022](0022-life-wildlife-and-combat.md), E2), and a debug
+    assertion in the command holds that the wait kills nobody. A change that lets something harm a
+    player aboard decides the rule.
+  - Implementer: no consult is open when a jump starts, since a consult is refused aboard (D16) and
+    the take-off before a jump takes longer than the time for an answer. What becomes of a consult
+    is in `a_consult_before_a_flight_has_its_outcome_before_the_jump_and_none_starts_aboard`
     (`crates/core/tests/narrator.rs`), and of one that the state has open in a jump in
     `a_consult_that_falls_due_in_a_jump_has_its_outcome_before_the_jump`
     (`crates/core/src/command.rs`).

@@ -675,9 +675,7 @@ impl Core {
                 let (to, fuel) = self.course(&body, self.after_a_jump()?)?;
                 outcome = self.wait(jump::IN_SYSTEM)?;
                 let passed = Event::TimePassed { now: self.time() };
-                if self.dead() {
-                    return Ok(outcome.into_iter().chain([passed]).collect());
-                }
+                debug_assert!(!self.dead(), "nothing harms a player aboard (ADR 0022)");
                 self.state.act(PlayerFact::Jumped { to, fuel }, None)?;
                 self.live.stop();
                 self.live.follow(self.state.player());
