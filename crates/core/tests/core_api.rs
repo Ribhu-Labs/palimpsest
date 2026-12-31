@@ -5700,7 +5700,7 @@ fn a_resident_of_a_generated_body_follows_the_hours_of_its_star() {
     let buildings = generated_buildings(&GENERATED, 7, &site.id, site.kind);
     let residents = generated_residents(&GENERATED, 7, &site.id, &buildings);
     let mut core = new_game(&GENERATED, 7);
-    // In a building, where the planet does not harm: it would kill the player in the first wait.
+    // In a building, where the planet does not harm: outdoors the player dies in this test.
     let shelter = entity(&core, &buildings[0].id).unwrap().position;
     teleport(&mut core, &shelter);
 
@@ -5736,7 +5736,7 @@ fn a_resident_of_a_generated_body_follows_the_hours_of_its_star() {
     assert_eq!(checked, BTreeSet::from([false, true]));
 }
 
-/// [`GENERATED`] and a pressure suit in the hut of the camp where a game starts.
+/// [`GENERATED`] and a suit in the hut of the camp where a game starts.
 fn suited() -> Setting {
     let dir =
         Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("core-api-suit-{}", process::id()));
