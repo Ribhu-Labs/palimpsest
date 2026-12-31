@@ -6865,6 +6865,70 @@ fn a_ship_arrives_at_a_star_and_flies_there() {
     assert_eq!(core.flight().unwrap().unwrap().velocity, [0.0; 3]);
 }
 
+/// Puts the ship at `place` of the star, and holds what it sees there to the way from that place
+/// to each body, along east, north and up at that place. On the axis of the star east is its
+/// second axis.
+fn assert_sky_at_the_star(core: &mut Core, place: [f64; 3]) {
+    let at = Position {
+        body: id(EMBER),
+        coordinates: place,
+    };
+    teleport(core, &at);
+    let up = unit(place);
+    let from_axis = up[0].hypot(up[1]);
+    let east = if from_axis > 0.0 {
+        [-up[1] / from_axis, up[0] / from_axis, 0.0]
+    } else {
+        [0.0, 1.0, 0.0]
+    };
+    let north = [
+        up[1] * east[2] - up[2] * east[1],
+        up[2] * east[0] - up[0] * east[2],
+        up[0] * east[1] - up[1] * east[0],
+    ];
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let time = core.time();
+    let centre = |body: &PathId| sky::position(&JUMP, body, time).unwrap().position;
+    let star = centre(&id(EMBER));
+    let axes = sky::orientation(&JUMP, &id(EMBER), time).unwrap();
+    for seen in core.sky().unwrap() {
+        let there = centre(&seen.body);
+        let from_star = [0, 1, 2].map(|k| there[k] - star[k]);
+        let along = axes.map(|axis| dot(from_star, axis));
+        let way = [0, 1, 2].map(|k| along[k] - place[k]);
+        let expected = unit([east, north, up].map(|axis| dot(way, axis)));
+        let apart = distance(seen.direction, expected);
+        assert!(apart < 1.0e-9, "{place:?} {seen:?} {expected:?}");
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    /// The sky of a ship at a body without regions is along the axes at its own place.
+    #[test]
+    fn the_sky_at_a_star_is_along_the_axes_at_the_ships_place(
+        place in prop::array::uniform3(-1.0e7..1.0e7_f64),
+    ) {
+        assert_sky_at_the_star(&mut in_flight_at_the_star(), place);
+    }
+}
+
+/// The same on the axis of the star, where no way leads east.
+#[test]
+fn the_sky_at_a_star_is_along_the_axes_on_the_axis_of_the_star() {
+    let mut core = in_flight_at_the_star();
+    for height in [400_000.0, -400_000.0] {
+        assert_sky_at_the_star(&mut core, [0.0, 0.0, height]);
+    }
+}
+
+fn in_flight_at_the_star() -> Core {
+    let mut core = in_flight(&JUMP, 7);
+    jump_to(&mut core, EMBER);
+    core
+}
+
 /// The ship arrives at rest and level, whatever it did before.
 #[test]
 fn a_ship_arrives_at_rest_and_level() {
@@ -7029,10 +7093,13 @@ fn a_log_with_a_jump_that_no_game_can_have_is_not_replayed() {
         let found = replay(&JUMP, 7, &facts).map(drop);
         assert_eq!(found, Err(ReplayError::Fact { seq }), "{facts:?}");
     };
-    // On foot, in a game whose ship never took off.
-    let mut on_foot = new_game(&JUMP, 7);
-    wait(&mut on_foot, END);
-    refused(on_foot.facts().to_vec());
+    // On foot, after a landing.
+    let mut landed = in_flight(&JUMP, 7);
+    let site = landed.landing_sites().unwrap().remove(0).id;
+    landed.command(Command::Land { site }).unwrap();
+    let pause = END - landed.time().0;
+    wait(&mut landed, pause);
+    refused(landed.facts().to_vec());
     // Aboard, with a move between the wait and the jump.
     let mut flown = in_flight(&JUMP, 7);
     let pause = END - flown.time().0;

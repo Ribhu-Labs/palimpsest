@@ -243,7 +243,8 @@ marked "implementer" was settled while it was built. The code is in `crates/core
   the live step, `Core::gravity`, `Core::flight`, `Core::sky` and the load report accept it, and its
   radius is its ground (D7). The sky there is along east, north and up at the player's own place.
   The function `sky::sky` knows no ship, and has no sky there. The tests are
-  `a_ship_arrives_at_a_star_and_flies_there`, `a_ship_jumps_to_a_generated_star_and_flies_there` and
+  `a_ship_arrives_at_a_star_and_flies_there`, `a_ship_jumps_to_a_generated_star_and_flies_there`,
+  `the_sky_at_a_star_is_along_the_axes_at_the_ships_place` and
   `a_teleport_to_a_star_takes_the_ship_and_not_a_player_on_foot` in `crates/core/tests/core_api.rs`,
   and the two `each_call_has_an_answer_..` tests of W6 in `crates/core/tests/saves.rs`.
 - **D28. The plan.** `Core::jump_plan` gives the time and the fuel that a jump takes, or why there
