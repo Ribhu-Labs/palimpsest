@@ -2,7 +2,7 @@
 //! is read by queries (`docs/adr/0005-core-api-facts-and-state.md`; taking, dropping and saves:
 //! `docs/adr/0006-save-format.md`; live steps: `docs/adr/0008-live-level-and-gravity.md`; the
 //! narrator: `docs/adr/0011-narrator-interface.md`; throwing, the condition of the player and
-//! their death: `docs/adr/0022-life-wildlife-and-combat.md`; take-off and landing:
+//! their death: `docs/adr/0022-life-wildlife-and-combat.md`; take-off, landing and jumps:
 //! `docs/adr/0020-ships-flight-and-the-drive.md`).
 
 use std::{cell::Cell, collections::BTreeMap, fmt, iter};
@@ -13,9 +13,12 @@ use crate::{
     fact::{Fact, FactKind, MacroFact, Place, Player, PlayerFact, Position, State, StoredItem},
     flight::Input,
     generators::{GenerateError, GeneratorSet},
+    jump,
     life::{self, Condition, Harm, LEAST_SLEEP},
     live::{self, Live},
-    lookup::{Entity, EntityKind, LookupError, Parents, World, dot, is_step, unit, within},
+    lookup::{
+        Entity, EntityKind, LookupError, Parents, World, dot, has_direction, is_step, unit, within,
+    },
     market::{self, Market},
     narrator::{self, NoAnswer, Provider, Request, ShiftDemand, ShiftSource},
     path_id::PathId,
@@ -59,7 +62,8 @@ pub struct Core {
 #[non_exhaustive]
 pub enum Command {
     /// Puts the player at `to`, in no time. It need not be on the ground. Aboard the ship, the
-    /// ship goes with them, and is at rest and level there.
+    /// ship goes with them, and is at rest and level there. On foot the body of `to` has to have
+    /// regions; aboard it need not.
     Teleport { to: Position },
     /// Lets `duration` pass, at most [`MOST_WAIT`], or as much of it as the player lives
     /// (ADR 0022, E5).
@@ -111,6 +115,14 @@ pub enum Command {
     /// [`Command::UseAnomaly`] and [`Core::throw`] are refused with `Aboard`. An item that was
     /// thrown before flies on, and until it lands it is refused as `InTheAir`.
     TakeOff,
+    /// Jumps with the drive to the body with this ID, another one of the system that the ship is
+    /// in. The jump takes [`jump::IN_SYSTEM`](crate::jump::IN_SYSTEM) of game time, with its
+    /// ticks and outcomes as a wait, and no fuel. The ship arrives at rest, on the line to the
+    /// body that it left (ADR 0020, D26, also for where that line cannot be told), at the arrival
+    /// radius, or at the floor of a flown ship there where that is higher
+    /// ([`flight`](crate::flight)). Refused with `NotAboard`, `NoSuchBody`, `AlreadyThere`,
+    /// `NotInSystem`, `Lacks`, `NoSuchPlace`, `Lookup`, `EndOfTime`.
+    JumpTo { body: PathId },
     /// Lands the ship, with the player aboard, at `site`, which is one of the body that the
     /// ship is at: lets 30 game minutes pass, and puts ship and player on the ground 50 m from
     /// the centre of the site. Refused with `NotAboard`, `NoSuchSite`, `TooHeavy`, `Lacks`,
@@ -150,6 +162,8 @@ pub enum Event {
     },
     /// The player took off in the ship, and is aboard.
     TookOff,
+    /// The ship jumped, and is at another body with the player aboard. Time passed before it.
+    Jumped,
     /// The player landed the ship at this site, and stands there.
     SetDown {
         site: PathId,
@@ -165,12 +179,13 @@ pub enum Event {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CommandError {
-    /// The game has no body with this ID that has regions.
+    /// The game has no body with this ID, or, where a body with regions is needed, as for a step
+    /// on foot, none that has regions.
     NoSuchBody(PathId),
     /// The coordinates are the centre of the body, or not all finite. They can be those of the
-    /// ground at the far side of an anomaly, or of where a take-off would bring the ship or of
-    /// the ground under it there. Or a step aboard would give the ship a velocity that is no
-    /// number.
+    /// ground at the far side of an anomaly, or of where a take-off or a jump would bring the
+    /// ship or of the ground under it there. Or a step aboard would give the ship a velocity that
+    /// is no number.
     NoSuchPlace,
     /// The clock cannot count so far.
     EndOfTime,
@@ -206,6 +221,10 @@ pub enum CommandError {
     Aboard,
     /// The player is not aboard the ship.
     NotAboard,
+    /// The body with this ID is not in the system that the ship is in.
+    NotInSystem(PathId),
+    /// The ship is at the body with this ID.
+    AlreadyThere(PathId),
     /// The game has no ship.
     NoShip,
     /// The player is farther than [`SHIP_REACH`](crate::ship::SHIP_REACH) from the ship.
@@ -215,10 +234,12 @@ pub enum CommandError {
     /// The ship cannot lift off this body, so it neither takes off from it nor lands on it.
     TooHeavy(PathId),
     /// What the item of a take is, what is at the place of a drop or a consult, where an anomaly,
-    /// the ship or a site to land at is, or the ground under a live step, cannot be told.
+    /// the ship or a site to land at is, the ground where a jump ends, or the ground under a live
+    /// step, cannot be told.
     Lookup(LookupError),
     /// A live step on foot, a throw, a take-off, a landing and [`Core::gravity`] need this field
-    /// of the body that the player is on, and no pack gives it.
+    /// of the body that the player is on, and a jump of the body that it goes to, and no pack
+    /// gives it.
     Lacks { body: PathId, field: &'static str },
     /// The player is dead, so no command, live step or throw goes on. A load does.
     Dead,
@@ -282,6 +303,8 @@ impl fmt::Display for CommandError {
             Self::Aboard => f.write_str("the player is aboard the ship"),
             Self::NotAboard => f.write_str("the player is not aboard the ship"),
             Self::NoShip => f.write_str("there is no ship"),
+            Self::NotInSystem(id) => write!(f, "{id} is in another system than the ship"),
+            Self::AlreadyThere(id) => write!(f, "the ship is already at {id}"),
             Self::TooFarFromShip => write!(f, "the ship is more than {SHIP_REACH} m away"),
             Self::NoSuchSite(id) => write!(f, "{id} is no site of the body that the ship is at"),
             Self::TooHeavy(id) => write!(f, "the ship is too heavy to lift off from {id}"),
@@ -405,6 +428,19 @@ impl Core {
                         core.live.follow(core.state.player());
                         done
                     }),
+                    PlayerFact::Jumped { ref to, .. } => {
+                        core.course(&to.body, core.time()).and_then(|(to, fuel)| {
+                            if !core.state.aboard() {
+                                return Err(CommandError::NotAboard);
+                            }
+                            if !core.state.waited(jump::IN_SYSTEM) {
+                                return Err(CommandError::NoShip);
+                            }
+                            let done = core.state.act(PlayerFact::Jumped { to, fuel }, None);
+                            core.live.follow(core.state.player());
+                            done
+                        })
+                    }
                     PlayerFact::SetDown { ref site, .. } => {
                         core.arrival(site).and_then(|(position, fuel)| {
                             if !core.state.waited(ship::SEQUENCE) {
@@ -551,7 +587,7 @@ impl Core {
         let mut outcome = None;
         let event = match command {
             Command::Teleport { to } => {
-                check_place(&self.world(), &to)?;
+                check_place(&self.world(), &to, self.state.aboard())?;
                 self.state.act(PlayerFact::Moved { to: to.clone() }, None)?;
                 self.live.stop();
                 Event::PlayerMoved { to }
@@ -630,6 +666,22 @@ impl Core {
                 self.live.stop();
                 self.live.follow(self.state.player());
                 let events = [passed, Event::TookOff];
+                return Ok(outcome.into_iter().chain(events).collect());
+            }
+            Command::JumpTo { body } => {
+                if !self.state.aboard() {
+                    return Err(CommandError::NotAboard);
+                }
+                let (to, fuel) = self.course(&body, self.after_a_jump()?)?;
+                outcome = self.wait(jump::IN_SYSTEM)?;
+                let passed = Event::TimePassed { now: self.time() };
+                if self.dead() {
+                    return Ok(outcome.into_iter().chain([passed]).collect());
+                }
+                self.state.act(PlayerFact::Jumped { to, fuel }, None)?;
+                self.live.stop();
+                self.live.follow(self.state.player());
+                let events = [passed, Event::Jumped];
                 return Ok(outcome.into_iter().chain(events).collect());
             }
             Command::Land { site } => {
@@ -831,7 +883,8 @@ impl Core {
 
     /// What the next steps aboard do with the ship: the form is that of [`Input`], and what a
     /// step makes of it is [`flight::step`](crate::flight::step). The input stays until the next
-    /// call, also after a teleport, a take-off and a landing. On foot no step reads it. No save
+    /// call, also after a teleport, a take-off, a jump and a landing. On foot no step reads it.
+    /// No save
     /// has it: after a load there is no thrust and no turn, and assistance is on.
     pub fn set_flight_input(&mut self, input: Input) {
         self.live.input = input;
@@ -844,9 +897,14 @@ impl Core {
             return Ok(None);
         }
         let position = &self.player().position;
-        let ground = self.world().ground(&position.body)?;
+        let world = self.world();
         let up = unit(position.coordinates);
-        let height = ground.map(|ground| dot(position.coordinates, up) - ground.radius_at(up));
+        let ground = match world.ground(&position.body)? {
+            Some(ground) => Some(ground.radius_at(up)),
+            // Without terrain the radius is the ground (ADR 0020, D7).
+            None => world.bodies().radius(&position.body)?,
+        };
+        let height = ground.map(|ground| dot(position.coordinates, up) - ground);
         Ok(Some(FlightState {
             body: position.body.clone(),
             velocity: self.live.velocity,
@@ -898,8 +956,8 @@ impl Core {
     /// clock moves 24 time units, and says what happened in it, or changes nothing. Aboard the
     /// ship it flies the ship, and the player with it, by the input of
     /// [`Core::set_flight_input`]; the ship holds still over a body that is gone, or has no
-    /// regions or no `gm`, and without thrust (ADR 0020). It is refused with `Dead` where the
-    /// player is dead, with `EndOfTime` at the
+    /// `gm`, and without thrust (ADR 0020). It is refused with `Dead` where the player is dead,
+    /// with `EndOfTime` at the
     /// end of time, with `Lacks` for a player on foot on a body without `gm`, with `NoSuchBody`
     /// for one on foot on a body that is gone or has no regions, with `Lookup` where the ground
     /// cannot be told, and with `NoSuchPlace` where it leads to no place or, aboard, to a
@@ -1021,17 +1079,19 @@ impl Core {
     /// if it moves the player or the ship. It points at the centre of the body. On foot it is the
     /// same at every height, that at the radius; aboard it is that at the height of the ship.
     /// Where a step on foot is refused for want of it, this gives the same error, and so it does
-    /// aboard, where the ship then holds still. A pack can give a `gm` and a radius with which it
-    /// is infinite or 0.
+    /// aboard, where the ship then holds still. A ship has a gravity at a body without regions
+    /// too. A pack can give a `gm` and a radius with which it is infinite or 0.
     pub fn gravity(&self) -> Result<f64, CommandError> {
         let world = self.world();
         let bodies = world.bodies();
         let position = &self.player().position;
-        let surface = live::gravity(bodies, &position.body)?;
+        let body = &position.body;
         if !self.state.aboard() {
-            return Ok(surface);
+            return live::gravity(bodies, body);
         }
-        let gm = bodies.gm(&position.body).expect("it has a gravity");
+        let radius = bodies.radius(body).map_err(LookupError::from)?;
+        radius.ok_or_else(|| CommandError::NoSuchBody(body.clone()))?;
+        let gm = live::gm_of(bodies, body)?;
         let height = dot(position.coordinates, unit(position.coordinates));
         // Not by the square of the height, which can be no number.
         Ok(gm / height / height)
@@ -1254,15 +1314,24 @@ pub(crate) fn in_reach(position: &Position, here: &Position) -> bool {
     within(position, here, REACH)
 }
 
-/// Refuses a place that the player cannot be at.
-pub(crate) fn check_place(world: &World, place: &Position) -> Result<(), CommandError> {
-    let shape = world.bodies().try_shape(&place.body);
-    if shape.map_err(LookupError::from)?.is_none() {
+/// Refuses a place that the player cannot be at. `aboard`: in a flown ship, which can be at a
+/// body without regions, such as a star.
+pub(crate) fn check_place(
+    world: &World,
+    place: &Position,
+    aboard: bool,
+) -> Result<(), CommandError> {
+    let bodies = world.bodies();
+    let found = if aboard {
+        bodies.radius(&place.body).map(|radius| radius.is_some())
+    } else {
+        bodies.try_shape(&place.body).map(|shape| shape.is_some())
+    };
+    if !found.map_err(LookupError::from)? {
         return Err(CommandError::NoSuchBody(place.body.clone()));
     }
-    world
-        .region(place)
-        .map(|_| ())
+    has_direction(place.coordinates)
+        .then_some(())
         .ok_or(CommandError::NoSuchPlace)
 }
 
@@ -1324,6 +1393,29 @@ mod tests {
         let read = |core: &Core| (core.time(), core.state_hash(), core.flight());
         let before = read(&core);
         assert_eq!(core.step(), Err(CommandError::NoSuchPlace));
+        assert_eq!(read(&core), before);
+    }
+
+    /// The clock cannot count to the end of this jump. The test puts the clock there itself.
+    #[test]
+    fn a_jump_past_the_end_of_time_changes_nothing() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/saves/v1-jump");
+        let setting = Setting::load(&root.join("setting.toml"));
+        let setting = setting.unwrap_or_else(|e| panic!("{e}"));
+        let mut core = Core::new_game(setting, 7).unwrap();
+        let to = core.ship().unwrap().unwrap().position;
+        core.command(Command::Teleport { to }).unwrap();
+        core.command(Command::TakeOff).unwrap();
+        let duration = GameTime(u64::MAX - core.time().0 - 1);
+        core.state
+            .act(PlayerFact::Waited { duration }, None)
+            .unwrap();
+        let body: PathId = "auth:/rim/lode/pebble-2".parse().unwrap();
+        let read = |core: &Core| (core.facts().to_vec(), core.time(), core.state_hash());
+        let before = read(&core);
+        assert_eq!(core.jump_plan(&body), Err(CommandError::EndOfTime));
+        let jump = Command::JumpTo { body };
+        assert_eq!(core.command(jump), Err(CommandError::EndOfTime));
         assert_eq!(read(&core), before);
     }
 

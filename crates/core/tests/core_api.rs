@@ -26,6 +26,7 @@ use palimpsest_core::{
         Generator, GeneratorSet, Item, Params, Resident, Site, SiteKind, SystemBody, Terrain,
         Wildlife,
     },
+    jump,
     lookup::{Entity, EntityKind, LookupError},
     narrator::FakeProvider,
     path_id::{Layer, PathId},
@@ -6593,4 +6594,434 @@ fn a_flight_step_that_an_item_refuses_leaves_the_ship() {
         }
     }
     panic!("no step was refused");
+}
+
+// -- the jump (docs/adr/0020-ships-flight-and-the-drive.md) ------------------------------
+
+/// The setting of the sample save with a jump: in the system `lode` a star, three moons that go
+/// round it, and in another system one more.
+static JUMP: LazyLock<Setting> = LazyLock::new(|| {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/saves/v1-jump");
+    Setting::load(&root.join("setting.toml")).unwrap_or_else(|e| panic!("{e}"))
+});
+
+const EMBER: &str = "auth:/rim/lode/ember";
+const CRAG: &str = "auth:/rim/lode/crag";
+const TERN: &str = "auth:/rim/tern";
+/// The bodies of the system `lode`.
+const LODE: [&str; 4] = [MOONS[0], MOONS[1], EMBER, CRAG];
+
+fn jump_to(core: &mut Core, body: &str) -> Vec<Event> {
+    let command = Command::JumpTo { body: id(body) };
+    core.command(command).unwrap_or_else(|e| panic!("{e}"))
+}
+
+fn in_flight(setting: &Setting, seed: u64) -> Core {
+    let mut core = new_game(setting, seed);
+    take_off(&mut core);
+    core
+}
+
+/// Where a ship arrives at a body along `direction`, by what the queries say: at the arrival
+/// radius, or 2 percent of the radius above the ground there if that is higher. A body without
+/// regions has its radius as ground (ADR 0020, D7).
+fn arrival_along(core: &Core, body: &str, direction: [f64; 3]) -> Position {
+    let found = core.body(&id(body)).unwrap();
+    let radius = found.radius.unwrap();
+    let ground = core.ground(&at(body, direction)).unwrap();
+    let ground = ground.map_or(radius, |ground| from_centre(&ground));
+    let arrival = arrival_radius(found.gm.unwrap(), radius);
+    let floor = ground + 0.02 * radius;
+    let height = if floor > arrival { floor } else { arrival };
+    at(body, unit(direction).map(|x| x * height))
+}
+
+/// The way from the centre of `target` to that of `from` at `time`, along the axes of `target`.
+fn towards(setting: &Setting, target: &str, from: &str, time: GameTime) -> [f64; 3] {
+    let place = |body| sky::position(setting, &id(body), time).unwrap().position;
+    let [here, there] = [place(target), place(from)];
+    let way = [0, 1, 2].map(|k| there[k] - here[k]);
+    let axes = sky::orientation(setting, &id(target), time).unwrap();
+    unit(axes.map(|[x, y, z]| x * way[0] + y * way[1] + z * way[2]))
+}
+
+/// The facts of the player from the fact `from` on.
+fn of_player(core: &Core, from: usize) -> Vec<PlayerFact> {
+    let facts = core.facts()[from..].iter();
+    let kinds = facts.filter_map(|fact| match fact.kind() {
+        FactKind::Player(kind) => Some(kind.clone()),
+        _ => None,
+    });
+    kinds.collect()
+}
+
+/// R1 and R3 of issue 292.
+#[test]
+fn a_jump_is_a_wait_of_two_hours_and_a_fact_of_the_player_and_the_plan_says_so_before() {
+    let mut core = in_flight(&JUMP, 7);
+    let facts = core.facts().len();
+    let before = all(&core);
+    let plan = core.jump_plan(&id(MOONS[1])).unwrap();
+    assert_eq!(all(&core), before);
+    assert_eq!(plan.time, GameTime(2 * GameTime::HOUR.0));
+    assert_eq!(plan.time, jump::IN_SYSTEM);
+    assert_eq!(plan.fuel, 0);
+
+    let (start, fuel) = (core.time(), wren(&core).fuel);
+    let now = GameTime(start.0 + plan.time.0);
+    let events = jump_to(&mut core, MOONS[1]);
+    assert_eq!(events, [Event::TimePassed { now }, Event::Jumped]);
+    assert_eq!(core.time(), now);
+    let to = core.player().position.clone();
+    let jumped = PlayerFact::Jumped {
+        to: to.clone(),
+        fuel,
+    };
+    assert_eq!(of_player(&core, facts), [waited(plan.time.0), jumped]);
+    let ship = wren(&core);
+    assert!(ship.aboard());
+    assert_eq!((ship.position, ship.fuel), (to, fuel));
+}
+
+/// The open question of issue 292: the ship arrives on the line to the body that it left, as
+/// both are when it arrives.
+#[test]
+fn a_ship_arrives_on_the_line_to_the_body_that_it_left() {
+    proptest!(ProptestConfig::with_cases(48), |(
+        seed in 0..4_u64,
+        jumps in vec((0..LODE.len(), 0..40 * GameTime::HOUR.0), 1..4),
+    )| {
+        let mut core = in_flight(&JUMP, seed);
+        for (target, pause) in jumps {
+            let target = LODE[target];
+            let from = core.player().position.body.to_string();
+            if target == from {
+                continue;
+            }
+            wait(&mut core, pause);
+            let arrives = GameTime(core.time().0 + 2 * GameTime::HOUR.0);
+            let direction = towards(&JUMP, target, &from, arrives);
+            jump_to(&mut core, target);
+            let found = core.player().position.clone();
+            let expected = arrival_along(&core, target, direction);
+            prop_assert_eq!(&found.body, &expected.body);
+            let apart = distance(found.coordinates, expected.coordinates);
+            prop_assert!(apart < 1.0e-9 * from_centre(&expected), "{:?} {:?}", found, expected);
+        }
+        let replayed = replay(&JUMP, seed, core.facts()).unwrap();
+        prop_assert_eq!(replayed.state_hash(), core.state_hash());
+    });
+}
+
+/// Where the line cannot be told the ship is over the same place of the new body as it was over
+/// the old one: two bodies without a parent, no orbit, no rotation of the target, and two bodies
+/// at one place, which have no way from one to the other.
+#[test]
+fn a_ship_arrives_over_the_same_place_where_the_bodies_have_no_line() {
+    const SUN: &str = "[[body]]\nid = 'auth:/rim/lode/sun'\nname = 'Sun'\nkind = 'star'\n\
+                       radius = 1.0e5\ngm = 1.0e12\n";
+    let records = ship_records(6_000.0, [Some(G1), Some(G1)]);
+    let circles = "parent = 'auth:/rim/lode/sun'\norbit.semi_major_axis = 1.0e7\n\
+                   orbit.eccentricity = 0.0\norbit.inclination = 0.0\n\
+                   orbit.ascending_node = 0.0\norbit.argument_of_periapsis = 0.0\n\
+                   orbit.mean_anomaly_at_epoch = 0.0\n";
+    let turns = "rotation_period = 9000.0\naxial_tilt = 0.3\n";
+    let with = |records: &str, name: &str, fields: &str| {
+        let named = format!("name = '{name}'\n");
+        records.replacen(&named, &format!("{named}{fields}"), 1)
+    };
+    let around_a_sun = |name, target: &str| {
+        let records = with(
+            &format!("{records}{SUN}"),
+            "Pebble",
+            &format!("{circles}{turns}"),
+        );
+        setting_of(name, &with(&records, "Pebble 2", target))
+    };
+    let no_parent = setting_of("jump-still", &records);
+    let no_orbit = format!("parent = 'auth:/rim/lode/sun'\n{turns}");
+    for setting in [
+        no_parent,
+        around_a_sun("jump-no-orbit", &no_orbit),
+        around_a_sun("jump-no-turn", circles),
+        around_a_sun("jump-one-place", &format!("{circles}{turns}")),
+    ] {
+        let mut core = in_flight(&setting, 7);
+        let over = core.player().position.coordinates;
+        jump_to(&mut core, MOONS[1]);
+        let expected = arrival_along(&core, MOONS[1], over);
+        let found = core.player().position.clone();
+        let apart = distance(found.coordinates, expected.coordinates);
+        assert!(apart < 1.0e-9, "{found:?} {expected:?}");
+    }
+}
+
+/// The floor of ADR 0020 D7, where rough ground is above the arrival radius (issue 385).
+#[test]
+fn a_jump_to_ground_above_the_arrival_radius_ends_at_the_floor() {
+    let arrives = |seed| {
+        let mut core = in_flight(&JUMP, seed);
+        jump_to(&mut core, CRAG);
+        let under = core.ground(&core.player().position).unwrap().unwrap();
+        (from_centre(&under) > 1.1 * 400.0).then_some((seed, core, under))
+    };
+    let (seed, core, under) = (0..200).find_map(arrives).expect("a seed with high ground");
+    let found = core.player().position.clone();
+    let expected = above(&under, 0.02 * 400.0);
+    assert!(
+        distance(found.coordinates, expected.coordinates) < 1.0e-9,
+        "{found:?} {expected:?}"
+    );
+    let replayed = replay(&JUMP, seed, core.facts()).unwrap();
+    assert_eq!(replayed.state_hash(), core.state_hash());
+}
+
+/// R2 and A4 of issue 292.
+#[test]
+fn a_ship_arrives_at_a_star_and_flies_there() {
+    let mut core = in_flight(&JUMP, 7);
+    jump_to(&mut core, EMBER);
+    let here = core.player().position.clone();
+    let height = from_centre(&here);
+    // Where the gravity of the star is 5 m/s^2.
+    assert!(
+        (height - arrival_radius(5.0e11, 200_000.0)).abs() < 1.0e-6,
+        "{height}"
+    );
+    assert!(
+        (height - (5.0e11_f64 / 5.0).sqrt()).abs() < 1.0e-6,
+        "{height}"
+    );
+
+    assert_eq!(core.region(&here), None);
+    assert_eq!(core.ground(&here), Ok(None));
+    assert!((core.gravity().unwrap() - 5.0).abs() < 1.0e-9);
+    let flight = core.flight().unwrap().unwrap();
+    assert!((flight.height.unwrap() - (height - 200_000.0)).abs() < 1.0e-6);
+    assert_eq!(flight.velocity, [0.0; 3]);
+    let seen: Vec<_> = core
+        .sky()
+        .unwrap()
+        .into_iter()
+        .map(|seen| seen.body)
+        .collect();
+    assert_eq!(seen, [id(CRAG), id(MOONS[0]), id(MOONS[1])]);
+    let ship = core.entity(&id(TERN)).unwrap().unwrap();
+    assert_eq!(
+        (ship.parent.to_string(), &ship.position),
+        (EMBER.to_owned(), &here)
+    );
+    for found in [
+        core.nearby(1.0).unwrap(),
+        core.contents(&id(EMBER)).unwrap(),
+    ] {
+        let found: Vec<_> = found.into_iter().map(|entity| entity.id).collect();
+        assert_eq!(found, [id(TERN)]);
+    }
+    assert_eq!(core.landing_sites(), Ok(vec![]));
+    let site = id(CAMP);
+    let error = CommandError::NoSuchSite(site.clone());
+    refused_unchanged(&mut core, Command::Land { site }, error);
+
+    // The ship flies there, and the steps go into the log as anywhere.
+    core.set_flight_input(Input {
+        thrust: [0.0, 1.0, 0.0],
+        turn: [0.0; 3],
+        assistance: true,
+    });
+    for _ in 0..200 {
+        assert_eq!(core.step(), Ok(vec![]));
+    }
+    assert_ne!(core.player().position, here);
+    let after = core.flight().unwrap().unwrap().height.unwrap();
+    assert!((after - (from_centre(&core.player().position) - 200_000.0)).abs() < 1.0e-6);
+    wait(&mut core, GameTime::HOUR.0);
+    let replayed = replay(&JUMP, 7, core.facts()).unwrap();
+    assert_eq!(replayed.state_hash(), core.state_hash());
+    let save = core.save().unwrap();
+    let (loaded, report) = Core::load(JUMP.clone(), &save).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(report.differences, []);
+    assert_eq!(loaded.state_hash(), core.state_hash());
+
+    // And away again.
+    jump_to(&mut core, MOONS[0]);
+    assert_eq!(core.player().position.body, id(MOONS[0]));
+    assert_eq!(core.flight().unwrap().unwrap().velocity, [0.0; 3]);
+}
+
+/// The ship arrives at rest and level, whatever it did before.
+#[test]
+fn a_ship_arrives_at_rest_and_level() {
+    let mut core = in_flight(&JUMP, 7);
+    core.set_flight_input(Input {
+        thrust: [1.0, 1.0, 1.0],
+        turn: [1.0, 1.0, 1.0],
+        assistance: false,
+    });
+    for _ in 0..100 {
+        core.step().unwrap();
+    }
+    let before = core.flight().unwrap().unwrap();
+    assert_ne!(before.velocity, [0.0; 3]);
+    jump_to(&mut core, MOONS[1]);
+    let after = core.flight().unwrap().unwrap();
+    assert_eq!(after.velocity, [0.0; 3]);
+    // The input stays.
+    assert!(!after.assistance);
+    // A teleport to the same place leaves the ship level there.
+    let to = core.player().position.clone();
+    teleport(&mut core, &to);
+    assert_eq!(after.attitude, core.flight().unwrap().unwrap().attitude);
+}
+
+/// R2: a ship can be at a star, and a player on foot cannot.
+#[test]
+fn a_teleport_to_a_star_takes_the_ship_and_not_a_player_on_foot() {
+    let mut core = new_game(&JUMP, 7);
+    let over = at(EMBER, [0.0, 300_000.0, 0.0]);
+    let no_body = || CommandError::NoSuchBody(id(EMBER));
+    refused_unchanged(&mut core, Command::Teleport { to: over.clone() }, no_body());
+    take_off(&mut core);
+    teleport(&mut core, &over);
+    assert_eq!(wren(&core).position, over);
+    let centre = at(EMBER, [0.0; 3]);
+    let command = Command::Teleport { to: centre };
+    refused_unchanged(&mut core, command, CommandError::NoSuchPlace);
+    let replayed = replay(&JUMP, 7, core.facts()).unwrap();
+    assert_eq!(replayed.state_hash(), core.state_hash());
+}
+
+/// R1 and A3 of issue 292. The query for the plan refuses as the command does, except that a
+/// player on the ground can ask too.
+#[test]
+fn a_jump_that_cannot_be_is_refused_and_changes_nothing() {
+    let refused = |core: &mut Core, body: &str, error: CommandError| {
+        let command = Command::JumpTo { body: id(body) };
+        refused_unchanged(core, command, error);
+    };
+    let unplanned = |core: &Core, body: &str, error: CommandError| {
+        let before = all(core);
+        assert_eq!(core.jump_plan(&id(body)), Err(error), "{body}");
+        assert_eq!(all(core), before, "{body}");
+    };
+
+    // On foot, before a take-off and after a landing.
+    let mut core = new_game(&JUMP, 7);
+    refused(&mut core, MOONS[1], CommandError::NotAboard);
+    assert!(core.jump_plan(&id(MOONS[1])).is_ok());
+    let here = CommandError::AlreadyThere(id(MOONS[0]));
+    unplanned(&core, MOONS[0], here.clone());
+    take_off(&mut core);
+    land(&mut core, CAMP);
+    refused(&mut core, MOONS[1], CommandError::NotAboard);
+
+    core.command(Command::TakeOff).unwrap();
+    let nothing = |body| CommandError::NoSuchBody(id(body));
+    for (body, error) in [
+        (MOONS[0], here),
+        (
+            "auth:/rim/far/rock",
+            CommandError::NotInSystem(id("auth:/rim/far/rock")),
+        ),
+        ("auth:/rim/lode/gone", nothing("auth:/rim/lode/gone")),
+        ("auth:/rim/lode", nothing("auth:/rim/lode")),
+        ("auth:/rim/player", nothing("auth:/rim/player")),
+        ("gen:/rim/lode/pebble", nothing("gen:/rim/lode/pebble")),
+    ] {
+        refused(&mut core, body, error.clone());
+        unplanned(&core, body, error);
+    }
+
+    // A body without `gm`, and one so large that no place above it is a number.
+    let lacks = CommandError::Lacks {
+        body: id(MOONS[1]),
+        field: "gm",
+    };
+    let weak = with_ship("jump-no-gm", 6_000.0, [Some(G1), None]);
+    let records = format!(
+        "{}[[body]]\nid = 'auth:/rim/lode/giant'\nname = 'Giant'\nkind = 'star'\n\
+         radius = 1.7e308\ngm = 1.0\n",
+        ship_records(6_000.0, [Some(G1), Some(G1)])
+    );
+    let giant = setting_of("jump-giant", &records);
+    for (setting, body, error) in [
+        (weak, MOONS[1], lacks),
+        (giant, "auth:/rim/lode/giant", CommandError::NoSuchPlace),
+    ] {
+        let mut core = in_flight(&setting, 7);
+        refused(&mut core, body, error.clone());
+        unplanned(&core, body, error);
+    }
+
+    // A game without a ship.
+    let core = new_game(&setting_of("jump-no-ship", SMALL), 7);
+    unplanned(&core, MOONS[1], CommandError::NoShip);
+}
+
+/// R2 of issue 292 for a generated star, which has no regions either.
+#[test]
+fn a_ship_jumps_to_a_generated_star_and_flies_there() {
+    let made = system_bodies(GEN_SYSTEM);
+    let star = made.iter().find(|body| body.region_grid.is_none());
+    let star = star.unwrap().id.to_string();
+    let mut core = in_flight(&GENERATED, 7);
+    let above = system_body(GEN_MOON).radius * 2.0;
+    teleport(&mut core, &at(GEN_MOON, [0.0, 0.0, above]));
+    jump_to(&mut core, &star);
+    let found = core.body(&id(&star)).unwrap();
+    let arrival = arrival_radius(found.gm.unwrap(), found.radius.unwrap());
+    let height = from_centre(&core.player().position);
+    assert!(
+        (height - arrival).abs() < 1.0e-12 * arrival,
+        "{height} {arrival}"
+    );
+    assert!(!core.sky().unwrap().is_empty());
+    core.set_flight_input(Input {
+        thrust: [0.0, 1.0, 0.0],
+        turn: [0.0; 3],
+        assistance: true,
+    });
+    for _ in 0..100 {
+        assert_eq!(core.step(), Ok(vec![]));
+    }
+    wait(&mut core, 1);
+    let save = core.save().unwrap();
+    let (loaded, report) = Core::load(GENERATED.clone(), &save).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(report.differences, []);
+    assert_eq!(loaded.state_hash(), core.state_hash());
+    let replayed = replay(&GENERATED, 7, core.facts()).unwrap();
+    assert_eq!(replayed.state_hash(), core.state_hash());
+}
+
+/// A replay checks a jump as the command does: it follows a wait of 2 hours or more, aboard. The
+/// fact of each log here says what a jump at its time would, so that nothing else refuses it.
+#[test]
+fn a_log_with_a_jump_that_no_game_can_have_is_not_replayed() {
+    const END: u64 = 10 * GameTime::HOUR.0;
+    let mut core = in_flight(&JUMP, 7);
+    let pause = END - core.time().0 - 2 * GameTime::HOUR.0;
+    wait(&mut core, pause);
+    jump_to(&mut core, MOONS[1]);
+    assert_eq!(core.time(), GameTime(END));
+    let jumped = PlayerFact::Jumped {
+        to: core.player().position.clone(),
+        fuel: wren(&core).fuel,
+    };
+    let refused = |mut facts: Vec<Fact>| {
+        let seq = facts.len() as u64;
+        facts.push(Fact::by_player(seq, GameTime(END), jumped.clone()));
+        let found = replay(&JUMP, 7, &facts).map(drop);
+        assert_eq!(found, Err(ReplayError::Fact { seq }), "{facts:?}");
+    };
+    // On foot, in a game whose ship never took off.
+    let mut on_foot = new_game(&JUMP, 7);
+    wait(&mut on_foot, END);
+    refused(on_foot.facts().to_vec());
+    // Aboard, with a move between the wait and the jump.
+    let mut flown = in_flight(&JUMP, 7);
+    let pause = END - flown.time().0;
+    wait(&mut flown, pause);
+    let to = flown.player().position.clone();
+    teleport(&mut flown, &to);
+    refused(flown.facts().to_vec());
 }

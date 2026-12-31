@@ -38,6 +38,9 @@ const USE_GOLDEN: &str = include_str!("../../../golden/saves/v1-use.jsonl");
 /// The sample save of format 1 with an item that was thrown.
 const THROW_GOLDEN: &str = include_str!("../../../golden/saves/v1-throw.jsonl");
 
+/// The sample save of format 1 with jumps of the ship, one of them to a star.
+const JUMP_GOLDEN: &str = include_str!("../../../golden/saves/v1-jump.jsonl");
+
 /// The sample save of format 1 with what harms the player.
 const ENDURED_GOLDEN: &str = include_str!("../../../golden/saves/v1-endured.jsonl");
 
@@ -4168,6 +4171,14 @@ fn assert_unchanged(core: &mut Core, command: Command, error: CommandError) {
     assert_eq!(text(core), before, "{command:?}");
 }
 
+/// The height of a ship over a body without terrain, where the radius is the ground.
+fn above_the_radius(core: &Core) -> f64 {
+    let here = &core.player().position;
+    let radius = core.body(&here.body).unwrap().radius.unwrap();
+    let distance = here.coordinates.iter().map(|x| x * x).sum::<f64>().sqrt();
+    distance - radius
+}
+
 /// ADR 0006, W6: each command and method of a game whose player is on a body that the world does
 /// not have, or that has no regions now, on foot with the ship elsewhere, on foot at the ship, and
 /// aboard. Left out is `system_position`, which asks for no body.
@@ -4217,7 +4228,10 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
         ] {
             let whole = load_changed(&whole, GeneratorSet::standard(), save).0;
             let (mut core, report) = load_changed(setting, GeneratorSet::standard(), save);
-            assert!(report.contains(&Difference::PlayerBody { body: moon.clone() }));
+            // A ship can be at a body that has lost its regions, and flies on there.
+            let flies = aboard && has_body;
+            let line = Difference::PlayerBody { body: moon.clone() };
+            assert_eq!(report.contains(&line), !flies);
             let here = core.player().position.clone();
 
             // As in the whole world.
@@ -4260,9 +4274,19 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
             // What asks for the ground there, or for the body as a whole.
             assert_eq!(core.region(&here), None);
             assert_eq!(core.ground(&here), Ok(None));
-            assert_eq!(core.gravity(), Err(no_body()));
+            let gravity = if flies {
+                whole.gravity()
+            } else {
+                Err(no_body())
+            };
+            assert_eq!(core.gravity(), gravity);
             let height = core.flight().unwrap().map(|flight| flight.height);
-            assert_eq!(height, aboard.then_some(None));
+            if flies {
+                let found = height.flatten().unwrap();
+                assert!((found - above_the_radius(&core)).abs() < 1.0e-9, "{found}");
+            } else {
+                assert_eq!(height, aboard.then_some(None));
+            }
             let error = if has_body {
                 SkyError::NoOrigin(id("auth:/rim/lode"))
             } else {
@@ -4335,7 +4359,6 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
             let consult = |market| Command::ConsultNarrator { market: id(market) };
             let to = here.clone();
             let mut refused = vec![
-                (Command::Teleport { to }, no_body()),
                 (Command::Drop { item: item() }, aboard_or(no_body())),
                 (Command::UseAnomaly, aboard_or(CommandError::NoAnomaly)),
                 (
@@ -4351,6 +4374,9 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
                 let error = aboard_or(CommandError::NoSuchItem(coil.clone()));
                 refused.push((Command::Take { item: coil.clone() }, error));
             }
+            if !flies {
+                refused.push((Command::Teleport { to }, no_body()));
+            }
             for (command, error) in refused {
                 assert_unchanged(&mut core, command, error);
             }
@@ -4363,8 +4389,8 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
             core.jump();
             if aboard {
                 assert_eq!(core.step(), Ok(vec![]));
-                // The ship holds still.
-                assert_eq!(core.player().position, here);
+                // The ship holds still where its body is gone.
+                assert_eq!(core.player().position != here, flies);
             } else {
                 assert_eq!(core.step(), Err(no_body()));
                 assert_eq!(text(&core), before);
@@ -4623,7 +4649,9 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
             let (mut core, report) = load_changed(setting, generators(), save);
             let here = core.player().position.clone();
             let body = here.body.clone();
-            assert!(report.contains(&Difference::PlayerBody { body: body.clone() }));
+            let flies = aboard && has_body;
+            let line = Difference::PlayerBody { body: body.clone() };
+            assert_eq!(report.contains(&line), !flies);
             let no_body = || CommandError::NoSuchBody(body.clone());
 
             // As in the whole world.
@@ -4656,9 +4684,19 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
             assert_eq!(bodies.is_empty(), !has_body);
             assert_eq!(core.region(&here), None);
             assert_eq!(core.ground(&here), Ok(None));
-            assert_eq!(core.gravity(), Err(no_body()));
+            let gravity = if flies {
+                whole.gravity()
+            } else {
+                Err(no_body())
+            };
+            assert_eq!(core.gravity(), gravity);
             let height = core.flight().unwrap().map(|flight| flight.height);
-            assert_eq!(height, aboard.then_some(None));
+            if flies {
+                let found = height.flatten().unwrap();
+                assert!((found - above_the_radius(&core)).abs() < 1.0e-9, "{found}");
+            } else {
+                assert_eq!(height, aboard.then_some(None));
+            }
             let gone = SkyError::NoSuchBody(body.clone());
             let error = if has_body {
                 SkyError::Lacks {
@@ -4668,7 +4706,11 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
             } else {
                 gone.clone()
             };
-            assert_eq!(core.sky(), Err(error));
+            if flies {
+                assert!(!core.sky().unwrap().is_empty());
+            } else {
+                assert_eq!(core.sky(), Err(error));
+            }
             assert_eq!(sky(core.setting(), &here, core.time()), Err(gone));
             // Issue 379: no wildlife there, no way from there to a site of a pack, and no
             // generated site to go to.
@@ -4737,7 +4779,6 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
             let consult = |market| Command::ConsultNarrator { market: id(market) };
             let to = here.clone();
             let mut refused = vec![
-                (Command::Teleport { to }, no_body()),
                 (Command::Drop { item: item() }, aboard_or(no_body())),
                 (Command::UseAnomaly, aboard_or(CommandError::NoAnomaly)),
                 (
@@ -4758,6 +4799,9 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
                 let error = aboard_or(CommandError::NoSuchItem(coil.clone()));
                 refused.push((Command::Take { item: coil.clone() }, error));
             }
+            if !flies {
+                refused.push((Command::Teleport { to }, no_body()));
+            }
             for (command, error) in refused {
                 assert_unchanged(&mut core, command, error);
             }
@@ -4770,8 +4814,8 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
             core.jump();
             if aboard {
                 assert_eq!(core.step(), Ok(vec![]));
-                // The ship holds still.
-                assert_eq!(core.player().position, here);
+                // The ship holds still where its body is gone.
+                assert_eq!(core.player().position != here, flies);
             } else {
                 assert_eq!(core.step(), Err(no_body()));
                 assert_eq!(text(&core), before);
@@ -5073,4 +5117,199 @@ fn the_session_makes_the_sample_save_with_a_harm() {
     let replayed = Core::replay(WITH_ENDURED.clone(), 7, &facts).unwrap();
     assert_eq!(text(&replayed), written_now(ENDURED_GOLDEN));
     assert_eq!(replayed.state_hash(), core.state_hash());
+}
+
+// -- the jump (docs/adr/0020-ships-flight-and-the-drive.md) ------------------------------
+
+const EMBER: &str = "auth:/rim/lode/ember";
+const CRAG: &str = "auth:/rim/lode/crag";
+
+/// The setting of the sample save with a jump: [`WITH_SHIP`], a star without regions, a small
+/// moon, the motion of the bodies and a market.
+static WITH_JUMP: LazyLock<Setting> = LazyLock::new(|| {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-jump/setting.toml"));
+    setting.unwrap_or_else(|e| panic!("{e}"))
+});
+
+fn jump(core: &mut Core, body: &str) -> Result<Vec<Event>, CommandError> {
+    core.command(Command::JumpTo { body: id(body) })
+}
+
+/// Saves, loads and saves again, and replays, in [`WITH_JUMP`].
+fn assert_jumps_saved(core: &Core) {
+    let saved = text(core);
+    let (again, report) =
+        Core::load(WITH_JUMP.clone(), saved.as_bytes()).unwrap_or_else(|e| panic!("{e}: {saved}"));
+    assert_eq!(report.differences, []);
+    assert_eq!(text(&again), saved);
+    let replayed = Core::replay(WITH_JUMP.clone(), 7, again.facts());
+    let replayed = replayed.unwrap_or_else(|e| panic!("{e}: {saved}"));
+    for other in [again, replayed] {
+        assert_eq!(other.state_hash(), core.state_hash(), "{saved}");
+        assert_eq!(other.ship(), core.ship(), "{saved}");
+        assert_eq!(other.player().position, core.player().position, "{saved}");
+    }
+}
+
+proptest! {
+    /// A4 and R1 of issue 292: a game with jumps, to a star too, and what is done between them.
+    #[test]
+    fn a_game_with_jumps_saves_loads_and_replays_the_same(acts in vec(0..10_u8, 0..12)) {
+        let mut core = Core::new_game(WITH_JUMP.clone(), 7).unwrap();
+        for act in acts {
+            // A refusal changes nothing, and most acts can be refused.
+            match act {
+                0 => {
+                    let ship = core.ship().unwrap().unwrap();
+                    go(&mut core, &ship.position);
+                    _ = core.command(Command::TakeOff);
+                }
+                1 => _ = land(&mut core, CAMP).or_else(|_| land(&mut core, YARD)),
+                2 => _ = jump(&mut core, MOON),
+                3 => _ = jump(&mut core, OTHER_MOON),
+                4 => _ = jump(&mut core, EMBER),
+                5 => _ = jump(&mut core, CRAG),
+                6 => wait(&mut core, 100),
+                7 => {
+                    for _ in 0..90 {
+                        core.set_flight_input(Input {
+                            thrust: [0.0, 1.0, 0.0],
+                            turn: [0.0, 0.0, 1.0],
+                            assistance: false,
+                        });
+                        _ = core.step().unwrap();
+                    }
+                }
+                8 => go(&mut core, &above_other_moon()),
+                _ => _ = core.command(Command::ConsultNarrator { market: id(MARKET) }),
+            }
+            assert_jumps_saved(&core);
+        }
+    }
+}
+
+/// R2 and A4 of issue 292: the ship at a star, which has no regions, in flight.
+#[test]
+fn a_save_made_at_a_star_loads_and_reports_no_missing_body() {
+    let mut core = Core::new_game(WITH_JUMP.clone(), 7).unwrap();
+    take_off(&mut core);
+    jump(&mut core, EMBER).unwrap();
+    core.set_flight_input(Input {
+        thrust: [1.0, 0.0, 0.0],
+        turn: [0.0; 3],
+        assistance: false,
+    });
+    for _ in 0..90 {
+        core.step().unwrap();
+    }
+    assert_eq!(core.player().position.body, id(EMBER));
+    assert_jumps_saved(&core);
+}
+
+/// A jump follows a wait of 2 hours or more aboard, to another body than the ship is at, and
+/// takes no fuel inside a system.
+#[test]
+fn a_load_refuses_a_jump_that_cannot_be() {
+    let mut core = ship_game();
+    take_off(&mut core);
+    let save = text(&core);
+    let at = core.player().position.clone();
+    let there = above_other_moon();
+    let jumped = |to: &Position, fuel| PlayerFact::Jumped {
+        to: to.clone(),
+        fuel,
+    };
+    let two_hours = GameTime(2 * HOUR);
+    let whole = waited(two_hours);
+    assert_follows(&save, &[whole.clone(), jumped(&there, 40)]);
+    assert_refused(&save, &[jumped(&there, 40)], CANNOT);
+    let short = waited(GameTime(two_hours.0 - 1));
+    assert_refused(&save, &[short, jumped(&there, 40)], CANNOT);
+    let here = higher(&at, 1.5);
+    assert_refused(&save, &[whole.clone(), jumped(&here, 40)], CANNOT);
+    for fuel in [39, 41] {
+        assert_refused(&save, &[whole.clone(), jumped(&there, fuel)], CANNOT);
+    }
+    let centre = higher(&there, 0.0);
+    let place = CommandError::NoSuchPlace.to_string();
+    assert_refused(&save, &[whole.clone(), jumped(&centre, 40)], &place);
+    // Which body is in which system is the world's, and the load does not ask it.
+    let far = Position {
+        body: id("auth:/rim/far/rock"),
+        ..there.clone()
+    };
+    assert_follows(&save, &[whole.clone(), jumped(&far, 40)]);
+
+    // Of a player whom a harm that the log says has killed by the end of the wait.
+    let dying = PlayerFact::Endured {
+        health: 1,
+        oxygen: 120,
+        temperature: 0,
+        radiation: 0,
+        toxins: 0,
+    };
+    let dead = CommandError::Dead.to_string();
+    assert_refused(&save, &[dying, whole.clone(), jumped(&there, 40)], &dead);
+
+    // On the ground.
+    let save = text(&ship_session());
+    let aboard = CommandError::NotAboard.to_string();
+    assert_refused(&save, &[whole, jumped(&there, 40)], &aboard);
+}
+
+/// The session that made `golden/saves/v1-jump.jsonl`: a new game, a consult at the market of the
+/// camp, a take-off, a jump to the other moon, a landing at its yard, a take-off, a jump to the
+/// star, and there some live steps and a wait of an hour.
+fn jump_session() -> Core {
+    let mut core = Core::new_game(WITH_JUMP.clone(), 7).unwrap();
+    let lamp = entity(&core, &id(LAMP)).position;
+    go(&mut core, &lamp);
+    let market = id(MARKET);
+    core.command(Command::ConsultNarrator { market }).unwrap();
+    take_off(&mut core);
+    jump(&mut core, OTHER_MOON).unwrap();
+    land(&mut core, YARD).unwrap();
+    take_off(&mut core);
+    jump(&mut core, EMBER).unwrap();
+    core.set_flight_input(Input {
+        thrust: [0.0, 1.0, 0.0],
+        turn: [0.0; 3],
+        assistance: true,
+    });
+    for _ in 0..90 {
+        core.step().unwrap();
+    }
+    wait(&mut core, HOUR);
+    core
+}
+
+/// AGENTS.md, rule 7, for the fact of a jump, and A5 of issue 292.
+#[test]
+fn the_sample_save_with_a_jump_loads_and_is_written_back() {
+    let load = Core::load(WITH_JUMP.clone(), JUMP_GOLDEN.as_bytes());
+    let (core, report) = load.unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(report.differences, with_added(JUMP_GOLDEN, vec![]));
+    assert_eq!(text(&core), written_now(JUMP_GOLDEN));
+
+    let ship = core.ship().unwrap().unwrap();
+    assert!(ship.aboard());
+    assert_eq!(ship.fuel, 40);
+    assert_eq!(ship.position, core.player().position);
+    assert_eq!(ship.position.body, id(EMBER));
+    let jumps = core.facts().iter().filter_map(|fact| match fact.kind() {
+        FactKind::Player(PlayerFact::Jumped { to, fuel }) => Some((to.body.clone(), *fuel)),
+        _ => None,
+    });
+    let expected = [(id(OTHER_MOON), 40), (id(EMBER), 40)];
+    assert_eq!(jumps.collect::<Vec<_>>(), expected);
+}
+
+/// As `the_session_makes_the_sample_save`.
+#[test]
+fn the_session_makes_the_sample_save_with_a_jump() {
+    let core = jump_session();
+    assert_eq!(text(&core), written_now(JUMP_GOLDEN));
+    let replayed = Core::replay(WITH_JUMP.clone(), 7, core.facts()).unwrap();
+    assert_eq!(text(&replayed), written_now(JUMP_GOLDEN));
 }

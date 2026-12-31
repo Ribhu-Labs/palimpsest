@@ -22,10 +22,10 @@ This adds to [ADR 0005](0005-core-api-facts-and-state.md). The commands are the 
 `Take` and `Drop`, [ADR 0011](0011-narrator-interface.md) `ConsultNarrator`,
 [ADR 0012](0012-realms-and-anomalies.md), D3, `UseAnomaly`,
 [ADR 0022](0022-life-wildlife-and-combat.md), D8 and D9, `Use` and `Sleep`, and
-[ADR 0020](0020-ships-flight-and-the-drive.md), D13, `TakeOff` and `Land`. D9 of ADR 0005 still
-says that nothing generated is stored, but a promoted item is. Its "An entity is on the ground"
-holds for every entity but a promoted item and, while it is flown, the ship. Its D2 has one
-exception, which D8 here names: `LoadError::Differs` lost a field.
+[ADR 0020](0020-ships-flight-and-the-drive.md), D13, `TakeOff` and `Land`, and D24, `JumpTo`. D9 of
+ADR 0005 still says that nothing generated is stored, but a promoted item is. Its "An entity is on
+the ground" holds for every entity but a promoted item and, while it is flown, the ship. Its D2
+has one exception, which D8 here names: `LoadError::Differs` lost a field.
 
 ## Decisions
 
@@ -72,8 +72,8 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   a shift, which are in `golden/saves/v1-narrator.jsonl`, those of a used item, a use and a
   sleep, which are in `golden/saves/v1-use.jsonl`, that of a throw, which is in
   `golden/saves/v1-throw.jsonl`, those of a ship, a take-off and a landing, which are in
-  `golden/saves/v1-ship.jsonl`, and that of an `endured`, which is in
-  `golden/saves/v1-endured.jsonl`.
+  `golden/saves/v1-ship.jsonl`, that of an `endured`, which is in
+  `golden/saves/v1-endured.jsonl`, and that of a jump, which is in `golden/saves/v1-jump.jsonl`.
   1. The header: `format`, the ID of the `setting`, the `seed`, the `time`, the version of each
      of the `generators`, and of each of the `packs` in load order its `id`, `version` and
      content `hash` (D14).
@@ -102,8 +102,8 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   kind of entity line or of fact to
   format 1 adds a new sample file under `golden/saves/` that holds it, with a test that loads it,
   and never adds a line to `v1.jsonl` (R15). `v1-market.jsonl` (#32), `v1-narrator.jsonl` (#33),
-  `v1-use.jsonl` (#278), `v1-throw.jsonl` (#281), `v1-ship.jsonl` (#283) and `v1-endured.jsonl`
-  (#286) are such files.
+  `v1-use.jsonl` (#278), `v1-throw.jsonl` (#281), `v1-ship.jsonl` (#283), `v1-endured.jsonl`
+  (#286) and `v1-jump.jsonl` (#292) are such files.
 - **D8. `Core::save()` gives bytes,** and `Core::load(setting, bytes)` gives the game and a load
   report. The caller decides where the bytes live. Neither calls the narrator. Implementer:
   - The report says what differs between the save and the world that it is loaded into
@@ -152,7 +152,10 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   another carried. The core made that file. The session of `golden/saves/v1-endured.jsonl` is there
   too (#286): on a moon that harms, a wait, a mask and a suit taken in a hut, the suit dropped
   outside and taken again, a sleep, a take-off, a landing on the other moon, and there the suit
-  dropped, a wait and two live steps. The core made that file.
+  dropped, a wait and two live steps. The core made that file. The session of
+  `golden/saves/v1-jump.jsonl` is there too (#292): a consult at the camp, a take-off, a jump to the
+  other moon, a landing and a take-off there, a jump to the star, live steps and a wait. So the save
+  has the ship in flight at a body without regions. The core made that file.
 - **D10. Severity** medium, for the reasons in #27.
 - **D11. A replay checks a take and a drop as the game does** (R8). `Core::replay` turns each move,
   take and drop into its command and does what the command does. It applies a wait itself,
@@ -161,7 +164,7 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   ([ADR 0022](0022-life-wildlife-and-combat.md), T5), and makes the facts of the rule
   `market` by running the ticks ([ADR 0010](0010-macro-tick-and-market.md), D9 and P4). A take-off and
   a landing it applies itself too, because their wait is a fact before them: it asks for that wait,
-  and checks the rest as their commands do. A consult goes
+  and checks the rest as their commands do. So it does a jump. A consult goes
   through the checks of its command, and its request goes to no provider. What becomes of it is in
   [ADR 0011](0011-narrator-interface.md), "Save, load and replay".
 - **D12. The state hash covers the promoted items** (R9): the ID, the kind and the place of
@@ -179,10 +182,10 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   - a take of an item that the player carries, and a drop or a throw of one that they do not
     carry;
   - a drop where the log does not have the player: at another place than the last move, drop,
-    take-off or landing before it, or, with no move, take-off or landing in the log, than the
+    take-off, jump or landing before it, or, with no move, take-off or landing in the log, than the
     place in the player's line. For this last one the error names the place of the player and no
     line;
-  - a move, a take-off or a landing to the centre of a body, a drop or a throw there, or a
+  - a move, a take-off, a jump or a landing to the centre of a body, a drop or a throw there, or a
     player's line with that place.
     Where a thrown item landed is no place of the player
     (`a_load_refuses_a_throw_that_cannot_follow` and the sample save with a throw, in
@@ -193,9 +196,13 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
     that is used up, and a sleep without a wait of 6 standard hours or more before it
     ([ADR 0022](0022-life-wildlife-and-combat.md), D8 and D9);
   - an `endured` that no game has, and of a dead player a take, a drop, a consult, a use, a sleep,
-    a take-off and a landing ([ADR 0022](0022-life-wildlife-and-combat.md), E3 and E5);
+    a take-off, a jump and a landing ([ADR 0022](0022-life-wildlife-and-combat.md), E3 and E5);
   - with the player aboard the ship, a take, a drop, a consult and a take-off, and on foot a
-    landing ([ADR 0020](0020-ships-flight-and-the-drive.md), D16);
+    jump and a landing ([ADR 0020](0020-ships-flight-and-the-drive.md), D16 and D25);
+  - a jump without a wait of 2 standard hours or more before it, to the body that the log has the
+    player on, or with another fuel than the ship has, since a jump inside a system takes none.
+    Which system a body is in is the world's, and is not asked
+    (`a_load_refuses_a_jump_that_cannot_be` in `crates/core/tests/saves.rs`);
   - a take-off or a landing without a wait of 30 standard minutes or more before it, or one that
     leaves the body that the log has the player on; a take-off from farther than 15 m from where the
     ship stands, once the log has landed it; and a landing at what can be no site of that body
@@ -292,6 +299,10 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   moons and a site on the other one. The same holds for its files (#283). That of
   `v1-generated.jsonl` is in `crates/core/tests/fixtures/saves/v1-generated/`: the packs of
   `v1-ship`, and one that gives the realm a `system_grid`. The same holds for its files (#290).
+  That of `v1-jump.jsonl` is in `crates/core/tests/fixtures/saves/v1-jump/`: the packs of
+  `v1-ship`, and one with a star, a small rough moon, a second system, the motion of the bodies, a
+  market and the texts for the narrator. The same holds for its files (#292), and the acceptance
+  test of B8 plays there too ([ADR 0020](0020-ships-flight-and-the-drive.md), D29).
   That of `v1-endured.jsonl` is in `crates/core/tests/fixtures/saves/v1-endured/`: the packs of
   `v1-ship`, and one that gives both moons an environment that harms. The same holds for its files
   (#286), and the acceptance test of B18 plays there too
@@ -414,8 +425,11 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
 - **W5. Severity** medium, for the reasons in #30.
 - **W6. A missing or changed pack never refuses a load.** So the setting can have another player
   than the save, or none: the game keeps the one of the save. And the player can be on a body
-  that the world does not have, of a pack or generated, or that has no regions now: they stay
-  there. Both are lines of the report.
+  that the world does not have, of a pack or generated, or, on foot, that has no regions now: they
+  stay there. Both are lines of the report. A ship can be at a body without regions
+  ([ADR 0020](0020-ships-flight-and-the-drive.md), D27), so aboard such a body is no line, the ship
+  flies there, and the table's rows for `step`, `gravity`, `flight`, `sky` and `Teleport` are not
+  for it: they answer as D27 says.
   A drop on foot on such a body is refused with `NoSuchBody`, as a step is, and changes nothing
   (run). The table is what each command and each method of the loaded game does there (run, in
   `crates/core/tests/saves.rs`:

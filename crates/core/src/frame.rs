@@ -38,6 +38,15 @@ impl Frame {
             return None;
         }
         let up = region.direction(body.region_grid, [0.5, 0.5]);
+        Some(Self {
+            origin: up.map(|x| x * body.radius),
+            ..Self::level(up)
+        })
+    }
+
+    /// East, north and up where `up`, a unit vector, leads, as [`Frame::surface`] has them. It
+    /// starts where the parent does.
+    pub(crate) fn level(up: [f64; 3]) -> Self {
         let [x, y, z] = up;
         let from_axis = libm::sqrt(x * x + y * y);
         let (cos, sin) = if from_axis > 0.0 {
@@ -45,10 +54,10 @@ impl Frame {
         } else {
             (1.0, 0.0)
         };
-        Some(Self {
-            origin: up.map(|x| x * body.radius),
+        Self {
+            origin: [0.0; 3],
             axes: [[-sin, cos, 0.0], [-z * cos, -z * sin, from_axis], up],
-        })
+        }
     }
 
     /// The position in the parent of a position in this frame.

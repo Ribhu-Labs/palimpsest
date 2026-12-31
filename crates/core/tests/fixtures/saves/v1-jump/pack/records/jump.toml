@@ -1,0 +1,91 @@
+# What the sample save golden/saves/v1-jump.jsonl has and v1-ship.jsonl does not. That save has
+# the hash of the files of this pack, so with one changed byte, here or in pack.toml, its load
+# report has a line for the pack. The acceptance test of B8 of milestone 2 plays here too.
+
+# Something to jump to that has no regions. The motion of the bodies lets a ship arrive on the
+# line to the body that it left.
+[[body]]
+id = "auth:/rim/lode/ember"
+name = "Ember"
+kind = "star"
+radius = 200_000.0
+gm = 5.0e11
+rotation_period = 200_000.0
+axial_tilt = 0.1
+
+[[body]]
+id = "auth:/rim/lode/pebble"
+parent = "auth:/rim/lode/ember"
+rotation_period = 86_400.0
+axial_tilt = 0.3
+orbit.semi_major_axis = 1.0e7
+orbit.eccentricity = 0.04
+orbit.inclination = 0.03
+orbit.ascending_node = 1.9
+orbit.argument_of_periapsis = 0.7
+orbit.mean_anomaly_at_epoch = 0.5
+
+[[body]]
+id = "auth:/rim/lode/pebble-2"
+parent = "auth:/rim/lode/ember"
+rotation_period = 61_000.0
+axial_tilt = 0.2
+orbit.semi_major_axis = 2.0e7
+orbit.eccentricity = 0.07
+orbit.inclination = 0.19
+orbit.ascending_node = 4.1
+orbit.argument_of_periapsis = 5.3
+orbit.mean_anomaly_at_epoch = 2.0
+
+# Small and rough: in places its ground is above 1.1 of its radius.
+[[body]]
+id = "auth:/rim/lode/crag"
+name = "Crag"
+kind = "moon"
+parent = "auth:/rim/lode/ember"
+radius = 400.0
+region_grid = 5
+gm = 1.6e5
+rotation_period = 40_000.0
+axial_tilt = 0.5
+orbit.semi_major_axis = 3.0e7
+orbit.eccentricity = 0.1
+orbit.inclination = 0.4
+orbit.ascending_node = 0.4
+orbit.argument_of_periapsis = 3.8
+orbit.mean_anomaly_at_epoch = 4.7
+
+# Another system, which no jump reaches yet.
+[[system]]
+id = "auth:/rim/far"
+name = "Far"
+
+[[body]]
+id = "auth:/rim/far/rock"
+name = "Rock"
+kind = "moon"
+radius = 1_500.0
+region_grid = 5
+gm = 2.25e6
+
+# For a game with macro ticks and a consult before a flight. Its stock changes in each of the
+# first 720 ticks.
+[[market]]
+id = "auth:/rim/lode/pebble/r0-3-3/site-1/market"
+good = "wire"
+stock = 2000
+target_stock = 9000
+capacity = 60000
+production_per_tick = 47
+consumption_per_tick = 31
+base_price = 250
+min_price = 20
+max_price = 5000
+
+[[narrator_prompt]]
+id = "market-news"
+system = "You are the voice of a camp. Answer with one JSON object of the schema."
+request = "News of {good} at {market}, please: {stock} in stock, {price} each."
+fallback_more = "They say {good} goes faster now, by {percent} percent."
+fallback_less = "They say {good} goes slower now, by {percent} percent."
+fallback_same = "No news of {good}."
