@@ -64,6 +64,27 @@ impl View {
         to_godot([0, 1, 2].map(|k| place[k] - self.start[k]))
     }
 
+    /// The rotation of the node of a piece for `Entity::direction`. A piece has +Y up and its
+    /// front at +Z (`docs/pieces.md`), so its +X is the left of what it shows.
+    pub(crate) fn rotation(&self, direction: [f64; 4]) -> Quaternion {
+        let [x, y, z, w] = direction.map(|part| part as f32);
+        // Its columns are the entity's right, forward and up, along the axes of the body.
+        let own = Basis::from_quaternion(Quaternion::new(x, y, z, w));
+        let [right, forward, up] = [own.col_a(), own.col_b(), own.col_c()]
+            .map(|axis| self.way([axis.x, axis.y, axis.z].map(f64::from)));
+        Basis::from_cols(-right, up, forward).get_quaternion()
+    }
+
+    /// A way along the axes of the body as it is in Godot: turned as a place, but not moved.
+    fn way(&self, way: [f64; 3]) -> Vector3 {
+        // `to_child` also moves by where the frame starts. A way as long as that is from the
+        // centre of the body loses next to nothing when the move is taken off again.
+        let centre = self.frame.to_child([0.0; 3]);
+        let long = -centre[2];
+        let end = self.frame.to_child(way.map(|part| part * long));
+        to_godot([0, 1, 2].map(|k| end[k] / long - centre[k] / long))
+    }
+
     /// The position at the height of the origin, so many metres east and north of it.
     pub(crate) fn position(&self, east: f64, north: f64) -> Position {
         let [x, y, up] = self.start;

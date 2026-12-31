@@ -1101,7 +1101,7 @@ impl Core {
                 return Ok(None);
             };
             let parents = Parents::new(&self.world(), iter::once(&thing))?;
-            return Ok(self.stored_ship(&id, &thing, &parents));
+            return self.stored_ship(&id, &thing, &parents);
         }
         Ok(self.world().entity(id, self.now())?)
     }
@@ -1163,16 +1163,30 @@ impl Core {
             kind: EntityKind::Item(item.item_kind.clone()),
             parent,
             position: position.clone(),
+            direction: None,
         })
     }
 
-    /// The ship as [`Core::stored`] gives an item.
-    fn stored_ship(&self, id: &PathId, ship: &StoredItem, parents: &Parents) -> Option<Entity> {
-        let entity = self.stored(id, ship, parents)?;
-        Some(Entity {
+    /// The ship as [`Core::stored`] gives an item, with its direction.
+    fn stored_ship(
+        &self,
+        id: &PathId,
+        ship: &StoredItem,
+        parents: &Parents,
+    ) -> Result<Option<Entity>, LookupError> {
+        let Some(entity) = self.stored(id, ship, parents) else {
+            return Ok(None);
+        };
+        let direction = if self.state.aboard() {
+            self.live.attitude()
+        } else {
+            self.landed_attitude(ship)?
+        };
+        Ok(Some(Entity {
             kind: EntityKind::Ship,
+            direction: Some(direction),
             ..entity
-        })
+        }))
     }
 
     /// Puts the saved layer over what the layers below give: the promoted items go, and those
@@ -1200,8 +1214,9 @@ impl Core {
         let things = things.chain(ship.iter().map(|(_, ship)| ship));
         let parents = Parents::new(&self.world(), things)?;
         found.extend(stored().filter_map(|(id, item)| self.stored(id, item, &parents)));
-        let ship = ship.as_ref();
-        found.extend(ship.and_then(|(id, ship)| self.stored_ship(id, ship, &parents)));
+        if let Some((id, ship)) = &ship {
+            found.extend(self.stored_ship(id, ship, &parents)?);
+        }
         found.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(found)
     }

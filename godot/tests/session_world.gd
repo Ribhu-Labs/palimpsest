@@ -167,7 +167,11 @@ func _look_at_the_entities(when: String) -> void:
 		var node := _scene.nodes[id]
 		_made[id] = node.get_instance_id()
 		_expect(when + ": the node is still that of " + id, _made[id], made.get(id, _made[id]))
-		_expect(when + ": the node is upright and as large as its piece: " + id, node.global_basis, Basis.IDENTITY)
+		var turned := Basis.IDENTITY
+		for entity: Dictionary in _core.nearby(250.0, _scene.origin):
+			if entity["id"] == id and entity.has("turn"):
+				turned = Basis(entity["turn"] as Quaternion)
+		_expect(when + ": the node is turned as the binding says, and as large as its piece: " + id, node.global_basis, turned)
 		_expect(when + ": the node is where the core has " + id, node.global_position, places.get(id))
 		_expect(when + ": the node is within 2,048 of Godot's origin", node.global_position.length() < 2048, true)
 		var parts := node.find_children("*", "MeshInstance3D", true, false)
