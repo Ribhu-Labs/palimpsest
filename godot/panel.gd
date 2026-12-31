@@ -1,4 +1,4 @@
-## The one panel of the client, with pages that left and right change. A page is a list in which one
+## The paged panel of the client: left and right change its page. A page is a list in which one
 ## row is marked, a child of the node `Tabs`, and the name of its node is its title. The panel takes
 ## no input itself: `main.gd` turns its pages, moves its mark, opens and closes it and does what is
 ## chosen, so that a press does one thing.

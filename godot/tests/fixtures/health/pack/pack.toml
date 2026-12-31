@@ -1,0 +1,6 @@
+id = "health"
+version = "0.1.0"
+
+[[dependencies]]
+id = "demo"
+version = "0.1.0"
