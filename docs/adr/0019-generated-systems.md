@@ -209,7 +209,7 @@ The research team decided this for #297. The tests that are named here without a
 - **D19. The systems in reach.** `Core::systems_near(range)` gives the systems of the player's
   realm within that range of the player's system, the generated ones and those of packs that are
   on the map, each with its ID, name, place and distance. A range and a distance are in light
-  years, as the player has them, and a place is in metres (D4)
+  years, and a place is in metres (D4)
   (`systems_near_gives_the_systems_whose_place_is_within_the_range`). It reads a bounded number of
   cells, `MOST_CELLS` in `crates/core/src/galaxy_map.rs`, and refuses a range that needs more,
   because an answer that leaves systems out looks like a right one
