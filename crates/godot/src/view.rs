@@ -54,7 +54,7 @@ impl Core {
                 let row = offsets.iter();
                 row.map(|east| view.position(*east, *north))
             });
-            // One call for all: the core makes a generated body and its terrain once.
+            // One call for all: each call of the core makes a generated body and its terrain anew.
             let ground = self.game.grounds(&view.body, &grid.collect::<Vec<_>>());
             let ground = ground.map_err(|error| error.to_string())?;
             let places = ground.into_iter().map(|ground| {

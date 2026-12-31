@@ -44,12 +44,13 @@ controls by mode in D8 and its rules are the research team's decision in #279.
   always the player's.
   - The binding takes the difference to the origin in `f64` and only then makes the 32-bit
     numbers. The axes are those of the surface frame of the region that the origin is in
-    (`Frame::surface`). Aboard the ship at a body without regions, such as a star, they are those
-    over the ship's place (`Frame::over`, #302), so they turn as the ship moves. Implementer: it brings both places into that frame, which starts at the
+    (`Frame::surface`). Implementer: it brings both places into that frame, which starts at the
     region's centre, and subtracts there. The core has no public way to turn a difference alone,
     and this loses nothing that a 32-bit number shows: at the radius of the demo's planet
     neighbouring `f64` are 4.7e-10 m apart, and at 1,024 m neighbouring 32-bit numbers are
     1.2e-4 m apart (worked out).
+  - Aboard the ship at a body without regions, such as a star, the axes are those over the ship's
+    place (`Frame::over`, #302), whatever the origin, so they turn as the ship moves.
   - Implementer: +X is east, +Y is up and -Z is north. These are right-handed as Godot's axes
     are, and a camera that nobody turned looks along -Z, which is north.
   - Implementer: the camera is 1.7 m above the player's place.
@@ -102,11 +103,13 @@ controls by mode in D8 and its rules are the research team's decision in #279.
 
     So an item of the kit, which is 0.4 m high, can be half buried in the middle of a square,
     however near the origin that is. The origin itself is on the grid.
-  - One patch took about 260 ms in the debug build, which is the one that the client opens with
-    today, and 9.5 ms in a release build, with 3.3 ms and 3.1 ms more for the mesh (run, one
-    patch each). So a move of the origin stops the debug client for a quarter of a second.
-    Nearly all of it is one call of `Core::ground` for each place, and each makes the terrain of
-    the body again. A query of the core for many places would save that; it is not made here.
+  - The binding asks the core for the whole patch in one call, `Core::grounds`, which makes a
+    generated system and the terrain once (#302). On the demo's planet one patch takes about
+    150 ms in the debug build, which is the one that the client opens with today, and 3.6 ms in a
+    release build. With one call for each place it was 250 ms and 9.0 ms (medians of 20 calls of
+    `Core.ground`, run for #302 on the development host, pinned to one core). So a move of the
+    origin still stops the debug client for more than a tenth of a second. The mesh is built on
+    top of that: 3.3 ms and 3.1 ms (run before #302, one patch each).
   - Where one place of the grid has no ground that a number of Godot reaches, there is no patch.
 - **D5. The sky,** on every frame, from `Core.sky`.
   - A `DirectionalLight3D` shines along the way from the star. Implementer: it fades out while
@@ -301,9 +304,10 @@ controls by mode in D8 and its rules are the research team's decision in #279.
     the line `Position` has 939 characters, and pushes `Near`, `Ground` and `Sky` out of the
     window (run), and `Pieces` with them if it is there (read).
   - A ship at a body without regions is in no region either, and has a gravity (ADR 0020, D27).
-    Aboard it there, the binding answers (#302): its view stands over the ship (D2), its ground
-    is empty and its sky is that of `Core::sky` (`_answer_at_a_star` in
-    `godot/tests/session_ship_binding.gd`).
+    While the player is aboard there, the binding answers (#302): its view stands over the ship
+    (D2), its ground is empty and its sky is that of `Core::sky`. The client's lines `Ground`,
+    `Near`, `Sky` and `Step` are then empty (`_answer_at_a_star` in
+    `godot/tests/session_ship_binding.gd`). What else it shows there is not verified.
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It

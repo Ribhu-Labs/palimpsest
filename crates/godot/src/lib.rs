@@ -37,8 +37,8 @@ unsafe impl ExtensionLibrary for Palimpsest {}
 /// there is none; after a panic it is `null`. An empty answer of `region` or `ground` is no
 /// fault: each says when. A place in the world of Godot is a `Vector3` from an *origin*, which
 /// is three coordinates of a place on the player's body: +X is east, +Y is up and -Z is north,
-/// in the middle of the region that the origin is in
-/// (`docs/adr/0016-client-rendering-and-floating-origin.md`, D2).
+/// in the middle of the region that the origin is in, or, aboard the ship at a body without
+/// regions, over the ship (`docs/adr/0016-client-rendering-and-floating-origin.md`, D2).
 #[derive(GodotClass)]
 #[class(no_init)]
 struct Core {
