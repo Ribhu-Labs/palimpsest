@@ -736,7 +736,6 @@ impl Core {
                 | Command::TakeOff
                 | Command::BuyTicket { .. }
                 | Command::Board
-                | Command::Refit { .. }
         ) {
             self.state.on_foot()?;
         }
@@ -748,7 +747,6 @@ impl Core {
                     | Command::Drop { .. }
                     | Command::UseAnomaly
                     | Command::BuyTicket { .. }
-                    | Command::Refit { .. }
             )
         {
             return Err(CommandError::Aboard);
