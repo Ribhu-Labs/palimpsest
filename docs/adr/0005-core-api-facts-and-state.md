@@ -336,7 +336,7 @@ added `FlightState` to D2 on 2026-12-30.
 
 - Queries and commands on x86_64 beyond those of the core's test targets `determinism` and
   `acceptance`, which the gate runs there under qemu (`scripts/gate.sh`): the tests in
-  `crates/core/tests/core_api.rs` run on aarch64 only.
+  `crates/core/tests/core_api.rs`, among others, run on aarch64 only.
 - How long a query takes in the client with many entities near.
   [ADR 0016](0016-client-rendering-and-floating-origin.md) has the times at the start of the
   demo.
