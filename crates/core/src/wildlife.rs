@@ -147,7 +147,8 @@ impl World<'_> {
             let mut tiles: Vec<u32> = (0..TILES * TILES).filter(lives).collect();
             let area = tiles.iter().fold(0.0, |sum, &t| sum + land[t as usize].1);
             let mean = in_the_mean(area);
-            // The most that a cell has at the peak of a season is under 4 times this, and 4.
+            // Each tile is split while that leaves no more cells than the herd can have animals
+            // in a season, so that a cell holds 4 of them at most.
             let cells = |splits: u32| (tiles.len() as u64) << (2 * splits);
             let mut splits = 0;
             while splits < MOST_SPLITS && cells(splits + 1) as f64 <= mean * (1.0 + SWING) {
@@ -156,8 +157,8 @@ impl World<'_> {
             let start = Rng::from_seed(seed(one.id.as_str(), "season")).unit();
             let year = (time.0 % SEASON.0) as f64 / SEASON.0 as f64;
             let wave = 1.0 + SWING * libm::sin(TAU * (start + year));
-            // A mean of 1 or more stays 1 or more. A number that is none gives 0, and one too
-            // large for the count its largest.
+            // A mean of 1 or more stays 1 or more. A number too large for a count, or none, is
+            // cut to what the cells hold, or gives 0.
             let count = ((mean * wave).round() as u64).min(4 * cells(splits));
             if count == 0 {
                 continue;
@@ -195,7 +196,7 @@ impl Grazing<'_> {
     /// direction in the square can be. `tile` is the tile's place in the herd's order, and `x`
     /// and `y` count such squares.
     fn square(&self, grid: NonZeroU32, tile: usize, level: u32, x: u64, y: u64) -> ([f64; 3], f64) {
-        // Squares of this size along a side of the tile.
+        // How many such squares there are along a side of the tile.
         let side = f64::from(1u32 << (self.splits - level));
         let tile = self.tiles[tile];
         let part = [(tile % TILES, x), (tile / TILES, y)]
@@ -318,9 +319,9 @@ impl World<'_> {
         let Ok(regions) = regions_near(ground, from, ANIMAL_DISTANCE) else {
             return Ok(Vec::new());
         };
-        // shortcut: every call looks at 64 heights of each region in reach, of at most as many
-        // regions as a query reads. Keep or thin them out if a setting has regions far smaller
-        // than the distance.
+        // shortcut: every call reads up to 64 heights of each region in reach, of at most as
+        // many regions as a query reads. Keep or thin them out if a setting has regions far
+        // smaller than the distance.
         let mut herds = Vec::new();
         for region in regions {
             herds.extend(self.grazing(ground, region, &species, time)?);

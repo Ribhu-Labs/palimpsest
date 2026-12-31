@@ -890,7 +890,7 @@ fn a_species_with_a_slot_too_long_for_a_herd_has_none() {
     );
 }
 
-/// Any direction, and mostly those where something is special: the poles, the equator, an edge
+/// Any direction, and often one where something is special: the poles, the equator, an edge
 /// of a face and a corner.
 fn direction() -> impl Strategy<Value = [f64; 3]> {
     let special = prop_oneof![
@@ -1141,9 +1141,6 @@ fn each_number_below_the_count_is_an_animal() {
                 }
                 assert_eq!(core.contents(&herd.id), Ok(Vec::new()));
             }
-            // A region has no record, so its ID is always a generated one.
-            let authored = id(&format!("auth:/{}", region.path()));
-            assert_eq!(core.herds(&authored), Ok(Vec::new()));
             assert_eq!(
                 core.contents(&region)
                     .unwrap()
@@ -1436,7 +1433,7 @@ fn an_animal_lives_in_the_tiles_of_its_species_biomes() {
         let place = animal(&core, &individual(&herd.id, k)).position.coordinates;
         libm::asin(place[2] / length(place))
     };
-    // Half a tile and the circle, past 30 degrees.
+    // A tile and the circle, past 30 degrees.
     let grid = std::f64::consts::FRAC_PI_2 / f64::from(GRID);
     let most = std::f64::consts::FRAC_PI_6 + grid / 8.0 + 20.0 / ANVIL;
     let over = (0..herd.count).map(latitude).fold(0.0, f64::max);

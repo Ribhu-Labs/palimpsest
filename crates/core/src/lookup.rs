@@ -763,9 +763,10 @@ pub(crate) fn regions_near(
     Ok(regions)
 }
 
-/// A sphere around a place `from` this far from the centre of its body covers directions that
-/// are at most this far from that of the place, as unit vectors. If the centre is in it, that
-/// is every direction, and no two unit vectors are more than 2 apart.
+/// How far from the direction of a place, as unit vectors, a direction can be that a sphere of
+/// `radius` around the place covers, if the place is `from` from the centre of its body. If the
+/// centre is in the sphere, that is every direction, and no two unit vectors are more than 2
+/// apart.
 pub(crate) fn reach(radius: f64, from: f64) -> f64 {
     let sine = radius / from;
     if sine < 1.0 {

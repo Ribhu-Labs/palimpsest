@@ -31,7 +31,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | biome | One of six kinds of place on a body with wildlife, by latitude and by height, each with a temperature that follows from the body's environment. Computed, never stored ([ADR 0022](docs/adr/0022-life-wildlife-and-combat.md), W2). |
 | species | A kind of animal of a body, not one animal and not a population: its body plan, size, diet, behaviour, speed, density, biomes, proportions and colour. Generated in a slot of the body, or a `species` record of a pack ([ADR 0022](docs/adr/0022-life-wildlife-and-combat.md), W4 to W6). |
 | herd | The animals of one species that live in one region. Their number follows from the game time and is never stored. Its ID is that of the region plus `herd-` and the slot of the species, and it is no entity ([ADR 0022](docs/adr/0022-life-wildlife-and-combat.md), W7 and W8). A `herd` is also one of the behaviours of a species, which says how its animals live. |
-| animal | One of a herd: an entity near the player, whose ID is that of the herd plus a number below the count. Computed, never stored ([ADR 0022](docs/adr/0022-life-wildlife-and-combat.md), W8 and W9). |
+| animal | One of a herd: an entity, whose ID is that of the herd plus a number below the count. Computed, never stored; `Core::nearby` gives those near the player ([ADR 0022](docs/adr/0022-life-wildlife-and-combat.md), W8 and W9). |
 | region | A part of a body's surface. |
 | region grid | How many regions a body has along each side of each of its six faces. |
 | site | A place within a region: a settlement, ruin, cave, wild area or anomaly. |
