@@ -129,6 +129,16 @@ impl<'a> Bodies<'a> {
         authored.or_else(|| self.one(id, |_, body| body.environment))
     }
 
+    /// The environment of a body that can have wildlife: one with regions, so that it has
+    /// ground, and with an environment. An error of a generator is not the lack of one.
+    pub fn habitat(self, id: &PathId) -> Result<Option<Environment>, GenerateError> {
+        if self.try_shape(id)?.is_none() {
+            return Ok(None);
+        }
+        // The view keeps the system that it has just made, so no error of a generator is lost here.
+        Ok(self.environment(id))
+    }
+
     /// The bodies directly under the system with this ID, in the order of their IDs.
     pub fn of_system(self, system: &PathId) -> Vec<Body> {
         if let Ok(Some(bodies)) = self.made(system) {
@@ -312,6 +322,19 @@ impl Setting {
         World::new(self, generators, world_seed)
             .bodies()
             .try_shape(id)
+    }
+
+    /// [`Setting::habitat`] for any body of a game of this seed, a generated one too. The
+    /// editors' preview asks this.
+    pub fn habitat_in_game(
+        &self,
+        generators: &GeneratorSet,
+        world_seed: u64,
+        id: &PathId,
+    ) -> Result<Option<Environment>, GenerateError> {
+        World::new(self, generators, world_seed)
+            .bodies()
+            .habitat(id)
     }
 }
 
