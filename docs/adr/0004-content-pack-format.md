@@ -97,6 +97,11 @@ settled while building it. "Run" and "read" mean what they mean in
     key that a setting does not have (#121); a file that does parse as a setting has its
     `id` and its pack paths quoted in a problem, bounded when shown
     ([ADR 0006](0006-save-format.md), Limits).
+  - The setting's file has to be a regular file or a link to one, because opening a FIFO can
+    wait for ever (#392). A link is taken here, unlike in a pack (D2), as the caller chose the
+    path (`a_setting_file_that_is_a_fifo_is_refused_and_so_is_a_link_to_one` and
+    `a_link_to_a_setting_file_loads` in `crates/core/tests/packs.rs`). The check comes before
+    the open, so it does not stop a FIFO that takes the file's place in between (read).
 - **D10. Numbers.** A float that is not finite is an error. An integer above
   `i64::MAX` is written as a string. No field is one yet.
 - **D11. Demo content.** `packs/demo`, `packs/demo-addon` and

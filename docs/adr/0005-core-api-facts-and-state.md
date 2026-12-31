@@ -29,7 +29,8 @@ that section in line with the generated systems in the world on 2026-12-30. #291
 `Core::flight` there, brought the point on `Core::gravity` in line with the flight of the ship and
 added `FlightState` to D2 on 2026-12-30. #286 brought the opening, D1, D3, D5, D10 and D13 in line
 with exposure and death on 2026-12-30, and D8 on 2026-12-31;
-[ADR 0022](0022-life-wildlife-and-combat.md#exposure-protection-and-death) says what they are.
+[ADR 0022](0022-life-wildlife-and-combat.md#exposure-protection-and-death) says what they are. #303
+added the direction of an entity to that section on 2026-12-31.
 
 ## Decisions
 
@@ -258,7 +259,8 @@ with exposure and death on 2026-12-30, and D8 on 2026-12-31;
 ## What a query gives
 
 - **Seven kinds of entity:** sites, buildings, containers, items, residents, vehicles and the ship
-  ([ADR 0020](0020-ships-flight-and-the-drive.md), D11), each with its ID, kind and position. For any other ID `entity` gives `None`, also for that of a body, a
+  ([ADR 0020](0020-ships-flight-and-the-drive.md), D11), each with its ID, kind and position, and the
+  ship with its direction ([ADR 0018](0018-assets-of-milestone-2.md), D10). For any other ID `entity` gives `None`, also for that of a body, a
   region, a market or the player, which exist. The player and a market have queries of their own
   (`Core::player`, and `Core::market` of [ADR 0010](0010-macro-tick-and-market.md), P11), and
   `sky::position` says where a body is ([ADR 0007](0007-frames-and-celestial-motion.md), D4). Where a

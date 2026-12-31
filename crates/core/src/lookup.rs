@@ -44,6 +44,12 @@ pub struct Entity {
     /// building, or on the straight line between two. A vehicle is where its timetable puts it
     /// then.
     pub position: Position,
+    /// Which way it faces: the unit quaternion `[x, y, z, w]` that turns its own axes, right,
+    /// forward and up, onto those of its body, as
+    /// [`Motion::attitude`](crate::flight::Motion::attitude) does. `None` for what has no
+    /// direction: all but the ship. That of the ship that is flown is its attitude. A landed one
+    /// is level on the plane of its site, or where it stands if the world no longer has the site.
+    pub direction: Option<[f64; 4]>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -162,6 +168,7 @@ impl Ground {
             id: made.id,
             kind: made.kind,
             parent: made.parent,
+            direction: None,
         }
     }
 

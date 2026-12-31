@@ -157,12 +157,15 @@ what #134 added, it means run by the implementer of #134.
   not notice an acceptance session that is removed while another stays: that is left to review.
   `docs/verification.md`, "Skipped is not passed", says how this is proven and what else it leaves
   to review.
-- **D7. The binding is tested in a headless session, but for one question.** Under plain
+- **D7. The binding is tested in a headless session, but for two questions.** Under plain
   `cargo test`, a test that touches a Godot type panics or aborts the test binary (run).
-  - The exception (research team, #249): which provider the game of a setting gets is held by the
+  - One exception (research team, #249): which provider the game of a setting gets is held by the
     Rust tests at the end of `crates/godot/src/lib.rs`. A session is kept from the HTTP provider
     ([ADR 0016](0016-client-rendering-and-floating-origin.md), M6), and a Rust test that sends no
     request is not. It calls a function that takes no Godot type.
+  - The other (#392): that a FIFO in the place of a file of a save makes nothing wait is held by
+    the Rust tests at the end of `crates/godot/src/save.rs`, which give each case a time limit.
+    They call functions that take no Godot type.
 - **D8. The binding's shape.** One Godot class, `Core`, which owns one game. Each method
   calls the core's public API and converts values. Beside the game it keeps only how many differences
   the load that made it found ([ADR 0016](0016-client-rendering-and-floating-origin.md), D9). GDScript
