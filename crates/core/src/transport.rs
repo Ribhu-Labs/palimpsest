@@ -108,6 +108,11 @@ pub struct VehiclePlace {
 }
 
 impl Core {
+    /// What the player has, in the smallest unit of money.
+    pub fn money(&self) -> u64 {
+        self.setting().start_money().into()
+    }
+
     /// The line with this ID, if the game has it. A generated one is at its path only while no
     /// pack has a line there. `None` too where a generator fails.
     pub fn line(&self, id: &PathId) -> Option<Line> {

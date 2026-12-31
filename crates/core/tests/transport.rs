@@ -1425,3 +1425,36 @@ fn a_generated_body_has_lines_between_its_ports() {
     }
     assert!(lines > 0);
 }
+
+// -- the purse and the ticket -----------------------------------------------------
+
+/// The demo's `player` record, with this money.
+fn player_record(money: Option<u32>) -> String {
+    let money = money.map_or_else(String::new, |money| format!("money = {money}\n"));
+    format!(
+        "[[player]]\nid = 'auth:/corrowan/player'\nbody = '{PLANET}'\n\
+         position = [-189_247.0, 3_888_720.0, 228_133.0]\n{money}"
+    )
+}
+
+/// The demo with a player who has this money, the sites of the test and these records.
+fn shop_setting(money: Option<u32>, records: &str) -> Setting {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let path = root.join("settings/demo/setting.toml");
+    let text = format!("{}{}{records}", player_record(money), sites());
+    let setting = Setting::load_with_text(&path, "demo", "records/player.toml", &text);
+    setting.unwrap_or_else(|e| panic!("{e}"))
+}
+
+fn shop(money: Option<u32>, records: &str) -> Core {
+    Core::new_game(shop_setting(money, records), SEED).unwrap_or_else(|e| panic!("{e}"))
+}
+
+#[test]
+fn the_player_has_the_money_of_their_record() {
+    for (money, has) in [(None, 0), (Some(0), 0), (Some(7), 7), (Some(u32::MAX), u32::MAX)] {
+        let core = shop(money, "");
+        assert_eq!(core.money(), u64::from(has), "{money:?}");
+        assert_eq!(core.facts(), []);
+    }
+}
