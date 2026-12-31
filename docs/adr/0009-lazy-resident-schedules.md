@@ -135,6 +135,8 @@ is in `crates/core/src/schedule.rs`, and in `World::with_residents` in `lookup.r
 
 ## Not verified
 
-- Residents on x86_64. The code uses only what ADR 0002, D6, allows (the gate checks the bans),
-  but its tests run on aarch64 only.
+- Residents on x86_64 beyond those of the core's test targets `determinism` and `acceptance`, which
+  the gate runs there under qemu (`scripts/gate.sh`). The code uses only what ADR 0002, D6, allows
+  (the gate checks the bans), but the tests of residents in `crates/core/tests/core_api.rs` run on
+  aarch64 only.
 - How residents look to a player (A15).
