@@ -372,7 +372,8 @@ What a person needs in the client to check A15. The research team decided M1 to 
     review (#41, comment of 2026-12-25, 19:23; [verification.md](../verification.md#review)).
   - The line is cut (D8) and names the file without its path. A message can have the name of an unknown
     field, so what bounds it is the bound of the file, 64 KiB
-    ([ADR 0013](0013-http-narrator-provider.md), D5). That is far more than the rows hold, and a path
+    ([ADR 0013](0013-http-narrator-provider.md), D5), though escaping can make the name a few times
+    as long as it is there. That is far more than the rows hold, and a path
     can fill them by itself. The cut line is enough for milestone 1: for a mistake in the text of the
     file it says in which line to look.
 - **M7. The start stays as it was:** the main scene goes straight into the demo's game, every panel is
