@@ -4542,6 +4542,57 @@ fn aboard_the_ship_is_an_entity_in_the_region_under_the_player() {
     assert_eq!(wren(&core).position, far);
 }
 
+/// A7 of Issue 299, on the demo's own planet: a refit at the authored settlement and at a
+/// generated one, and none at a site of another kind, generated or authored.
+#[test]
+fn a_refit_is_possible_at_every_settlement_and_at_no_other_site() {
+    let set = GeneratorSet::standard();
+    let regions = (0..50).map(|i| Region {
+        i: HOME.i + i,
+        ..HOME
+    });
+    let sites: Vec<_> = regions
+        .flat_map(|region| DEMO.sites(&set, 7, &id(PLANET), region).unwrap().unwrap())
+        .filter(|site| site.id.layer() == Layer::Gen)
+        .collect();
+    let first = |kind| {
+        let site = sites.iter().find(|site| site.kind == kind);
+        site.unwrap_or_else(|| panic!("no {kind:?}")).id.clone()
+    };
+    let refit = |core: &mut Core, bay, module: &str| {
+        let module = module.to_owned();
+        core.command(Command::Refit { bay, module })
+    };
+    let done = Ok(vec![Event::Refitted]);
+
+    let mut core = new_game(&DEMO, 7);
+    let to = wren(&core).position;
+    teleport(&mut core, &to);
+    assert_eq!(refit(&mut core, 4, "heavy-engine"), done);
+    core.command(Command::TakeOff).unwrap();
+    land(&mut core, first(SiteKind::Settlement).as_str());
+    assert_eq!(refit(&mut core, 4, "engine"), done);
+    let save = core.save().unwrap();
+    let (loaded, _) = Core::load(DEMO.clone(), &save).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(state(&loaded), state(&core));
+
+    let others = [
+        first(SiteKind::Ruin),
+        first(SiteKind::Cave),
+        first(SiteKind::Wild),
+        id(ANOMALY),
+    ];
+    for site in others {
+        core.command(Command::TakeOff).unwrap();
+        land(&mut core, site.as_str());
+        let fit = Command::Refit {
+            bay: 4,
+            module: "heavy-engine".to_owned(),
+        };
+        refused_unchanged(&mut core, fit, CommandError::NotAtSettlement);
+    }
+}
+
 #[test]
 fn what_is_refused_aboard_changes_nothing() {
     let mut core = new_game(&DEMO, 7);
