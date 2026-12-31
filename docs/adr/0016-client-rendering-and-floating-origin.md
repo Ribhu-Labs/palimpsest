@@ -84,8 +84,8 @@ which is #412's.
   - Every entity gets a node, also one of a kind that the client does not know. `EntityKind` can
     gain kinds. The binding calls such a kind `other`, and it is shown as a plain box. Today a
     vehicle of a line ([ADR 0021](0021-transport-network-and-fast-travel.md), D8) is such a kind.
-    The ship has the kind `ship` (#302), and the kit has nothing for it yet, so without a piece of
-    a pack it is a plain box too (`kind` in `crates/godot/src/shared.rs`).
+    The ship has the kind `ship` (#302), and the kit has nothing for it yet, so it is a plain box
+    too (`kind` in `crates/godot/src/shared.rs`).
 - **D4. The terrain** is one mesh of the ground on a grid around the origin (`Core.ground`).
   Implementer:
   - The grid has 89 lines each way, so 7,921 places. They are 32 m apart up to 1,056 m from the
