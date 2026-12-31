@@ -838,17 +838,40 @@ fn knot_ports(core: &Core) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The ID and the site of each port of a body of a pack, worked out through the public API: for
-/// each slot the first settlement of the first candidate region that has one, and no site twice.
+/// The radius and grid that the core gives for a body with regions.
+fn shape_of(core: &Core, body: &str) -> Body {
+    let found = core.body(&id(body)).unwrap();
+    Body {
+        radius: found.radius.unwrap(),
+        region_grid: found.region_grid.unwrap(),
+    }
+}
+
+/// The ID and the site of each port of a body, worked out through the public API: for each slot
+/// the first settlement of the first candidate region that has one, and no site twice.
 fn expected_ports(core: &Core, seed: u64, body: &str) -> Vec<(PathId, PathId)> {
     let setting = core.setting();
-    let shape = setting.body(body).unwrap();
+    let shape = shape_of(core, body);
     let set = GeneratorSet::standard();
     let mut ports: Vec<(PathId, PathId)> = Vec::new();
     for slot in port_slots(seed, body, shape, setting.generator_params().port.ports) {
         let settlement = slot.regions.iter().find_map(|&region| {
             let sites = setting.sites(&set, seed, &id(body), region).unwrap();
-            let mut sites = sites.unwrap().into_iter();
+            // `None` for a generated body, on which no pack of these tests has a site: the sites
+            // are those of the generator `region`.
+            let sites = sites.unwrap_or_else(|| {
+                let params = Params::Region {
+                    body: shape,
+                    params: setting.generator_params().region.clone(),
+                };
+                let parent = id(body).child(&region.slot()).unwrap();
+                let made = set.generate(seed, &parent, &params).unwrap();
+                let Content::Region(sites) = made else {
+                    panic!("not sites");
+                };
+                sites
+            });
+            let mut sites = sites.into_iter();
             sites.find(|site| site.kind == SiteKind::Settlement)
         });
         if let Some(site) = settlement
@@ -943,9 +966,9 @@ fn a_slot_whose_candidates_have_no_settlement_has_no_port() {
 
 #[test]
 fn of_several_settlements_in_a_region_a_port_takes_the_first_by_slot() {
-    // Every generated site is a settlement, and one region has an authored one too, whose slot
-    // comes before `site-0`.
-    let core = knot(1, 1.0, &["r0-0-0/harbor"], 31);
+    // Every generated site is a settlement, and two regions have an authored one too: the slot of
+    // one comes before `site-0`, that of the other after it.
+    let core = knot(1, 1.0, &["r0-0-0/harbor", "r1-0-0/yard"], 31);
     let mut sites: Vec<_> = knot_ports(&core).into_iter().map(|(_, s)| s).collect();
     sites.sort();
     let expected = [
@@ -973,15 +996,30 @@ fn a_generated_body_has_ports() {
     let path = root.join("tests/fixtures/saves/v1-generated/setting.toml");
     let setting = Setting::load(&path).unwrap_or_else(|e| panic!("{e}"));
     let core = Core::new_game(setting, SEED).unwrap();
-    let body = id("gen:/rim/s0-1/planet-1");
-    let ports = core.ports(&body).unwrap();
-    assert!(!ports.is_empty());
-    for port in ports {
-        assert_eq!(port.id, body.child(port.id.slot()).unwrap());
-        let site = entity(&core, &port.site).unwrap_or_else(|| panic!("no {}", port.site));
-        assert_eq!(site.kind, EntityKind::Site(SiteKind::Settlement));
-        assert_eq!(site.position.body, body);
+    let count = core.setting().generator_params().port.ports;
+    // One port has to be past the first candidate region of its slot, or the order of the
+    // candidates would not show.
+    let mut later = false;
+    let system = core.system(&id("gen:/rim/s0-1"));
+    for body in system.iter().filter(|body| body.region_grid.is_some()) {
+        let body = &body.id;
+        let ports = core.ports(body).unwrap();
+        assert!(!ports.is_empty(), "{body}");
+        for port in &ports {
+            let site = entity(&core, &port.site).unwrap_or_else(|| panic!("no {}", port.site));
+            assert_eq!(site.kind, EntityKind::Site(SiteKind::Settlement));
+            assert_eq!(site.position.body, *body);
+        }
+        let expected = expected_ports(&core, SEED, body.as_str());
+        let slots = port_slots(SEED, body.as_str(), shape_of(&core, body.as_str()), count);
+        later |= expected.iter().any(|(port, site)| {
+            let slot = slots.iter().find(|slot| slot.id == *port).unwrap();
+            let first = format!("/{}/", slot.regions[0].slot());
+            !site.as_str().contains(&first)
+        });
+        assert_eq!(pairs(ports), expected, "{body}");
     }
+    assert!(later, "each port is in its first candidate region");
 }
 
 #[test]
