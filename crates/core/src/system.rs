@@ -347,3 +347,31 @@ impl Core {
         Ok(self.world().bodies().position(id)?)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    /// One view is asked for a body of one system, then of another, then of the first again, and
+    /// gives each as a view that was asked nothing before does.
+    #[test]
+    fn one_view_gives_the_bodies_of_two_generated_systems_in_any_order() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let setting = Setting::load(&root.join("tests/fixtures/saves/v1-generated/setting.toml"));
+        let setting = setting.unwrap_or_else(|e| panic!("{e}"));
+        let generators = GeneratorSet::standard();
+        let fresh = |id: &PathId| World::new(&setting, &generators, 7).bodies().find(id);
+        let [a, b]: [PathId; 2] =
+            ["gen:/rim/s0-1/planet-1", "gen:/rim/s3-4/planet-2"].map(|id| id.parse().unwrap());
+        for order in [[&a, &b, &a], [&b, &a, &b]] {
+            let view = World::new(&setting, &generators, 7);
+            for id in order {
+                let alone = fresh(id);
+                assert!(matches!(alone, Ok(Some(_))), "{id}");
+                assert_eq!(view.bodies().find(id), alone, "{id}");
+            }
+        }
+    }
+}
