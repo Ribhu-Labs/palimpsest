@@ -129,7 +129,9 @@ pub enum Command {
     /// the centre of the site. Refused with `NotAboard`, `NoSuchSite`, `TooHeavy`, `Lacks`,
     /// `EndOfTime` or `Lookup`.
     Land { site: PathId },
-    /// Buys a ticket.
+    /// Buys a ticket for one ride on `line` to its stop `to`, at its fare, for a player on foot
+    /// who is at another of its stops. Refused with `Aboard`, `TicketHeld`, `NoSuchLine`,
+    /// `NoSuchStop`, `NotAtStop`, `AtDestination`, `NoSeats`, `NotEnoughMoney` or `Lookup`.
     BuyTicket { line: PathId, to: PathId },
 }
 

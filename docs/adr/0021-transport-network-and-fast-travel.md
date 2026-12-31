@@ -5,14 +5,14 @@ timetables, fares and capacity, and fast travel over it. What it calls a station
 (D3). Later Issues of the network and of fast travel add their decisions to this record.
 
 The research team made these decisions under AGENTS.md rule 12, D1 to D11 in #277, D12 to
-D16 in #284, D17 to D20 in #289 and D21 to D25 in #295. The points marked "implementer" were
-left open there and settled while building it.
-The words "line", "stop", "vehicle", "departure" and "trip" are in
+D16 in #284, D17 to D20 in #289, D21 to D25 in #295 and D26 to D30 in #285. The points marked
+"implementer" were left open there and settled while building it.
+The words "line", "stop", "vehicle", "departure", "trip", "purse" and "ticket" are in
 [CONTEXT.md](../../CONTEXT.md). The code is in `crates/core/src/transport.rs`, that of D12 to
 D16 in `crates/core/src/trip.rs`, and the generators of D17 and D21 in `port.rs` and `line.rs`
 of `crates/core/src/generators/`. A test named here without a file is in
-`crates/core/tests/transport.rs` for D1 to D11 and D17 to D23, and in `crates/core/tests/trip.rs`
-for D12 to D16, D24 and D25.
+`crates/core/tests/transport.rs` for D1 to D11, D17 to D23 and D26 to D30, and in
+`crates/core/tests/trip.rs` for D12 to D16, D24 and D25.
 
 ## Decisions
 
@@ -69,7 +69,8 @@ for D12 to D16, D24 and D25.
     `the_headway_is_rounded_up_and_a_vehicle_waits_at_the_first_stop`.
 - **D6. A stop is at the centre of its site, and on the ground a vehicle is on the great circle
   between two stops** (`a_stop_is_at_the_centre_of_its_site` and
-  `a_vehicle_goes_along_the_great_circle`).
+  `a_vehicle_goes_along_the_great_circle`; between generated ports on a body of a pack,
+  `a_vehicle_of_a_generated_line_of_an_authored_body_is_on_the_ground`).
   - Implementer: on a leg between two bodies a vehicle has no place on a ground, and is no
     entity. No flight is worked out yet: `between_two_bodies_a_vehicle_is_on_no_ground`.
   - Implementer: between two stops on opposite sides of a body the way is one of the shortest
@@ -115,8 +116,8 @@ for D12 to D16, D24 and D25.
   - How high the player is does not matter, as it does not for the region that they are in
     (`a_player_in_the_air_sets_out_from_the_place_below`).
   - A time is rounded up to whole units. A way of at most 1 mm is none, for rounding alone
-    (`a_player_who_is_there_already_has_no_leg_to_go`). No wider "at the stop" is made here:
-    how near a player is to buy and to board is for the Issues of the ticket and of the ride.
+    (`a_player_who_is_there_already_has_no_leg_to_go`). A plan has no wider "at the stop":
+    it walks also from where a ticket is sold (D28).
 - **D14. Implementer: a ride is on one vehicle to one side, for one fare,** however many stops
   it passes (`a_ride_is_one_leg_from_where_it_is_boarded_to_where_it_is_left`).
   - It is boarded at the first departure with a free seat. A departure with every seat taken
@@ -246,6 +247,46 @@ for D12 to D16, D24 and D25.
 - **D25. Implementer: D15 holds for generated lines, also where the order of the IDs is not that
   of the slot numbers**
   (`of_two_generated_lines_that_are_as_good_the_one_whose_id_comes_first_is_ridden`).
+
+- **D26. The player has money, in the smallest unit, and a purse.** It is what the `player`
+  record says (`money`, none if left out) until a fact changes it
+  (`the_player_has_the_money_of_their_record`). From then on the save has it, in a line `purse`
+  with the ticket that the player holds, if any
+  ([ADR 0006](0006-save-format.md), D5). The line is planned whole: a ride is to take the ticket
+  out of it, and a sale to change the balance, with no other field.
+  - Implementer: a fare of nothing writes the line too, as it gives a ticket
+    (`a_ticket_for_nothing_is_saved` in `crates/core/tests/saves.rs`). The balance is a 64-bit
+    number, so that sales can take it past what one record gives.
+  - Implementer: the money at the start is that of the setting's `player` record, also for a
+    save whose player has another ID, as a game has one player
+    (`a_changed_world_changes_no_money_that_the_save_has` there).
+- **D27. `Command::BuyTicket { line, to }` sells a ticket for one ride on a line to one of its
+  stops, at the fare that the core gives for the line then, and one ticket is held at a time.**
+  The fact `bought` holds the line, the stop, the price and the balance after it, so that a load
+  asks no record for them (`a_ticket_takes_the_fare_and_is_held`,
+  `a_trade_conserves_money`). Generated lines sell tickets as those of packs do
+  (`a_ticket_for_a_generated_line_of_an_authored_body_costs_its_fare` and
+  `a_ticket_for_a_generated_line_of_a_generated_body_costs_its_fare`).
+  - The demo's player starts with much money (`the_demo_player_can_buy_a_ticket_where_they_start`),
+    as milestone 2 has no trading to earn it by. That comes with milestone 3.
+- **D28. A ticket is sold to a player at a stop of the line: within `STOP_REACH` of the centre of
+  its site,** the distance at which an anomaly is used
+  (`a_ticket_is_sold_within_5_m_of_the_centre_of_a_stop_and_not_farther`). The ride (#293) is to
+  take the same distance. The trip planner is unchanged (D13): the demo's player starts within this
+  distance of the first stop, and the first plan of the demo still walks there and misses the
+  departure at time 0.
+- **D29. A refused purchase changes nothing.** It is refused if the player holds a ticket, the
+  game has no such line, the stop is none of the line's, the player is at no stop of it, or has
+  less than the fare (`what_cannot_be_bought_is_refused_and_changes_nothing`,
+  `a_ticket_is_sold_to_whoever_has_the_fare`). Implementer, as a ticket would be of no use:
+  - aboard the ship, which is in the air (`no_ticket_is_sold_aboard_the_ship`);
+  - to a stop that the player is at, also where they are at two stops of the line at once
+    (`of_two_stops_within_reach_neither_is_a_destination`);
+  - for a line without seats (D14).
+- **D30. Implementer: a ticket to a stop on another body is sold**
+  (`a_ticket_to_a_stop_on_another_body_is_sold`). The ride of #293 stays on a body, so such a
+  ticket is of no use until a ride goes between bodies (#305), and no other can be bought while
+  it is held.
 
 ## The demo
 

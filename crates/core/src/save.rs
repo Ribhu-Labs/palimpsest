@@ -815,8 +815,8 @@ fn follow(
             }
             to
         }
-        // What the fare was, only the world says; that the fact takes it off what the player
-        // had, the facts do. Of the money at the start a load knows that a record can give it.
+        // Only the world says what the fare was. The price and the balance add up to what the
+        // facts before left, or, at the first purchase, to no more than a record can give.
         PlayerFact::Bought { price, balance, .. } => {
             let had = balance.checked_add(u64::from(*price));
             let follows = match state.purse() {
