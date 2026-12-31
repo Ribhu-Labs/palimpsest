@@ -304,9 +304,9 @@ research team's decision in #296, but for the points marked "implementer" there.
     The binding's `Core.sky` is `sky::sky`, which has no sky there (D27). What else the client
     shows there is not verified.
 - **D10. The condition of the player** (#296) is on a small panel in the lower right
-  (`godot/vitals.gd`), dressed like the overlay. Every value on it is what the core gives in the
-  frame ([ADR 0022](0022-life-wildlife-and-combat.md)): the client keeps no timer and no value of
-  the game (AGENTS.md, rule 2). `godot/tests/session_health.gd` holds the points below, in the
+  (`godot/vitals.gd`), dressed like the overlay. The condition and what is carried are what the
+  core gives in the frame ([ADR 0022](0022-life-wildlife-and-combat.md)): the client keeps no
+  timer and no value of the game (AGENTS.md, rule 2). `godot/tests/session_health.gd` holds the points below, in the
   setting `godot/tests/fixtures/health/`.
   - Health, oxygen, temperature, fatigue, hunger and thirst always have a line, and radiation and
     toxins only while they take something. The research team named injuries too: the core has
@@ -316,7 +316,7 @@ research team's decision in #296, but for the points marked "implementer" there.
     the camera is, and no game truth: a load resets it. Implementer: it is an item and not a row,
     so a take that sorts before it leaves it in hand; where it is no longer carried, the first one
     is. Left and right stop at the ends, as the mark of a page does. The panel has a line for it.
-  - **Sleeping** is the line of the last page of the panel (`godot/sleep.gd`). Implementer: it
+  - **Sleeping** is the line of the last page of the paged panel (`godot/sleep.gd`). Implementer: it
     asks for 8 hours, and the core says whether that can be.
   - **After a death** the panel says so, and names the key and the button that load. Implementer:
     the node of `vitals.gd` is the first under `Features`, so its `act` ends the frame before any
