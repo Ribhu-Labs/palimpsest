@@ -412,7 +412,8 @@ impl World<'_> {
 
     /// The stop on this ground with this ID. `None` if it is on another body.
     fn stop_on(&self, ground: &Ground, stop: &PathId) -> Result<Option<Site>, GenerateError> {
-        if !is_step(ground.body.as_str(), stop.as_str()) {
+        // By their paths: a generated site of a body of a pack has another layer than the body.
+        if !is_step(ground.body.path(), stop.path()) {
             return Ok(None);
         }
         Ok(self.site_with_id(stop)?.map(|(_, site)| site))

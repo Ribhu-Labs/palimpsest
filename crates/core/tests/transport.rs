@@ -1458,3 +1458,28 @@ fn the_player_has_the_money_of_their_record() {
         assert_eq!(core.facts(), []);
     }
 }
+
+/// The first generated line of a body, if it has one.
+fn generated_line(core: &Core, body: &PathId) -> Option<PathId> {
+    let ports = core.ports(body).unwrap();
+    let number = ports.get(1)?.id.slot().strip_prefix("port-")?.to_owned();
+    Some(body.child(&format!("line-{number}")).unwrap())
+}
+
+/// D6 of ADR 0021. The body is of a pack, and the ports of its generated line are generated.
+#[test]
+fn a_vehicle_of_a_generated_line_of_an_authored_body_is_on_the_ground() {
+    let core = shop(None, "");
+    let line = generated_line(&core, &id(PLANET)).unwrap();
+    let found = core.line(&line).unwrap();
+    assert!(
+        found
+            .stops
+            .iter()
+            .all(|stop| stop.as_str().starts_with("gen:")),
+        "{:?}",
+        found.stops
+    );
+    let place = core.vehicle(&line, 0, GameTime(0)).unwrap().unwrap();
+    assert!(place.position.is_some(), "{place:?}");
+}
