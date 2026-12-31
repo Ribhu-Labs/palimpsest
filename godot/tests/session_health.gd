@@ -385,8 +385,8 @@ func _fits(when: String) -> void:
 	await physics_frame
 
 
-## `_tap`, with a look at the panel in the first frame that is drawn after the change: with
-## `_process` off, nothing is drawn before `_check_panel` draws.
+## `_tap`, with a look at the panel in the first frame that is drawn after the change: the scene's
+## `_process` is off, so it does not write the panel before `_check_panel` calls it.
 func _tap_and_check(action: String, changed: Callable, when: String, in_hand: String) -> void:
 	_scene.set_process(false)
 	_press(action)
