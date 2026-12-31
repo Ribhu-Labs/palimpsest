@@ -114,7 +114,7 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
       that puts the state of a new game there, and so does one that puts there the state that
       `save::read` gives (the second by the implementer of #142).
     - Code in the core outside `fact.rs` can call `State::act` with a `PlayerFact`, or
-      `State::take_off`, which applies that of a take-off, where there is no command of the
+      `State::act_on_ship`, which applies that of a take-off or a refit, where there is no command of the
       player, no live step, no commit of the player's live steps
       ([ADR 0008](0008-live-level-and-gravity.md), D9), no new game, no replay and no load of a
       save. If a
@@ -175,7 +175,7 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
   next commit, a replay of `Core::facts()` reaches the state of the last commit, which has
   another hash (run). Implementer:
   - The hash covers the seed, the time, the player's ID, body and coordinates, the ship from its
-    first take-off on ([ADR 0020](0020-ships-flight-and-the-drive.md), D12), the player's money and
+    first take-off or refit on ([ADR 0020](0020-ships-flight-and-the-drive.md), D12), the player's money and
     ticket from the first fact of them on
     ([ADR 0021](0021-transport-network-and-fast-travel.md), D26), the ride while there is one
     (D33 there), and the ID,
@@ -249,8 +249,8 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
   - **Commands and events are the same as before** (D2). Only what `Core::facts` holds after
     them is not.
   - **The facts of a rule end the tail** (#32), and so do a consult and its outcome (#33). So the
-    log grows with game time, with what the player touches, the ship at each take-off, jump and
-    landing among it, and with how often they ask for news, by at most five moves, waits and
+    log grows with game time, with what the player touches, the ship at each take-off, jump,
+    landing and refit among it, and with how often they ask for news, by at most five moves, waits and
     `Endured`s
     between two other facts, and not with the number of places that they walk or teleport to.
   - **Rejected:**

@@ -96,8 +96,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
 - **D8. The time of live steps is live state until the commit.** A step does not move the
   stored clock. The steps since the last commit are counted beside the live position, the
   vertical speed and the flight of the ship, outside the state, and no save has the count. So the
-  fields of the state still change only in `State::act`, in `State::take_off`, which applies the
-  fact of a take-off, and in `State::tick` for a macro tick or the outcome of a consult
+  fields of the state still change only in `State::act`, in `State::act_on_ship`, which applies the
+  fact of a take-off or a refit, and in `State::tick` for a macro tick or the outcome of a consult
   ([ADR 0005](0005-core-api-facts-and-state.md), D5).
 - **D9. The commit is two facts of the player,** in this order, if there was a step since the
   last commit, and else none:

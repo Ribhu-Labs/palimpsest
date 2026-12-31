@@ -100,8 +100,9 @@ also says what the Issue does not name, settled while it was built.
   the Issue decides: after a load the ship is at rest.
 - **D12. The `ship` line is planned whole:** place, modules, fuel and hull, because a field more
   would be another save format ([ADR 0006](0006-save-format.md), D7). The hull is zero and nothing
-  changes it yet. The first take-off promotes the ship; until then it is what the packs give, at its
-  site, with full tanks. A module kind that no pack has now weighs and pushes nothing
+  changes it yet. The first take-off or refit (D32) promotes the ship; until then it is what the
+  packs give, at its site, with full tanks. A module kind that no pack has now weighs and pushes
+  nothing
   (`a_promoted_ship_is_kept_in_a_changed_world` in `crates/core/tests/saves.rs`). The hull weighs
   nothing where no pack has the ship's record now
   (`a_ship_whose_record_is_gone_has_a_hull_that_weighs_nothing` there).
@@ -119,12 +120,12 @@ also says what the Issue does not name, settled while it was built.
 - **D14. Time.** Each takes 30 game minutes: a wait, with the macro ticks and the fallback that it
   reaches, then the fact. The clock still moves only by a wait.
 - **D15. Lifting.** Both are refused where the ship could not push upwards with 1.5 times the gravity
-  at the surface, `thrust / 2 / mass` (D5), so nobody lands where they could not leave. A changed
-  pack can still make a landed ship too heavy.
+  at the surface, `thrust / 2 / mass` (D5), so nobody lands where they could not leave. A refit
+  (D32) or a changed pack can still make a landed ship too heavy.
 - **D16. Aboard,** `Take`, `Drop`, `UseAnomaly` and `ConsultNarrator` are refused, as the Issue
   decides (a place high above a market counts as at it), and so are a throw, `TakeOff`,
   `BuyTicket` ([ADR 0021](0021-transport-network-and-fast-travel.md), D29) and `Board` (there,
-  D34). A live step flies the ship (D19 and D22). `Teleport`
+  D34), and `Refit` (D32). A live step flies the ship (D19 and D22). `Teleport`
   moves ship and player; `Wait`, `Sleep` and `Use` are as on foot. An item thrown before the
   take-off flies on and lands as [ADR 0022](0022-life-wildlife-and-combat.md), T2, says, and until
   then what T3 refuses of it is refused as that. The tests in `crates/core/tests/core_api.rs` are
@@ -265,6 +266,46 @@ marked "implementer" was settled while it was built. The code is in `crates/core
   jump ends aboard, at the target; and that live steps after it are not refused. It does not ask
   where on the target the ship is.
 
+## Refit
+
+Decided in #299, by the research team in its comments there.
+
+- **D30. Bays** are a row from front to back, filled from the front without a gap, and `bay` counts
+  from 0. A module kind put in a filled bay replaces the module there, and one put in the first
+  empty bay, if the ship has one, is added; an empty name takes the module out, and those behind it
+  move forward. Every other bay is refused, and so is the kind that the bay has already. The bays
+  are those of the ship's record, so a ship whose record no pack has now has no empty bay.
+- **D31. Joints.** Of two modules that sit one behind the other, the front one needs the joint
+  `back` and the rear one `front`. A refit checks only the pairs that it makes, and neither a load
+  nor the start of a game checks any. A kind that no pack has now joins nothing; it can be taken
+  out, and brings no money.
+- **D32. A refit** is for a living player on foot, not on a ride, within 15 m of the landed ship,
+  whose site the world has as a settlement, authored or generated. The player pays the price of the
+  new module and gets that of the old one, which counts towards what they can pay; a refit that
+  would leave more money than a `u64` holds is refused. No market is needed and no game time
+  passes. The tanks of the new modules are full. It is never refused for the weight (D15), since a
+  take-off and a landing use one check: where the ship can then not lift off, the same settlement
+  takes the change back at the same prices. The fact is `refitted`, with the site, the place of the
+  ship, the whole list of modules, the fuel, what was paid and returned, and the money after it.
+- **D33. What the modules give.** The masses add to that of the hull, the thrusts and the tank
+  capacities add up, and the jump range is the longest of the modules, or none. Each module is 3 m
+  for each cell of its size, in a row along the ship's forward axis, front first, with the middle of
+  the row at the place of the ship, so that the longest ship reaches the least from there. A ship
+  without modules has the hull's mass, no thrust, no fuel and no jump range, and takes off nowhere.
+- **D34. The query** `Core::refit_plan` gives what a refit of this bay and module would give, or why
+  it is refused, and changes nothing. The command uses the same function.
+- **D35. What the acceptance test of B10 relies on**
+  (`crates/core/tests/acceptance/b10_modular_ships.rs`): the setting
+  `crates/core/tests/fixtures/saves/v1-refit` with seed 7; a teleport to the ship; D30 to D32; that
+  a stronger engine adds no other joint; and that the first live step after a take-off without the
+  flight computer changes the velocity by the thrust over the mass times the length of the step,
+  besides what gravity does (D19). It asks no number of the fuel.
+
+The rules of D30 to D32 are held against a model of them by
+`a_refit_does_what_the_query_says_and_the_rule_allows` in `crates/core/tests/ship.rs`, with the
+tests of each refusal there; the demo's ships are kept clear of its buildings by
+`the_demo_has_one_ship_at_gantry_nine_clear_of_its_buildings` in `crates/core/tests/packs.rs`.
+
 ## Considered options
 
 - **A second clock while flying (rejected).** Motion and game time would then go at another rate in a
@@ -278,6 +319,8 @@ marked "implementer" was settled while it was built. The code is in `crates/core
 - **The ship's place in the frame of its system, or a field `aboard` on the player's line
   (rejected),** for D11: either is a new save format.
 - **Commands to board and to leave (rejected):** nothing has a place inside a ship yet.
+- **A refit refused for the weight (rejected),** for D32: a player would have to sell and buy in one
+  particular order to change a heavy ship.
 - **A landing anywhere on a body (rejected)** by the Issue: at sites only.
 - **Time compression, or a fast cruise inside a system (rejected),** for D24: the first changes the
   fixed step.

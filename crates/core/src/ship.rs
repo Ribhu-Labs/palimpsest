@@ -313,7 +313,7 @@ impl Core {
     }
 
     /// The ship as it is: the stored one, or else as the packs give it, with full tanks.
-    /// shortcut: until the first take-off each query that looks at the ship works out its place
+    /// shortcut: until the first take-off or refit each query that looks at the ship works out its place
     /// again, which generates the sites of one region; keep it on the `Core` if that shows.
     pub(crate) fn current_ship(&self) -> Result<Option<(PathId, StoredShip)>, LookupError> {
         if let Some(stored) = self.state().ship() {
