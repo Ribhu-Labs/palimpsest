@@ -180,9 +180,9 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
     up the ID and item kind alone ([ADR 0022](0022-life-wildlife-and-combat.md), D8), the ID, stock
     and price of each stored market ([ADR 0010](0010-macro-tick-and-market.md), P12), and the
     percentage of each shift by the ID of its market ([ADR 0011](0011-narrator-interface.md)). It
-    leaves out the fact log, that a consult is open, which only the log says, and what the header of
-    a save says of the format, the setting and the generators. The log is stored too, but it says
-    how the state came about: a move and then a wait end at the same hash as the wait and then the
+    leaves out the fact log, the fields that [ADR 0006](0006-save-format.md), "Consequences", says
+    follow from the facts, and what the header of a save says of the format, the setting and the
+    generators. The log is stored too, but it says how the state came about: a move and then a wait end at the same hash as the wait and then the
     move, and their logs differ. #26 asks that two waits end at the same hash as one that is as
     long. Since D13 their logs are the same too, if no fact of a rule or of the narrator comes
     between the two.
