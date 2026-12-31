@@ -84,8 +84,8 @@ kind builds its row, and adds here what it decides itself. What the client shows
   can be refused, and no misspelt name is merged and never seen. #280 builds it.
   - Implementer (#295): the vehicles of the kinds that the generator `line` makes are listed for every
     setting ([ADR 0021](0021-transport-network-and-fast-travel.md), D22), also for one whose world
-    can have no generated line. There a file for such a vehicle is taken and, unless a line of a
-    pack has that kind, never shown.
+    can have no generated line. The binding calls each of them `other` until #318 names the kinds
+    of vehicles, so no file for one is taken yet.
 - **D8. 64 MiB for all pieces, and scripts as their source, stay.**
   - On 2026-12-26 `main` at `e161406` had no `.glb` (`git ls-tree -r --name-only`). The one made so far, the
     locker of the open PR #205, has 52,932 bytes at `a5282d1` (`git cat-file -s`). More than a thousand
