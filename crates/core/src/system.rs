@@ -9,7 +9,9 @@ use crate::{
     celestial::{Orbit, Rotation},
     command::Core,
     environment::Environment,
-    generators::{self, Cell, Content, GenerateError, GeneratorSet, Params, SystemBody},
+    generators::{
+        self, BodyKind, Cell, Content, GenerateError, GeneratorSet, Params, SystemBody,
+    },
     lookup::{LookupError, World},
     path_id::{InvalidPathId, Layer, PathId},
     record::RecordType,
@@ -22,6 +24,7 @@ use crate::{
 #[non_exhaustive]
 pub struct Body {
     pub id: PathId,
+    pub kind: BodyKind,
     /// The reference radius.
     pub radius: Option<f64>,
     /// Each of the six faces has this many regions along each side.
@@ -210,8 +213,12 @@ impl<'a> Bodies<'a> {
     }
 
     fn of_record(self, id: PathId, record: &Record) -> Body {
+        let kind = record.get("kind").and_then(Value::as_str);
         Body {
             id,
+            kind: kind
+                .and_then(BodyKind::from_name)
+                .expect("checked when the setting loaded"),
             radius: record.float("radius"),
             region_grid: record.integer("region_grid").and_then(NonZeroU32::new),
             gm: record.float("gm"),
@@ -305,6 +312,7 @@ fn of_made(bodies: &[SystemBody], body: &SystemBody) -> Body {
     let (parent, orbit) = course(bodies, body);
     Body {
         id: body.id.clone(),
+        kind: body.kind,
         radius: Some(body.radius),
         region_grid: body.region_grid,
         gm: Some(body.gm),

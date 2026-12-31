@@ -22,9 +22,9 @@ use palimpsest_core::{
     flight::{self, Attractor, Input, Motion, arrival_radius},
     frame::Frame,
     generators::{
-        Biome, BiomeKind, Building, BuildingKind, Cell as SystemCell, Content, GenerateError,
-        Generator, GeneratorSet, Item, Params, Resident, Site, SiteKind, SystemBody, Terrain,
-        Wildlife,
+        Biome, BiomeKind, BodyKind, Building, BuildingKind, Cell as SystemCell, Content,
+        GenerateError, Generator, GeneratorSet, Item, Params, Resident, Site, SiteKind, SystemBody,
+        Terrain, Wildlife,
     },
     jump,
     lookup::{Entity, EntityKind, LookupError},
@@ -5382,6 +5382,51 @@ fn a_generated_body_is_what_the_system_generator_makes() {
     }
     // A moon, so that a parent is not always the star.
     assert_eq!(system_body(GEN_MOON).parent, Some(id(GEN_PLANET)));
+}
+
+/// A5 of #302.
+#[test]
+fn core_body_and_core_system_give_the_kind_of_each_authored_and_generated_body() {
+    let mut found = BTreeSet::new();
+    let demo = new_game(&DEMO, 7);
+    let records: Vec<_> = DEMO.records(RecordType::Body).collect();
+    for (name, record) in &records {
+        let body = demo.body(&id(name)).unwrap();
+        let said = record.get("kind").and_then(Value::as_str);
+        assert_eq!(Some(body.kind.name()), said, "{name}");
+        let system = id(name.rsplit_once('/').unwrap().0);
+        assert!(demo.system(&system).contains(&body), "{name}");
+        found.insert(("auth", body.kind.name()));
+    }
+    assert_eq!(found.len(), 3, "{found:?}");
+
+    for seed in [7, 8] {
+        let core = new_game(&GENERATED, seed);
+        for system in ["gen:/rim/s0-1", "gen:/rim/s3-4", "gen:/rim/s15-15"] {
+            let params = Params::System {
+                params: GENERATED.generator_params().system.clone(),
+            };
+            let made = match GeneratorSet::standard().generate(seed, &id(system), &params) {
+                Ok(Content::System(made)) => made,
+                other => panic!("{other:?}"),
+            };
+            let bodies = core.system(&id(system));
+            assert_eq!(bodies.len(), made.len(), "{system}");
+            for made in made {
+                let body = core.body(&made.id).unwrap();
+                assert_eq!(body.kind, made.kind, "{}", made.id);
+                assert!(bodies.contains(&body), "{}", made.id);
+                found.insert(("gen", made.kind.name()));
+            }
+        }
+    }
+    assert_eq!(found.len(), 6, "{found:?}");
+    for kind in [BodyKind::Star, BodyKind::Planet, BodyKind::Moon] {
+        assert_eq!(BodyKind::from_name(kind.name()), Some(kind));
+    }
+    for other in ["", "Star", "station", "asteroid"] {
+        assert_eq!(BodyKind::from_name(other), None, "{other:?}");
+    }
 }
 
 #[test]
