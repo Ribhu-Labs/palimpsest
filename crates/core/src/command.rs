@@ -991,8 +991,7 @@ impl Core {
 
     /// The fact log, in order, without the live steps since the last commit, which a command, a
     /// step and a [`Core::pump`] can make. Each can change the moves, waits and `endured`s at its
-    /// end: with no other fact in between, they are at most a move, an `endured` and three waits
-    /// around them.
+    /// end (ADR 0005, D13).
     pub fn facts(&self) -> &[Fact] {
         self.state.facts()
     }

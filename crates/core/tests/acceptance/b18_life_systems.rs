@@ -151,7 +151,7 @@ fn the_ship_stops_it() {
 /// One long wait and many short ones end the same.
 #[test]
 fn one_long_wait_and_many_short_ones_end_the_same() {
-    // 37 minutes, in pieces that are no whole seconds.
+    // Just under 37 minutes, in pieces that are no whole seconds.
     let pieces = 1_000;
     let piece = 37 * MINUTE / pieces;
     let (mut many, mut one) = (new_game(), new_game());
@@ -165,10 +165,12 @@ fn one_long_wait_and_many_short_ones_end_the_same() {
     assert_eq!(many.save().unwrap(), one.save().unwrap());
 }
 
-/// The core did not step through the time: a wait leaves one fact, its own, and the condition is
-/// that at any time after it, and in a replay, which has nothing but the facts.
+/// A wait leaves no fact of the player but its own, the health is what the rate gives for the
+/// whole time, and a replay, which has nothing but the facts, gives the same condition. That is
+/// what this shows of "the core did not step through the time" (B18): it cannot see a loop in the
+/// core that leaves no trace.
 #[test]
-fn the_core_did_not_step_through_the_time() {
+fn a_wait_leaves_only_its_fact_and_a_replay_gives_its_condition() {
     let mut core = new_game();
     let before = player_facts(&core).len();
     let duration = GameTime(30 * MINUTE);

@@ -124,9 +124,10 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
     since the last commit.
 - **D11. The log does not depend on where the commits fell.** The rule for moves and waits
   (ADR 0005, D13) joins the `Waited` of two commits, and the second `Moved` takes the first one
-  out. So a player who walks for hours, touches nothing, asks for no news and meets no change of
-  harm leaves at most two facts before each fact of a rule in that time and two after the last
-  ([ADR 0010](0010-macro-tick-and-market.md), D11). A commit changes
+  out. So a player who walks for hours, touches nothing, asks for no news and meets no harm
+  leaves at most two facts before each fact of a rule in that time and two after the last
+  ([ADR 0010](0010-macro-tick-and-market.md), D11). A harm adds `endured`s
+  (ADR 0005, D13). A commit changes
   nothing in the motion: a fall goes on after it (run, in a test, with a wait in the middle), and
   so does a flight (`the_log_of_a_flight_does_not_depend_on_where_the_commits_fell`).
 - **D12. Queries read the live game.** `Core::time` has the steps in it, `Core::player` is where

@@ -85,10 +85,9 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   3. A `fact` line for each fact, in the order of the log, with `seq`, `time`, `cause` and
      `kind`.
 
-  For a player who touches nothing and asks for no news, the fact lines between two facts of a rule
-  are the moves, waits and `endured`s of ADR 0005, D13: at most a `waited`, a `moved` and a
-  `waited`, and one `endured` where what harms them changed, however many places the player
-  visited.
+  For a player who touches nothing, does not sleep and asks for no news, the fact lines between two
+  facts of a rule are the moves, waits and `endured`s of ADR 0005, D13, however many places the
+  player visited. D13 says how many there can be.
 - **D6. The same game gives the same bytes.** Lines are written from structs and sorted maps,
   never from `serde_json::Value`, whose order of keys another crate can change with a feature.
   Seeds and hashes are text, because JavaScript, and so an editor, reads a number above 2^53

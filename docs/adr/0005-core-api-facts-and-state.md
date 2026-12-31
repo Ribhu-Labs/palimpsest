@@ -28,7 +28,7 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
 that section in line with the generated systems in the world on 2026-12-30. #291 added
 `Core::flight` there, brought the point on `Core::gravity` in line with the flight of the ship and
 added `FlightState` to D2 on 2026-12-30. #286 brought the opening, D1, D3, D5, D10 and D13 in line
-with exposure and death on 2026-12-30;
+with exposure and death on 2026-12-30, and D8 on 2026-12-31;
 [ADR 0022](0022-life-wildlife-and-combat.md#exposure-protection-and-death) says what they are.
 
 ## Decisions
@@ -154,9 +154,9 @@ with exposure and death on 2026-12-30;
   ([ADR 0020](0020-ships-flight-and-the-drive.md), D13).
 - **D8. A move right after a move replaces it.** A `Moved` fact says where the player is
   since when. While it is the last fact, the next move takes its place and its `seq`.
-  `VISION.md` A3 needs it: a player who visits many regions and touches nothing leaves one
-  fact. That is not enough when time passes between the visits, so D13 says the same for
-  moves with waits in between, and for waits. Together they are the one exception to a log
+  `VISION.md` A3 needs it: a player who visits many regions, meets no harm and touches nothing
+  leaves one fact. That is not enough when time passes between the visits, so D13 says the same
+  for moves with waits in between, and for waits. Together they are the one exception to a log
   that only grows.
 - **D9. Lookup through layers.** `Core::entity(id)` and `Core::nearby(radius)` build an
   entity from the generators, with the setting's parameters, or from the authored records.
@@ -210,13 +210,14 @@ with exposure and death on 2026-12-30;
 - **D13. Moves and waits do not pile up** (2026-12-22, #84). `VISION.md` A3 says that visiting
   many regions without touching anything does not grow the save, and a move or a wait is no
   touch (`CONTEXT.md`). With D8 alone, 100 teleports with a wait of 1 unit after each left 200
-  facts (run). Now they leave three.
+  facts (run). Now, where nothing harms the player, they leave three.
   - **The tail** of the log is the player's `Moved`, `Waited` and `Endured` facts at its end, back
     to the last fact of any other kind or to the start (#84 calls it the run). Nothing but the
     clock, the player's place, their health and what harms them changed while they were made: any
     other change is a fact (rule 8), and would end the tail.
   - **The tail has at most one `Moved`, one `Endured`, and no two `Waited` side by side.** So it
-    has at most five facts, three without the `Endured`. A new `Endured` takes that of the tail
+    has at most five facts, and can hold as many (`the_tail_can_hold_five_facts` in
+    `crates/core/tests/life.rs`), three without the `Endured`. A new `Endured` takes that of the tail
     out, as a new `Moved` does that of its kind: it says what is left of the health and what harms
     since its time ([ADR 0022](0022-life-wildlife-and-combat.md), E3). A wait right after a
     `Waited` adds its

@@ -1419,7 +1419,7 @@ fn however_often_the_player_crosses_the_tail_holds_one_endured() {
     };
     assert_eq!(crossed(100).save().unwrap(), crossed(1).save().unwrap());
 
-    // With time between the crossings the waits stay apart by one `endured` at most.
+    // With time between the crossings the tail still holds one `endured`.
     let mut core = new_game(&ENDURED);
     for _ in 0..100 {
         go_inside(&mut core);
@@ -1445,6 +1445,45 @@ fn however_often_the_player_crosses_the_tail_holds_one_endured() {
     core.command(duration(0)).unwrap();
     assert!(core.facts().len() <= 5, "{:?}", core.facts());
     assert_eq!(kinds(&core).iter().filter(endured).count(), 1);
+}
+
+/// D13 of ADR 0005: a tail of five facts, the most that it holds, loads and replays as it is.
+#[test]
+fn the_tail_can_hold_five_facts() {
+    let mut core = new_game(&ENDURED);
+    // A take ends the tail.
+    fetch(&mut core, COIL);
+    let before = kinds(&core).len();
+    wait(&mut core, HOUR / 10);
+    go_outside(&mut core);
+    wait(&mut core, HOUR / 10);
+    // Another place in the same harm.
+    let mut to = outside(&core);
+    to.coordinates = to.coordinates.map(|x| x * 1.01);
+    go(&mut core, to);
+    wait(&mut core, HOUR / 10);
+    assert_eq!(harms(&core), ON_PEBBLE);
+
+    let tail = &kinds(&core)[before..];
+    assert!(
+        matches!(
+            tail,
+            [
+                PlayerFact::Waited { .. },
+                PlayerFact::Endured { .. },
+                PlayerFact::Waited { .. },
+                PlayerFact::Moved { .. },
+                PlayerFact::Waited { .. },
+            ]
+        ),
+        "{tail:#?}"
+    );
+    let again = loaded_in(&ENDURED, &core.save().unwrap());
+    let replayed = Core::replay(ENDURED.clone(), 7, core.facts()).unwrap();
+    for game in [again, replayed] {
+        assert_eq!(game.facts(), core.facts());
+        assert_eq!(game.condition(), core.condition());
+    }
 }
 
 /// E4: needs that lower the ceiling and a harm that takes from the health.
