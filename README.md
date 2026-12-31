@@ -188,4 +188,16 @@ lines name the archive and the checksum, both in `dist/`. The owner publishes th
 [ADR 0017](docs/adr/0017-release-package.md) has the steps for that, and why the package is as it is.
 A version that was published is not built again: raise the number in `VERSION` first.
 
+## Licence
+
+The project's own files are under the GNU Affero General Public License, version 3 or, at your option,
+any later version, with no warranty: see [LICENSE](LICENSE). This covers `packs/`, the pieces, `art/`
+and `golden/` too. The licence texts themselves are not the project's own, among them those in
+`packaging/licenses/`.
+
+If you write a mod: a mod that modifies nothing of this base game is free of the licence, and you
+choose its terms. A pack that holds copied or changed parts of this repository, such as parts of a demo
+pack, is under this licence when you give it to others. What you do not give to others has no
+conditions, as long as your licence stays in force (section 2 of [LICENSE](LICENSE)).
+
 Copyright (c) 2026 Ashish Kansara
