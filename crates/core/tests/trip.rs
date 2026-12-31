@@ -1348,7 +1348,7 @@ fn of_two_generated_lines_that_are_as_good_the_one_whose_id_comes_first_is_ridde
             (a, b) = (b, a);
         }
         // The higher slot has the ID that comes first.
-        (ports.first()?.site == hub && b.1 < a.1).then(|| (core, a.1, b.1))
+        (ports.first()?.site == hub && b.1 < a.1).then_some((core, a.1, b.1))
     });
     let (mut core, lower_slot, first_id) = found.expect("a seed with two such lines");
     let timetable = |line: &PathId| {

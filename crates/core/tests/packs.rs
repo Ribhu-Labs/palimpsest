@@ -3330,6 +3330,21 @@ fn a_count_of_port_slots_that_the_generator_refuses_does_not_load() {
     assert_eq!(message, "a body has at most 31 port slots, not 32");
 }
 
+// -- lines that are generated ---------------------------------------------------
+
+#[test]
+fn the_seats_and_the_fare_of_generated_lines_are_not_below_zero() {
+    let dir = scratch("line-params");
+    for field in ["seats", "fare"] {
+        let records = format!("[[generator_params]]\nid = 'line'\nparams.{field} = -1\n");
+        let (place, message) = only_problem(load_records(&dir, &records));
+        let record = r#"generator_params "line""#;
+        let at = format!("params.{field}");
+        assert_eq!(place, ["pack", "records/a.toml", record, at.as_str()]);
+        assert_eq!(message, "must be an integer from 0 to 4294967295, not -1");
+    }
+}
+
 // -- ships --------------------------------------------------------------------
 
 /// Loads [`WHOLE`] with `to` in place of `from`, and gives the one problem of it.
@@ -4082,11 +4097,20 @@ fn an_authored_line_replaces_the_generated_one_at_its_path() {
 
 #[test]
 fn the_packs_set_the_seats_and_the_fare_of_generated_lines() {
-    let core = knot("[[generator_params]]\nid = 'line'\nparams.seats = 0\nparams.fare = 0\n");
+    let mut records =
+        "[[generator_params]]\nid = 'line'\nparams.seats = 3\nparams.fare = 0\n".to_owned();
+    for site in ["r0-0-0/camp", "r1-0-0/yard", "r2-0-0/dock"] {
+        records += &format!(
+            "[[building]]\nid = '{KNOT}/{site}/hut'\nkind = 'house'\nposition = [0.0, 30.0]\n\
+             footprint = [1.0, 1.0]\n"
+        );
+    }
+    let core = knot(&records);
     let generated = knot_lines(&core);
     assert_eq!(generated.len(), 2);
     for line in generated {
         let line = core.line(&line).unwrap();
-        assert_eq!((line.capacity, line.fare), (0, 0), "{}", line.id);
+        // Three seats for each of the two huts of a line.
+        assert_eq!((line.capacity, line.fare), (6, 0), "{}", line.id);
     }
 }

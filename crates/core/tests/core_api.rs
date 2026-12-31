@@ -189,7 +189,7 @@ fn a_setting_with_one_more_item_kind_lists_one_more_kind() {
         all.push(EntityKind::Container);
         all.extend(items);
         all.push(EntityKind::Resident);
-        // The vehicles of the generated lines, which every setting can have.
+        // The vehicles of the generated lines, which every setting lists.
         let generated = [LineKind::Tram, LineKind::Train, LineKind::Bus];
         all.extend(generated.map(EntityKind::Vehicle));
         all

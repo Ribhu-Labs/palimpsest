@@ -1213,6 +1213,9 @@ fn the_kind_times_vehicles_seats_and_fare_of_a_line_follow_from_the_sizes_and_th
         // A round trip of 334 minutes, 120 between departures.
         (R, 999_000.0, [6, 6], &usual, (Train, 167, 3, 48, 100)),
         (R, 999_000.0, [6, 6], &other, (Train, 167, 3, 36, 70)),
+        // A day has 1,440 minutes: a round trip just over, and one of exactly, two departures.
+        (R, 725_000.0, [6, 6], &usual, (Train, 121, 3, 48, 80)),
+        (R, 719_000.0, [6, 6], &usual, (Train, 120, 2, 48, 80)),
         // No way at all still takes a minute and a fare.
         (R, 0.0, [8, 8], &usual, (Tram, 1, 1, 64, 10)),
         // Half a turn, with no building at all: one departure a day is enough.
