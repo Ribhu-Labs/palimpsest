@@ -22,7 +22,8 @@ impl Core {
 
     /// What is within `radius` metres of the player, in the order of the IDs: an
     /// `Array[Dictionary]`. Each has the path ID `id`, the `kind`, such as `building/house` or
-    /// `item/hand-lamp`, and the `place` from the origin.
+    /// `item/hand-lamp`, and the `place` from the origin. One that faces somewhere also has
+    /// `turn`, a `Quaternion`: the rotation of the node of its piece in the axes of the view.
     #[func]
     fn nearby(&self, radius: f64, origin: PackedFloat64Array) -> Variant {
         self.near(radius, &origin, |_| true)
@@ -74,11 +75,15 @@ impl Core {
             let near = self.game.nearby(radius);
             let near = near.map_err(|error| error.to_string())?;
             let near = near.iter().filter(|entity| wanted(entity)).map(|entity| {
-                vdict! {
+                let mut found = vdict! {
                     "id" => entity.id.as_str(),
                     "kind" => kind(&entity.kind).as_str(),
                     "place" => view.place(entity.position.coordinates),
+                };
+                if let Some(direction) = entity.direction {
+                    found.set("turn", view.rotation(direction));
                 }
+                found
             });
             Ok(near.collect::<Array<VarDictionary>>())
         }))

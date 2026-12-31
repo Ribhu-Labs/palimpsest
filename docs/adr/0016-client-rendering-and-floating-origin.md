@@ -72,6 +72,8 @@ controls by mode in D8 and its rules are the research team's decision in #279.
   the core has all of it already.
   - If only the wider query has no answer, because it would read more than 1,000 regions, the
     narrower one stands for both, and the overlay has the reason.
+  - The node of an entity that has a `turn` gets it as its rotation, with its place
+    ([ADR 0018](0018-assets-of-milestone-2.md), D10).
   - Every entity gets a node, also one of a kind that the client does not know. `EntityKind` can
     gain kinds. The binding calls such a kind `other`, and it is shown as a plain box. Today a
     vehicle of a line ([ADR 0021](0021-transport-network-and-fast-travel.md), D8) and the ship are
@@ -317,8 +319,9 @@ What a person needs in the client to check A15. The research team decided M1 to 
 2026-12-25 (#41, D1 to D6 there, and its comments). What the client does is in the scripts directly under `godot/`.
 
 - **M1. A resident** is hydrated and moved like every other entity, so it is where the core's schedule
-  has it now ([ADR 0009](0009-lazy-resident-schedules.md)). The kit has a figure for it. The game turns
-  no piece, so every resident looks south. `godot/tests/session_residents.gd`.
+  has it now ([ADR 0009](0009-lazy-resident-schedules.md)). The kit has a figure for it. It has no
+  direction ([ADR 0018](0018-assets-of-milestone-2.md), D10), so every resident looks south.
+  `godot/tests/session_residents.gd`.
 - **M2. The market** that is shown is the first by the ID of its site among those whose site has its
   centre within 60 m, by `Core::nearby`. The line says "near", and never that the player is at the
   market. The 60 m is no rule: they choose what is shown and whom the key asks, and the core decides
@@ -478,7 +481,7 @@ argument is given as exactly that type.
 | --- | --- | --- |
 | `region` | `body: String`, `position: PackedFloat64Array` | a `String`: the path ID, or empty if the place is in no region or the arguments are no place |
 | `player_place` | `origin: PackedFloat64Array` | a `Vector3` |
-| `nearby` | `radius: float`, `origin: PackedFloat64Array` | an `Array[Dictionary]`: `id` (`String`), `kind` (`String`), `place` (`Vector3`) |
+| `nearby` | `radius: float`, `origin: PackedFloat64Array` | an `Array[Dictionary]`: `id` (`String`), `kind` (`String`), `place` (`Vector3`), and for one with a direction `turn` (`Quaternion`) |
 | `ground` | `origin: PackedFloat64Array`, `offsets: PackedFloat64Array` | a `PackedVector3Array`, empty if a place has no ground |
 | `sky` | none | an `Array[Dictionary]`: `id` (`String`), `kind` (`String`), `direction` (`Vector3`), `angular_radius` (`float`) |
 | `gravity` | none | a `float` |
@@ -565,6 +568,8 @@ of the keys, and checks what the core then says. It holds the one key and the on
 action against its tables, so an action without a control on a pad fails it. It holds the events of
 `ui_accept` and `ui_cancel` too, because `README.md` names them.
 `session_world.gd` stops the scene's live steps, so that it can compare exactly.
+`godot/tests/session_ship_turn.gd` holds which way the node of the ship is turned
+([ADR 0018](0018-assets-of-milestone-2.md), D10).
 
 `godot/tests/session_controls.gd` holds the actions of each mode in D8, that within one mode no control
 belongs to two of them but for the one exception, that an action of another mode does not count, and
@@ -621,13 +626,14 @@ beside them.
   (`VISION.md`, A13), by commands and live steps ([ADR 0005](0005-core-api-facts-and-state.md), D1),
   so what goes back into the core is nothing new.
 - The camera moves 60 times a second, also on a display that draws more often.
-- A piece stands along the axes of the origin's region, because the core reports no direction for
-  it. So when the origin goes to another region each piece turns on its place by the angle that
+- The piece of an entity without a direction stands along the axes of the origin's region. So when
+  the origin goes to another region each such piece turns on its place by the angle that
   the heading turns by (K1): about 27 degrees at one edge next to a pole of the demo's planet
   (seen), more than 1 degree only within about 200 km of a pole, and at most 4.5e-5 radians at
   the edges of the region of the start (worked out). The core lays the buildings of a site out
-  along axes of the site's own. A query that reports them would end this; none does yet, because
-  nothing in the demo brings the player near a pole.
+  along axes of the site's own. A direction for a building would end this for buildings; none has
+  one yet ([ADR 0018](0018-assets-of-milestone-2.md), D10), and nothing in the demo brings the
+  player near a pole.
 
 ## Not verified
 
