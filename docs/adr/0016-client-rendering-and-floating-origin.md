@@ -106,10 +106,11 @@ controls by mode in D8 and its rules are the research team's decision in #279.
   - The binding asks the core for the whole patch in one call, `Core::grounds`, which makes a
     generated system and the terrain once (#302). On the demo's planet one patch takes about
     150 ms in the debug build, which is the one that the client opens with today, and 3.6 ms in a
-    release build. With one call for each place it was 250 ms and 9.0 ms (medians of 20 calls of
-    `Core.ground`, run for #302 on the development host, pinned to one core). So a move of the
-    origin still stops the debug client for more than a tenth of a second. The mesh is built on
-    top of that: 3.3 ms and 3.1 ms (run before #302, one patch each).
+    release build. With one call for each place it was about 250 ms and 9.0 ms (medians of 20
+    calls of `Core.ground`, run for #302 on the development host, pinned to one core). So a move of
+    the origin still stops the debug client for more than a tenth of a second. The mesh is built on
+    top of that: 3.3 ms in the debug build and 3.1 ms in a release build (run before #302, one
+    patch each).
   - Where one place of the grid has no ground that a number of Godot reaches, there is no patch.
 - **D5. The sky,** on every frame, from `Core.sky`.
   - A `DirectionalLight3D` shines along the way from the star. Implementer: it fades out while
