@@ -151,7 +151,9 @@ impl RecordType {
                 const {
                     &[
                         NAME,
-                        // In metres, in the frame of its realm. Without it, not on the map.
+                        // In metres, in the frame of its realm. A system at a cell of the grid
+                        // has the place of the cell without it, and can have no other with it
+                        // (ADR 0019, D18). Any other system without it is not on the map.
                         optional("position", Kind::Triple(FINITE)),
                     ]
                 }

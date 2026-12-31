@@ -188,7 +188,23 @@ impl<'a> Bodies<'a> {
     /// The place of the generated system with this ID in the frame of its realm, in metres, if
     /// the game has one there.
     pub fn position(self, system: &PathId) -> Result<Option<[f64; 3]>, GenerateError> {
-        let (Some(world), Some((realm, grid, cell))) = (self.world, self.cell(system)) else {
+        self.cell(system)
+            .map_or(Ok(None), |cell| self.place_of(cell))
+    }
+
+    /// The place that `galaxy` gives the cell of the path `<realm>/<slot>`, whoever made the
+    /// system there.
+    pub fn cell_position(self, path: &str) -> Result<Option<[f64; 3]>, GenerateError> {
+        self.setting
+            .cell_at(path)
+            .map_or(Ok(None), |cell| self.place_of(cell))
+    }
+
+    fn place_of(
+        self,
+        (realm, grid, cell): (PathId, NonZeroU32, Cell),
+    ) -> Result<Option<[f64; 3]>, GenerateError> {
+        let Some(world) = self.world else {
             return Ok(None);
         };
         let params = Params::Galaxy {
