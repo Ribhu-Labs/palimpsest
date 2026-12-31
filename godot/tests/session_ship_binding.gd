@@ -27,6 +27,13 @@ const SEQUENCE := 1800 * Core.SECOND
 ## step lifts them onto it. The gravity on foot is the same at every height.
 const DEEP := 1000.0
 
+## The records of a ship on the body `base` of the games that this session writes (`_game_of`).
+const BASE_SHIP := """
+site = [{ id = "auth:/bare/sun/base/r0-32-32/pad", name = "Pad", kind = "wild", position = [0.5, 0.5] }]
+ship = [{ id = "auth:/bare/skiff", name = "Skiff", site = "auth:/bare/sun/base/r0-32-32/pad", position = [0.0, 0.0], mass = 1_000.0, bays = 1, modules = ["engine"] }]
+module_kind = [{ id = "engine", name = "Engine", role = "engine", mass = 100.0, price = 1, size = [1, 1, 1], joins = ["front", "back"], thrust = 30_000.0 }]
+"""
+
 
 func _initialize() -> void:
 	var main_scene: PackedScene = load("res://main.tscn")
@@ -44,6 +51,7 @@ func _initialize() -> void:
 	await _answer_at_a_star()
 	_answer_on_a_generated_body()
 	_answer_without_a_ship()
+	_refuse_the_dead()
 	_say_why_without_a_region()
 	if _failed:
 		quit(1)
@@ -102,6 +110,13 @@ func _take_off() -> void:
 	var height: float = flight["height"]
 	_expect("the height is down to the ground", absf(height + under[0].y) < 0.1, true)
 	_expect("the height is above the floor", height > 0.02 * RADIUS, true)
+	# A place that is no number has no ground, and the one place left has.
+	var here := core.player_position()
+	_expect("no patch where only some places have ground", core.ground(here, PackedFloat64Array([0.0, NAN])), PackedVector3Array())
+	# The ground is near the body, so from far enough it is out of the 32 bits of a `Vector3`.
+	var far: PackedVector3Array = core.ground(_toward(here, 1.0e30), PackedFloat64Array([0.0]))
+	_expect("a patch from very far", far.size(), 1)
+	_expect("no patch too far for a Vector3", core.ground(_toward(here, 1.0e39), PackedFloat64Array([0.0])), PackedVector3Array())
 	var up := _axes(origin) * _unit(core.player_position())
 	var top := _attitude(flight).y
 	_expect("the top of the level ship points away from the body", top.distance_to(up) < 1e-4, true)
@@ -365,18 +380,13 @@ func _answer_without_a_ship() -> void:
 ## On foot on a body that has lost its regions, which a load can give. The game has a ship, which
 ## stands elsewhere.
 func _say_why_without_a_region() -> void:
-	var ship := """
-site = [{ id = "auth:/bare/sun/base/r0-32-32/pad", name = "Pad", kind = "wild", position = [0.5, 0.5] }]
-ship = [{ id = "auth:/bare/skiff", name = "Skiff", site = "auth:/bare/sun/base/r0-32-32/pad", position = [0.0, 0.0], mass = 1_000.0, bays = 1, modules = ["engine"] }]
-module_kind = [{ id = "engine", name = "Engine", role = "engine", mass = 100.0, price = 1, size = [1, 1, 1], joins = ["front", "back"], thrust = 30_000.0 }]
-"""
-	var core := _game_of("lost", "region_grid = 64", ship)
+	var core := _game_of("lost", "region_grid = 64", BASE_SHIP)
 	_expect("to the rock", core.teleport("auth:/bare/sun/rock", PackedFloat64Array([DEEP, 0.0, 0.0])), "ok")
 	_expect("onto its ground", core.step(), "ok")
 	var here := core.player_position()
 	var save := ProjectSettings.globalize_path("user://lost/save.jsonl")
 	_expect("the game is saved", core.save(save), "ok")
-	_game_of("lost", "", ship)
+	_game_of("lost", "", BASE_SHIP)
 	var loaded: Variant = Core.load(ProjectSettings.globalize_path("user://lost/setting.toml"), save)
 	_expect("the save loads", loaded is Core, true)
 	if loaded is not Core:
@@ -387,6 +397,16 @@ module_kind = [{ id = "engine", name = "Engine", role = "engine", mass = 100.0, 
 	_expect("nothing near on foot without regions", core.nearby(200.0, here), why)
 	_expect("no ground on foot without regions", core.ground(here, PackedFloat64Array([0.0])), why)
 	_expect("no sky on foot without regions", core.sky(), "auth:/bare/sun/rock has no region_grid of use")
+
+
+## A player whom a body without air has killed. Nothing harms a player aboard, so they die on foot.
+func _refuse_the_dead() -> void:
+	var air := "environment = { pressure = 0.0, oxygen = 0.0, temperature = 290.0, radiation = 0.0, toxicity = 0.0 }"
+	var core := _game_of("dead", "region_grid = 64, " + air, BASE_SHIP)
+	_expect("to the rock without air", core.teleport("auth:/bare/sun/rock", PackedFloat64Array([DEEP, 0.0, 0.0])), "ok")
+	_expect("an hour without air", core.wait(3600 * Core.SECOND), "ok")
+	_expect("the take-off of a dead player is refused", core.take_off(), "the player is dead")
+	_expect("the landing of a dead player is refused", core.land(BERTH), "the player is dead")
 
 
 ## A new game of a setting that this session writes, with no `narrator.toml` beside it. The player
