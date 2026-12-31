@@ -6022,7 +6022,7 @@ proptest! {
         prop_assume!(!bodies.is_empty());
         let body = which.get(&bodies);
         let grid = body.region_grid.unwrap().get();
-        // Two regions beside each other, so that there are two sites to choose.
+        // Two regions beside each other, so that the two sites can be in one region or in two.
         let ri = ri.index(grid as usize - 1) as u32;
         let rj = rj.index(grid as usize) as u32;
         let regions = [ri, ri + 1].map(|i| Region { face, i, j: rj });

@@ -3510,7 +3510,8 @@ fn the_parent_of_a_system_is_in_the_layer_gen() {
     }
 }
 
-/// R2 of #290: the terrain and the regions of a generated body, which no record has.
+/// R2 of #290: the terrain and the regions of a generated body, which no record has. And of
+/// #379, its species.
 #[test]
 fn the_preview_takes_a_generated_body_as_the_parent() {
     let (_copy, setting) = stars("preview-generated-body");
