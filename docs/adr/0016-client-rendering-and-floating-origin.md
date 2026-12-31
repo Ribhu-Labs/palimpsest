@@ -74,7 +74,8 @@ controls by mode in D8 and its rules are the research team's decision in #279.
     narrower one stands for both, and the overlay has the reason.
   - Every entity gets a node, also one of a kind that the client does not know. `EntityKind` can
     gain kinds. The binding calls such a kind `other`, and it is shown as a plain box. Today a
-    vehicle of a line is such a kind ([ADR 0021](0021-transport-network-and-fast-travel.md), D8).
+    vehicle of a line ([ADR 0021](0021-transport-network-and-fast-travel.md), D8) and the ship are
+    such kinds (`kind` in `crates/godot/src/shared.rs`).
 - **D4. The terrain** is one mesh of the ground on a grid around the origin (`Core.ground`).
   Implementer:
   - The grid has 89 lines each way, so 7,921 places. They are 32 m apart up to 1,056 m from the

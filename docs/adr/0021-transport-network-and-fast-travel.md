@@ -100,7 +100,7 @@ D16.
   - It is boarded at the first departure with a free seat. A departure with every seat taken
     is let go (`a_full_departure_is_let_go`): else the capacity of a line would mean nothing to
     a trip. The seats at the stops that the player rides past do not matter, as they are
-    aboard.
+    in the vehicle already.
   - A line without seats takes nobody (`a_line_without_seats_is_not_ridden`).
   - The search for a free seat ends at the latest arrival that a trip can have (D16; the
     `take_while` in `Core::trip`). No test reaches that end: a departure of a line with seats is
