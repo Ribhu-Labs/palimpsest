@@ -16,7 +16,8 @@ D8 but for saving and loading came with #159, and D9 with #40. For each of these
 with #206, where "read" is the research team's. [Pieces from a pack](#pieces-from-a-pack) came with
 #190, and says there whose "run" is meant. [The rest of milestone 1](#the-rest-of-milestone-1), M1 to
 M8, came with #41, with the number of differences in D9 and the new keys of D8. The table of the
-controls by mode in D8 and its rules are the research team's decision in #279.
+controls by mode in D8 and its rules are the research team's decision in #279. D10 is its
+decision in #296, but for the points marked "implementer" there.
 
 ## Decisions
 
@@ -24,7 +25,8 @@ controls by mode in D8 and its rules are the research team's decision in #279.
   to, loads or saves if one of these keys was pressed, turns the view, gives the commands of the
   other keys, gives the core the move input, and asks for one live step
   ([ADR 0008](0008-live-level-and-gravity.md)). A load that works ends the frame (D9). Godot's
-  physics moves nothing. The scene is read on every drawn frame, as before. Before the step the
+  physics moves nothing. After the player's death the frame ends before the other keys (D10). The
+  scene is read on every drawn frame, as before. Before the step the
   client asks once for an answer of the narrator (M3), and while the panel is open the frame
   has no key of play (M4).
   - Nothing measures how long a frame took. When one is late, Godot runs at most 8 physics
@@ -185,8 +187,8 @@ controls by mode in D8 and its rules are the research team's decision in #279.
   - The keys are actions in `godot/project.godot`, by physical key, but for those of Godot's own
     `ui_` actions. `godot/controls.gd` says which mode reads which action, and the scripts of the
     client read the input through it. All actions of the table are there, so that a later Issue
-    reads its own and leaves the input map alone. Nothing acts yet on those of flight, of combat, of
-    taking off or of what is in hand. There is no mouse look.
+    reads its own and leaves the input map alone. Nothing acts yet on those of flight, of combat or
+    of taking off. There is no mouse look.
   - Each action also has a control on a game controller, a pad (#191; "run" in the point on the
     sticks is by its implementer). `"device":-1` is every pad. Where this document says what a key
     does, the control of the same action does it too. Godot names the buttons by their place,
@@ -301,6 +303,28 @@ controls by mode in D8 and its rules are the research team's decision in #279.
   - A ship at a body without regions is in no region either, and has a gravity (ADR 0020, D27).
     The binding's `Core.sky` is `sky::sky`, which has no sky there (D27). What else the client
     shows there is not verified.
+- **D10. The condition of the player** (#296) is on a small panel in the lower right
+  (`godot/vitals.gd`), dressed like the overlay. Every value on it is what the core gives in the
+  frame ([ADR 0022](0022-life-wildlife-and-combat.md)): the client keeps no timer and no value of
+  its own (AGENTS.md, rule 2). `godot/tests/session_health.gd` holds the points below, in the
+  setting `godot/tests/fixtures/health/`.
+  - Health, oxygen, temperature, fatigue, hunger and thirst always have a line, and radiation and
+    toxins only while they take something. The research team named injuries too: the core has
+    none yet, so there is no line for them. Implementer: the line of a harm says what it takes in
+    an hour, or `ok`, and that of health has the ceiling beside it.
+  - **What is in hand** is which carried item the next use takes. It is input, as the heading of
+    the camera is, and no game truth: a load resets it. Implementer: it is an item and not a row,
+    so a take that sorts before it leaves it in hand; where it is no longer carried, the first one
+    is. Left and right stop at the ends, as the mark of a page does. The last line of the panel
+    has it.
+  - **Sleeping** is the line of the last page of the panel (`godot/sleep.gd`). Implementer: it
+    asks for 8 hours, and the core says whether that can be.
+  - **After a death** the panel says so, and names the key and the button that load. Implementer:
+    the node of `vitals.gd` is the first under `Features`, so its `act` ends the frame before any
+    key of play, and before the step. The paged panel still opens, for the earlier save (D9), and
+    the core refuses a sleep there. Its frames ask for a step all the same, which the core
+    refuses, so the line `Step` is taken away. Save is no key of play and stays as it was (D9):
+    the core saves a dead game too.
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
@@ -390,8 +414,8 @@ What a person needs in the client to check A15. The research team decided M1 to 
     as long as it is there. That is far more than the rows hold, and a path
     can fill them by itself. The cut line is enough for milestone 1: for a mistake in the text of the
     file it says in which line to look.
-- **M7. The start stays as it was:** the main scene goes straight into the demo's game, every panel is
-  closed, and nothing pauses. The A12 session rests on that (ADR 0015, D8).
+- **M7. The start stays as it was:** the main scene goes straight into the demo's game, the paged
+  panel is closed, and nothing pauses. The A12 session rests on that (ADR 0015, D8).
 - **M8. The guide** for the check of A15 is [milestone-1-playtest.md](../milestone-1-playtest.md). It has
   no command of its own and points to `README.md`, so that each command stands in one place.
 
@@ -501,9 +525,10 @@ argument is given as exactly that type.
 | `news` | none | a `Dictionary`: `market`, `name` of its site, `source` and `text` (`String`), `open` (`bool`); empty if the player never asked |
 | `anomalies_in_reach` | none | a `PackedStringArray` of names |
 | `destinations` | none | an `Array[Dictionary]`: `name` and `body` (`String`), `position` (`PackedFloat64Array`) |
+| `condition` | none | a `Dictionary`: `health`, `ceiling`, `hunger`, `thirst`, `fatigue`, `oxygen`, `temperature`, `radiation` and `toxins` (`int`), `dead` (`bool`) |
 
-- Implementer: all but `region`, `pack_directories`, `entity_kinds`, `differences` and `news` are declared to give a
-  `Variant`, because they give a `String` with the reason where there is no answer. That is the form
+- Implementer: all but `region`, `pack_directories`, `entity_kinds`, `differences`, `news` and `condition` are
+  declared to give a `Variant`, because they give a `String` with the reason where there is no answer. That is the form
   of `Core.new_game`. The core says why for all of them but `player_place`; the binding does
   for an origin that is in no region of the player's body, or too far away for a number. A script
   asks for the type that it wants (`is Array`, `is float`) and shows a `String` as the reason.
@@ -540,6 +565,8 @@ argument is given as exactly that type.
 | `turn` | `from: PackedFloat64Array`, `to: PackedFloat64Array` | a `float`, in radians |
 | `consult` | `market: String` | a `String`: `ok`, or the reason |
 | `use_anomaly` | none | a `String`: `ok`, or the reason |
+| `use_item` | `item: String` | a `String`: `ok`, or the reason |
+| `sleep` | `units: int` | a `String`: `ok`, or the reason |
 | `pump` | none | a `String`: `ok` |
 | `read_narrator` | `setting: String` | a `String`: `ok`, also without a file, or the reason |
 | `set_recorded_narrator` | `transcript: String` | a `String`: `ok`, or the reason |
@@ -582,9 +609,8 @@ action against its tables, so an action without a control on a pad fails it. It 
 
 `godot/tests/session_controls.gd` holds the actions of each mode in D8, that within one mode no control
 belongs to two of them but for the one exception, that an action of another mode does not count, and
-the rules of a change of mode. No part of the
-client has a readout panel yet, so it builds one and checks that it fits in the window beside the
-panel and the overlay.
+the rules of a change of mode, and that the
+readout panel of D10 fits in the window beside the paged panel and the overlay.
 
 `godot/tests/session_pieces.gd` checks the pieces of every pack in `packs/` against
 [docs/pieces.md](../pieces.md), and proves the loader and its own rules with files that it makes itself:
@@ -650,6 +676,8 @@ beside them.
   drawn by a software renderer in a container. On a Mac it ran in a window and saved screenshots
   (2026-12-24, the owner's report), which does not say what they show or what drew them.
 - How long a frame takes with many entities near.
+- Whether the panel of D10 is easy to read: the owner's to judge on a display (#296).
+- The panel of D10 with a kind of item whose name is so long that its line wraps.
 - Whether the brightness of the lamp (D5) is pleasant: the owner's to judge on a display (#287).
   It was looked at only in frames of a software renderer.
 - That the main scene's own game has the HTTP provider beside a good `narrator.toml`: read, in
