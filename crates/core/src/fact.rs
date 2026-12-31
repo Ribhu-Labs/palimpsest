@@ -15,6 +15,7 @@ use crate::{
     life::{LEAST_SLEEP, Life},
     narrator::{self, AcceptedShift, ShiftDemand},
     path_id::PathId,
+    transport::Ticket,
 };
 
 /// A point on or above a body, or under its ground.
@@ -239,6 +240,14 @@ pub enum PlayerFact {
         position: Position,
         fuel: u32,
     },
+    /// The player bought a ticket for one ride on `line` to its stop `to`, for `price`, and had
+    /// `balance` left, both in the smallest unit of money.
+    Bought {
+        line: PathId,
+        to: PathId,
+        price: u32,
+        balance: u64,
+    },
 }
 
 /// What changes macro state only. A save has these as they are here, as it has those of the
@@ -335,6 +344,16 @@ thread_local! {
     pub(crate) static LOOKS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
+/// The player's money and ticket, as a save has them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StoredPurse {
+    /// What the player has, in the smallest unit of money.
+    pub balance: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket: Option<Ticket>,
+}
+
 /// Everything about a game that is stored. What follows from it is computed.
 #[derive(Clone)]
 pub(crate) struct State {
@@ -351,6 +370,9 @@ pub(crate) struct State {
     markets: BTreeMap<PathId, StoredMarket>,
     /// The shifts, by market. A pack need not have the market any more.
     demand: BTreeMap<PathId, StoredDemand>,
+    /// From the first fact of money or of a ticket on. Until then the money is what the
+    /// player's record says.
+    purse: Option<StoredPurse>,
     facts: Vec<Fact>,
     /// It follows from the facts, and is kept so that no step has to look for it.
     consult: Option<Consult>,
@@ -377,6 +399,7 @@ impl State {
             ship: None,
             markets: BTreeMap::new(),
             demand: BTreeMap::new(),
+            purse: None,
             facts: Vec::new(),
             consult: None,
             narrated: BTreeMap::new(),
@@ -539,6 +562,20 @@ impl State {
                 ship.fuel = *fuel;
                 self.player.position = position.clone();
             }
+            PlayerFact::Bought {
+                line, to, balance, ..
+            } => {
+                if let Some(ticket) = self.purse.as_ref().and_then(|p| p.ticket.as_ref()) {
+                    return Err(CommandError::TicketHeld(ticket.line.clone()));
+                }
+                self.purse = Some(StoredPurse {
+                    balance: *balance,
+                    ticket: Some(Ticket {
+                        line: line.clone(),
+                        to: to.clone(),
+                    }),
+                });
+            }
         }
         self.log(time, kind);
         Ok(())
@@ -683,6 +720,10 @@ impl State {
         &self.used
     }
 
+    pub fn purse(&self) -> Option<&StoredPurse> {
+        self.purse.as_ref()
+    }
+
     pub fn life(&self) -> &Life {
         &self.life
     }
@@ -785,6 +826,16 @@ impl State {
         for (id, StoredDemand { percent }) in &self.demand {
             hasher.str(id.as_str());
             hasher.i64((*percent).into());
+        }
+        // Without one the hash is that of a game before there was money.
+        if let Some(StoredPurse { balance, ticket }) = &self.purse {
+            hasher.str("purse");
+            hasher.u64(*balance);
+            hasher.len(ticket.is_some().into());
+            if let Some(Ticket { line, to }) = ticket {
+                hasher.str(line.as_str());
+                hasher.str(to.as_str());
+            }
         }
         Ok(hasher.finish())
     }

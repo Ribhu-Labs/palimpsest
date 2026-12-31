@@ -60,10 +60,16 @@ impl Core {
     /// Writes a save of this game to a file, in place of what is there, and makes its directory if
     /// it is missing. What is there it keeps under a second name first, for `load_earlier`. It
     /// answers as a command does, but it is none and logs no fact. If it does not work, an older save
-    /// there is as it was. `path` is a path of the operating system.
+    /// there is as it was. A game whose player is dead it does not save: it gives the core's reason
+    /// and touches no file or directory. `path` is a path of the operating system.
     #[func]
     fn save(&self, path: GString) -> GString {
-        let bytes = self.game.save().map_err(|error| error.to_string());
+        // Two saves of a dead game would take the place of the save and of the one before it.
+        let bytes = if self.game.condition().dead {
+            Err(command::CommandError::Dead.to_string())
+        } else {
+            self.game.save().map_err(|error| error.to_string())
+        };
         said(bytes.and_then(|bytes| {
             write(&path.to_string(), &bytes)
                 .map_err(|error| format!("the save was not written: {error}"))

@@ -981,6 +981,7 @@ fn every_field_takes_its_values_and_refuses_others() {
                     ],
                     "must be three of these in brackets: a finite float, such as 1.0",
                 ),
+                count("money"),
             ],
         ),
         (
@@ -1217,6 +1218,8 @@ fn the_field_paths_are_the_fields_that_the_loader_takes() {
         "jump_range",
     ];
     assert_eq!(RecordType::ModuleKind.field_paths("a"), module_kind);
+    let player = ["body", "position", "money"];
+    assert_eq!(RecordType::Player.field_paths("auth:/a/b"), player);
     let line = [
         "name", "kind", "stops", "minutes", "vehicles", "capacity", "fare",
     ];
@@ -1360,6 +1363,7 @@ max_price = 800 # required
 id = 'auth:/rim/player'
 body = 'auth:/rim/lode/anvil' # required
 position = [3_000_000.0, 0.0, 0.0] # required
+money = 500 # optional
 [[item_kind]]
 id = 'wire'
 name = 'Wire' # required

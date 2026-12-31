@@ -1,0 +1,20 @@
+# Each of the four harms takes another number of points an hour outside (ADR 0022, E1): oxygen
+# 24, temperature 400, radiation 30 and toxins 20.
+[[body]]
+id = "auth:/corrowan/dassery/tannerow"
+environment.pressure = 20_000.0
+environment.oxygen = 0.4
+environment.temperature = 720.0
+environment.radiation = 3.05e-4
+environment.toxicity = 0.6
+
+# Within reach of the start, both nearer than the patch kit of the demo, the rations the nearest.
+[[item]]
+id = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/start-rations"
+kind = "ration-pack"
+position = [-0.4, -0.3]
+
+[[item]]
+id = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/start-water"
+kind = "water-flask"
+position = [0.0, -1.4]

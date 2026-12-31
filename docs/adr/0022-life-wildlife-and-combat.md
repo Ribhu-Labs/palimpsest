@@ -197,10 +197,11 @@ AGENTS.md rule 12, and the owner decided E8 to E10 on 2026-12-30. E4 and the poi
   - A live step in which the player dies makes a commit
     (`the_step_in_which_the_player_dies_is_in_the_log`).
   - Implementer: a load and a replay refuse what a dead player cannot have done: a take, a drop, a
-    consult, a use, a sleep, a take-off, a jump and a landing
+    consult, a use, a sleep, a take-off, a jump, a landing and the purchase of a ticket
     (`a_load_and_a_replay_refuse_what_a_dead_player_does`, and for a jump
-    `a_load_refuses_a_jump_that_cannot_be` in `crates/core/tests/saves.rs`). A move, a wait and an
-    `endured` they
+    `a_load_refuses_a_jump_that_cannot_be` in `crates/core/tests/saves.rs`; for a purchase
+    `a_load_refuses_a_purchase_that_cannot_be` and
+    `a_replay_refuses_the_purchase_of_a_dead_player` there). A move, a wait and an `endured` they
     take as they are: before the last `endured` the log need not have the harm that there was
     (`a_load_takes_the_waits_before_the_last_endured_as_they_are`).
   - Implementer: a thrown item that lands in the step of the death lands. One that is still in the
