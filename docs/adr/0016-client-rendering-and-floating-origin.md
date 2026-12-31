@@ -612,9 +612,10 @@ beside them.
   them: at the first question after a change of the game it asks for 250 m, keeps the answer until
   the next change and takes the narrower ones from it (`Game` in `crates/godot/src/shared.rs`,
   whose tests hold it). A wider question goes to the core as it is, and so does every question where
-  250 m are refused (D3). Why: the five cost most of the frame where much is near. Nothing was
-  rendered: a release build, headless, on one aarch64 core, seed 7, `main` at e1ea86c (without
-  #292 and #295), medians of 600, two rounds.
+  250 m are refused (D3). That a narrower answer so taken is the core's own rests on a law of
+  `Core::nearby`, which the property test `crates/core/tests/nearby.rs` holds. Why: the five cost
+  most of the frame where much is near. Nothing was rendered: a release build, headless, on one
+  aarch64 core, seed 7, `main` at e1ea86c (without #292 and #295), medians of 600, two rounds.
 
   | | start, 11 within 250 m: before | after | settlement, 85 within 250 m: before | after |
   | :--- | ---: | ---: | ---: | ---: |
