@@ -310,6 +310,9 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
   `Core::body` gives what a body is, not where it is at a time. The test
   `the_core_gives_every_body_and_its_sky_as_sky_and_setting_do` in
   `crates/core/tests/core_api.rs` compares the queries with `sky` and `Setting`.
+- **`Core::systems_near` gives the systems in reach** of the player's system, and `Core::system`
+  the bodies of one, each with a name and a kind to choose by
+  ([ADR 0019](0019-generated-systems.md), D6 and D19; #297).
 - **`Core::ground` gives the place on the ground** straight above or below a position, with the
   terrain of this game's seed and generators (#152). A live step puts a player on foot who is more
   than 1 mm below the ground, and neither walks nor jumps, at the same place

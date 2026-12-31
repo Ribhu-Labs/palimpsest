@@ -176,6 +176,37 @@ fn hash_of_bodies(realm: &str, body: &str, coordinates: [f64; 3]) -> String {
     hasher.finish()
 }
 
+/// A3 of issue 297: the systems in reach of a generated body of the setting of the sample save
+/// with generated systems, with one authored system at a cell, which has the place of the cell.
+#[test]
+fn the_systems_in_reach_are_the_recorded_ones() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let records = include_str!("fixtures/saves/v1-generated/pack/records/galaxy.toml").to_owned()
+        + "[[system]]\nid = 'auth:/rim/s3-4'\nname = 'Own'\n";
+    let path = fixtures.join("saves/v1-generated/setting.toml");
+    let setting = Setting::load_with_text(&path, "galaxy", "records/galaxy.toml", &records);
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let to = Position {
+        body: "gen:/rim/s0-1/planet-1".parse().unwrap(),
+        coordinates: [0.0, 0.0, 1.0e7],
+    };
+    core.command(Command::Teleport { to }).unwrap();
+    let mut hasher = ContentHasher::default();
+    for (range, count) in [(0.0, 1), (20.0, 19), (f64::INFINITY, 256)] {
+        let found = core.systems_near(range).unwrap();
+        assert_eq!(found.len(), count, "{range}");
+        for near in found {
+            hasher.str(near.id.as_str());
+            hasher.str(&near.name);
+            for x in near.position.iter().chain([&near.distance]) {
+                hasher.f64(*x).unwrap();
+            }
+        }
+    }
+    assert_eq!(hasher.finish(), "293531da815bb6f9");
+}
+
 /// Where the vehicles of two lines are and what leaves their stop, with the seats taken. The
 /// lines are of this test, so that another line in the demo pack leaves it as it is: one on the
 /// ground of the demo's planet, whose vehicles do not divide the round trip, and one to its moon.

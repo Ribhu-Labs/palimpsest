@@ -47,6 +47,24 @@ impl Cell {
         let exists = cell.i < grid.get() && cell.j < grid.get() && cell.slot() == slot;
         exists.then_some(cell)
     }
+
+    /// The least and the most that each coordinate of this cell's system can be, in metres, in a
+    /// lattice of cells of this size.
+    pub(crate) fn bounds(self, size: f64) -> [[f64; 2]; 3] {
+        let [x, y] = [self.i, self.j].map(|index| [0.0, 1.0].map(|part| across(index, part, size)));
+        [x, y, [0.0, 1.0].map(|part| height(part, size))]
+    }
+}
+
+/// A coordinate along an axis of the lattice of the system of a cell with this index: from 0.2 to
+/// 0.8 across the cell, as `part` goes from 0 to 1.
+fn across(index: u32, part: f64, size: f64) -> f64 {
+    (f64::from(index) + 0.2 + 0.6 * part) * size
+}
+
+/// The third coordinate: at most a tenth of a cell above or below the plane of the lattice.
+fn height(part: f64, size: f64) -> f64 {
+    (part - 0.5) * 0.2 * size
 }
 
 /// A generated star system.
@@ -92,11 +110,8 @@ impl Generator for GalaxyGenerator {
             )));
         }
         let mut rng = slot_rng(world_seed, parent, GALAXY, &slot);
-        // From 0.2 to 0.8 across the cell along each axis of the lattice.
-        let [x, y] =
-            [cell.i, cell.j].map(|index| (f64::from(index) + 0.2 + 0.6 * rng.unit()) * size);
-        // At most a tenth of a cell above or below the plane of the lattice.
-        let z = (rng.unit() - 0.5) * 0.2 * size;
+        let [x, y] = [cell.i, cell.j].map(|index| across(index, rng.unit(), size));
+        let z = height(rng.unit(), size);
         Ok(Content::Galaxy(System {
             id: parent.child(&slot)?,
             position: [x, y, z],
@@ -184,6 +199,19 @@ mod tests {
                     let cells = apart(middle, at(i2, j2)) / cell_size;
                     prop_assert!(cells <= 2.28, "{i2} {j2}: {cells}");
                 }
+            }
+        }
+
+        /// A8 of #297: the loader takes every place that the generator gives a cell.
+        #[test]
+        fn a_cell_can_have_every_place_that_the_generator_gives_it(
+            seed: u64, i in 0..=LAST, j in 0..=LAST, cell_size in 1.0..=MOST_CELL,
+        ) {
+            let cell = Cell { i, j };
+            let made = system(&GeneratorSet::standard(), seed, &params(u32::MAX, cell, cell_size));
+            let bounds = cell.bounds(cell_size);
+            for (x, [least, most]) in made.position.into_iter().zip(bounds) {
+                prop_assert!((least..=most).contains(&x), "{x} is not from {least} to {most}");
             }
         }
 

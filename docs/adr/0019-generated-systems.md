@@ -4,8 +4,8 @@
 distance to cover, so a realm can hold generated systems, each with a place. A system holds
 bodies, and what works on an authored body has to work on a generated one.
 
-The research team made decisions D1 to D6 (#276), D8 to D15 (#282) and D16 (#290) under
-AGENTS.md rule 12. The points marked "implementer" were left open there and settled while building them.
+The research team made decisions D1 to D6 (#276), D8 to D15 (#282), D16 (#290) and D18 to
+D20 (#297) under AGENTS.md rule 12. The points marked "implementer" were left open there and settled while building them.
 
 ## Decisions
 
@@ -33,7 +33,7 @@ AGENTS.md rule 12. The points marked "implementer" were left open there and sett
   - Implementer: `cell_size` is at most `MOST_CELL`, 1e18 m, twenty times the first value. So
     every generated place is a finite number.
   - Implementer: a `position` that a pack gives a `system` is any three finite floats, as the
-    position of the player is.
+    position of the player is, but at a slot, see D18.
 - **D5. Neighbours.** Two systems in cells that share a side or a corner are never farther
   apart than 2.28 times `cell_size`: with the first value, about 12 light years. The test is
   `systems_in_neighbouring_cells_are_never_far_apart` in `galaxy.rs`.
@@ -41,7 +41,12 @@ AGENTS.md rule 12. The points marked "implementer" were left open there and sett
     2.2716, rounded up to leave room for the rounding of `f64`.
 - **D6. Names and the map.** A system's name is a catalogue designation worked out from its ID:
   it is not generated and is in no hash. A `system` record without a `position` is not on the
-  map. No code reads the `position` that a `system` record gives, or makes a designation, yet.
+  map, but at a slot, see D18.
+  - Implementer (#297): the designation is the realm's segment in capitals and the indices of the
+    cell, and a body adds its slot: `RIM 0-1 planet-1`. `Body::name` has it, and for a body of a
+    pack the name of its record. The test is
+    `the_bodies_of_a_system_have_a_name_a_kind_and_whether_they_have_regions` in
+    `crates/core/tests/galaxy.rs`.
 - **D7. The preview computes one cell** (implementer), so what one request computes does not
   grow with `system_grid` or with anything typed. A preview is a GET that any web page can
   trigger ([ADR 0014](0014-editors-front-end-and-browser-test.md), D3). The test is
@@ -124,12 +129,11 @@ bodies ([ADR 0005](0005-core-api-facts-and-state.md), D12).
   - Implementer (#290): the parent is a path ID in the layer `gen`, as for the other
     generators ([ADR 0014](0014-editors-front-end-and-browser-test.md), "The parent is in the
     layer in which the game has it"), because an authored system never gets generated bodies.
-    The form does not look the system up, and the page says so: the demo has no `system_grid`,
-    so a lookup would refuse every ID there. The test is
+    The form does not look the system up, and the page says so. When that was settled, the demo
+    had no `system_grid`, so a lookup would have refused every ID there. The test is
     `the_parent_of_a_system_is_in_the_layer_gen` in `tests/http.rs`.
   - Implementer (#290): the form starts at `gen:/<realm>/s0-0` of the first realm with a
-    `system_grid`, or else of the first realm. The demo has no `system_grid`, so its default
-    names a system that the game never makes (the test above, and
+    `system_grid`, or else of the first realm (the test above, and
     `a_preview_of_the_system_shows_its_bodies` there).
   - Implementer (#290): a generated body can be the parent of `terrain` and `region`, and a
     site on one that of `site` and `resident`
@@ -182,7 +186,45 @@ migration ([ADR 0006](0006-save-format.md), W1; `added_generators` in
 - **D17. The place of one system** (implementer): `Core::system_position` gives that of a
   generated system, from `galaxy` with the realm's `auth:` record as the parent (D3;
   `a_generated_system_is_where_the_galaxy_generator_puts_it_under_its_realm`). It gives none
-  for a system of a pack. No query lists the systems near a place.
+  for a system of a pack. `Core::systems_near` (D19) gives the places of those in reach.
+
+## The map
+
+The research team decided this for #297. The tests that are named here without a file are in
+`crates/core/tests/galaxy.rs`.
+
+- **D18. An authored system at a slot stays in its cell.** Without a `position` it has the
+  generated place of its cell. A `position` that the generator could not give to that cell is
+  refused at load. So every cell has a system on the map, and the bound of D5 holds whoever made
+  the two systems. The tests are
+  `an_authored_system_at_a_slot_without_a_position_has_the_place_of_its_cell`,
+  `a_position_that_the_cell_of_a_system_cannot_have_is_refused_at_load` in
+  `crates/core/tests/packs.rs` and `a_cell_can_have_every_place_that_the_generator_gives_it` in
+  `crates/core/src/generators/galaxy.rs`. The bound is on places: an authored system without a
+  body is on the map, and nobody can jump to it. Rejected: refusing a missing position; accepting
+  a cell without a system; ignoring a position that is far off.
+  - Implementer: the loader looks at these positions only when it has found nothing else that
+    cannot be used, so that the size of a cell is one that `galaxy` takes (the same test in
+    `packs.rs`).
+- **D19. The systems in reach.** `Core::systems_near(range)` gives the systems of the player's
+  realm within that range of the player's system, the generated ones and those of packs that are
+  on the map, each with its ID, name, place and distance. A range and a distance are in light
+  years, and a place is in metres (D4)
+  (`systems_near_gives_the_systems_whose_place_is_within_the_range`). It reads a bounded number of
+  cells, `MOST_CELLS` in `crates/core/src/galaxy_map.rs`, and refuses a range that needs more,
+  because an answer that leaves systems out looks like a right one
+  (`a_range_that_needs_too_many_cells_is_refused`). Where the player's own system is not on the
+  map it says so and gives no list
+  (`a_player_whose_system_is_not_on_the_map_gets_that_reason_and_no_list`). It writes nothing
+  (`asking_for_the_systems_in_reach_writes_no_fact_and_does_not_grow_the_save`).
+  - Implementer: a range that is negative or NaN gives an empty list, as such a radius of
+    `nearby` does. The cells that it reads are those of a square around the player's system,
+    which relies on a generated system being inside its cell.
+- **D20. The demo keeps its home system.** Its first realm gets a `system_grid` and Dassery a
+  `position` in the lattice, in `packs/demo/records/places.toml`, and no parameter of `galaxy`
+  is set. The second realm gets no galaxy, and no `body` record is added
+  (`the_home_system_of_the_demo_is_in_reach_at_the_place_of_its_record`,
+  `the_second_realm_of_the_demo_has_no_generated_systems`).
 
 ## What the acceptance tests of B3, B4 and B5 of milestone 2 rely on
 

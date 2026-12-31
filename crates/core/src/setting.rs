@@ -344,6 +344,14 @@ impl Setting {
         NonZeroU32::new(record.integer("system_grid")?)
     }
 
+    /// The realm, its grid and the cell of the path `<realm>/<slot>`, if the realm has that cell.
+    pub(crate) fn cell_at(&self, path: &str) -> Option<(PathId, NonZeroU32, Cell)> {
+        let (realm, slot) = path.split_once('/')?;
+        let realm = PathId::new(Layer::Auth, realm).ok()?;
+        let grid = self.system_grid(realm.as_str())?;
+        Some((realm, grid, Cell::from_slot(slot, grid)?))
+    }
+
     /// The environment of a body, if packs give it one.
     pub(crate) fn environment(&self, body: &str) -> Option<Environment> {
         let record = self.record(RecordType::Body, body)?;
@@ -1031,7 +1039,41 @@ impl Setting {
                 problems.push(self.problem(&key, field, error.to_string()));
             }
         }
+        // Last, so that the size of a cell is one that the run of `galaxy` above took.
+        if problems.0.is_empty() {
+            self.outside_their_cells(&mut problems);
+        }
         problems
+    }
+
+    /// The systems at a cell of their realm with a `position` that the generator could not give
+    /// to that cell (`docs/adr/0019-generated-systems.md`, D18).
+    fn outside_their_cells(&self, problems: &mut Problems) {
+        let size = self.params.galaxy.cell_size;
+        for (id, record) in self.records(RecordType::System) {
+            let cell = id
+                .parse::<PathId>()
+                .ok()
+                .and_then(|id| self.cell_at(id.path()));
+            let (Some((_, _, cell)), Some(at)) = (cell, record.floats::<3>("position")) else {
+                continue;
+            };
+            let bounds = cell.bounds(size);
+            if at
+                .iter()
+                .zip(bounds)
+                .any(|(x, [least, most])| !(least..=most).contains(x))
+            {
+                let [x, y, z] = bounds.map(|[least, most]| format!("from {least:?} to {most:?}"));
+                let message = format!(
+                    "must be a place that the cell {} can have, or be left out: in metres, \
+                     x {x}, y {y} and z {z}",
+                    cell.slot()
+                );
+                let key = (RecordType::System, id.to_owned());
+                problems.push(self.problem(&key, "position", message));
+            }
+        }
     }
 }
 
