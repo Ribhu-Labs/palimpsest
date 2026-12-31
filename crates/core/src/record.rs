@@ -88,7 +88,8 @@ impl RecordType {
             Self::ItemKind | Self::ModuleKind => Kind::PlainName,
             Self::GeneratorParams => Kind::OneOf(|| {
                 vec![
-                    "galaxy", "port", "region", "resident", "site", "species", "system", "terrain",
+                    "galaxy", "line", "port", "region", "resident", "site", "species", "system",
+                    "terrain",
                 ]
             }),
             Self::NarratorPrompt => Kind::OneOf(|| vec![PROMPT]),
@@ -266,6 +267,14 @@ impl RecordType {
             Self::GeneratorParams => match id {
                 "galaxy" => const { &[optional("params.cell_size", Kind::Float(FINITE))] },
                 "port" => const { &[optional("params.ports", Kind::Integer(0))] },
+                "line" => {
+                    const {
+                        &[
+                            optional("params.seats", Kind::Integer(0)),
+                            optional("params.fare", Kind::Integer(0)),
+                        ]
+                    }
+                }
                 "region" => {
                     const {
                         &[

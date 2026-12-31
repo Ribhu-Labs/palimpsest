@@ -87,8 +87,8 @@ The research team made decisions D1 to D11 on 2026-12-22 under AGENTS.md rule 12
   without a new version of its own.
 
   A generator added later is in its own ADR: `galaxy` and `system` are in
-  [ADR 0019](0019-generated-systems.md), `port` is in
-  [ADR 0021](0021-transport-network-and-fast-travel.md) and `species` is in
+  [ADR 0019](0019-generated-systems.md), `port` and `line` are
+  in [ADR 0021](0021-transport-network-and-fast-travel.md) and `species` is in
   [ADR 0022](0022-life-wildlife-and-combat.md).
 - **D9. Hashes.** Every output has a content hash (ADR 0002, D5). Implementer:
   terrain has a height everywhere, so its hash takes the heights in the middle

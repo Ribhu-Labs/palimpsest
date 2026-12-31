@@ -14,15 +14,20 @@ use crate::{
     noise::noise,
     path_id::{InvalidPathId, PathId},
     region::Region,
+    transport::Line,
 };
 
 mod galaxy;
+mod line;
 mod port;
 mod species;
 mod system;
 
 pub use galaxy::{Cell, GalaxyParams, MOST_CELL, System};
 use galaxy::{GALAXY, GalaxyGenerator};
+pub(crate) use line::KINDS as LINE_KINDS_MADE;
+use line::{LINE, LineGenerator};
+pub use line::{LineParams, LinePort};
 pub use port::{MOST_PORTS, PortParams, PortSlot};
 use port::{PORT, PortGenerator};
 pub use species::{
@@ -52,7 +57,8 @@ pub trait Generator {
 pub struct GeneratorSet(BTreeMap<&'static str, Box<dyn Generator>>);
 
 impl GeneratorSet {
-    /// `galaxy`, `port`, `region`, `resident`, `site`, `species`, `system` and `terrain`.
+    /// `galaxy`, `line`, `port`, `region`, `resident`, `site`, `species`, `system` and
+    /// `terrain`.
     pub fn standard() -> Self {
         let mut set = Self(BTreeMap::new());
         set.insert(Box::new(TerrainGenerator));
@@ -63,6 +69,7 @@ impl GeneratorSet {
         set.insert(Box::new(SystemGenerator));
         set.insert(Box::new(SpeciesGenerator));
         set.insert(Box::new(PortGenerator));
+        set.insert(Box::new(LineGenerator));
         set
     }
 
@@ -115,6 +122,12 @@ pub enum Params {
     },
     /// The parent is a body.
     Port { body: Body, params: PortParams },
+    /// The parent is a body of this reference radius with these ports.
+    Line {
+        radius: f64,
+        ports: Vec<LinePort>,
+        params: LineParams,
+    },
 }
 
 impl Params {
@@ -129,6 +142,7 @@ impl Params {
             Self::System { .. } => SYSTEM,
             Self::Species { .. } => SPECIES,
             Self::Port { .. } => PORT,
+            Self::Line { .. } => LINE,
         }
     }
 }
@@ -148,6 +162,8 @@ pub enum Content {
     Species(Wildlife),
     /// The port slots of a body, in order.
     Port(Vec<PortSlot>),
+    /// The lines between the ports of a body, in the order of their port slots.
+    Line(Vec<Line>),
 }
 
 impl Content {
@@ -206,6 +222,12 @@ impl Content {
                 hasher.len(slots.len());
                 for slot in slots {
                     slot.write(&mut hasher);
+                }
+            }
+            Self::Line(lines) => {
+                hasher.len(lines.len());
+                for one in lines {
+                    line::write(one, &mut hasher);
                 }
             }
         }
@@ -978,6 +1000,7 @@ mod tests {
         let found: Vec<_> = set.iter().map(|g| (g.name(), g.version())).collect();
         let expected = [
             ("galaxy", 1),
+            ("line", 1),
             ("port", 1),
             ("region", 1),
             ("resident", 1),

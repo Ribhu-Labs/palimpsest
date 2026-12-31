@@ -19,8 +19,9 @@ use crate::{
     fact::Position,
     generators::{
         self, Behaviour, BiomeKind, BodyPlan, Building, Cell, Content, Diet, GalaxyParams,
-        GenerateError, GeneratorSet, Params, PortParams, RegionParams, ResidentParams, Site,
-        SiteKind, SiteParams, Species, SpeciesParams, SystemParams, TerrainParams,
+        GenerateError, GeneratorSet, LineParams, MOST_PORTS, Params, PortParams, RegionParams,
+        ResidentParams, Site, SiteKind, SiteParams, Species, SpeciesParams, SystemParams,
+        TerrainParams,
     },
     life::HARMS,
     lookup::is_step,
@@ -100,6 +101,7 @@ pub struct Setting {
 pub struct GeneratorParams {
     pub galaxy: GalaxyParams,
     pub port: PortParams,
+    pub line: LineParams,
     pub region: RegionParams,
     pub resident: ResidentParams,
     pub site: SiteParams,
@@ -686,6 +688,13 @@ impl Setting {
             {
                 add("id", "a region of its body has this path".to_owned());
             }
+            // Those of `line` are in the `gen` layer too. A line of a pack takes their place.
+            if record_type == RecordType::Species
+                && let Some((_, slot)) = id.rsplit_once('/')
+                && (2..=MOST_PORTS).any(|port| slot == format!("line-{port}"))
+            {
+                add("id", "a generated line can have this path".to_owned());
+            }
             if record_type == RecordType::Line {
                 if self.record(RecordType::Body, id).is_some() {
                     add("id", "a body has this ID".to_owned());
@@ -1153,6 +1162,7 @@ fn generator_params(records: &BTreeMap<RecordKey, Record>) -> GeneratorParams {
     let GeneratorParams {
         galaxy,
         port,
+        line,
         region,
         resident,
         site,
@@ -1164,6 +1174,7 @@ fn generator_params(records: &BTreeMap<RecordKey, Record>) -> GeneratorParams {
     let (s, y, t) = (get("site"), get("system"), get("terrain"));
     let w = get("species");
     let p = get("port");
+    let l = get("line");
     // No generated site has a kind that protects (ADR 0022, E7).
     let kinds = records.iter().filter(|((t, _), record)| {
         let protects = record.strings("protects");
@@ -1175,6 +1186,10 @@ fn generator_params(records: &BTreeMap<RecordKey, Record>) -> GeneratorParams {
         },
         port: PortParams {
             ports: p.integer("params.ports").unwrap_or(port.ports),
+        },
+        line: LineParams {
+            seats: l.integer("params.seats").unwrap_or(line.seats),
+            fare: l.integer("params.fare").unwrap_or(line.fare),
         },
         region: RegionParams {
             settlement: r.float("params.settlement").unwrap_or(region.settlement),

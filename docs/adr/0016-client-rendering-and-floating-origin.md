@@ -637,16 +637,28 @@ beside them.
 
 - **A Godot build with 64-bit vectors (rejected).** `VISION.md` wants the standard build.
 - **The origin in the binding (rejected).** It would be a second state beside the game.
-- **Fewer calls of `nearby` and `sky` (not needed).** One frame of the scene, without the drawing,
-  took 2.1 ms in the debug build and 0.13 ms in a release build (run, the mean of 200 frames at
-  the start). Two calls of `nearby` at 1.0 ms are nearly all of the 2.1 ms. A frame at 60 a second
-  has 16.7 ms. With `in_reach`, `carried` and the new lines a frame took 3.1 ms in the debug build,
-  and a physics frame less than 0.1 ms (run for #159, in the same way). `Core.markets_near` and
-  `Core.anomalies_in_reach`, each one more `nearby` of the core, came into the lines of each drawn
-  frame after that. The one figure from after them is of a reviewer of PR #243 (finding 6 of
-  round 1), and the implementer of #249 did not run it: with the debug library, in the settlement of
-  `session_residents.gd`, `_process` took 14.3 ms, of which `markets_near` 2.75 ms,
-  `anomalies_in_reach` 2.72 ms and `_hydrate` 6.0 ms. That finding has no release build.
+- **Fewer calls of `nearby` and `sky` (`nearby` taken, #384; `sky` not needed).** A drawn frame
+  asks what is near five times, for 200, 250, 3, 60 and 5 m. The binding now asks the core once for
+  them: at the first question after a change of the game it asks for 250 m, keeps the answer until
+  the next change and takes the narrower ones from it (`Game` in `crates/godot/src/shared.rs`,
+  whose tests hold it). A wider question goes to the core as it is, and so does every question where
+  250 m are refused (D3). That a narrower answer so taken is the core's own rests on a law of
+  `Core::nearby`, which the tests of `crates/core/tests/nearby.rs` hold. Why: the five are most
+  of the frame. Nothing was rendered: a release build, headless, on one aarch64 core, seed 7,
+  before at `main` 235081c and after at 1232932, medians of 600, two rounds. The port is the site
+  of `port-1` of the demo's planet. At those commits that planet got no vehicle of a generated
+  line (#413), so none is near in these frames.
+
+  | before → after, in us | start, 11 within 250 m | settlement, 85 within 250 m | port, 70 within 250 m |
+  | :--- | ---: | ---: | ---: |
+  | whole engine frame | 1,479 to 1,481 → 388 to 390 | 2,419 to 2,427 → 790 to 793 | 2,303 to 2,307 → 726 to 733 |
+  | `_process` | 1,450 to 1,452 → 362 | 2,373 to 2,375 → 742 to 745 | 2,257 to 2,261 → 681 to 683 |
+  | the five queries of a frame | 1,390 to 1,392 → 310 to 311 | 2,250 to 2,252 → 626 | 2,149 to 2,152 → 580 |
+  | `in_reach` alone after a change | 267 to 268 → 279 to 280 | 407 to 410 → 413 to 414 | 394 to 395 → 403 to 404 |
+
+  The last row is the cost: a narrow question that is the first after a change, such as that of the
+  take key, now reads 250 m. Rejected: keeping the widest radius asked, as one very wide question
+  would widen every later one, or would need a second radius to forget it.
 - **A shader for the sky (rejected).** Balls and one colour do it, and a wrong shader fails only
   when it is loaded.
 
@@ -674,7 +686,8 @@ beside them.
 - The client with a graphics card, and on a machine with a display: every frame that we looked at was
   drawn by a software renderer in a container. On a Mac it ran in a window and saved screenshots
   (2026-12-24, the owner's report), which does not say what they show or what drew them.
-- How long a frame takes with many entities near.
+- How long a frame takes with something drawn, or with more entities near than the 85 of
+  "Fewer calls of `nearby` and `sky`".
 - Whether the panel of D10 is easy to read: the owner's to judge on a display (#296).
 - The panel of D10 with a kind of item whose name is so long that its line wraps.
 - Whether the brightness of the lamp (D5) is pleasant: the owner's to judge on a display (#287).

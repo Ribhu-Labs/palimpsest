@@ -6,10 +6,10 @@ use std::num::NonZeroU32;
 use palimpsest_core::{
     environment::Environment,
     generators::{
-        Body, Cell, Content, GalaxyParams, GeneratorSet, MOST_CELL, MOST_CHANCE, MOST_OCTAVES,
-        MOST_PORTS, MOST_RESIDENTS, MOST_SPECIES, MOST_WAVES, Params, PortParams, RegionParams,
-        ResidentParams, SiteKind, SiteParams, SpeciesParams, SystemParams, Terrain, TerrainParams,
-        Wildlife,
+        Body, Cell, Content, GalaxyParams, GeneratorSet, LineParams, MOST_CELL, MOST_CHANCE,
+        MOST_OCTAVES, MOST_PORTS, MOST_RESIDENTS, MOST_SPECIES, MOST_WAVES, Params, PortParams,
+        RegionParams, ResidentParams, SiteKind, SiteParams, SpeciesParams, SystemParams, Terrain,
+        TerrainParams, Wildlife,
     },
     path_id::{Layer, PathId},
     record::RecordType,
@@ -60,6 +60,11 @@ pub fn answer(setting: &Setting, query: &Query) -> Option<Answer> {
         "port" => "<p>The table has, for each slot, the regions in which the game looks for its \
                    port. The preview shows no ports: it does not look up which of these regions \
                    has a settlement.</p>\n"
+            .to_owned(),
+        "line" => "<p>The lines join the ports that a game of this seed has on the body, with \
+                   the parameters of the setting for all but the line generator: at most 31 \
+                   ports, so at most 30 lines. A line of a pack that takes the place of one is \
+                   not shown.</p>\n"
             .to_owned(),
         "system" => "<p>In the game only a cell of a realm with a system_grid has a generated \
                      system, and none where a pack has a system. The form does not look up \
@@ -312,6 +317,29 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
             let params = PortParams { ports: ports? };
             (parent, Params::Port { body, params }, None)
         }
+        // The ports of one body, at most `MOST_PORTS`, which bound what a request computes.
+        "line" => {
+            let what = "the path ID of a body with regions";
+            let parent = form.field("parent", body, what, |text| {
+                let id = text.parse().ok()?;
+                let body = bodies.get(&id)?;
+                Some((id, body))
+            });
+            let most = u32::MAX;
+            let seats = form.integer("params.seats", ours.line.seats, most);
+            let fare = form.integer("params.fare", ours.line.fare, most);
+            let (parent, body) = parent?;
+            let ports = setting.line_ports(set, seed?, &parent);
+            let params = Params::Line {
+                radius: body.radius,
+                ports: form.or_problem(ports)?,
+                params: LineParams {
+                    seats: seats?,
+                    fare: fare?,
+                },
+            };
+            (parent, params, None)
+        }
         "region" => {
             let what = "the path ID of a region, in the layer gen, of a body with regions";
             let parent = form.field("parent", &region, what, |text| {
@@ -527,6 +555,28 @@ fn output(content: &Content, inputs: &Inputs) -> String {
                 rows += &row(&[slot(&one.id), regions.join(", ")]);
             }
             &["Slot", "Candidate regions, the first tried first"]
+        }
+        Content::Line(lines) => {
+            for line in lines {
+                let stops = line.stops.iter().map(slot).collect::<Vec<_>>();
+                let mut cells = vec![slot(&line.id), line.name.clone()];
+                cells.push(line.kind.name().to_owned());
+                cells.extend(stops);
+                let numbers = [line.minutes, line.vehicles, line.capacity, line.fare];
+                cells.extend(numbers.map(|number| number.to_string()));
+                rows += &row(&cells);
+            }
+            &[
+                "Slot",
+                "Name",
+                "Kind",
+                "From the lowest port",
+                "To",
+                "Game minutes of the leg",
+                "Vehicles",
+                "Seats of a vehicle",
+                "Fare",
+            ]
         }
         Content::Resident(residents) => {
             for r in residents {
