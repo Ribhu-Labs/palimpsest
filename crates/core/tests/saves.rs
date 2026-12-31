@@ -5935,6 +5935,28 @@ fn what_was_thrown_before_a_ride_comes_down_during_it() {
     assert_ride_saved(&WITH_RIDE, &core);
 }
 
+/// The halt is on the way to the yard, so both games pay the same fare and board the same vehicle
+/// at the same time and place: only the rides differ.
+#[test]
+fn the_state_hash_covers_the_ride() {
+    let riding_to = |to: &str| {
+        let mut core = Core::new_game(WITH_RIDE.clone(), 7).unwrap();
+        let camp = entity(&core, &id(CAMP)).position;
+        go(&mut core, &camp);
+        buy(&mut core, LOOP, to).unwrap();
+        board(&mut core);
+        core
+    };
+    let (halt, end) = (riding_to(HALT), riding_to(END));
+    let shown = |core: &Core| {
+        let place = core.player().position.clone();
+        (core.time(), place, core.money(), core.ticket())
+    };
+    assert_eq!(shown(&halt), shown(&end));
+    assert_ne!(halt.ride(), end.ride());
+    assert_ne!(halt.state_hash(), end.state_hash());
+}
+
 /// The ride setting with the ship of its sample save too.
 static RIDE_AND_SHIP: LazyLock<Setting> = LazyLock::new(|| {
     let packs: [(&str, &[(&str, &str)]); 3] = [
