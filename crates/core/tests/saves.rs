@@ -4281,6 +4281,10 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
             // What asks for the ground there, or for the body as a whole.
             assert_eq!(core.region(&here), None);
             assert_eq!(core.ground(&here), Ok(None));
+            assert_eq!(
+                core.grounds(&here.body, &[here.coordinates]),
+                Ok(vec![None])
+            );
             let gravity = if flies {
                 whole.gravity()
             } else {
@@ -4727,6 +4731,10 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
             assert_eq!(bodies.is_empty(), !has_body);
             assert_eq!(core.region(&here), None);
             assert_eq!(core.ground(&here), Ok(None));
+            assert_eq!(
+                core.grounds(&here.body, &[here.coordinates]),
+                Ok(vec![None])
+            );
             let gravity = if flies {
                 whole.gravity()
             } else {
