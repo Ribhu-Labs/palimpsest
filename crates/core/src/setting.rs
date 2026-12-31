@@ -3,7 +3,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
+    fs, io,
     num::NonZeroU32,
     path::{Component, Path, PathBuf},
     sync::Arc,
@@ -162,7 +162,8 @@ pub struct FieldSource<'a> {
 }
 
 impl Setting {
-    /// Reads the setting's file and its packs, or reports what is wrong with them.
+    /// Reads the setting's file and its packs, or reports what is wrong with them. The
+    /// setting's file has to be a regular file or a link to one.
     pub fn load(path: &Path) -> Result<Self, Problems> {
         Self::read(path, None)
     }
@@ -197,7 +198,13 @@ impl Setting {
             file: Some(path.display().to_string()),
             ..Problem::default()
         };
-        let text = fs::File::open(path).and_then(|file| read_text(file, &mut { MOST_TEXT }));
+        // Opening a FIFO to read it waits for a writer, if it has none. `metadata` follows a link.
+        let text = fs::metadata(path).and_then(|found| {
+            if !found.is_file() {
+                return Err(io::Error::other("is not a regular file"));
+            }
+            read_text(fs::File::open(path)?, &mut { MOST_TEXT })
+        });
         let text = text.map_err(|error| error.to_string());
         let file = text.and_then(|text| {
             with_large_stack(|| toml::from_str(&text))

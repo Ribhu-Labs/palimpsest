@@ -2,8 +2,8 @@
 //! no game state is kept outside the core (AGENTS.md, rule 2;
 //! `docs/adr/0015-godot-binding-and-headless-tests.md`, D8). Each area has a module with its
 //! methods in a secondary `#[godot_api]` block, and what areas share is in `shared`. The binding is
-//! tested in Godot, `godot/tests/`, but for one question, which the tests at the end of this file
-//! hold (D7 there).
+//! tested in Godot, `godot/tests/`, but for two questions, which the tests at the end of this file
+//! and of `save.rs` hold (D7 there).
 
 mod entities;
 mod market;

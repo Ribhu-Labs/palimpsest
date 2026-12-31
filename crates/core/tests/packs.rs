@@ -14,7 +14,9 @@ use std::{
     },
     path::{Path, PathBuf},
     process::{self, Command},
+    sync::mpsc,
     thread,
+    time::Duration,
 };
 
 use palimpsest_core::{
@@ -2384,6 +2386,39 @@ fn a_pack_file_that_is_not_a_regular_file_is_not_opened() {
     let fifo = dir.join("pack/records/a.toml");
     assert!(Command::new("mkfifo").arg(fifo).status().unwrap().success());
     refused(&dir, "records/a.toml");
+}
+
+#[test]
+fn a_setting_file_that_is_a_fifo_is_refused_and_so_is_a_link_to_one() {
+    let dir = scratch("setting-fifo");
+    let (fifo, link) = (dir.join("fifo.toml"), dir.join("link.toml"));
+    assert!(
+        Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    symlink("fifo.toml", &link).unwrap();
+    for path in [fifo, link] {
+        // Nobody opens the FIFO to write, so opening it to read would wait: hence the bound.
+        let (sender, receiver) = mpsc::channel();
+        let loaded = path.clone();
+        thread::spawn(move || _ = sender.send(Setting::load(&loaded)));
+        let loaded = receiver.recv_timeout(Duration::from_secs(10));
+        let Problems(problems) = loaded.expect("the load gave no answer").unwrap_err();
+        let shown: Vec<_> = problems.iter().map(ToString::to_string).collect();
+        let refused = format!("file `{}`: is not a regular file", path.display());
+        assert_eq!(shown, [refused]);
+    }
+}
+
+#[test]
+fn a_link_to_a_setting_file_loads() {
+    let dir = scratch("setting-link");
+    symlink("setting.toml", dir.join("link.toml")).unwrap();
+    let setting = Setting::load(&dir.join("link.toml")).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(setting.id(), "scratch");
 }
 
 /// Inline tables in each other, each under a key with as many parts as `toml` allows. It

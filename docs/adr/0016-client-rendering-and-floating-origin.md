@@ -256,6 +256,10 @@ controls by mode in D8 and its rules are the research team's decision in #279.
     place of a good earlier one at the next save (read). A crash, or a failure of the last rename,
     after the copy is in place leaves the old save under both names, and the one before it is gone
     (read).
+  - **Only a regular file is opened, or a link to one** (#392), because opening a FIFO can wait
+    for ever. A load refuses anything else at its file, and a save at `path`, at `<path>.new` and
+    at `<path>.earlier.new`; the tests are at the end of `crates/godot/src/save.rs`. The check
+    comes before the open, so it does not stop a FIFO that is put there in between (read).
   - `Core.load` reads at most one byte more than a save can have, because the bytes can be anyone's
     ([ADR 0006](0006-save-format.md), Limits).
   - A failed save or load has its reason in `Refused`, and the game goes on unchanged. The core
