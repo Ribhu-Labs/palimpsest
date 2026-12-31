@@ -57,7 +57,8 @@ third, which changes no acceptance test. Each PR links that decision, and
    lines of `crates/core/tests/determinism.rs` that take the test in, and not the
    whole file, because the gate names that target. To move or delete a crate or
    project, it removes all of its acceptance tests. When no acceptance test is
-   left there, their gate step goes too.
+   left there, their gate steps go too, but a step of `scripts/gate.sh` that also
+   names `determinism` loses only its `--test acceptance`.
 2. The second makes the change and adds the new test, and nothing that needs it
    from outside: while `main` has that directory, the base gate judges this PR
    with `main`'s copy of it, which lacks the new test. It follows at once: until
