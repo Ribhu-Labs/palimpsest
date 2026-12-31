@@ -148,14 +148,14 @@ mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-install
   - A change of the pinned browser (D7) repeats that trial. A browser that no longer knows
     the name is said to ignore it without a word (#36; not tried), and then only the trial
     shows that the switch has no effect.
-  - **The IPv6 probe.** A trace of the tests that start the browser shows connects to
-    `[2001:4860:4860::8888]:443`. The research team read in #262 that this is how the pinned
-    browser probes IPv6 (`net/dns/host_resolver_manager.cc` of its source): it connects a UDP
-    socket, reads the local address and sends nothing. `chromedriver` probes too. In the team's
-    traces each such connect was on a UDP socket and ended in `ENETUNREACH`, with no send on
-    it, and the team decided that this is no reach of the network by the gate (AGENTS.md,
-    rule 9). Not verified: a host with working IPv6. A change of the pinned browser (D7) looks at
-    this again.
+  - **The IPv6 probe.** The tests that start the browser connect to
+    `[2001:4860:4860::8888]:443`. In the research team's traces (#262) each such connect was on
+    a UDP socket and ended in `ENETUNREACH`, with no send on a UDP socket. The team read in
+    `net/dns/host_resolver_manager.cc` of the pinned version that this is its IPv6 probe: it
+    connects a UDP socket, reads the local address and writes nothing. `chromedriver` probes
+    too. So the team decided that this is no reach of the network by the gate (AGENTS.md,
+    rule 9). Not verified: a host with working IPv6, where that nothing is sent rests on the
+    source alone. A change of the pinned browser (D7) looks at this again.
 - **D10. Severity** medium, for the reasons in #36.
 
 ## What the pages show
