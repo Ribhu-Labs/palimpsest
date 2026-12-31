@@ -1,0 +1,24 @@
+# What the sample save golden/saves/v1-ticket.jsonl has and v1.jsonl does not. That save has the
+# hash of the files of this pack, so one changed byte, here or in pack.toml, and its load
+# report has a line for the pack.
+
+# Money to buy with.
+[[player]]
+id = "auth:/rim/player"
+money = 500
+
+[[site]]
+id = "auth:/rim/lode/pebble/r0-3-3/halt"
+name = "Halt"
+kind = "wild"
+position = [0.2, 0.2]
+
+[[line]]
+id = "auth:/rim/lode/pebble/loop"
+name = "Loop"
+kind = "tram"
+stops = ["auth:/rim/lode/pebble/r0-3-3/site-1", "auth:/rim/lode/pebble/r0-3-3/halt"]
+minutes = 5
+vehicles = 1
+capacity = 4
+fare = 12

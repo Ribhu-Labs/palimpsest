@@ -3,13 +3,15 @@
 
 use std::iter;
 
+use serde::{Deserialize, Serialize};
+
 use crate::{
     clock::GameTime,
-    command::Core,
+    command::{CommandError, Core},
     determinism::{Rng, child_seed},
     fact::Position,
     generators::{Content, GenerateError, GeneratorSet, LinePort, Params, Site, SiteKind},
-    lookup::{Entity, EntityKind, Ground, LookupError, World, dot, is_step, plane, unit},
+    lookup::{Entity, EntityKind, Ground, LookupError, World, dot, is_step, plane, unit, within},
     path_id::{Layer, PathId},
     record::RecordType,
     region::Region,
@@ -21,6 +23,19 @@ pub const MOST_VEHICLES: u32 = 1_000;
 
 /// The most departures that one query gives.
 pub const MOST_DEPARTURES: usize = 1_000;
+
+/// How near the player has to be to the centre of a stop, in metres, to be at it.
+pub const STOP_REACH: f64 = 5.0;
+
+/// A ticket that the player holds, for one ride on `line` to its stop `to`. A save has it as it
+/// is here.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct Ticket {
+    pub line: PathId,
+    pub to: PathId,
+}
 
 /// A line, as the packs together give it, or as the generator `line` makes it. The units are
 /// those of its fields, in `record.rs`.
@@ -110,7 +125,15 @@ pub struct VehiclePlace {
 impl Core {
     /// What the player has, in the smallest unit of money.
     pub fn money(&self) -> u64 {
-        self.setting().start_money().into()
+        let start = || self.setting().start_money().into();
+        self.state()
+            .purse()
+            .map_or_else(start, |purse| purse.balance)
+    }
+
+    /// The ticket that the player holds, if any.
+    pub fn ticket(&self) -> Option<Ticket> {
+        self.state().purse()?.ticket.clone()
     }
 
     /// The line with this ID, if the game has it. A generated one is at its path only while no
@@ -306,6 +329,41 @@ fn great_circle(from: &Site, to: &Site, part: f64) -> [f64; 3] {
 
 /// The lines of a world, and their vehicles as entities: those on a body are in the world there.
 impl World<'_> {
+    /// The fare of `line`, if a player at `here` can buy a ticket of it to its stop `to`,
+    /// whatever their money and the ticket that they hold.
+    pub(crate) fn fare_at(
+        &self,
+        here: &Position,
+        line: &PathId,
+        to: &PathId,
+    ) -> Result<u32, CommandError> {
+        let found = self.line(line).map_err(LookupError::from)?;
+        let found = found.ok_or_else(|| CommandError::NoSuchLine(line.clone()))?;
+        if !found.stops.contains(to) {
+            return Err(CommandError::NoSuchStop(to.clone()));
+        }
+        let (mut at_a_stop, mut at_to) = (false, false);
+        if let Some(ground) = self.ground(&here.body).map_err(LookupError::from)? {
+            for stop in &found.stops {
+                let site = self.stop_on(&ground, stop).map_err(LookupError::from)?;
+                if site.is_some_and(|s| within(&ground.at(s.direction), here, STOP_REACH)) {
+                    at_a_stop = true;
+                    at_to |= stop == to;
+                }
+            }
+        }
+        if !at_a_stop {
+            return Err(CommandError::NotAtStop(line.clone()));
+        }
+        if at_to {
+            return Err(CommandError::AtDestination(to.clone()));
+        }
+        if found.capacity == 0 {
+            return Err(CommandError::NoSeats(line.clone()));
+        }
+        Ok(found.fare)
+    }
+
     /// The ports of a body as [`Core::ports`] has them, each with its site.
     fn ports(&self, body: &PathId) -> Result<Vec<(Port, Site)>, GenerateError> {
         let (Some(shape), Some(ground)) = (self.bodies().try_shape(body)?, self.ground(body)?)

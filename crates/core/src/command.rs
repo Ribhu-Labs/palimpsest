@@ -27,6 +27,7 @@ use crate::{
     schedule::Now,
     setting::Setting,
     ship::{self, FlightState, SHIP_REACH},
+    transport::STOP_REACH,
 };
 
 /// How far the player reaches to take an item, in metres.
@@ -128,6 +129,8 @@ pub enum Command {
     /// the centre of the site. Refused with `NotAboard`, `NoSuchSite`, `TooHeavy`, `Lacks`,
     /// `EndOfTime` or `Lookup`.
     Land { site: PathId },
+    /// Buys a ticket.
+    BuyTicket { line: PathId, to: PathId },
 }
 
 /// What a command, a live step or a [`Core::pump`] made happen.
@@ -167,6 +170,11 @@ pub enum Event {
     /// The player landed the ship at this site, and stands there.
     SetDown {
         site: PathId,
+    },
+    /// The player bought a ticket for one ride on this line to this stop.
+    TicketBought {
+        line: PathId,
+        to: PathId,
     },
     /// The outcome of a consult: what a market uses changed.
     DemandShifted {
@@ -247,6 +255,20 @@ pub enum CommandError {
     /// than the needs leave, or with a harm that no environment gives. A command does not give
     /// this.
     BadCondition,
+    /// No line of the game has this ID.
+    NoSuchLine(PathId),
+    /// The line of a ticket has no stop with this ID.
+    NoSuchStop(PathId),
+    /// The player is at no stop of the line with this ID.
+    NotAtStop(PathId),
+    /// The player is at this stop, which a ticket was asked to.
+    AtDestination(PathId),
+    /// The line with this ID has no seats.
+    NoSeats(PathId),
+    /// The fare of the line with this ID is more than the player has.
+    NotEnoughMoney(PathId),
+    /// The player already holds a ticket, for the line with this ID.
+    TicketHeld(PathId),
 }
 
 /// Why no game starts.
@@ -312,6 +334,15 @@ impl fmt::Display for CommandError {
             Self::Lacks { body, field } => write!(f, "{body} has no {field}"),
             Self::Dead => f.write_str("the player is dead"),
             Self::BadCondition => f.write_str("no game has a condition like this"),
+            Self::NoSuchLine(id) => write!(f, "no line has the ID {id}"),
+            Self::NoSuchStop(id) => write!(f, "the line has no stop {id}"),
+            Self::NotAtStop(id) => {
+                write!(f, "no stop of {id} is within {STOP_REACH} m of the player")
+            }
+            Self::AtDestination(id) => write!(f, "the player is at {id} already"),
+            Self::NoSeats(id) => write!(f, "{id} has no seats"),
+            Self::NotEnoughMoney(id) => write!(f, "the player cannot pay the fare of {id}"),
+            Self::TicketHeld(id) => write!(f, "the player already holds a ticket for {id}"),
         }
     }
 }
@@ -416,6 +447,9 @@ impl Core {
                         core.apply(Command::Drop { item }).map(drop)
                     }
                     PlayerFact::Used { item, .. } => core.apply(Command::Use { item }).map(drop),
+                    PlayerFact::Bought { line, to, .. } => {
+                        core.apply(Command::BuyTicket { line, to }).map(drop)
+                    }
                     // Nor this: the command would have the outcome at once.
                     PlayerFact::Consulted { market } => core.consult(&market).map(drop),
                     // Nor these: their wait is applied already, as that of a sleep. The
@@ -578,7 +612,10 @@ impl Core {
         if self.state.aboard()
             && matches!(
                 command,
-                Command::Take { .. } | Command::Drop { .. } | Command::UseAnomaly
+                Command::Take { .. }
+                    | Command::Drop { .. }
+                    | Command::UseAnomaly
+                    | Command::BuyTicket { .. }
             )
         {
             return Err(CommandError::Aboard);
@@ -695,6 +732,21 @@ impl Core {
                 let passed = Event::TimePassed { now: self.time() };
                 let events = [passed, Event::SetDown { site }];
                 return Ok(outcome.into_iter().chain(events).collect());
+            }
+            Command::BuyTicket { line, to } => {
+                if let Some(ticket) = self.ticket() {
+                    return Err(CommandError::TicketHeld(ticket.line));
+                }
+                let price = self.world().fare_at(&self.player().position, &line, &to)?;
+                let balance = self.money().checked_sub(price.into());
+                let fact = PlayerFact::Bought {
+                    balance: balance.ok_or_else(|| CommandError::NotEnoughMoney(line.clone()))?,
+                    line: line.clone(),
+                    to: to.clone(),
+                    price,
+                };
+                self.state.act(fact, None)?;
+                Event::TicketBought { line, to }
             }
             Command::UseAnomaly => {
                 let to = self.other_anomaly()?;
