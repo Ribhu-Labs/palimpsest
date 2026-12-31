@@ -161,8 +161,8 @@ name that macOS refuses. Those of `crates/narrator-http` use `/proc` and the add
 127.0.0.2 as Linux has them, and those of `crates/godot` use `/proc` (read, not run on a Mac).
 
 **CI does not check macOS.** It has no macOS runner, so a green gate says nothing about macOS.
-The gate runs the core on Linux only: all of its tests on aarch64, and the test target
-`determinism` also on x86_64, under qemu.
+The gate runs the core on Linux only: all of its tests on aarch64, and the test targets
+`determinism` and `acceptance` also on x86_64, under qemu.
 
 These two commands run the core's acceptance tests, and compare what the core computes with stored
 values, among them the hashes of the gate's A1 test. So their pass is evidence for this machine and
