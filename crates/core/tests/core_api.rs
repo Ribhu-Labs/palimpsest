@@ -224,6 +224,23 @@ fare = 1
     assert_eq!(with, [without, vec![vehicle]].concat());
 }
 
+/// Issue 304: animals are a kind of a setting where something can live: on a body of a pack with
+/// an environment and regions, or in a realm with generated systems.
+#[test]
+fn a_setting_where_something_can_live_lists_animals() {
+    let animals = |name: &str, records: &str| {
+        let kinds = setting_of(name, records).entity_kinds();
+        kinds.contains(&EntityKind::Animal)
+    };
+    assert!(!animals("no-life", SMALL));
+    let grid = SMALL.replace("name = 'Rim'\n", "name = 'Rim'\nsystem_grid = 2\n");
+    assert!(animals("grid-life", &grid));
+    let air = "environment = { pressure = 0.0, oxygen = 0.0, temperature = 0.0, \
+               radiation = 0.0, toxicity = 0.0 }";
+    let body = SMALL.replacen("region_grid", &format!("{air}\nregion_grid"), 1);
+    assert!(animals("body-life", &body));
+}
+
 #[test]
 fn a_directory_left_by_an_earlier_process_does_not_reach_a_test() {
     let name = format!("core-api-leftover-{}", process::id());
@@ -5523,6 +5540,57 @@ fn the_ground_under_many_places_makes_the_system_and_the_terrain_once() {
         assert_eq!(found.iter().flatten().count(), places.len(), "{body}");
         assert_eq!((system.get(), terrain.get()), (systems, 1), "{body}");
     }
+}
+
+/// A query about animals makes the species and the system of a body once, and no species where
+/// nothing can live. The animals of `nearby` are on the ground that it makes for the sites; its
+/// lines make the terrain a second time, with animals and without.
+#[test]
+fn a_query_about_animals_makes_the_species_and_the_terrain_once() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/packs");
+    let setting = Setting::load(&fixtures.join("wildlife/setting.toml"));
+    let setting = setting.unwrap_or_else(|e| panic!("{e}"));
+    let save = new_game(&setting, 7).save().unwrap();
+    let runs = [(); 3].map(|()| Rc::new(Cell::new(0)));
+    let mut set = GeneratorSet::standard();
+    for (name, runs) in ["species", "terrain", "system"].into_iter().zip(&runs) {
+        let runs = runs.clone();
+        set.insert(Box::new(Counted { name, runs }));
+    }
+    let mut core = Core::load_with(setting, set, &save).unwrap().0;
+    let made = |count: &dyn Fn()| {
+        runs.iter().for_each(|runs| runs.set(0));
+        count();
+        runs.each_ref().map(|runs| runs.get())
+    };
+    for (body, systems) in [("auth:/rim/lode/anvil", 0), ("gen:/rim/s1-3/planet-2", 1)] {
+        let above = Position {
+            body: id(body),
+            coordinates: [1_000.0, 12.0, 9.0],
+        };
+        let to = core.ground(&above).unwrap().unwrap();
+        core.command(Command::Teleport { to: to.clone() }).unwrap();
+        let near = core.nearby(300.0).unwrap();
+        let animal = near.iter().find(|one| one.kind == EntityKind::Animal);
+        let animal = animal.expect("an animal").id.clone();
+        let region = core.region(&to).unwrap();
+        let nearby = made(&|| drop(core.nearby(300.0).unwrap()));
+        let entity = made(&|| drop(core.entity(&animal).unwrap().unwrap()));
+        let herds = made(&|| drop(core.herds(&region).unwrap()));
+        let once = [1, 1, systems];
+        assert_eq!(
+            [nearby, entity, herds],
+            [[1, 2, systems], once, once],
+            "{body}"
+        );
+    }
+    let above = Position {
+        body: id("auth:/rim/lode/pebble"),
+        coordinates: [1_000.0, 12.0, 9.0],
+    };
+    let to = core.ground(&above).unwrap().unwrap();
+    core.command(Command::Teleport { to }).unwrap();
+    assert_eq!(made(&|| drop(core.nearby(300.0).unwrap())), [0, 2, 0]);
 }
 
 #[test]

@@ -4277,6 +4277,11 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
             assert_eq!(core.species(&moon), Ok(vec![]));
             assert!(whole.biome(&moon, [0.0, 0.0, 1.0]).unwrap().is_some());
             assert_eq!(core.biome(&moon, [0.0, 0.0, 1.0]), Ok(None));
+            let region = whole.region(&here).unwrap();
+            let herds = whole.herds(&region).unwrap();
+            assert!(!herds.is_empty());
+            assert_eq!(core.herds(&region), Ok(vec![]));
+            assert_eq!(core.population(&region, &herds[0].species), Ok(0));
 
             // What asks for the ground there, or for the body as a whole.
             assert_eq!(core.region(&here), None);
@@ -4768,6 +4773,12 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
             assert!(whole.biome(&body, here.coordinates).unwrap().is_some());
             assert_eq!(core.species(&body), Ok(vec![]));
             assert_eq!(core.biome(&body, here.coordinates), Ok(None));
+            // Nothing lives on this moon in the whole world either.
+            assert_eq!(whole.species(&body), Ok(vec![]));
+            let region = whole.region(&here).unwrap();
+            assert_eq!(core.herds(&region), Ok(vec![]));
+            let species = body.child("species-1").unwrap();
+            assert_eq!(core.population(&region, &species), Ok(0));
             let trip = TripError::NoSuchBody(body.clone());
             assert_eq!(core.trip(&id(CAMP)), Err(trip));
             let trip = TripError::NoSuchSite(id(MOON_SITE));

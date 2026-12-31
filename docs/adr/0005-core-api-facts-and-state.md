@@ -258,10 +258,12 @@ added the direction of an entity to that section on 2026-12-31.
 
 ## What a query gives
 
-- **Seven kinds of entity:** sites, buildings, containers, items, residents, vehicles and the ship
-  ([ADR 0020](0020-ships-flight-and-the-drive.md), D11), each with its ID, kind and position, and the
-  ship with its direction ([ADR 0018](0018-assets-of-milestone-2.md), D10). For any other ID `entity` gives `None`, also for that of a body, a
-  region, a market or the player, which exist. The player and a market have queries of their own
+- **Eight kinds of entity:** sites, buildings, containers, items, residents, vehicles, the ship
+  ([ADR 0020](0020-ships-flight-and-the-drive.md), D11) and animals
+  ([ADR 0022](0022-life-wildlife-and-combat.md), W8), each with its ID, kind and position, and the
+  ship and an animal with their direction ([ADR 0018](0018-assets-of-milestone-2.md), D10). For
+  any other ID `entity` gives `None`, also for that of a body, a
+  region, a herd, a market or the player, which exist. The player and a market have queries of their own
   (`Core::player`, and `Core::market` of [ADR 0010](0010-macro-tick-and-market.md), P11), and
   `sky::position` says where a body is ([ADR 0007](0007-frames-and-celestial-motion.md), D4). Where a
   resident is follows from the game time ([ADR 0009](0009-lazy-resident-schedules.md)), and so
@@ -284,7 +286,8 @@ added the direction of an entity to that section on 2026-12-31.
   the neighbours of the player's region, because no list of neighbours is right for every
   radius. A property test compares it with every entity of a small moon.
 - **It reads at most 1,000 regions,** and else gives the error `TooWide`, because an answer
-  that leaves things out looks like a right one. On the demo planet that allowed a radius
+  that leaves things out looks like a right one. The animals are bounded in another way
+  ([ADR 0022](0022-life-wildlife-and-combat.md), W9). On the demo planet that allowed a radius
   between 26 and 46 km at the 62 places tried (run). A pack chooses the size of a region, and
   the time a query takes grows with their number.
 - **`Core::setting` gives the setting** that the game was made with or loaded into, as a
@@ -295,7 +298,7 @@ added the direction of an entity to that section on 2026-12-31.
   `Setting::body` know the bodies of packs alone (#290).
 - **`Core::sky`, `Core::body` and `Core::system` go through one resolver of bodies** (#275),
   `Bodies` in `crates/core/src/system.rs`, and so do the lookup, the live step, the schedule and
-  the commands, `Core::environment`, `Core::species`, `biome` and `trip` (#379), and `Core::ports`
+  the commands, `Core::environment`, `Core::species`, `biome` and `trip` (#379), `Core::herds`, and `Core::ports`
   (#289). The bodies
   of generated systems come in there (#290, [ADR 0019](0019-generated-systems.md), D16). `Setting` still reads a body of a pack from its
   record, in its checks at the load and in `Setting::body`, `sites`, `environment` and
