@@ -69,6 +69,7 @@ func _check_on_foot() -> void:
 	_expect("a take-off from far off is refused", core.take_off(), "the ship is more than 15 m away")
 	_expect("a landing on foot is refused", core.land(BERTH), "the player is not aboard the ship")
 	_expect("a refused command passes no time", core.time(), 0)
+	_expect("no place from the centre of the body", core.player_place(PackedFloat64Array([0.0, 0.0, 0.0])), "the origin is in no region of the player's body")
 
 
 ## A take-off from beside the ship.
