@@ -3589,68 +3589,107 @@ proptest! {
         period in 30_000.0..60_000.0,
         one in 0..12usize,
     ) {
-        /// In game seconds, and the metres that a resident walks in it.
-        const STEP: f64 = 60.0;
-        const STRIDE: f64 = STEP * 4.0 / 24.0;
-        // Few sites, because a query makes all those of a region.
-        let mut records = round_a_star(period);
-        for (chance, few) in [
-            ("settlement = 0.2", "settlement = 0.04"),
-            ("ruin = 0.4", "ruin = 0.0"),
-            ("cave = 0.3", "cave = 0.0"),
-            ("wild = 0.1", "wild = 0.0"),
-        ] {
-            records = records.replace(chance, few);
-        }
-        let setting = setting_of("stepped", &records);
-        let there = settlement(&setting, seed, if turns { PEBBLE } else { PEBBLE_2 });
-        let Settlement { body, site, buildings, residents } = &there;
-        let terrain = terrain(&setting, seed, body);
-        let mut core = new_game(&setting, seed);
-        teleport(&mut core, &placed(&setting, &terrain, body, site, [0.0; 2]));
-
-        let mut walkers = [Walker::default(); 12];
-        let mut compared = [0; 3];
-        for step in 0..1_440 {
-            let (hour, seconds) = local_hour(&setting, body, site.direction, core.time());
-            wait(&mut core, STEP as u64 * GameTime::SECOND.0);
-            let mut places = Vec::new();
-            for (resident, walker) in residents.iter().zip(&mut walkers) {
-                let (home, work) = home_and_work(buildings, resident);
-                let way = way(home, work);
-                let start = f64::from(resident.shift_start);
-                let left = (start + f64::from(resident.shift_length) - hour) * seconds;
-                let shift = hour >= start && left > 0.0;
-                // To work, as long as the time left is more than the way back takes.
-                walker.back = shift && (walker.back || left <= walker.from_home / STRIDE * STEP);
-                walker.from_home = if shift && !walker.back {
-                    way.min(walker.from_home + STRIDE)
-                } else {
-                    (walker.from_home - STRIDE).max(0.0)
-                };
-                walker.counts |= !shift && walker.from_home == 0.0;
-                places.push((walker.from_home / way, between(home, work, walker.from_home / way)));
-            }
-            // At every step of the way of one resident, and else every two hours.
-            let walks = walkers[one].counts && 0.0 < places[one].0 && places[one].0 < 1.0;
-            if !walks && step % 120 > 0 {
-                continue;
-            }
-            let near = core.nearby(100.0).unwrap();
-            let near: BTreeMap<_, _> = near.iter().map(|found| (&found.id, found)).collect();
-            for (k, resident) in residents.iter().enumerate().filter(|(k, _)| walkers[*k].counts) {
-                let expected = placed(&setting, &terrain, body, site, places[k].1);
-                let found = near[&resident.id];
-                let off = distance(found.position.coordinates, expected.coordinates);
-                prop_assert!(off <= STRIDE, "{} at {hour}: {off} m", resident.id);
-                let parents = [&resident.home, &resident.work, &site.id];
-                let parent = parents.iter().position(|id| **id == found.parent);
-                compared[parent.unwrap()] += 1;
-            }
-        }
-        // At home, at work and on the way.
-        prop_assert!(compared.iter().all(|n| *n > 0), "{compared:?}");
+        walk_step_by_step("stepped", seed, turns, period, one)?;
     }
+}
+
+/// One case of `a_resident_is_where_walking_step_by_step_brings_them`. `name` is for
+/// [`setting_of`].
+fn walk_step_by_step(
+    name: &str,
+    seed: u64,
+    turns: bool,
+    period: f64,
+    one: usize,
+) -> Result<(), TestCaseError> {
+    /// In game seconds, and the metres that a resident walks in it.
+    const STEP: f64 = 60.0;
+    const STRIDE: f64 = STEP * 4.0 / 24.0;
+    // Few sites, because a query makes all those of a region.
+    let mut records = round_a_star(period);
+    for (chance, few) in [
+        ("settlement = 0.2", "settlement = 0.04"),
+        ("ruin = 0.4", "ruin = 0.0"),
+        ("cave = 0.3", "cave = 0.0"),
+        ("wild = 0.1", "wild = 0.0"),
+    ] {
+        records = records.replace(chance, few);
+    }
+    let setting = setting_of(name, &records);
+    let there = settlement(&setting, seed, if turns { PEBBLE } else { PEBBLE_2 });
+    let Settlement {
+        body,
+        site,
+        buildings,
+        residents,
+    } = &there;
+    let terrain = terrain(&setting, seed, body);
+    let mut core = new_game(&setting, seed);
+    teleport(&mut core, &placed(&setting, &terrain, body, site, [0.0; 2]));
+
+    let mut walkers = [Walker::default(); 12];
+    let mut compared = [0; 3];
+    for step in 0..1_440 {
+        let (hour, seconds) = local_hour(&setting, body, site.direction, core.time());
+        wait(&mut core, STEP as u64 * GameTime::SECOND.0);
+        let mut places = Vec::new();
+        for (resident, walker) in residents.iter().zip(&mut walkers) {
+            let (home, work) = home_and_work(buildings, resident);
+            let way = way(home, work);
+            let start = f64::from(resident.shift_start);
+            let left = (start + f64::from(resident.shift_length) - hour) * seconds;
+            let shift = hour >= start && left > 0.0;
+            // To work, as long as the time left is more than the way back takes.
+            walker.back = shift && (walker.back || left <= walker.from_home / STRIDE * STEP);
+            walker.from_home = if shift && !walker.back {
+                way.min(walker.from_home + STRIDE)
+            } else {
+                (walker.from_home - STRIDE).max(0.0)
+            };
+            walker.counts |= !shift && walker.from_home == 0.0;
+            places.push((
+                walker.from_home / way,
+                between(home, work, walker.from_home / way),
+            ));
+        }
+        // At every step of the way of one resident, by the walker or by the schedule, and else
+        // every two hours. The walker goes by the hour at the start of a step, and the core is
+        // asked at its end: on a way of less than two strides the core can have them arrived at
+        // the one step where the walker is between. The schedule, asked at the end too, has them
+        // on the way at some step of each walk of more than a stride, and the `site` generator
+        // keeps two buildings a stride apart or more.
+        let walks = walkers[one].counts && 0.0 < places[one].0 && places[one].0 < 1.0;
+        let now = local_hour(&setting, body, site.direction, core.time());
+        let on_way = scheduled(&site.id, buildings, &residents[one], now).0 == site.id;
+        if !walks && !on_way && step % 120 > 0 {
+            continue;
+        }
+        let near = core.nearby(100.0).unwrap();
+        let near: BTreeMap<_, _> = near.iter().map(|found| (&found.id, found)).collect();
+        for (k, resident) in residents
+            .iter()
+            .enumerate()
+            .filter(|(k, _)| walkers[*k].counts)
+        {
+            let expected = placed(&setting, &terrain, body, site, places[k].1);
+            let found = near[&resident.id];
+            let off = distance(found.position.coordinates, expected.coordinates);
+            prop_assert!(off <= STRIDE, "{} at {hour}: {off} m", resident.id);
+            let parents = [&resident.home, &resident.work, &site.id];
+            let parent = parents.iter().position(|id| **id == found.parent);
+            compared[parent.unwrap()] += 1;
+        }
+    }
+    // At home, at work and on the way.
+    prop_assert!(compared.iter().all(|n| *n > 0), "{compared:?}");
+    Ok(())
+}
+
+/// The case of issue 394: home and work of `one` are between one and two strides apart.
+#[test]
+fn a_walk_of_less_than_two_strides_is_compared_on_the_way() {
+    let (seed, period) = (6710552676905523679, 46396.487297443935);
+    walk_step_by_step("stepped-394", seed, true, period, 3).unwrap();
 }
 
 proptest! {

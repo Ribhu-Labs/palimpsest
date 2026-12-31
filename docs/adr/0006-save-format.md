@@ -604,15 +604,16 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
 
 ## Not verified
 
-- That a save loads on x86_64 is checked for `v1.jsonl` and `v1-ship.jsonl` only, in the test
-  target `determinism`. That target also compares the fact lines of saves that are written there,
-  and none of their other lines.
+- Loads on x86_64 beyond those of the core's test targets `determinism` and `acceptance`, which the
+  gate runs there under qemu (`scripts/gate.sh`). Neither target compares the header line of a
+  save that it writes with that of a sample save.
 - The first ID counts between a generated and an authored place (D1): no test. With
   `.next()` in place of `.min()` for sites in `World::building_or_site`, every test of
   `saves` stayed green (a reviewer of PR #144, in a scratch clone).
 - That `Parents::new` in `crates/core/src/lookup.rs` empties `things` between two sites: no test.
   It bounds memory, which no test of the core sees, and changes no answer (#250, D3; read).
-- Loads into a changed world ran on aarch64 only.
+- Loads into a changed world on x86_64 beyond those of `determinism` and `acceptance`: those of
+  `crates/core/tests/saves.rs`, among others, run on aarch64 only.
 - The memory of a load into a changed world was measured once, by a reviewer of PR #163: at
   most 1.03 GB at the greatest size, with the 264 MB held before the load.
 - A saved player under another `terrain` generator: no test. The load leaves their place as it
