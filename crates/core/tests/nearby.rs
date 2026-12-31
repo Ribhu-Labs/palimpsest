@@ -137,6 +137,10 @@ enum Hub {
     Authored,
     /// A vehicle of the demo's line, and on a generated body a site.
     Vehicle,
+    /// A port of the body, and a site where it has none.
+    Port,
+    /// A vehicle of a generated line, and a site where the body has none in the world.
+    GeneratedVehicle,
     /// An item that the player on foot has moved, or one that lies where it was.
     Dropped,
 }
@@ -202,6 +206,8 @@ fn any_case() -> impl Strategy<Value = Case> {
         Just(Hub::Site),
         Just(Hub::Authored),
         Just(Hub::Vehicle),
+        Just(Hub::Port),
+        Just(Hub::GeneratedVehicle),
         Just(Hub::Dropped),
     ];
     let height = prop_oneof![
@@ -319,6 +325,16 @@ fn border(core: &Core, globe: &Globe, case: &Case) -> Position {
     at(outside)
 }
 
+/// The vehicles of one of the generated lines that leave a stop.
+fn of_a_generated_line(core: &Core, stop: &PathId, pick: Index) -> Vec<Entity> {
+    let mut leaving = core.departures(stop, 16);
+    leaving.retain(|departure| departure.line.layer() == Layer::Gen);
+    if leaving.is_empty() {
+        return Vec::new();
+    }
+    core.contents(&pick.get(&leaving).line).unwrap()
+}
+
 /// Puts the player near what the case is about, and gives the ID of a thing there, if there is one.
 fn arrange(core: &mut Core, case: &Case) -> Option<PathId> {
     let (longest, rest) = case.waits;
@@ -341,6 +357,10 @@ fn arrange(core: &mut Core, case: &Case) -> Option<PathId> {
         let found: Vec<Entity> = found.take(2).collect();
         (!found.is_empty()).then(|| case.pick[0].get(&found).position.clone())
     };
+    let port = |core: &Core| {
+        let ports = core.ports(&globe.id).unwrap();
+        (!ports.is_empty()).then(|| case.pick[0].get(&ports).site.clone())
+    };
     let hub = match case.hub {
         Hub::Anywhere => None,
         Hub::Border => Some(border(core, &globe, case)),
@@ -353,6 +373,22 @@ fn arrange(core: &mut Core, case: &Case) -> Option<PathId> {
             let some = !vehicles.is_empty();
             some.then(|| case.pick[0].get(&vehicles).position.clone())
         }
+        Hub::Port => port(core)
+            .map(|stop| {
+                core.entity(&stop)
+                    .unwrap()
+                    .expect("a port is a site")
+                    .position
+            })
+            .or_else(|| site(core)),
+        Hub::GeneratedVehicle => {
+            let stop = port(core);
+            let vehicles = stop.map(|stop| of_a_generated_line(core, &stop, case.pick[1]));
+            let vehicles = vehicles.unwrap_or_default();
+            let some = !vehicles.is_empty();
+            some.then(|| case.pick[0].get(&vehicles).position.clone())
+                .or_else(|| site(core))
+        }
         Hub::Site | Hub::Dropped | Hub::Authored | Hub::Vehicle => site(core),
     };
     let hub = hub.unwrap_or(anywhere);
@@ -360,6 +396,9 @@ fn arrange(core: &mut Core, case: &Case) -> Option<PathId> {
     let mut things = core.nearby(150.0).unwrap();
     things.retain(|thing| match case.hub {
         Hub::Vehicle if !generated => matches!(thing.kind, EntityKind::Vehicle(_)),
+        Hub::GeneratedVehicle => {
+            matches!(thing.kind, EntityKind::Vehicle(_)) && thing.parent.layer() == Layer::Gen
+        }
         Hub::Dropped => matches!(thing.kind, EntityKind::Item(_)),
         _ => true,
     });
@@ -483,15 +522,9 @@ fn find(
     found
 }
 
-/// Stands a few metres off a thing of the demo's planet, and asks the law there.
-fn at_its_edge(core: &mut Core, thing: &Entity) {
-    let from = walk(
-        core,
-        &planet(DEMO_GRID),
-        thing.position.coordinates,
-        7.0,
-        1.0,
-    );
+/// Stands a few metres off a thing, and asks the law there.
+fn at_its_edge(core: &mut Core, globe: &Globe, thing: &Entity) {
+    let from = walk(core, globe, thing.position.coordinates, 7.0, 1.0);
     teleport(core, from);
     holds(core, Some(&thing.id), &[250.0]).unwrap();
 }
@@ -501,7 +534,7 @@ fn at_the_edge_of_a(kind: fn(&EntityKind) -> bool) {
     let mut core = game(&DEMO);
     let wanted = |site: &Entity, thing: &Entity| site.id.layer() == Layer::Gen && kind(&thing.kind);
     for (_, thing) in find(&core, &planet(DEMO_GRID), 1, wanted) {
-        at_its_edge(&mut core, &thing);
+        at_its_edge(&mut core, &planet(DEMO_GRID), &thing);
     }
 }
 
@@ -534,7 +567,38 @@ fn the_law_holds_at_a_resident() {
 fn the_law_holds_at_a_vehicle() {
     let mut core = game(&DEMO);
     let vehicles = core.contents(&id(LINE)).unwrap();
-    at_its_edge(&mut core, &vehicles[0]);
+    at_its_edge(&mut core, &planet(DEMO_GRID), &vehicles[0]);
+}
+
+#[test]
+fn the_law_holds_at_a_vehicle_of_a_generated_line() {
+    let mut core = game(&GENERATED);
+    // Each generated line joins the first port of a body to another one (ADR 0021), so from the
+    // last port there is one.
+    let mut bodies = core.system(&id("gen:/rim/s0-1")).into_iter();
+    let (body, port) = bodies
+        .find_map(|body| {
+            let mut ports = core.ports(&body.id).unwrap();
+            let last = (ports.len() > 1).then(|| ports.pop())??;
+            Some((body, last))
+        })
+        .expect("a body of the system has two ports");
+    let grid = body.region_grid.expect("it has ports").get();
+    let globe = globe(body.id, body.radius.expect("it has ports"), grid);
+    let departure = core.departures(&port.site, 1).remove(0);
+    assert_eq!(departure.line.layer(), Layer::Gen);
+    // Half a minute after it leaves, that vehicle is on its way.
+    let time = GameTime(departure.time.0 + 30 * GameTime::SECOND.0);
+    let place = core.vehicle(&departure.line, departure.vehicle, time);
+    let place = place.unwrap().expect("the line has that vehicle").position;
+    let duration = GameTime(time.0 - core.time().0);
+    core.command(Command::Wait { duration }).unwrap();
+    let slot = format!("vehicle-{}", departure.vehicle);
+    let vehicle = departure.line.child(&slot).unwrap();
+    let vehicle = core.entity(&vehicle).unwrap().expect("it runs");
+    assert_eq!(vehicle.parent, departure.line);
+    assert_eq!(Some(&vehicle.position), place.as_ref());
+    at_its_edge(&mut core, &globe, &vehicle);
 }
 
 #[test]
@@ -563,14 +627,14 @@ fn the_law_holds_at_an_item_that_was_dropped() {
     };
     core.command(drop).unwrap();
     let dropped = core.entity(&item.id).unwrap().expect("it lies there");
-    at_its_edge(&mut core, &dropped);
+    at_its_edge(&mut core, &planet(DEMO_GRID), &dropped);
 }
 
 #[test]
 fn the_law_holds_at_the_landed_ship() {
     let mut core = game(&DEMO);
     let ship = core.entity(&id(SHIP)).unwrap().expect("the demo has it");
-    at_its_edge(&mut core, &ship);
+    at_its_edge(&mut core, &planet(DEMO_GRID), &ship);
 }
 
 /// Stands a metre from each thing, on its far side from the centre of its site, so that the site
@@ -618,5 +682,5 @@ fn the_law_holds_at_the_far_edge_of_a_site() {
 fn the_law_holds_at_a_thing_far_from_its_authored_site() {
     let mut core = game(&FINE);
     let lamp = core.entity(&id(FAR)).unwrap().expect("the pack has it");
-    at_its_edge(&mut core, &lamp);
+    at_its_edge(&mut core, &planet(FINE_GRID), &lamp);
 }
