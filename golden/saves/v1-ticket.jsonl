@@ -1,0 +1,6 @@
+{"format":1,"setting":"sample","seed":"7","time":100,"generators":{"galaxy":1,"line":1,"port":1,"region":1,"resident":1,"site":1,"species":1,"system":1,"terrain":1},"packs":[{"id":"pack","version":"1.0.0","hash":"d0cd3ce0f04f4b6b"},{"id":"ticket","version":"1.0.0","hash":"7095f8dec5687105"}]}
+{"entity":{"id":"auth:/rim/player","kind":"player","state":{"position":{"body":"auth:/rim/lode/pebble","coordinates":[1395.1499342589193,453.31169283876727,453.31169283876727]}}}}
+{"entity":{"id":"auth:/rim/player","kind":"purse","state":{"balance":488,"ticket":{"line":"auth:/rim/lode/pebble/loop","to":"auth:/rim/lode/pebble/r0-3-3/halt"}}}}
+{"fact":{"seq":0,"time":0,"cause":"player","kind":{"moved":{"to":{"body":"auth:/rim/lode/pebble","coordinates":[1395.1499342589193,453.31169283876727,453.31169283876727]}}}}}
+{"fact":{"seq":1,"time":0,"cause":"player","kind":{"bought":{"line":"auth:/rim/lode/pebble/loop","to":"auth:/rim/lode/pebble/r0-3-3/halt","price":12,"balance":488}}}}
+{"fact":{"seq":2,"time":0,"cause":"player","kind":{"waited":{"duration":100}}}}

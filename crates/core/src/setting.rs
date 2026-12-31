@@ -518,6 +518,14 @@ impl Setting {
         Some((id.parse().ok()?, start))
     }
 
+    /// What the player has at the start of a game, as their record says.
+    pub(crate) fn start_money(&self) -> u32 {
+        let record = self.records(RecordType::Player).next();
+        record
+            .and_then(|(_, record)| record.integer("money"))
+            .unwrap_or(0)
+    }
+
     /// The authored site with this ID, if it is in a region of a body.
     pub(crate) fn site(&self, id: &str) -> Option<Site> {
         let record = self.record(RecordType::Site, id)?;
