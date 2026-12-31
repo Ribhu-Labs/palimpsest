@@ -1419,6 +1419,66 @@ mod tests {
         assert_eq!(read(&core), before);
     }
 
+    /// A2 of issue 292. No command opens a consult aboard, and a take-off takes longer than the
+    /// time for an answer. So the test sets the take-off itself, which takes no time.
+    #[test]
+    fn a_consult_that_falls_due_in_a_jump_has_its_outcome_before_the_jump() {
+        const HOUR: u64 = GameTime::HOUR.0;
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/saves/v1-jump");
+        let setting = Setting::load(&root.join("setting.toml"));
+        let setting = setting.unwrap_or_else(|e| panic!("{e}"));
+        let mut core = Core::new_game(setting, 7).unwrap();
+        let site = "auth:/rim/lode/pebble/r0-3-3/site-1";
+        let market: PathId = format!("{site}/market").parse().unwrap();
+        let lamp: PathId = format!("{site}/lamp").parse().unwrap();
+        // 5 minutes before a whole hour, so that the answer is due between two ticks.
+        let duration = GameTime(HOUR - HOUR / 12);
+        core.command(Command::Wait { duration }).unwrap();
+        let to = core.entity(&lamp).unwrap().unwrap().position;
+        core.command(Command::Teleport { to }).unwrap();
+        let silent = narrator::FakeProvider::from_transcript(r#"[{"reply": "never"}]"#).unwrap();
+        core.set_provider(Some(Box::new(silent)));
+        core.command(Command::ConsultNarrator { market }).unwrap();
+        let to = core.ship().unwrap().unwrap().position;
+        core.command(Command::Teleport { to }).unwrap();
+        let (to, ship) = core.departure().unwrap();
+        core.state.take_off(to, Some(ship)).unwrap();
+        let seq = core.facts().len();
+
+        let body = "auth:/rim/lode/pebble-2".parse().unwrap();
+        let events = core.command(Command::JumpTo { body }).unwrap();
+        let end = 3 * HOUR - HOUR / 12;
+        assert!(
+            matches!(
+                events.as_slice(),
+                [
+                    Event::DemandShifted { .. },
+                    Event::TimePassed { .. },
+                    Event::Jumped
+                ]
+            ),
+            "{events:?}"
+        );
+        let found: Vec<_> = core.facts()[seq..]
+            .iter()
+            .map(|fact| match fact.kind() {
+                FactKind::Player(PlayerFact::Waited { duration }) => ("waited", duration.0),
+                FactKind::Macro(MacroFact::Markets(_)) => ("tick", fact.time().0),
+                FactKind::Macro(MacroFact::FallbackShift(_)) => ("fallback", fact.time().0),
+                FactKind::Player(PlayerFact::Jumped { .. }) => ("jumped", fact.time().0),
+                _ => ("another", fact.time().0),
+            })
+            .collect();
+        let expected = [
+            ("waited", 2 * HOUR),
+            ("tick", HOUR),
+            ("fallback", HOUR + HOUR / 12),
+            ("tick", 2 * HOUR),
+            ("jumped", end),
+        ];
+        assert_eq!(found, expected);
+    }
+
     /// Point 3 of the ruling on issue 33: a deadline is never past the largest `u64`. A consult at
     /// that time would have no time for an answer.
     #[test]

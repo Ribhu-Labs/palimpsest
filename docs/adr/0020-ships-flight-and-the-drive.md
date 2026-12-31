@@ -228,7 +228,9 @@ marked "implementer" was settled while it was built. The code is in `crates/core
     longer than the time for an answer. The command treats death and a deadline as a take-off
     does, and no test can reach the death. What becomes of a consult is in
     `a_consult_before_a_flight_has_its_outcome_before_the_jump_and_none_starts_aboard`
-    (`crates/core/tests/narrator.rs`).
+    (`crates/core/tests/narrator.rs`), and of one that the state has open in a jump in
+    `a_consult_that_falls_due_in_a_jump_has_its_outcome_before_the_jump`
+    (`crates/core/src/command.rs`).
 - **D26. Where the ship arrives.** At rest and level, on the line from the centre of the target to
   that of the body that it left, both as they are when it arrives, at the height of D8 there, which
   is worked out by the function that the take-off uses
