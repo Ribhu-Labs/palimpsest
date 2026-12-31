@@ -283,10 +283,10 @@ Decided in #299, by the research team in its comments there.
   whose site the world has as a settlement, authored or generated. The player pays the price of the
   new module and gets that of the old one, which counts towards what they can pay; a refit that
   would leave more money than a `u64` holds is refused. No market is needed and no game time
-  passes. The tanks of the new modules are full. It is never refused for the weight (D15), since a
-  take-off and a landing use one check: where the ship can then not lift off, the same settlement
-  takes the change back at the same prices. The fact is `refitted`, with the site, the place of the
-  ship, the whole list of modules, the fuel, what was paid and returned, and the money after it.
+  passes. The tanks of the new modules are full. It is never refused for the weight (D15): a
+  take-off and a landing use one check, so a ship gets too heavy only at a settlement, and a module
+  brings there what it costs. The fact is `refitted`, with the site, the place of the ship, the
+  whole list of modules, the fuel, what was paid and returned, and the money after it.
 - **D33. What the modules give.** The masses add to that of the hull, the thrusts and the tank
   capacities add up, and the jump range is the longest of the modules, or none. Each module is 3 m
   for each cell of its size, in a row along the ship's forward axis, front first, with the middle of
@@ -297,7 +297,7 @@ Decided in #299, by the research team in its comments there.
 - **D35. What the acceptance test of B10 relies on**
   (`crates/core/tests/acceptance/b10_modular_ships.rs`): the setting
   `crates/core/tests/fixtures/saves/v1-refit` with seed 7; a teleport to the ship; D30 to D32; that
-  a stronger engine adds no other joint; and that the first live step after a take-off without the
+  the stronger engine joins as the engine does; and that the first live step after a take-off without the
   flight computer changes the velocity by the thrust over the mass times the length of the step,
   besides what gravity does (D19). It asks no number of the fuel.
 
@@ -319,8 +319,8 @@ tests of each refusal there; the demo's ships are kept clear of its buildings by
 - **The ship's place in the frame of its system, or a field `aboard` on the player's line
   (rejected),** for D11: either is a new save format.
 - **Commands to board and to leave (rejected):** nothing has a place inside a ship yet.
-- **A refit refused for the weight (rejected),** for D32: a player would have to sell and buy in one
-  particular order to change a heavy ship.
+- **A refit refused for the weight (rejected)** by the research team, for D32: the settlement where
+  a ship gets too heavy takes the change back.
 - **A landing anywhere on a body (rejected)** by the Issue: at sites only.
 - **Time compression, or a fast cruise inside a system (rejected),** for D24: the first changes the
   fixed step.

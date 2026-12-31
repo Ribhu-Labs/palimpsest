@@ -64,7 +64,8 @@ pub(crate) struct UsedItem {
     pub item_kind: String,
 }
 
-/// The full state of the ship from its first take-off or refit on, as [`StoredItem`] is that of an item.
+/// The full state of the ship from its first take-off or refit on, as [`StoredItem`] is that of
+/// an item.
 /// A field more would be another save format, so `hull` is here before anything changes it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

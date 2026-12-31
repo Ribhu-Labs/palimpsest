@@ -76,7 +76,7 @@ pub struct RefitPlan {
     pub returned: u32,
     /// What the player then has.
     pub balance: u64,
-    /// These four are those of [`ShipState`] after the change.
+    /// This and the next three are as in [`ShipState`], after the change.
     pub mass: f64,
     pub thrust: f64,
     pub fuel_capacity: u32,
@@ -313,8 +313,8 @@ impl Core {
     }
 
     /// The ship as it is: the stored one, or else as the packs give it, with full tanks.
-    /// shortcut: until the first take-off or refit each query that looks at the ship works out its place
-    /// again, which generates the sites of one region; keep it on the `Core` if that shows.
+    /// shortcut: until the first take-off or refit, each query that looks at the ship works out its
+    /// place again, which generates the sites of one region; keep it on the `Core` if that shows.
     pub(crate) fn current_ship(&self) -> Result<Option<(PathId, StoredShip)>, LookupError> {
         if let Some(stored) = self.state().ship() {
             return Ok(Some(stored.clone()));

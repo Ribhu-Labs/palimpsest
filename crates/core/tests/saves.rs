@@ -6888,6 +6888,64 @@ fn a_load_refuses_a_jump_with_another_fuel_than_a_refit_left() {
     }
 }
 
+/// R5 of Issue 299: where a refit is the first fact of money, the player had before it no more
+/// than a `player` record can give.
+#[test]
+fn a_load_holds_the_first_money_of_a_refit_to_what_a_record_can_give() {
+    // A flight and back, so that the save has a line of the ship and none of money.
+    let mut core = at_the_ship();
+    core.command(Command::TakeOff).unwrap();
+    land(&mut core, DOCK).unwrap();
+    let save = text(&core);
+    let most = u64::from(u32::MAX);
+    // 30 is paid and 200 comes back.
+    let with = |balance| refitted(&core, &["cockpit"], 0, (30, 200, balance));
+    assert_refit_follows(&save, &[with(most + 170)]);
+    assert_refit_refused(&save, &[with(most + 171)], CANNOT);
+}
+
+/// R4 of Issue 299: without a refit in the log too, once a jump or a landing has said what the
+/// tanks hold, the next jump is held against it, whatever the ship's line says in the end.
+#[test]
+fn a_load_holds_a_jump_against_the_jump_or_the_landing_before_it() {
+    let mut core = at_the_ship();
+    let dock = core.ship().unwrap().unwrap().position;
+    core.command(Command::TakeOff).unwrap();
+    let save = text(&core);
+    let up = core.player().position.clone();
+    let jumped = |body: &str, fuel| PlayerFact::Jumped {
+        to: Position {
+            body: id(body),
+            ..up.clone()
+        },
+        fuel,
+    };
+    let between = || waited(GameTime(2 * HOUR));
+
+    let twice = [
+        between(),
+        jumped(OTHER_MOON, 39),
+        between(),
+        jumped(MOON, 40),
+    ];
+    assert_refit_refused(&save, &twice, CANNOT);
+
+    let landed = PlayerFact::SetDown {
+        site: id(DOCK),
+        position: dock,
+        fuel: 39,
+    };
+    let after_a_landing = [
+        waited(SEQUENCE),
+        landed,
+        waited(SEQUENCE),
+        PlayerFact::TookOff { to: up.clone() },
+        between(),
+        jumped(OTHER_MOON, 40),
+    ];
+    assert_refit_refused(&save, &after_a_landing, CANNOT);
+}
+
 /// R4 of Issue 299: a jump before the first refit of a log is not held against the fuel of the
 /// ship's line, which the refit changed, and without a refit it is, at its own line.
 #[test]
@@ -6951,7 +7009,7 @@ fn a_load_refuses_a_refit_far_from_where_the_player_started() {
     let saved = text(&core);
     let load = |save: &str| Core::load(setting.clone(), save.as_bytes()).err();
     assert_eq!(load(&saved), None);
-    // The player's line, 20 m farther from the ship: no fact says that they were beside it.
+    // The player's line, moved 20 m: no fact says that they were beside the ship.
     let player = saved.lines().nth(1).unwrap();
     let mut here = core.player().position.coordinates;
     let was = serde_json::to_string(&here).unwrap();

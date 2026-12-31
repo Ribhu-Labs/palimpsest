@@ -396,9 +396,9 @@ pub(crate) fn read(
     let mut start: Option<(Position, State)> = None;
     let mut last_place = None;
     let mut seq = 0;
-    // Of the ship's line nothing is taken that a later fact could have changed: a take-off or a
-    // refit promotes the ship with the line's ID and hull, and what a fact has said of it counts
-    // from that fact on (ADR 0006, D13). The fuel is unknown until the first fact that holds it,
+    // The ship's line is the ship at the end. A take-off or a refit promotes the ship with it, and
+    // what a fact says of the ship counts from that fact on: no check of a fact takes from the line
+    // what a later fact could have changed (ADR 0006, D13). The fuel is unknown until the first fact that holds it,
     // and a later rule of the fuel is to be checked against this.
     let mut fuel: Option<u32> = None;
     // A jump while the fuel was unknown, by its line and what it says. Without a refit behind it
@@ -853,7 +853,7 @@ fn follow(
             if state.aboard() {
                 return Err(CommandError::Aboard.to_string());
             }
-            // Where the ship stands is in the log from its first landing on.
+            // Where the ship stands is in the log from its first landing or refit on.
             let stands = match state.ship() {
                 Some((_, ship)) => match &ship.place {
                     ShipPlace::Landed { position, .. } => Some(position),

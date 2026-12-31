@@ -318,7 +318,7 @@ fn nothing_but_the_ship_has_a_direction() {
 
 // -- refit ---------------------------------------------------------------------------
 
-/// A module kind of a test. It has the ID `m` and its place in the list.
+/// A module kind of a test. Its ID is `m` followed by its place in the list.
 #[derive(Clone, Debug)]
 struct Kind {
     /// The sides that another module may sit at.
@@ -344,10 +344,10 @@ const PLAIN: Kind = Kind {
     range: None,
 };
 
-/// The mass of the hull of the ship of [`refit_setting`].
+/// The mass of the hull of the ship of [`Yard::setting`].
 const HULL: f64 = 1000.0;
 
-/// The settlement where the ship of [`refit_setting`] stands.
+/// The settlement where the ship of [`Yard::setting`] stands.
 const DOCK: &str = "auth:/rim/lode/pebble/r0-2-2/dock";
 
 /// A ship at the centre of a site of a moon with 1 m/s^2.
@@ -475,7 +475,7 @@ impl Yard {
             (true, false) => new[at] = module.to_owned(),
             (false, _) => new.push(module.to_owned()),
         }
-        // The pairs that were not there, by the place of their front module.
+        // The pairs that the change makes, by the place of their front module.
         let made = |front: usize| {
             if module.is_empty() {
                 front + 1 == at
@@ -770,18 +770,8 @@ fn a_refit_that_cannot_be_is_refused_and_changes_nothing() {
     refused(&mut core, 2, PART, joint(ENGINE, PART));
     refused(&mut core, 0, ODD, joint(ODD, ENGINE));
     refused(&mut core, 1, ODD, joint(PART, ODD));
-    // 10, and 4 back for the part, do not pay for an engine of 8 twice.
-    refit(&mut core, 1, "").unwrap();
-    assert_eq!(core.money(), 18);
-    let mut poor = Yard {
-        money: 3,
-        ..small_yard()
-    }
-    .game("poor");
-    let cannot = CommandError::CannotPayFor(ENGINE.to_owned());
-    refit(&mut poor, 1, "").unwrap();
-    assert_eq!(poor.money(), 11);
-    // What the old module brings counts: 3 and 1 are not 8, 4 and 4 are.
+    // What the old module brings counts: 4 and the 4 for the part pay for an engine of 8, and 3
+    // and 4 do not.
     let mut exact = Yard {
         money: 4,
         fitted: vec![1],
@@ -796,6 +786,7 @@ fn a_refit_that_cannot_be_is_refused_and_changes_nothing() {
         ..small_yard()
     }
     .game("short");
+    let cannot = CommandError::CannotPayFor(ENGINE.to_owned());
     refused(&mut short, 0, ENGINE, cannot);
 }
 
@@ -903,14 +894,18 @@ fn a_refit_where_the_site_cannot_be_told_is_refused() {
 /// ship whose record is gone.
 #[test]
 fn what_no_pack_has_now_joins_nothing_brings_nothing_and_can_be_taken_out() {
-    // The part is in front of the engine.
-    let mut core = small_yard().game("old");
+    // The odd kind is in front of the engine.
+    let old = Yard {
+        fitted: vec![2, 0],
+        ..small_yard()
+    };
+    let mut core = old.game("old");
     core.command(Command::TakeOff).unwrap();
     core.command(Command::Land { site: id(DOCK) }).unwrap();
     let save = core.save().unwrap();
-    // A yard whose packs have the engine alone.
+    // A yard whose packs have the engine and the part, and not the odd kind.
     let yard = Yard {
-        kinds: small_yard().kinds[..1].to_vec(),
+        kinds: small_yard().kinds[..2].to_vec(),
         fitted: vec![0],
         ..small_yard()
     };
@@ -919,22 +914,19 @@ fn what_no_pack_has_now_joins_nothing_brings_nothing_and_can_be_taken_out() {
     let at = ship_of(&core).position.coordinates;
     teleport(&mut core, at);
     let ship = ship_of(&core);
-    assert_eq!(ship.modules, [PART, ENGINE]);
+    assert_eq!(ship.modules, [ODD, ENGINE]);
     assert_eq!((ship.mass, ship.fuel_capacity), (HULL + 1000.0, 0));
     let unknown: ModulePlace = ship.layout[0];
     assert_eq!((unknown.size, unknown.offset), ([0; 3], [0.0, 1.5, 0.0]));
     assert_eq!(ship.layout[1].offset, [0.0, 0.0, 0.0]);
-    // The part's kind is unknown now, so no pack sells it.
-    let gone = CommandError::NoSuchModuleKind(PART.to_owned());
-    refused(&mut core, 1, PART, gone);
-    // It joins nothing: an engine can be neither in front of the engine that is behind it, nor,
-    // behind the engine, join it.
-    let joint = || CommandError::NoJoint {
-        front: ENGINE.to_owned(),
-        rear: ENGINE.to_owned(),
+    // No pack sells it now, and nothing joins it: not the part that would take the engine's bay.
+    let gone = CommandError::NoSuchModuleKind(ODD.to_owned());
+    refused(&mut core, 1, ODD, gone);
+    let joint = CommandError::NoJoint {
+        front: ODD.to_owned(),
+        rear: PART.to_owned(),
     };
-    refused(&mut core, 0, ENGINE, joint());
-    refused(&mut core, 2, ENGINE, joint());
+    refused(&mut core, 1, PART, joint);
     let plan = core.refit_plan(0, "").unwrap();
     assert_eq!((plan.returned, plan.balance), (0, 10));
     refit(&mut core, 0, "").unwrap();

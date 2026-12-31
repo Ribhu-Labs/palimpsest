@@ -250,7 +250,7 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
     (`a_load_refuses_a_jump_that_cannot_be` in `crates/core/tests/saves.rs`);
   - a take-off or a landing without a wait of 30 standard minutes or more before it, or one that
     leaves the body that the log has the player on; a take-off from farther than 15 m from where the
-    ship stands, once the log has landed it; and a landing at what can be no site of that body
+    ship stands, once the log has landed or refitted it; and a landing at what can be no site of that body
     (`a_load_refuses_a_take_off_that_cannot_be` and `a_load_refuses_aboard_what_cannot_be`, in
     `crates/core/tests/saves.rs`);
   - a refit of a ship that does not stand where the fact has it, once the log has landed or

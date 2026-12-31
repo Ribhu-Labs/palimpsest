@@ -3789,8 +3789,8 @@ fn the_demo_has_one_ship_at_gantry_nine_clear_of_its_buildings() {
         arrangements += 1;
         furthest = furthest.max(reach(&core.ship().unwrap().unwrap()));
     });
-    // All that there are, and one engine, last, after up to 5 others: 7 cells of 3 m.
     assert_eq!(arrangements, 2_427);
+    // The longest has 5 modules and the heavy engine last: 7 cells of 3 m, and one cell wide.
     assert_eq!(furthest, 10.5_f64.hypot(1.5));
 
     // At the start the buildings are those of the packs.
