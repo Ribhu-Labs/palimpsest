@@ -280,11 +280,11 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   moons and a site on the other one. The same holds for its files (#283). That of
   `v1-generated.jsonl` is in `crates/core/tests/fixtures/saves/v1-generated/`: the packs of
   `v1-ship`, and one that gives the realm a `system_grid`. The same holds for its files (#290).
-  The comments at the top of the record files that the own packs of `v1-market`, `v1-narrator`,
-  `v1-throw` and `v1-use` add say that with a changed byte the load report is no longer empty.
-  Those four reports are not empty without one: each has a line for each generator that the header
-  of its sample does not name (`with_added` in `crates/core/tests/saves.rs`). A changed byte adds
-  the line of the pack. The files do not change, so the comments stay.
+  The record file that `v1-market`, `v1-narrator`, `v1-throw` and `v1-use` each add says at its
+  top that with a changed byte the load report is no longer empty. Those reports are not empty
+  without one either: each has a line for every generator that the header of its sample does not
+  name, and there is at least one (`with_added` in `crates/core/tests/saves.rs`). A changed byte
+  adds the line of the pack to them. The files do not change, so the comments stay.
 
 ## Markets and the facts of a rule
 
