@@ -31,7 +31,7 @@ impl Core {
             });
         answer(game.map(|(game, report)| {
             Gd::from_object(Self {
-                game,
+                game: game.into(),
                 differences: report.differences.len() as i64,
             })
         }))

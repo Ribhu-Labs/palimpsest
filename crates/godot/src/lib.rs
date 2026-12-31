@@ -1,9 +1,10 @@
 //! The core in Godot: a class `Core`, which is one game. It calls the core and converts values, and
 //! no game state is kept outside the core (AGENTS.md, rule 2;
 //! `docs/adr/0015-godot-binding-and-headless-tests.md`, D8). Each area has a module with its
-//! methods in a secondary `#[godot_api]` block, and what areas share is in `shared`. The binding is
-//! tested in Godot, `godot/tests/`, but for two questions, which the tests at the end of this file
-//! and of `save.rs` hold (D7 there).
+//! methods in a secondary `#[godot_api]` block, and what areas share is in `shared`, with the
+//! `Game` that keeps what is near the player until the game next changes. The binding is tested in
+//! Godot, `godot/tests/`, but for three questions, which the tests at the end of this file, of
+//! `save.rs` and of `shared.rs` hold (D7 there).
 
 mod entities;
 mod market;
@@ -40,7 +41,7 @@ unsafe impl ExtensionLibrary for Palimpsest {}
 #[derive(GodotClass)]
 #[class(no_init)]
 struct Core {
-    game: command::Core,
+    game: shared::Game,
     differences: i64,
 }
 
@@ -63,7 +64,7 @@ impl Core {
             });
         answer(game.map(|game| {
             Gd::from_object(Self {
-                game,
+                game: game.into(),
                 differences: 0,
             })
         }))
