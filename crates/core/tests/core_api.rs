@@ -6843,6 +6843,22 @@ fn a_ship_arrives_at_a_star_and_flies_there() {
     assert_eq!(report.differences, []);
     assert_eq!(loaded.state_hash(), core.state_hash());
 
+    // The radius of the star is its ground: a step puts a ship that is under the floor onto it,
+    // 2 percent of the radius above.
+    core.set_flight_input(Input {
+        thrust: [0.0; 3],
+        turn: [0.0; 3],
+        assistance: true,
+    });
+    let low = Position {
+        body: id(EMBER),
+        coordinates: [201_000.0, 0.0, 0.0],
+    };
+    teleport(&mut core, &low);
+    assert_eq!(core.step(), Ok(vec![]));
+    let height = core.flight().unwrap().unwrap().height.unwrap();
+    assert!((height - 4_000.0).abs() < 1.0e-6, "{height}");
+
     // And away again.
     jump_to(&mut core, MOONS[0]);
     assert_eq!(core.player().position.body, id(MOONS[0]));
