@@ -277,13 +277,13 @@ fn a_fifo_is_refused_and_so_is_a_link_to_one() {
     );
     symlink(&fifo, &link).unwrap();
     for path in [&fifo, &link] {
-        // Opening a FIFO waits for a writer that never comes, so the load has a bound here.
+        // Nobody opens the FIFO to write, so opening it to read would wait: hence the bound.
         let (sender, receiver) = mpsc::channel();
         let loaded = path.clone();
         thread::spawn(move || sender.send(Config::load(&loaded)));
         let loaded = receiver.recv_timeout(Duration::from_secs(10));
         let refused = format!("{}: is not a regular file", path.display());
-        assert_eq!(loaded.expect("the load waits"), Err(refused));
+        assert_eq!(loaded.expect("the load gave no answer"), Err(refused));
     }
     fs::remove_file(link).unwrap();
     fs::remove_file(fifo).unwrap();
@@ -307,12 +307,12 @@ fn a_link_to_a_regular_file_is_read() {
     assert_eq!(loaded, Ok(parse("model = \"linked\"")));
 }
 
-/// What is said of a file whose first key is this, which no field is.
+/// What is said of a file that is `{key} = 1`, where the key names no field.
 fn unknown(key: &str) -> String {
     mistake(&format!("{key} = 1"))
 }
 
-/// What is to be said of it: the name, as shown.
+/// The message that is expected for it, with the name as it is to be shown.
 fn said_of(name: &str) -> String {
     let fields = "`endpoint`, `model`, `timeout_ms`, `max_completion_tokens`";
     format!(": line 1: unknown field `{name}`, expected one of {fields}")
@@ -321,7 +321,7 @@ fn said_of(name: &str) -> String {
 /// A message can have the name of an unknown field, which is text of the file.
 #[test]
 fn what_could_turn_break_or_hide_a_line_is_escaped_in_a_name() {
-    // The name as a TOML string has it, and as the message is to show it.
+    // The name as the file has it in a basic string, and as the message is to show it.
     let cases = [
         (r"a\nMoney 99\u202E", r"a\nMoney 99\u{202e}"),
         (r"a\rb", r"a\rb"),
@@ -344,7 +344,7 @@ fn an_ordinary_message_reads_as_before() {
     assert_eq!(unknown(&format!("\"{accents}\"")), said_of(accents));
     let quotes = unknown(r#""a \"b\" 'c' `d` \\e""#);
     assert_eq!(quotes, said_of(r#"a "b" 'c' `d` \e"#));
-    // One of the parser's own, with quotes and a `\` in it.
+    // A message of the TOML parser, which has a `"` and a `\` in it.
     let error = mistake(r#"model = "\q""#);
     let expected = r#"`b`, `e`, `f`, `n`, `r`, `\`, `"`, `x`, `u`, `U`"#;
     let reason = format!("missing escaped value, expected {expected}");

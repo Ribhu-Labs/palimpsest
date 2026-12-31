@@ -68,10 +68,10 @@ the tests of it are in `crates/narrator-http/tests/`. The names below are those 
     `no_more_of_a_file_is_read_than_the_bound` in `tests/config.rs`).
   - **The provider crate reads and checks the file with code of its own,** though the core has the
     like for a pack, because nothing of the core becomes public for it (#250, D6).
-  - **Only a regular file is read, or a link to one** (#252). Opening a FIFO waits for a writer that
-    may never come, and somebody else may have made the setting's directory. The kind is asked
-    before the file is opened, so a file that is swapped in between is not covered
-    (`a_fifo_is_refused_and_so_is_a_link_to_one`, `a_directory_is_refused` and
+  - **Only a regular file is read, or a link to one** (#252). Opening a FIFO to read it waits for a
+    writer, which may never come, and the file lies next to a setting that somebody else may have
+    made. The kind is asked before the file is opened, so a file that is swapped in between is not
+    covered (`a_fifo_is_refused_and_so_is_a_link_to_one`, `a_directory_is_refused` and
     `a_link_to_a_regular_file_is_read` in `tests/config.rs`).
 - **D6. `http` only.** The first provider is on the same machine, and TLS would bring in a tree of
   crates for cryptography. An `https` endpoint is refused when the file is read, so that nobody
@@ -166,11 +166,12 @@ the file on disk. The tests beside the directory have those.
   (`an_error_quotes_neither_a_line_nor_an_address_nor_a_model` in `tests/config.rs`). It does quote
   the name of a field that is not known, because a misspelt field has to be found
   (`a_mistake_names_the_file_and_the_field` there).
-- **That name is escaped** (#256): raw, its newline could draw a false row in the client, and a
-  bidirectional or invisible character could turn or hide a part of the line. `visible` in
-  `src/config.rs` uses `char::escape_debug` of the standard library, so the core's API does not grow.
-  It escapes a combining accent too, though that can be seen: that is accepted. Quotes and `\` stay,
-  so that the messages of the parser read as before
+- **That name is escaped** (#256): raw, a newline in it could draw a false row in the client, a
+  bidirectional control could turn a part of the line, and a U+200B could make a wrong name look
+  like that of a field (read). `visible` in `src/config.rs` uses `char::escape_debug` of the standard
+  library, so the core's API does not grow. It escapes a combining accent too, though that can be
+  seen: that is accepted. It does not escape all that looks blank: U+2800, a blank Braille pattern,
+  stays (run). Quotes and `\` stay, because messages of the parser have them
   (`what_could_turn_break_or_hide_a_line_is_escaped_in_a_name` and
   `an_ordinary_message_reads_as_before` there).
 - A model that the endpoint has named stays until the provider is dropped. If the server then

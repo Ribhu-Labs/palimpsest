@@ -46,8 +46,8 @@ impl Config {
     /// Reads the file, which has to be a regular file or a link to one. An error has the file and
     /// the reason, and for a mistake in the text also the line, and the field if the line starts
     /// with one. It quotes no line and no value, because a secret can be there, but it does quote
-    /// the name of a field that is not known, with control, bidirectional and invisible characters
-    /// and combining accents escaped.
+    /// the name of a field that is not known, with control characters, bidirectional controls,
+    /// combining accents and invisible characters such as U+200B escaped.
     pub fn load(path: &Path) -> Result<Self, String> {
         let text = read(path).map_err(|error| error.to_string());
         let config = text.and_then(|text| parse(&text));
@@ -64,7 +64,7 @@ impl Config {
 }
 
 fn read(path: &Path) -> io::Result<String> {
-    // Opening a FIFO waits for a writer. `metadata` follows a link.
+    // Opening a FIFO to read it waits for a writer, if it has none. `metadata` follows a link.
     if !fs::metadata(path)?.is_file() {
         return Err(io::Error::other("is not a regular file"));
     }
@@ -112,8 +112,9 @@ fn mistake(text: &str, error: &toml::de::Error) -> String {
     format!("line {}: {field}{reason}", before + 1)
 }
 
-/// The message with control, bidirectional and invisible characters and combining accents escaped:
-/// it can have a name from the file. Quotes and `\` stay as they are.
+/// The message with each character that `char::escape_debug` escapes written that way, but for
+/// quotes and `\`: a name in it can be from the file. Control characters, bidirectional controls,
+/// U+200B and combining accents are among those that it escapes.
 fn visible(message: &str) -> String {
     let escaped = |c: char| match c {
         '"' | '\'' | '\\' => c.to_string(),
