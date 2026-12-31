@@ -112,9 +112,9 @@ Exposure to an environment and death came with #286: [below](#exposure-protectio
 
 `VISION.md` has health that depends on the environment (criterion B18 of milestone 2). The log
 forgets where the player has been ([ADR 0005](0005-core-api-facts-and-state.md), D13), so exposure
-cannot be worked out afterwards. The research team decided E1 to E7 in #286 under AGENTS.md rule
-12, and the owner decided E8 to E10 on 2026-12-30. The points marked "implementer" were settled
-while building it. Unless said, the tests named here are in `crates/core/tests/life.rs`.
+cannot be worked out afterwards. The research team decided E1 to E3 and E5 to E7 in #286 under
+AGENTS.md rule 12, and the owner decided E8 to E10 on 2026-12-30. E4 and the points marked
+"implementer" were settled while building it. Unless said, the tests named here are in `crates/core/tests/life.rs`.
 
 - **E1. Four things harm:** a lack of oxygen, temperature, radiation and toxins, each past a
   threshold. A body without an environment harms nobody
@@ -142,8 +142,9 @@ while building it. Unless said, the tests named here are in `crates/core/tests/l
     ([ADR 0006](0006-save-format.md), D1): over or under its footprint, at any height.
   - Implementer: an item in the air is not with the player (T3) and does not protect
     (`a_suit_protects_only_while_it_is_with_the_player`).
-  - Implementer: where the lookup cannot tell which building a place is in, as on a body so small
-    that a site reaches more regions than a query reads, the player is in none.
+  - Implementer: where the lookup cannot tell which building a place is in, as on a body with
+    regions so small that a site reaches more of them than a query reads, the player is in none
+    (`where_the_lookup_cannot_tell_the_player_is_in_no_building`).
 - **E3. One fact of the player, `endured`,** holds what is left of their health and what each of
   the four takes, as whole numbers. It is written when what harms them changes: they come into or
   out of a harm or its protection. Between two such facts that does not change, so the condition is
@@ -154,18 +155,29 @@ while building it. Unless said, the tests named here are in `crates/core/tests/l
     ([ADR 0005](0005-core-api-facts-and-state.md), D13), so however often the player crosses in and
     out, the tail holds one (`however_often_the_player_crosses_the_tail_holds_one_endured`).
   - A replay and a load take its values from the log and check their range, as of an outcome of the
-    narrator (`a_replay_takes_the_harm_from_the_log`,
+    narrator: health from one part to what the needs leave, and each harm up to what the ranges of
+    an environment can give (`a_replay_takes_the_harm_from_the_log`,
     `a_load_and_a_replay_refuse_a_harm_that_no_world_has`).
   - A hurt from the live level will be a fact of the player too: rule 8 bars a rule or an NPC from
     changing an individual, and the player is one. Nothing hurts yet.
   - Implementer: health is counted in 216,000ths of a point, the number of time units of an hour,
     so that no harm is rounded and no crossing forgives any.
-  - Implementer: the core writes it behind a command, a live step and the start of a game, and
-    before a command where a throw or a changed pack has changed the harm since the last one
-    (`a_live_step_that_changes_the_harm_writes_it`,
-    `a_new_game_on_a_harmful_body_starts_in_the_harm`).
-- **E4. Health is the lower of what the harm left and the ceiling** of D6. So needs and harm do
-  not add up, and needs still never kill (D7).
+  - Implementer: the core writes it at the start of a game, behind a command and a live step, and
+    before the time of a wait passes, where a throw or a changed pack has changed the harm since
+    the last one (`a_new_game_on_a_harmful_body_starts_in_the_harm`,
+    `a_live_step_that_changes_the_harm_writes_it`, `a_wait_writes_a_changed_harm_first`). A refused
+    command writes none.
+  - Implementer: a load writes none. A save from before #286 has none, so the harm of where its
+    player is starts with the first wait, live step or command
+    (`a_save_without_an_endured_starts_in_the_harm_at_the_first_step_or_wait`).
+- **E4. Harm takes from the health that the player has,** which is never above the ceiling of D6.
+  So a player whom the needs hold down has less time in a harm
+  (`harm_takes_from_health_that_the_needs_hold_down`), and what a use or a sleep would mend above
+  the ceiling takes no harm in its place (`health_mended_above_the_ceiling_is_not_kept_from_the_harm`).
+  Needs alone still never kill (D7).
+  - Rejected: health as the lower of the ceiling and of what the harm alone left. A hungry player
+    would walk into a harm and see nothing happen until the harm had taken what the needs had
+    already taken.
 - **E5. Death needs no fact:** the player is dead when their health is 0, and when that is follows
   from the facts. A wait is cut at that moment. After it every command, live step and throw is
   refused with `Dead`, and only a load goes back (`a_wait_is_cut_where_the_player_dies`,
@@ -176,10 +188,13 @@ while building it. Unless said, the tests named here are in `crates/core/tests/l
     (`the_step_in_which_the_player_dies_is_in_the_log`).
   - Implementer: a load and a replay refuse what a dead player cannot have done: a take, a drop, a
     consult, a use, a sleep, a take-off and a landing
-    (`a_load_and_a_replay_refuse_what_a_dead_player_does`). A move and a wait they take as they
-    are: before the last `endured` the log need not have the harm that there was. A consult that
-    is open at the death can still get its outcome from a `Core::pump`, which changes no more
-    than a market.
+    (`a_load_and_a_replay_refuse_what_a_dead_player_does`). A move, a wait and an `endured` they
+    take as they are: before the last `endured` the log need not have the harm that there was
+    (`a_load_takes_the_waits_before_the_last_endured_as_they_are`).
+  - Implementer: a thrown item that lands in the step of the death lands. One that is still in the
+    air stays there, as no step follows, and the save has it carried (`a_throw_at_the_moment_of_death`).
+    A consult that is open at the death can still get its outcome from a `Core::pump`, which
+    changes macro state only.
 - **E6. `Core::condition` also says what each harm takes now,** in points of health per standard
   hour, 0 for none, and whether the player is dead.
   - Implementer: not the readings at the player's place. `Core::environment` has those, and a
@@ -200,8 +215,9 @@ while building it. Unless said, the tests named here are in `crates/core/tests/l
 **What the acceptance test of B18 relies on,**
 `crates/core/tests/acceptance/b18_life_systems.rs`, is the setting in
 `crates/core/tests/fixtures/saves/v1-endured/`, the thresholds and rates of E1, the camp of that
-setting, whose lamp lies outside its hut and whose coil lies in it, and a ship that takes off and
-lands there. The setting has no generated site, so no later generator puts a building there.
+setting, whose lamp lies outside its hut and whose coil and suit lie in it, a second moon whose
+environment harms otherwise, and a ship that takes off from the camp. The setting has no generated
+site, so no later generator puts a building there.
 
 ## A throw
 

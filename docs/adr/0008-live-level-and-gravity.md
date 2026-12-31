@@ -4,7 +4,8 @@
 walking, jumping and falling, of which A8 asks for the fall, and a sky that a human can watch
 move (A15). So the core moves the player in steps of a fixed length, which the client asks for
 on every physics frame. No step is stored: before a command, at a whole game hour, at the outcome of
-a consult, when a thrown item lands, and for a save, the steps so far become two facts.
+a consult, when a thrown item lands, when what harms the player changes or they die, and for a
+save, the steps so far become two facts.
 
 The research team made decisions D1 to D7 on 2026-12-22 under AGENTS.md rule 12 (#29), D8 to
 D13 on 2026-12-23 and D14 on 2026-12-24, in comments there. The points marked "implementer"
@@ -17,7 +18,8 @@ for the macro tick, and #33 the opening, D6, D8, D10, D11 and that point for the
 made walking follow gravity in D5 on 2026-12-29, as the research team had decided there and the
 owner confirmed (criterion B23 of milestone 2). #291 brought D2, D3, D4, D8, D11, the points after
 D14 and on a teleport, one point of Consequences and one of "Not verified" in line with the flight
-of the ship on 2026-12-30. "Run" and
+of the ship on 2026-12-30. #286 changed the opening, D10 and D11 for exposure and death on that
+day. "Run" and
 "read" mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
 The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The code is in
@@ -107,8 +109,9 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   fact and makes D11 hold.
 - **D10. When.** Before a command does anything, in a step that reaches a whole game hour or the
   deadline of a consult, or in which a thrown item lands
-  ([ADR 0022](0022-life-wildlife-and-combat.md), T4), in a `Core::pump` that finds the answer to the open one, and for a
-  save. `Core::facts` shows the log as the last commit left it. A command that fails leaves the
+  ([ADR 0022](0022-life-wildlife-and-combat.md), T4), in a step in which what harms the player
+  changes or they die (E3 and E5 there), in a `Core::pump` that finds the answer to the open one,
+  and for a save. `Core::facts` shows the log as the last commit left it. A command that fails leaves the
   commit before it in the log.
   - The step that reaches a whole hour commits also if the macro tick after it changes nothing
     ([ADR 0010](0010-macro-tick-and-market.md), P3).
@@ -121,8 +124,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
     since the last commit.
 - **D11. The log does not depend on where the commits fell.** The rule for moves and waits
   (ADR 0005, D13) joins the `Waited` of two commits, and the second `Moved` takes the first one
-  out. So a player who walks for hours, touches nothing and asks for no news leaves at most two facts
-  before each fact of a rule in that time and two after the last
+  out. So a player who walks for hours, touches nothing, asks for no news and meets no change of
+  harm leaves at most two facts before each fact of a rule in that time and two after the last
   ([ADR 0010](0010-macro-tick-and-market.md), D11). A commit changes
   nothing in the motion: a fall goes on after it (run, in a test, with a wait in the middle), and
   so does a flight (`the_log_of_a_flight_does_not_depend_on_where_the_commits_fell`).

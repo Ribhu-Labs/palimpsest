@@ -345,7 +345,8 @@ and create none.
   - Implementer: the form starts at the first body of a pack with regions, by ID, and at the region
     and the site of it that come first, whether or not the game has a site there. If no body of a
     pack has regions, the parent is empty.
-  - Implementer: the kinds of items for `site` are those of the setting and are not in the form.
+  - Implementer: the kinds of items for `site` are those of the setting that protect against
+    nothing ([ADR 0022](0022-life-wildlife-and-combat.md), E7) and are not in the form.
     `resident` needs the buildings of its site. The preview takes them from `Setting::buildings`
     for a settlement, as the game does (#214;
     `a_preview_of_residents_has_the_homes_and_works_of_the_game` in `tests/http.rs`), and the

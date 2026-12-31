@@ -3,9 +3,10 @@
 The client, the editors and every acceptance test drive the core through one surface,
 and an acceptance test on `main` is the owner's contract (AGENTS.md, rule 10). A save
 will hold what this surface stores. So we put a game behind one type, change what is stored
-of it only by commands, by the live steps that reach a time at which something is due or in which
-a thrown item lands, and by an answer of the narrator, make every such change a fact with a cause, and compute what is generated
-each time it is asked for.
+of it only by the start of a game, by commands, by the live steps that reach a time at which
+something is due or in which something happens to what is stored, and by an answer of the narrator,
+make every such change a fact with a cause, and compute what is generated each time it is asked
+for.
 
 The research team made decisions D1 to D12 on 2026-12-22 under AGENTS.md rule 12 (#26; D12 is
 R8 of its comment), and D13 on the same day (#84). The points marked "implementer" were left
@@ -26,7 +27,9 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
 `Core::system` to [What a query gives](#what-a-query-gives) on 2026-12-29. #290 brought D12 and
 that section in line with the generated systems in the world on 2026-12-30. #291 added
 `Core::flight` there, brought the point on `Core::gravity` in line with the flight of the ship and
-added `FlightState` to D2 on 2026-12-30.
+added `FlightState` to D2 on 2026-12-30. #286 brought the opening, D1, D3, D5, D10 and D13 in line
+with exposure and death on 2026-12-30;
+[ADR 0022](0022-life-wildlife-and-combat.md#exposure-protection-and-death) says what they are.
 
 ## Decisions
 
@@ -40,7 +43,11 @@ added `FlightState` to D2 on 2026-12-30.
     `Core::pump` that finds the answer to one, by a commit and its outcome
     ([ADR 0011](0011-narrator-interface.md));
   - in a live step in which a thrown item lands, by a commit and the fact of the throw
-    ([ADR 0022](0022-life-wildlife-and-combat.md), T4).
+    ([ADR 0022](0022-life-wildlife-and-combat.md), T4);
+  - in a live step that changes what harms the player or in which they die, by a commit and, for a
+    change, the fact `endured` ([ADR 0022](0022-life-wildlife-and-combat.md), E3 and E5).
+
+  A new game in a harm starts with an `endured` (E3 there).
 
   It changes in no other call. Reads are `&self` methods. The core does no file I/O apart from the
   loader reading packs.
@@ -55,7 +62,8 @@ added `FlightState` to D2 on 2026-12-30.
   ([ADR 0010](0010-macro-tick-and-market.md), D8). Implementer: a wait
   that would pass the largest `u64` is an error, `EndOfTime`, as a consult at that time is. A wait
   of 0 is allowed, and goes into the log like any other: if the last fact is a `Waited` it changes
-  nothing there, and else it is a fact (D13).
+  nothing there, and else it is a fact (D13). A wait that the player does not live to the end of
+  is cut there ([ADR 0022](0022-life-wildlife-and-combat.md), E5).
 - **D4. A fact** is `{ seq, time, cause, kind }`. The causes are the player, a
   simulation rule by its name, and the narrator, whose facts hold a shift that the validator took
   ([ADR 0011](0011-narrator-interface.md), D3 and D4). Implementer: `seq` is the fact's place in the
@@ -103,8 +111,9 @@ added `FlightState` to D2 on 2026-12-30.
       `save::read` gives (the second by the implementer of #142).
     - Code in the core outside `fact.rs` can call `State::act` with a `PlayerFact`, or
       `State::take_off`, which applies that of a take-off, where there is no command of the
-      player, no commit of the player's live steps
-      ([ADR 0008](0008-live-level-and-gravity.md), D9), no replay and no load of a save. If a
+      player, no live step, no commit of the player's live steps
+      ([ADR 0008](0008-live-level-and-gravity.md), D9), no new game, no replay and no load of a
+      save. If a
       rule does that, the log names the player as the cause (run, with a `Took` from a method of
       `Core` that is no command).
     - Code in the core outside `fact.rs` can call `State::tick` with a `MacroFact` where no macro
@@ -178,7 +187,8 @@ added `FlightState` to D2 on 2026-12-30.
     It asks no narrator: when an outcome came, and what the narrator proposed, is taken from the log
     and checked ([ADR 0011](0011-narrator-interface.md), "Save, load and replay"). Where a thrown
     item landed is taken from the log too
-    ([ADR 0022](0022-life-wildlife-and-combat.md), T5).
+    ([ADR 0022](0022-life-wildlife-and-combat.md), T5), and so is what an `endured` says (E3
+    there).
     A fact that is missing, has another time or `seq`, or goes to a place that the setting
     does not have is an error with its place in the log. So is a fact that D13 would have
     replaced or joined to another.
@@ -201,12 +211,15 @@ added `FlightState` to D2 on 2026-12-30.
   many regions without touching anything does not grow the save, and a move or a wait is no
   touch (`CONTEXT.md`). With D8 alone, 100 teleports with a wait of 1 unit after each left 200
   facts (run). Now they leave three.
-  - **The tail** of the log is the player's `Moved` and `Waited` facts at its end, back to the
-    last fact of any other kind or to the start (#84 calls it the run). Nothing but the clock
-    and the player's place changed while they were made: any other change is a fact (rule 8),
-    and would end the tail.
-  - **The tail has at most one `Moved`, and no two `Waited` side by side.** So it has at most
-    three facts: a `Waited`, the `Moved`, a `Waited`. A wait right after a `Waited` adds its
+  - **The tail** of the log is the player's `Moved`, `Waited` and `Endured` facts at its end, back
+    to the last fact of any other kind or to the start (#84 calls it the run). Nothing but the
+    clock, the player's place, their health and what harms them changed while they were made: any
+    other change is a fact (rule 8), and would end the tail.
+  - **The tail has at most one `Moved`, one `Endured`, and no two `Waited` side by side.** So it
+    has at most five facts, three without the `Endured`. A new `Endured` takes that of the tail
+    out, as a new `Moved` does that of its kind: it says what is left of the health and what harms
+    since its time ([ADR 0022](0022-life-wildlife-and-combat.md), E3). A wait right after a
+    `Waited` adds its
     duration to that fact, whose time stays, and so does the `Waited` of a commit
     ([ADR 0008](0008-live-level-and-gravity.md), D11). A new `Moved`, of a command or of a commit,
     takes the `Moved` of the tail out. If two `Waited` become neighbours by that, they become
@@ -216,7 +229,8 @@ added `FlightState` to D2 on 2026-12-30.
   - **Every fact that stays is true.** A `Waited` says how much time the player let pass from
     its time on, in waits, in live steps or in both
     ([ADR 0008](0008-live-level-and-gravity.md), D9). A `Moved` says where the player is since
-    its time. What goes is where the player was before, while nothing else happened.
+    its time, and an `Endured` what they had left and what harms them since its time. What goes is
+    where the player was and what harmed them before, while nothing else happened.
   - **A log in this form makes itself again in a replay,** fact by fact. No game has a log in
     another form, and a replay refuses one (D10). Implementer: for that, `Core::replay` also
     compares the `seq` of each fact with its place in the log that it was given. Two moves
@@ -226,8 +240,8 @@ added `FlightState` to D2 on 2026-12-30.
     them is not.
   - **The facts of a rule end the tail** (#32), and so do a consult and its outcome (#33). So the
     log grows with game time, with what the player touches, the ship at each take-off and landing
-    among it, and with how often they ask for news, by at most three moves and waits between two
-    other facts, and not with the number of places that they walk or teleport to.
+    among it, and with how often they ask for news, by at most five moves, waits and `Endured`s
+    between two other facts, and not with the number of places that they walk or teleport to.
   - **Rejected:**
     - *Accept the growth.* A3 would then hold only for a player who never lets time pass between
       two places.
