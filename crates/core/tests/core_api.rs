@@ -189,6 +189,9 @@ fn a_setting_with_one_more_item_kind_lists_one_more_kind() {
         all.push(EntityKind::Container);
         all.extend(items);
         all.push(EntityKind::Resident);
+        // The vehicles of the generated lines, which every setting lists.
+        let generated = [LineKind::Tram, LineKind::Train, LineKind::Bus];
+        all.extend(generated.map(EntityKind::Vehicle));
         all
     };
     assert_eq!(setting_of("kinds", SMALL).entity_kinds(), listed(&["wire"]));
@@ -3416,7 +3419,11 @@ fn a_query_makes_the_buildings_of_a_site_once() {
         |e: &&Entity| matches!(e.kind, EntityKind::Site(_)) && e.id.layer() == Layer::Gen;
     let sites = near.iter().filter(generated).count();
     assert!(sites > 400 && near.iter().any(resident_kind));
-    assert_eq!(count(&|| _ = core.nearby(10_000.0).unwrap()), sites);
+    // And once for each port of the body: a generated line follows from the number of buildings
+    // of its two ports (ADR 0021, D21), also for a port that the query lists.
+    let ports = core.ports(&id(PEBBLE)).unwrap().len();
+    assert!(ports > 1);
+    assert_eq!(count(&|| _ = core.nearby(10_000.0).unwrap()), sites + ports);
 }
 
 /// S6 of #31. The save is one that no game writes.

@@ -121,9 +121,9 @@ impl<'a> World<'a> {
 const SITE_REACH: f64 = 60.0;
 
 /// An entity as generators and packs give it, before it is put on the ground.
-struct InSite {
+pub(crate) struct InSite {
     id: PathId,
-    kind: EntityKind,
+    pub(crate) kind: EntityKind,
     parent: PathId,
     /// In metres from the centre of its site.
     place: [f64; 2],
@@ -508,7 +508,7 @@ impl World<'_> {
 
     /// A site that is in the world, and everything in it but its residents: what packs put in
     /// an authored one, and what the generator puts in a generated one.
-    fn in_site(&self, site: &Site) -> Result<Vec<InSite>, GenerateError> {
+    pub(crate) fn in_site(&self, site: &Site) -> Result<Vec<InSite>, GenerateError> {
         let mut found = vec![site_itself(site)?];
         if site.id.layer() == Layer::Auth {
             let prefix = format!("{}/", site.id);
