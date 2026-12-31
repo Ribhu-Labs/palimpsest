@@ -1,6 +1,6 @@
 //! B12: with a ticket the player boards a vehicle, rides it in live steps or skips the ride by
 //! waiting, and stands at the destination when the timetable says so (ADR 0021). The setting is
-//! that of the sample save with a ride: a line of three stops, and no market, harm or ship.
+//! that of the sample save with a ride: a line of three stops with no market, risk or ship.
 
 use std::path::Path;
 

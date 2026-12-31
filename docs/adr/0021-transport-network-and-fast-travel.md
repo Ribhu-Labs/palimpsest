@@ -429,7 +429,9 @@ market and no ship. It relies on:
   `Core::replay` and `Core::state_hash`;
 - the commands `Teleport`, `BuyTicket`, `Wait` and `Board`, with `STOP_REACH`;
 - an arrival at the departure plus `minutes` for each leg, which live steps reach exactly, and a
-  player who is within `STOP_REACH` of the centre of the destination then.
+  player who is within `STOP_REACH` of the centre of the destination then;
+- a line with the fields it has today running to its timetable: a later Issue that lets a line
+  stop, or a ride end early, does so for a line that asks for it.
 
 It takes a departure with a free seat from `Core::departures`, waits to it and boards exactly
 then, and asserts nothing about boarding before or after a departure.
