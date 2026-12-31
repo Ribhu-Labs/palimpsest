@@ -84,7 +84,9 @@ of `crates/core/src/generators/`. A test named here without a file is in
 - **D8. A vehicle near the player is an entity in `Core::nearby`, with a slot under its line.**
   The slot comes from the number of the vehicle (AGENTS.md, rule 5):
   `a_vehicle_near_the_player_is_an_entity_under_its_line`.
-  - Implementer: the line is its parent, and `Core::entity` and `Core::contents` give it too.
+  - Implementer: the line is its parent, and `Core::entity` and `Core::contents` give it too
+    (between generated ports on a body of a pack,
+    `a_vehicle_of_a_generated_line_of_an_authored_body_is_near_a_player_at_its_stop`).
 - **D9. In milestone 2 a generated network follows from the size of a settlement alone.** Wealth
   and owner do not exist before milestone 3. Residents do not commute over the network in
   milestone 2: that is part of the lives of NPCs, and the acceptance test of A6 would have to
