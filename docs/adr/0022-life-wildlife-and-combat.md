@@ -154,8 +154,12 @@ AGENTS.md rule 12, and the owner decided E8 to E10 on 2026-12-30. E4 and the poi
   the four takes, as whole numbers. It is written when what harms them changes: they come into or
   out of a harm or its protection. Between two such facts that does not change, so the condition is
   a closed form of the game time (`the_condition_equals_that_of_a_reference_that_steps`,
-  `many_waits_harm_as_much_as_one`). Hunger, thirst and fatigue are not in it: they follow from the
-  facts of use and sleep, which stay in the log.
+  `many_waits_harm_as_much_as_one`).
+  - Implementer: hunger, thirst and fatigue are not in it, which departs from the words of #286,
+    "holds the whole condition". A `used` says whether it fed and watered, and a `slept` ends the
+    fatigue at its time. Neither is a move, a wait or an `endured`, so the collapse at the tail
+    takes neither out, and waits that it joins keep the clock
+    (`a_load_and_a_replay_give_the_needs_over_joined_waits`).
   - A new one takes the place of the one at the tail of the log, as a move does of a move
     ([ADR 0005](0005-core-api-facts-and-state.md), D13), so however often the player crosses in and
     out, the tail holds one (`however_often_the_player_crosses_the_tail_holds_one_endured`).
@@ -223,7 +227,8 @@ AGENTS.md rule 12, and the owner decided E8 to E10 on 2026-12-30. E4 and the poi
 `crates/core/tests/fixtures/saves/v1-endured/`, the thresholds and rates of E1, the camp of that
 setting, whose lamp lies outside its hut and whose coil and suit lie in it, a second moon whose
 environment harms otherwise, and a ship that takes off from the camp. The setting has no generated
-site: its chances for `region` are 0.
+site: its chances for `region` are 0. No animal lives on either moon, by W3: the first is too cold in
+every biome and the second has no air (`no_animal_lives_on_a_moon_of_the_exposure_tests`).
 
 ## A throw
 

@@ -1175,6 +1175,19 @@ fn each_harm_starts_past_its_threshold_and_not_at_it() {
     }
 }
 
+/// What the acceptance test of B18 relies on: no animal lives on either of its moons (W3).
+#[test]
+fn no_animal_lives_on_a_moon_of_the_exposure_tests() {
+    let core = new_game(&ENDURED);
+    for moon in [PEBBLE, "auth:/rim/lode/pebble-2"] {
+        assert_eq!(core.species(&id(moon)), Ok(vec![]), "{moon}");
+    }
+    // As the first moon but warmer, there are animals.
+    let warm = environment(PEBBLE, [101_325.0, 0.05, 250.0, 3.0e-5, 0.625]);
+    let core = new_game(&endured_with("warm", &warm));
+    assert_ne!(core.species(&id(PEBBLE)), Ok(vec![]));
+}
+
 /// E1: a body without an environment, and one within the thresholds.
 #[test]
 fn a_visit_to_a_body_that_harms_nobody_writes_no_fact() {
@@ -1974,6 +1987,77 @@ fn a_save_without_an_endured_starts_in_the_harm_at_the_first_step_or_wait() {
     assert_eq!(harms(&core), ON_PEBBLE);
 }
 
+/// E3: an `endured` does not hold hunger, thirst or fatigue. A use and a sleep give them, and each
+/// of these ends the tail that collapses.
+#[test]
+fn a_load_and_a_replay_give_the_needs_over_joined_waits() {
+    let records = "[[item_kind]]\nid = 'ration'\nname = 'x'\nfeeds = true\n\
+                 [[item_kind]]\nid = 'flask'\nname = 'x'\nwaters = true\n";
+    let things = [
+        ("ration", "ration-a"),
+        ("ration", "ration-b"),
+        ("flask", "flask-a"),
+        ("flask", "flask-b"),
+    ];
+    let items = (1..).zip(things).map(|(x, (kind, name))| {
+        format!("[[item]]\nid = '{CAMP}/hut/{name}'\nkind = '{kind}'\nposition = [{x}.0, -1.0]\n")
+    });
+    let setting = endured_with("needs", &(records.to_owned() + &items.collect::<String>()));
+    let consume = |core: &mut Core, name: &str| {
+        let item = item(&format!("hut/{name}"));
+        core.command(Command::Use { item }).unwrap();
+    };
+    // In the hut: a wait, a sleep, a meal and a drink.
+    let meet = |core: &mut Core, ration: &str, flask: &str| {
+        wait(core, HOUR);
+        core.command(sleep(LEAST_SLEEP.0)).unwrap();
+        wait(core, HOUR);
+        consume(core, ration);
+        wait(core, 6 * HOUR);
+        consume(core, flask);
+        wait(core, 3 * HOUR);
+    };
+    let play = || {
+        let mut core = new_game(&setting);
+        for (_, name) in things {
+            fetch(&mut core, &format!("{CAMP}/hut/{name}"));
+        }
+        meet(&mut core, "ration-a", "flask-a");
+        for _ in 0..3 {
+            go_outside(&mut core);
+            wait(&mut core, HOUR / 10);
+            go_inside(&mut core);
+            wait(&mut core, HOUR);
+        }
+        meet(&mut core, "ration-b", "flask-b");
+        core
+    };
+    let mut kept = play();
+    // The crossings left one `endured` between the first drink and the second sleep.
+    let seen = kinds(&kept);
+    let at = |is: fn(&PlayerFact) -> bool| {
+        let found = seen.iter().enumerate().filter(move |(_, kind)| is(kind));
+        found.map(|(k, _)| k).collect::<Vec<_>>()
+    };
+    let used = at(|kind| matches!(kind, PlayerFact::Used { .. }));
+    let slept = at(|kind| matches!(kind, PlayerFact::Slept));
+    let endured = at(|kind| matches!(kind, PlayerFact::Endured { .. }));
+    let between = endured.iter().filter(|&&k| used[1] < k && k < slept[1]);
+    assert_eq!(between.count(), 1, "{seen:?}");
+    let c = kept.condition();
+    assert_eq!([c.hunger, c.thirst, c.fatigue], [12, 6, 41]);
+
+    let mut again = loaded_in(&setting, &play().save().unwrap());
+    let mut replayed = Core::replay(setting.clone(), 7, kept.facts()).unwrap();
+    assert_eq!(again.condition(), kept.condition());
+    assert_eq!(replayed.condition(), kept.condition());
+    for core in [&mut kept, &mut again, &mut replayed] {
+        wait(core, HOUR);
+    }
+    assert_eq!(again.condition(), kept.condition());
+    assert_eq!(replayed.condition(), kept.condition());
+}
+
 /// The numbers of E1 written out again, for an environment whose values are drawn: what each harm
 /// takes.
 fn table([pressure, oxygen, temperature, radiation, toxicity]: [f64; 5]) -> [u32; 4] {
@@ -2001,12 +2085,29 @@ enum Exposed {
     Use(usize),
 }
 
-/// The things of a history: two that protect and two to use.
-const THINGS: [&str; 4] = [
-    SUIT,
-    MASK,
-    "auth:/rim/lode/pebble/r0-3-3/site-1/hut/ration",
-    "auth:/rim/lode/pebble/r0-3-3/site-1/hut/kit",
+/// The things of a history, two that protect and three to use, each with what its use feeds,
+/// waters and heals.
+const THINGS: [(&str, bool, bool, u64); 5] = [
+    (SUIT, false, false, 0),
+    (MASK, false, false, 0),
+    (
+        "auth:/rim/lode/pebble/r0-3-3/site-1/hut/ration",
+        true,
+        false,
+        0,
+    ),
+    (
+        "auth:/rim/lode/pebble/r0-3-3/site-1/hut/flask",
+        false,
+        true,
+        0,
+    ),
+    (
+        "auth:/rim/lode/pebble/r0-3-3/site-1/hut/kit",
+        false,
+        false,
+        30,
+    ),
 ];
 
 /// A test-only reference of E4 that steps through the time a second at a time: each second the
@@ -2018,8 +2119,8 @@ struct Reference {
     /// What `pebble` takes outside, unprotected.
     harm: [u32; 4],
     inside: bool,
-    carried: [bool; 4],
-    used: [bool; 4],
+    carried: [bool; 5],
+    used: [bool; 5],
 }
 
 impl Reference {
@@ -2078,7 +2179,7 @@ impl Reference {
                 self.inside = true;
             }
             Exposed::Item(k) if !self.used[k] => {
-                let thing = THINGS[k];
+                let (thing, ..) = THINGS[k];
                 if self.carried[k] {
                     // Dropped in the hut, where the next take finds it.
                     go_inside(core);
@@ -2090,10 +2191,9 @@ impl Reference {
                 self.inside = true;
             }
             Exposed::Use(k) if k >= 2 && self.carried[k] => {
-                let item = id(THINGS[k]);
-                core.command(Command::Use { item }).unwrap();
-                let (feeds, heals) = if k == 2 { (true, 0) } else { (false, 30) };
-                self.mend([feeds, false, false], heals);
+                let (thing, feeds, waters, heals) = THINGS[k];
+                core.command(Command::Use { item: id(thing) }).unwrap();
+                self.mend([feeds, waters, false], heals);
                 self.carried[k] = false;
                 self.used[k] = true;
             }
@@ -2109,8 +2209,8 @@ fn any_exposed() -> impl Strategy<Value = Exposed> {
         1 => (21_600..=86_400u64).prop_map(Exposed::Sleep),
         2 => Just(Exposed::Outside),
         2 => Just(Exposed::Inside),
-        2 => (0..4usize).prop_map(Exposed::Item),
-        1 => (2..4usize).prop_map(Exposed::Use),
+        2 => (0..THINGS.len()).prop_map(Exposed::Item),
+        1 => (2..THINGS.len()).prop_map(Exposed::Use),
     ]
 }
 
@@ -2143,8 +2243,8 @@ fn a_slow_harm_takes_from_what_the_needs_left() {
         left: 100 * HOUR,
         harm: [0, 0, 0, 1],
         inside: false,
-        carried: [false; 4],
-        used: [false; 4],
+        carried: [false; 5],
+        used: [false; 5],
     };
     reference.act(&mut core, Exposed::Wait(3 * 86_400));
     // Far less than the 28 that the harm alone would have left, and than the ceiling of 25.
@@ -2160,8 +2260,6 @@ fn a_slow_harm_takes_from_what_the_needs_left() {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(48))]
-
     /// A2 of Issue 286.
     #[test]
     fn the_condition_equals_that_of_a_reference_that_steps(
@@ -2170,8 +2268,10 @@ proptest! {
     ) {
         let things = format!(
             "[[item_kind]]\nid = 'ration'\nname = 'x'\nfeeds = true\n\
+             [[item_kind]]\nid = 'flask'\nname = 'x'\nwaters = true\n\
              [[item_kind]]\nid = 'kit'\nname = 'x'\nheals = 30\n\
              [[item]]\nid = '{CAMP}/hut/ration'\nkind = 'ration'\nposition = [3.0, -1.0]\n\
+             [[item]]\nid = '{CAMP}/hut/flask'\nkind = 'flask'\nposition = [2.0, -2.0]\n\
              [[item]]\nid = '{CAMP}/hut/kit'\nkind = 'kit'\nposition = [3.0, -3.0]\n"
         );
         let setting = endured_with("reference", &(environment(PEBBLE, values) + &things));
@@ -2181,8 +2281,8 @@ proptest! {
             left: 100 * HOUR,
             harm: table(values),
             inside: false,
-            carried: [false; 4],
-            used: [false; 4],
+            carried: [false; 5],
+            used: [false; 5],
         };
         for action in history {
             if reference.left == 0 {

@@ -2657,6 +2657,55 @@ fn a_player_can_be_where_the_world_has_no_regions() {
     }
 }
 
+/// E1 and E3 of ADR 0022 on a body that a later pack has changed: without regions it harms as
+/// before, and gone it harms nobody from the first wait on.
+#[test]
+fn a_player_in_a_harm_can_be_where_the_world_has_no_regions() {
+    // 5 points per hour of radiation.
+    let moon = format!("id = \"{OTHER_MOON}\"\n");
+    let harm = "environment = { pressure = 6.0e4, oxygen = 0.2, temperature = 280.0, \
+                radiation = 6.0e-5, toxicity = 0.0 }\n";
+    let setting = |name: &str, records: String| {
+        let records = records.replacen(&moon, &format!("{moon}{harm}"), 1);
+        setting_of(name, MANIFEST, &[("world.toml", &records)])
+    };
+    let whole = setting("harm-whole", PACK.to_owned());
+    let mut core = Core::new_game(whole, 7).unwrap();
+    go(&mut core, &elsewhere());
+    wait(&mut core, GameTime::HOUR.0);
+    let save = text(&core);
+    let in_the_harm = core.condition();
+    assert_eq!((in_the_harm.health, in_the_harm.radiation), (95, 5));
+
+    let bare = setting("harm-bare", without_regions(OTHER_MOON));
+    let gone = setting("harm-gone", without(PACK, &[("body", OTHER_MOON)]));
+    // The harm and the health after one hour and, behind that, a sleep of 6, which mends 25 but
+    // no higher than the needs leave.
+    for (setting, radiation, waited, slept) in [(bare, 5, 90, 85), (gone, 0, 95, 94)] {
+        let (mut core, report) = load_changed(&setting, GeneratorSet::standard(), &save);
+        let body = id(OTHER_MOON);
+        assert!(report.contains(&Difference::PlayerBody { body: body.clone() }));
+        assert_eq!(core.condition(), in_the_harm);
+
+        wait(&mut core, GameTime::HOUR.0);
+        let c = core.condition();
+        assert_eq!((c.health, c.radiation), (waited, radiation));
+        let duration = LEAST_SLEEP;
+        core.command(Command::Sleep { duration }).unwrap();
+        let c = core.condition();
+        assert_eq!((c.health, c.radiation), (slept, radiation));
+
+        core.set_move_input([0.0, 1.0], 0.0);
+        let before = text(&core);
+        assert_eq!(core.step(), Err(CommandError::NoSuchBody(body)));
+        assert_eq!(text(&core), before);
+
+        let (again, _) = load_changed(&setting, GeneratorSet::standard(), &before);
+        assert_eq!(again.condition(), core.condition());
+        assert_eq!(text(&again), before);
+    }
+}
+
 /// The world has nothing there that an item can be in.
 #[test]
 fn a_drop_where_the_world_has_no_regions_is_refused() {
