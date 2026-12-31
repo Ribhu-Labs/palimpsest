@@ -1202,7 +1202,7 @@ fn the_kind_times_vehicles_seats_and_fare_of_a_line_follow_from_the_sizes_and_th
     let other = LineParams { seats: 3, fare: 7 };
     // Radius, metres, buildings, parameters, then kind, minutes, vehicles, seats and fare.
     let cases = [
-        // Short and 16 buildings: a tram, at 15 m/s. 90 minutes between departures.
+        // Short and 16 buildings: a tram, at 15 m/s. One vehicle, so 34 minutes between departures.
         (R, 15_000.0, [8, 8], &usual, (Tram, 17, 1, 64, 10)),
         // One building fewer: a bus, at 25 m/s.
         (R, 15_000.0, [8, 7], &usual, (Bus, 10, 1, 60, 10)),
@@ -1210,17 +1210,18 @@ fn the_kind_times_vehicles_seats_and_fare_of_a_line_follow_from_the_sizes_and_th
         // From 50 km on a train, at 100 m/s, whatever the sizes.
         (R, 50_001.0, [1, 1], &usual, (Train, 9, 1, 8, 10)),
         (R, 50_001.0, [30, 30], &usual, (Train, 9, 1, 240, 10)),
-        // A round trip of 334 minutes, 120 between departures.
+        // A round trip of 334 minutes and an aim of 120: three vehicles.
         (R, 999_000.0, [6, 6], &usual, (Train, 167, 3, 48, 100)),
         (R, 999_000.0, [6, 6], &other, (Train, 167, 3, 36, 70)),
-        // A day has 1,440 minutes: a round trip just over, and one of exactly, two departures.
+        // A day has 1,440 minutes, so the aim is 120: a round trip just over twice that, and one of
+        // exactly twice.
         (R, 725_000.0, [6, 6], &usual, (Train, 121, 3, 48, 80)),
         (R, 719_000.0, [6, 6], &usual, (Train, 120, 2, 48, 80)),
         // No way at all still takes a minute and a fare.
         (R, 0.0, [8, 8], &usual, (Tram, 1, 1, 64, 10)),
-        // Half a turn, with no building at all: one departure a day is enough.
+        // Half a turn, with no building at all: an aim of a day, and one vehicle is enough for it.
         (R, half_way, [0, 0], &usual, (Train, 524, 1, 0, 320)),
-        // Never fewer than 30 minutes between departures.
+        // The aim is never under 30 minutes: 35 vehicles, with departures 29.9 minutes apart.
         (R, half_way, [50, 50], &usual, (Train, 524, 35, 400, 320)),
         // At most 100 vehicles, and the seats and the fare stop at the largest number.
         (

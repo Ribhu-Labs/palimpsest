@@ -24,9 +24,12 @@ pub(crate) const KINDS: [(LineKind, f64); 3] = [
     (LineKind::Bus, 25.0),
     (LineKind::Train, 100.0),
 ];
-/// The game minutes between departures are this over the buildings of the two ports,
+/// The longest time between departures that the generator aims at, as it chooses the number of
+/// vehicles, is this many game minutes over the buildings of the two ports, in whole minutes, but
+/// not under `LEAST_HEADWAY`. A line has whole vehicles, one or more, so its departures can be much
+/// closer (`Timetable`). They are farther apart only where `MOST_LINE_VEHICLES` are too few.
 const DAY_MINUTES: u32 = 24 * 60;
-/// and never fewer than this.
+/// The least that this aim is, in game minutes. It is no bound on the time between departures.
 const LEAST_HEADWAY: u32 = 30;
 /// The most vehicles of a generated line, so that a query that looks at each ends soon.
 const MOST_LINE_VEHICLES: u64 = 100;

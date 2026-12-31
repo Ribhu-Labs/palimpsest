@@ -766,7 +766,7 @@ pub(crate) fn has_direction(place: [f64; 3]) -> bool {
 }
 
 /// Whether two positions are on one body and at most `radius` metres apart, in a straight line.
-pub(crate) fn within(a: &Position, b: &Position, radius: f64) -> bool {
+pub fn within(a: &Position, b: &Position, radius: f64) -> bool {
     let apart = [0, 1, 2].map(|k| a.coordinates[k] - b.coordinates[k]);
     a.body == b.body && length(apart) <= radius
 }

@@ -1,14 +1,74 @@
 //! Helpers for any area to use.
 
-use std::str::FromStr;
+use std::{
+    cell::OnceCell,
+    ops::{Deref, DerefMut},
+    str::FromStr,
+};
 
 use godot::prelude::*;
 use palimpsest_core::{
-    command::Command, fact::Position, frame::Frame, lookup::EntityKind, path_id::PathId,
-    record::RecordType, region::Region,
+    command::{self, Command},
+    fact::Position,
+    frame::Frame,
+    lookup::{Entity, EntityKind, LookupError, within},
+    path_id::PathId,
+    record::RecordType,
+    region::Region,
 };
 
 use crate::Core;
+
+/// `DEHYDRATE` of `godot/main.gd`, the widest radius that the client asks in a frame.
+const DEHYDRATE: f64 = 250.0;
+
+/// The core's game, and beside it what `nearby` gave for [`DEHYDRATE`] until the game next changes
+/// (ADR 0016, "Fewer calls of `nearby` and `sky`"). Every change goes through [`DerefMut`], which
+/// forgets it.
+pub(crate) struct Game {
+    core: command::Core,
+    /// `None` inside: the core gave an error for that radius.
+    near: OnceCell<Option<Vec<Entity>>>,
+}
+
+impl From<command::Core> for Game {
+    fn from(core: command::Core) -> Self {
+        let near = OnceCell::new();
+        Self { core, near }
+    }
+}
+
+impl Deref for Game {
+    type Target = command::Core;
+
+    fn deref(&self) -> &command::Core {
+        &self.core
+    }
+}
+
+impl DerefMut for Game {
+    fn deref_mut(&mut self) -> &mut command::Core {
+        self.near.take();
+        &mut self.core
+    }
+}
+
+impl Game {
+    /// What [`command::Core::nearby`] answers. Up to [`DEHYDRATE`] it is taken from the kept
+    /// answer, where there is one.
+    pub(crate) fn nearby(&self, radius: f64) -> Result<Vec<Entity>, LookupError> {
+        if radius <= DEHYDRATE {
+            let kept = self.near.get_or_init(|| self.core.nearby(DEHYDRATE).ok());
+            if let Some(all) = kept {
+                let here = &self.core.player().position;
+                let near = all.iter().filter(|it| within(&it.position, here, radius));
+                return Ok(near.cloned().collect());
+            }
+        }
+        // A wider one, one that is no number, and any where `DEHYDRATE` is refused (ADR 0016, D3).
+        self.core.nearby(radius)
+    }
+}
 
 impl Core {
     pub(crate) fn act(&mut self, command: Result<Command, String>) -> GString {
@@ -139,4 +199,239 @@ fn coordinates(position: &PackedFloat64Array) -> Result<[f64; 3], String> {
     let numbers = position.as_slice();
     let three = numbers.try_into();
     three.map_err(|_| format!("a position has three coordinates, not {}", numbers.len()))
+}
+
+/// The kept answer of `nearby` beside the core's own. A test here names no Godot type
+/// (ADR 0015, D7).
+#[cfg(test)]
+mod tests {
+    use std::{env, fs, path::Path, process};
+
+    use palimpsest_core::setting::Setting;
+
+    use super::*;
+
+    /// The radii that the client asks in a drawn frame, in its order.
+    const FRAME: [f64; 5] = [
+        200.0,
+        DEHYDRATE,
+        command::REACH,
+        60.0,
+        command::ANOMALY_REACH,
+    ];
+
+    /// Radii of all sorts, those that are no distance among them.
+    const RADII: [f64; 16] = [
+        f64::NEG_INFINITY,
+        -1.0,
+        0.0,
+        0.01,
+        3.0,
+        5.0,
+        60.0,
+        200.0,
+        DEHYDRATE,
+        250.001,
+        1_000.0,
+        10_000.0,
+        100_000.0,
+        f64::MAX,
+        f64::INFINITY,
+        f64::NAN,
+    ];
+
+    fn demo() -> Setting {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../godot/tests/fixtures/setting.toml"
+        );
+        Setting::load(Path::new(path)).unwrap()
+    }
+
+    fn new_game(setting: Setting, seed: u64) -> command::Core {
+        command::Core::new_game(setting, seed).unwrap()
+    }
+
+    fn game() -> Game {
+        new_game(demo(), 7).into()
+    }
+
+    /// A game with the player in a generated settlement, where residents are near.
+    fn game_in_a_settlement() -> Game {
+        let mut game = game();
+        let body = game.player().position.body.clone();
+        let coordinates = [-190_209.0, 3_888_983.8, 221_389.9];
+        let to = Position { body, coordinates };
+        game.command(Command::Teleport { to }).unwrap();
+        game
+    }
+
+    /// A game on a small body with regions so small that 250 m reach too many of them.
+    fn game_of_small_regions() -> Game {
+        let directory = env::temp_dir().join(format!("palimpsest-godot-near-{}", process::id()));
+        let records = directory.join("pack/records");
+        fs::create_dir_all(&records).unwrap();
+        let setting = "id = \"still\"\npacks = [\"pack\"]\n";
+        let pack = "id = \"still\"\nversion = \"0.1.0\"\n";
+        let world = r#"
+            realm = [{ id = "auth:/still", name = "Still" }]
+            system = [{ id = "auth:/still/air", name = "Air" }]
+            body = [{ id = "auth:/still/air/stone", name = "Stone", kind = "moon", radius = 9_000.0, region_grid = 700 }]
+            player = [{ id = "auth:/still/player", body = "auth:/still/air/stone", position = [0.0, 0.0, 1.0] }]
+        "#;
+        fs::write(directory.join("setting.toml"), setting).unwrap();
+        fs::write(directory.join("pack/pack.toml"), pack).unwrap();
+        fs::write(records.join("world.toml"), world).unwrap();
+        let setting = Setting::load(&directory.join("setting.toml")).unwrap();
+        fs::remove_dir_all(&directory).unwrap();
+        new_game(setting, 7).into()
+    }
+
+    fn assert_answers_as_the_core(game: &Game, when: &str) {
+        for radius in RADII {
+            let own = command::Core::nearby(game, radius);
+            assert_eq!(game.nearby(radius), own, "{when}: {radius}");
+        }
+    }
+
+    /// Asks, changes the game so that the answer changes, and asks again.
+    fn assert_forgotten(game: &mut Game, when: &str, change: impl FnOnce(&mut Game)) {
+        // Something is kept.
+        game.nearby(DEHYDRATE).unwrap();
+        let before = command::Core::nearby(game, DEHYDRATE).unwrap();
+        change(game);
+        let now = command::Core::nearby(game, DEHYDRATE).unwrap();
+        assert_ne!(now, before, "{when} shows in the answer");
+        assert_answers_as_the_core(game, when);
+    }
+
+    /// Takes an item that the player can reach. It asks the core, so that nothing is kept from
+    /// before the take.
+    fn take(game: &mut Game) -> PathId {
+        let near = command::Core::nearby(game, command::REACH).unwrap();
+        let mut items = near
+            .into_iter()
+            .filter(|it| matches!(it.kind, EntityKind::Item(_)));
+        let item = items.next().unwrap().id;
+        game.command(Command::Take { item: item.clone() }).unwrap();
+        item
+    }
+
+    /// How often the core worked out where a resident is for what `ask` asked. Each query of
+    /// the core does it anew, and one that reads more settlements more often.
+    fn worked(game: &Game, ask: impl FnOnce()) -> u64 {
+        let before = game.schedule_evaluations();
+        ask();
+        game.schedule_evaluations() - before
+    }
+
+    fn frame(game: &Game) {
+        for radius in FRAME {
+            game.nearby(radius).unwrap();
+        }
+    }
+
+    /// What one query of the core for the widest radius of a frame works out.
+    fn one_query(game: &Game) -> u64 {
+        let one = worked(game, || {
+            command::Core::nearby(game, DEHYDRATE).unwrap();
+        });
+        assert!(one > 0, "no resident is worked out, so nothing is counted");
+        one
+    }
+
+    #[test]
+    fn whatever_was_asked_first_every_radius_is_answered_as_by_the_core() {
+        for (place, mut game) in [
+            ("at the start", game()),
+            ("in a settlement", game_in_a_settlement()),
+        ] {
+            for first in RADII {
+                // Changes nothing that is near.
+                game.jump();
+                _ = game.nearby(first);
+                assert_answers_as_the_core(&game, &format!("{place}, after {first}"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_step_forgets_the_answer() {
+        let mut game = game();
+        let item = take(&mut game);
+        // An item in the air is elsewhere after each step.
+        game.throw(item, 0.0, 1.0).unwrap();
+        assert_forgotten(&mut game, "a step", |game| {
+            game.step().unwrap();
+        });
+    }
+
+    #[test]
+    fn a_command_forgets_the_answer() {
+        let mut game = game();
+        assert_forgotten(&mut game, "a command", |game| {
+            take(game);
+        });
+    }
+
+    /// The binding makes a new `Game` for a load, so a kept answer can meet the loaded game only
+    /// if that is put in place of the core's game.
+    #[test]
+    fn a_load_in_place_forgets_the_answer() {
+        let mut game = game();
+        let save = game.save().unwrap();
+        take(&mut game);
+        assert_forgotten(&mut game, "a load", |game| {
+            **game = command::Core::load(demo(), &save).unwrap().0;
+        });
+    }
+
+    /// As for a load.
+    #[test]
+    fn a_new_game_in_place_forgets_the_answer() {
+        let mut game = game();
+        assert_forgotten(&mut game, "a new game", |game| {
+            **game = new_game(demo(), 8);
+        });
+    }
+
+    #[test]
+    fn the_questions_of_a_frame_are_one_query_of_the_core() {
+        let mut game = game_in_a_settlement();
+        let one = one_query(&game);
+        game.jump();
+        assert_eq!(worked(&game, || frame(&game)), one);
+        // Until the game changes, also in a later frame.
+        assert_eq!(worked(&game, || frame(&game)), 0);
+    }
+
+    #[test]
+    fn a_very_wide_question_does_not_widen_the_later_ones() {
+        let mut game = game_in_a_settlement();
+        let one = one_query(&game);
+        let wide = worked(&game, || {
+            game.nearby(10_000.0).unwrap();
+        });
+        assert!(wide > one, "{wide} {one}");
+        game.jump();
+        assert_eq!(worked(&game, || frame(&game)), one);
+    }
+
+    #[test]
+    fn a_narrow_question_is_answered_where_the_wide_one_is_refused() {
+        let game = game_of_small_regions();
+        assert!(command::Core::nearby(&game, DEHYDRATE).is_err());
+        assert!(!command::Core::nearby(&game, 200.0).unwrap().is_empty());
+        // Twice: also once it is known that the wide one is refused.
+        assert_answers_as_the_core(&game, "the first time");
+        assert_answers_as_the_core(&game, "the second time");
+    }
+
+    /// If the client asks wider than this, a frame is two queries of the core again.
+    #[test]
+    fn the_kept_radius_is_the_dehydrate_of_the_client() {
+        let script = include_str!("../../../godot/main.gd");
+        let line = format!("\nconst DEHYDRATE := {DEHYDRATE:?}\n");
+        assert!(script.contains(&line));
+    }
 }
