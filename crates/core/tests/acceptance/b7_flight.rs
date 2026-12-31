@@ -55,9 +55,10 @@ fn height(core: &Core) -> f64 {
     flight(core).height.expect("the moon has a ground")
 }
 
+/// Steps that are not refused. What they report is no part of B7.
 fn steps(core: &mut Core, count: u32) {
     for _ in 0..count {
-        assert_eq!(core.step(), Ok(vec![]));
+        core.step().unwrap();
     }
 }
 

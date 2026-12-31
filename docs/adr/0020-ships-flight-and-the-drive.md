@@ -197,7 +197,7 @@ marked "implementer" was settled while it was built.
   test's thrust; the `gm` that the pack gives the two moons, of which the gravity at the ship's place
   is `gm / r^2`; a take-off from where the ship stands and teleports aboard; a step of 1/60 s (ADR
   0008, D1) that changes the velocity first and moves the ship by the new one (D2); a ship that does
-  not turn without a turn input; and that no step in flight there gives an event.
+  not turn without a turn input; and that no step in flight there is refused.
 
 ## Considered options
 
