@@ -1154,6 +1154,36 @@ fn each_number_below_the_count_is_an_animal() {
     }
 }
 
+/// The direction of an animal (ADR 0018, D10), on a body of the pack and on a generated one: it
+/// is there, level where the animal is, and along the way that the animal goes over the ground.
+#[test]
+fn an_animal_faces_level_along_the_way_that_it_goes() {
+    for body in [BODY, "gen:/rim/s1-3/planet-2"] {
+        let mut core = game(herds_of(""), 7);
+        let region = region_at(&core, body, EQUATOR);
+        let ids: Vec<PathId> = (core.herds(&region).unwrap().iter())
+            .flat_map(|herd| (0..herd.count.min(5)).map(|k| individual(&herd.id, k)))
+            .collect();
+        let before: Vec<Entity> = ids.iter().map(|id| animal(&core, id)).collect();
+        wait(&mut core, GameTime::SECOND.0);
+        let mut going = 0;
+        for (id, was) in ids.iter().zip(before) {
+            let is = animal(&core, id);
+            let turn = is.direction.expect("an animal faces somewhere");
+            let up = scaled(is.position.coordinates, 1.0);
+            assert!(apart(axis(turn, 2), up) < 1e-9, "{id}");
+            let step = [0, 1, 2].map(|i| is.position.coordinates[i] - was.position.coordinates[i]);
+            let climbed = dot(step, up);
+            let over = [0, 1, 2].map(|i| step[i] - up[i] * climbed);
+            if length(over) > 0.01 {
+                assert!(dot(axis(turn, 1), over) > 0.9 * length(over), "{id}");
+                going += 1;
+            }
+        }
+        assert!(going > 0, "{body}");
+    }
+}
+
 const FLINT: &str = "auth:/rim/lode/flint";
 
 /// A body of small regions, so that a search of every animal about stays short and crosses many
