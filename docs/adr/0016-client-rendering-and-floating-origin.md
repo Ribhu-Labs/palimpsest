@@ -346,9 +346,11 @@ which is #412's.
   the core takes it. It is the client's own number and no state that a save needs, and so is
   the pitch, which the core never gets. When the origin goes to another region of the body, the
   client adds `turn`, the angle between the north of the two, so that the view and the walk go
-  straight on. On another body it stays the same number. Where `turn` has no answer, in no region
-  or after a panic, the heading stays. The origin moves before the step, so its region is the
-  player's at every step. The arrow keys turn the view by a quarter turn a second, and the pitch
+  straight on. On another body it stays the same number. Where `turn` has no answer, on foot in no
+  region or after a panic, the heading stays. Aboard at a body without regions both places have the
+  ship's axes (D2), so `turn` gives 0 there, to within rounding, although those axes turn as the
+  ship moves (read). The origin moves before the step, so its region is the player's at every step.
+  The arrow keys turn the view by a quarter turn a second, and the pitch
   stops straight up and straight down.
 - **K2. A command is given only for the player's input.** Another one would log a fact that
   names the player as its cause (AGENTS.md rule 8).
