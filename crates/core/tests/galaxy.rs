@@ -463,12 +463,17 @@ fn on_a_generated_planet() -> Core {
 
 #[test]
 fn a_failing_galaxy_generator_is_an_error_of_the_query() {
-    let save = on_a_generated_planet().save().unwrap();
-    let mut set = GeneratorSet::standard();
-    set.insert(Box::new(Fails));
-    let (core, _) = Core::load_with(GENERATED.clone(), set, &save).unwrap();
-    let error = "no path".parse::<PathId>().unwrap_err().into();
-    assert_eq!(core.systems_near(20.0), Err(MapError::Generate(error)));
+    // For the player's own system, and where only the cells around it need the generator.
+    let around = setting_of("fails", &records_of_lattice(8, [4.0, 4.0, 0.0]));
+    let of_a_pack = new_game(&around, 7);
+    for (setting, core) in [(&*GENERATED, on_a_generated_planet()), (&around, of_a_pack)] {
+        let mut set = GeneratorSet::standard();
+        set.insert(Box::new(Fails));
+        let save = core.save().unwrap();
+        let (core, _) = Core::load_with(setting.clone(), set, &save).unwrap();
+        let error = "no path".parse::<PathId>().unwrap_err().into();
+        assert_eq!(core.systems_near(20.0), Err(MapError::Generate(error)));
+    }
 }
 
 /// A4 of #297.
