@@ -1102,7 +1102,7 @@ fn a_body_with_many_sites_gives_the_same_plan() {
 }
 
 /// A generated site on a body of a pack is one to go to, as long as no pack puts a site of its
-/// own at its path. One on a generated body is not yet (#379).
+/// own at its path.
 #[test]
 fn a_generated_site_is_one_to_go_to_until_a_pack_replaces_it() {
     let start = site("a", 0.0, 0.0);

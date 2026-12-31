@@ -188,6 +188,11 @@ Unless said, the tests named here are in `crates/core/tests/wildlife.rs`.
   version changes with it.
   - Implementer: a body without regions has no wildlife either, as it has no ground to have a height
     (`a_body_without_an_environment_or_without_ground_has_no_wildlife`).
+  - Implementer (#379): a generated body has wildlife as one of a pack does, from the
+    environment that `system` gives it ([ADR 0019](0019-generated-systems.md), D13;
+    `a_generated_body_has_species_and_a_biome_on_land` in `crates/core/tests/core_api.rs`). A
+    `species` record needs the record of its body (W6), so no pack adds or replaces a species
+    there.
 - **W2. Implementer: six biomes, the same bands on every body.** By latitude, the sine of which is
   taken from the body's own third axis: equatorial below a sine of 0.5 (30 degrees), temperate below
   0.875 (about 61 degrees), polar from there. By height above the radius of the body: highland from
