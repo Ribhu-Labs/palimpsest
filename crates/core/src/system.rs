@@ -94,6 +94,15 @@ impl<'a> Bodies<'a> {
         }))
     }
 
+    /// The radius of a body, with or without regions, and `None` if there is no such body. Of a
+    /// body with regions it reads no more than [`Bodies::try_shape`].
+    pub fn radius(self, id: &PathId) -> Result<Option<f64>, GenerateError> {
+        if let Some(shape) = self.try_shape(id)? {
+            return Ok(Some(shape.radius));
+        }
+        Ok(self.find(id)?.and_then(|body| body.radius))
+    }
+
     /// [`Bodies::try_shape`], as [`Bodies::get`] is [`Bodies::find`].
     pub fn shape(self, id: &PathId) -> Option<generators::Body> {
         self.try_shape(id).ok().flatten()
@@ -351,7 +360,8 @@ impl Core {
     /// Every other body of the system as the player sees it now. This has the generated bodies
     /// too, which [`sky::sky`] does not know.
     pub fn sky(&self) -> Result<Vec<InSky>, SkyError> {
-        sky::sky_of(self.world().bodies(), &self.player().position, self.time())
+        let (world, here) = (self.world(), &self.player().position);
+        sky::sky_of(world.bodies(), here, self.time(), self.state().aboard())
     }
 
     /// The body with this ID, if the game has it. `None` too for a generated body where the

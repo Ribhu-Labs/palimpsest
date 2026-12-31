@@ -36,13 +36,14 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | anomaly | A site that leads to another anomaly, which can be in another realm. Made by packs, never by a generator. The other one need not lead back ([ADR 0012](docs/adr/0012-realms-and-anomalies.md)). |
 | ship | What the player flies, built of modules. A `ship` record of a pack describes it; its ID is directly under a realm, so it does not change when the ship moves. A setting has at most one in milestone 2 ([`record.rs`](crates/core/src/record.rs) has the fields). |
 | aboard | The player in the ship while it is flown. Aboard means flying: a take-off puts the player aboard and a landing sets them down, and no other command boards or leaves a ship ([ADR 0020](docs/adr/0020-ships-flight-and-the-drive.md), D11 and D16). |
+| jump | The drive taking the ship to another body, in game time and with the player aboard ([ADR 0020](docs/adr/0020-ships-flight-and-the-drive.md), D24). The command is `JumpTo`. `Core::jump()` is the player's hop, another thing with the same name. |
 | landed | The ship standing at a site, with nobody aboard ([ADR 0020](docs/adr/0020-ships-flight-and-the-drive.md), D13). Not the event `Landed`, which is the player coming down from a jump or a fall. |
 | module | A part of a ship, in one of its bays. What a module is, such as an engine, is its module kind: a definition that a `module_kind` record gives, with a plain name as its ID. |
 | frame | A coordinate space (realm, system, body or surface) with 64-bit coordinates, nested in its parent. The frame of a system holds that of every body in it, also of a moon, and the frame of a body holds the surface frames of its regions. The frame of a realm holds the places of its systems, in metres, and a distance there is a straight line ([ADR 0019](docs/adr/0019-generated-systems.md), D4). |
 | on rails | Moving by a formula of game time (orbits, rotation), never by stepping a simulation. |
 | epoch | Game time 0, the start of the game. Where a body is then is part of its orbit. |
 | axial tilt | The angle between the north pole of a body and the third axis of the frame of its system. Not the angle to the plane of its orbit ([ADR 0007](docs/adr/0007-frames-and-celestial-motion.md), D1). |
-| sky | What a place of the player has around it at a game time: each other body of the system, with its direction along east, north and up of the player's region, and its angular radius. Bodies below the horizon are in it. |
+| sky | What a place of the player has around it at a game time: each other body of the system, with its direction along east, north and up of the player's region (for a ship at a body without regions, of the player's place), and its angular radius. Bodies below the horizon are in it. |
 | floating origin | The client's practice of rendering around the player, moving the world instead of the camera far from zero. |
 
 ## State
@@ -108,9 +109,9 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | life | An NPC's home, household and family, job, education, time off, relationships and life events. Macro state. |
 | life event | A change in an NPC's life: birth, growing up, graduating, hiring, losing a job, moving, marriage, children, retirement, death. |
 | transport network | The lines, stops, vehicles, timetables, fares and capacity that everyone travels by. Macro state. |
-| line | One route of the transport network, with its stops, vehicles, seats and fare. A `line` record of a pack describes it, directly under a system or a body ([ADR 0021](docs/adr/0021-transport-network-and-fast-travel.md)). |
+| line | One route of the transport network, with its stops, vehicles, seats and fare. A `line` record of a pack describes it, directly under a system or a body, or the generator `line` makes it between the ports of a body ([ADR 0021](docs/adr/0021-transport-network-and-fast-travel.md)). |
 | stop | A site that a line goes to, at its centre. Not a station, which is a kind of body. |
-| port | A settlement of a body where generated lines are to stop. A body has a few, chosen among its settlements with the generator `port`; computed, never stored ([ADR 0021](docs/adr/0021-transport-network-and-fast-travel.md), D17). |
+| port | A settlement of a body that generated lines join. A body has a few, chosen among its settlements with the generator `port`; computed, never stored ([ADR 0021](docs/adr/0021-transport-network-and-fast-travel.md), D17). |
 | vehicle | What runs on a line. Where it is follows from the game time, and is never stored. While it is on the ground it is an entity, with a slot under its line. |
 | departure | A vehicle leaving a stop at a time, for the next one. |
 | trip | One journey over the transport network or by own means, with route, time and cost. |

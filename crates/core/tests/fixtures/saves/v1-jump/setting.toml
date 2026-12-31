@@ -1,0 +1,4 @@
+# The setting of the sample save golden/saves/v1-jump.jsonl: that of v1-ship.jsonl, and a pack
+# that adds a star, the motion of the bodies and a market (docs/adr/0006-save-format.md, D15).
+id = "sample"
+packs = ["../v1/pack", "../v1-ship/pack", "pack"]

@@ -81,6 +81,8 @@ D10 say where the ranges of a radius, a period and a `gm` begin. On 2026-12-24 #
   the angular radius. Day, night, seasons and eclipses follow from it and have no code.
   Implementer:
   - The three axes are those at the centre of the player's region, wherever in it the player is.
+    A ship can be at a body without regions, and there they are those at its own place
+    ([ADR 0020](0020-ships-flight-and-the-drive.md), D27).
     So the third coordinate is the height over the horizon there. The angle between the two
     places, as seen from the centre of the body, is the most that the player's own horizon
     differs: at most about 8e-4 radians in a region of the demo's planet, and 3e-3 on its moon
@@ -97,7 +99,8 @@ D10 say where the ranges of a radius, a period and a `gm` begin. On 2026-12-24 #
     which a pack can give, the way would be lost in the distance to the ground.
 - **D5. Tolerances:** see D9.
 - **D7 and D8. The demo** has a fourth body, "Outer planet", so that two go round its star. It
-  has no `region_grid`, so nobody can go there. `generators::Body` stays a radius and a grid:
+  has no `region_grid`, so nobody can go there on foot. `generators::Body` stays a radius and a
+  grid:
   no generator reads the new fields, so no version changes.
 - **D9. How A7 is tested** (`crates/core/tests/acceptance/a7_celestial_bodies.rs`). What is
   expected comes from the fields of the records by formulas of the test's own: `a` the
@@ -161,7 +164,7 @@ D10 say where the ranges of a radius, a period and a `gm` begin. On 2026-12-24 #
   - A query gives an error that names the body and the field, or the system, and never a guess:
     where a `parent` has no orbit with it, where there is no rotation, where more than one body of
     the system has no parent, so that nothing says where the system starts, and for `sky` also
-    where the player's body has no `region_grid`.
+    where the player's body has no `region_grid`, but not for a ship in a game (ADR 0020, D27).
 - **D13. What a round trip keeps.** To the parent and back is within 1e-6 m between a region
   and its body (run: a property test, for radii from 1 km to a million km). Between a body and
   its system it is within the larger of 1e-6 m and 2^-52 times the distance of the body from

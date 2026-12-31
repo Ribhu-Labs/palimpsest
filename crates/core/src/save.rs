@@ -16,6 +16,7 @@ use crate::{
         State, StoredDemand, StoredItem, StoredMarket, StoredShip, UsedItem,
     },
     generators::{GenerateError, GeneratorSet},
+    jump,
     lookup::{Parents, World, within},
     market::before_last_hour,
     narrator::{self, ShiftDemand},
@@ -110,8 +111,9 @@ impl std::error::Error for LoadError {}
 pub struct LoadReport {
     /// In the order of the variants of [`Difference`], but for the packs of the save: of
     /// these it says one after the other what became of each. An empty list says that this
-    /// world has the generators and packs of the save, its player, regions on the body of the
-    /// player, and what each item was dropped in or landed in. One that is not empty does not
+    /// world has the generators and packs of the save, its player, the body of the player, with
+    /// regions if the player is on foot, and what each item was dropped in or landed in. One that
+    /// is not empty does not
     /// always say that the world has changed since the save: see [`Difference`].
     pub differences: Vec<Difference>,
 }
@@ -149,7 +151,8 @@ pub enum Difference {
     },
     /// The setting has another player, or none. The game keeps that of the save.
     Player { saved: PathId, here: Option<PathId> },
-    /// The player is on this body, and the game does not have it, or not with regions.
+    /// The player is on this body, and the game does not have it, or, for a player on foot, not
+    /// with regions.
     PlayerBody { body: PathId },
     /// The item was dropped or thrown into `saved`, which is not in the world. It is at the same
     /// place, in `here`. With `None` the game has no such body, and it is only in the save.
@@ -599,8 +602,14 @@ fn not_here(world: World, state: &State) -> Result<Vec<Difference>, GenerateErro
         found.push(Difference::Player { saved, here });
     }
     // An error of a generator is not a body that is gone.
-    world.bodies().find(&player.position.body)?;
-    if world.region(&player.position).is_none() {
+    let body = world.bodies().find(&player.position.body)?;
+    // A ship can be at a body without regions. A player on foot cannot.
+    let there = if state.aboard() {
+        body.is_some()
+    } else {
+        world.region(&player.position).is_some()
+    };
+    if !there {
         let body = player.position.body.clone();
         found.push(Difference::PlayerBody { body });
     }
@@ -766,6 +775,20 @@ fn follow(
                 return Err(CommandError::TooFarFromShip.to_string());
             }
             if !state.waited(SEQUENCE) || last_place.as_ref().is_some_and(|l| l.body != to.body) {
+                return Err(CANNOT_FOLLOW.into());
+            }
+            to
+        }
+        PlayerFact::Jumped { to, fuel } => {
+            if !state.aboard() {
+                return Err(CommandError::NotAboard.to_string());
+            }
+            // To another body than the log has the ship at, with the fuel that the ship had: a
+            // jump inside a system takes none. Which system a body is in is the world's, and is
+            // not asked.
+            let here = last_place.as_ref().is_some_and(|last| last.body == to.body);
+            let held = state.ship().is_some_and(|(_, ship)| ship.fuel == *fuel);
+            if !state.waited(jump::IN_SYSTEM) || here || !held {
                 return Err(CANNOT_FOLLOW.into());
             }
             to

@@ -228,6 +228,9 @@ pub enum PlayerFact {
     /// The player took off in the ship, which is at `to` since the time of the fact, with the
     /// player aboard. The time of the take-off passed in the `Waited` before it.
     TookOff { to: Position },
+    /// The ship jumped, with the player aboard, and is at `to` since the time of the fact, with
+    /// `fuel` left. The time of the jump passed in the `Waited` before it.
+    Jumped { to: Position, fuel: u32 },
     /// The player landed the ship at `site`. It stands at `position` since the time of the fact,
     /// with `fuel` left, and so does the player. The time of the landing passed in the `Waited`
     /// before it.
@@ -518,6 +521,11 @@ impl State {
                 ship.place = ShipPlace::Flown;
                 self.player.position = to.clone();
             }
+            PlayerFact::Jumped { to, fuel } => {
+                let (_, ship) = self.ship.as_mut().ok_or(CommandError::NoShip)?;
+                ship.fuel = *fuel;
+                self.player.position = to.clone();
+            }
             PlayerFact::SetDown {
                 site,
                 position,
@@ -551,7 +559,8 @@ impl State {
     }
 
     /// Whether the last fact of the player is a wait of `duration` or more, as before a sleep, a
-    /// take-off and a landing: behind it are at most the ticks and the fallback that it reached.
+    /// take-off, a jump and a landing: behind it are at most the ticks and the fallback that it
+    /// reached.
     pub fn waited(&self, duration: GameTime) -> bool {
         let last = self.facts.iter().rev().find_map(|fact| match &fact.kind {
             FactKind::Player(kind) => Some(kind),

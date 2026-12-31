@@ -1,5 +1,5 @@
-//! The lines of the transport network, where their vehicles are, and the ports of a body
-//! (`docs/adr/0021-transport-network-and-fast-travel.md`).
+//! The lines of the transport network, those of the packs and the generated ones, where their
+//! vehicles are, and the ports of a body (`docs/adr/0021-transport-network-and-fast-travel.md`).
 
 use std::iter;
 
@@ -8,10 +8,12 @@ use crate::{
     command::Core,
     determinism::{Rng, child_seed},
     fact::Position,
-    generators::{Content, GenerateError, Params, Site, SiteKind},
+    generators::{Content, GenerateError, GeneratorSet, LinePort, Params, Site, SiteKind},
     lookup::{Entity, EntityKind, Ground, LookupError, World, dot, is_step, plane, unit},
     path_id::{Layer, PathId},
     record::RecordType,
+    region::Region,
+    setting::Setting,
 };
 
 /// The most vehicles of one line.
@@ -20,14 +22,15 @@ pub const MOST_VEHICLES: u32 = 1_000;
 /// The most departures that one query gives.
 pub const MOST_DEPARTURES: usize = 1_000;
 
-/// A line, as the packs together give it. The units are those of its fields, in `record.rs`.
+/// A line, as the packs together give it, or as the generator `line` makes it. The units are
+/// those of its fields, in `record.rs`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Line {
     pub id: PathId,
     pub name: String,
     pub kind: LineKind,
-    /// Authored sites, two or more.
+    /// Sites of the world, two or more. Those of a line of a pack are authored.
     pub stops: Vec<PathId>,
     /// Game minutes of each leg.
     pub minutes: u32,
@@ -69,7 +72,7 @@ pub(crate) const LINE_KINDS: [LineKind; 5] = [
     LineKind::Ferry,
 ];
 
-/// A settlement of a body where generated lines are to stop.
+/// A settlement of a body that generated lines join.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Port {
@@ -105,54 +108,34 @@ pub struct VehiclePlace {
 }
 
 impl Core {
-    /// The line with this ID, if the game has it.
+    /// The line with this ID, if the game has it. A generated one is at its path only while no
+    /// pack has a line there. `None` too where a generator fails.
     pub fn line(&self, id: &PathId) -> Option<Line> {
-        self.setting().line(id.as_str())
+        self.world().line(id).ok().flatten()
     }
 
     /// The ports of the body with this ID, in the order of their slots, and no site twice. Empty
     /// for an ID that is no body of the game, and for a body without regions.
     pub fn ports(&self, body: &PathId) -> Result<Vec<Port>, GenerateError> {
-        let world = self.world();
-        let (Some(shape), Some(ground)) = (world.bodies().try_shape(body)?, world.ground(body)?)
-        else {
-            return Ok(Vec::new());
-        };
-        let params = Params::Port {
-            body: shape,
-            params: world.setting.generator_params().port.clone(),
-        };
-        let Content::Port(slots) = world.generators.generate(world.seed, body, &params)? else {
-            unreachable!("the port generator makes port slots");
-        };
-        let mut ports: Vec<Port> = Vec::new();
-        for slot in slots {
-            for region in slot.regions {
-                // The sites are in the order of their paths, so the first settlement is fixed.
-                let mut sites = world.sites(&ground, region)?.into_iter();
-                if let Some(site) = sites.find(|site| site.kind == SiteKind::Settlement) {
-                    if ports.iter().all(|port| port.site != site.id) {
-                        ports.push(Port {
-                            id: slot.id,
-                            site: site.id,
-                        });
-                    }
-                    break;
-                }
-            }
-        }
-        Ok(ports)
+        let ports = self.world().ports(body)?;
+        Ok(ports.into_iter().map(|(port, _)| port).collect())
     }
 
     /// The next `count` departures at a stop, from now on, over all lines, in the order of their
     /// times, then of their lines and then of the stops that they go to. At most
-    /// [`MOST_DEPARTURES`].
+    /// [`MOST_DEPARTURES`]. The generated lines are not among them where a generator fails.
     pub fn departures(&self, stop: &PathId, count: usize) -> Vec<Departure> {
-        let (now, seed) = (self.time().0, self.world().seed);
+        let world = self.world();
+        let (now, seed) = (self.time().0, world.seed);
         let count = count.min(MOST_DEPARTURES);
         let mut found = Vec::new();
-        let lines = self.setting().records(RecordType::Line);
-        for line in lines.filter_map(|(id, _)| self.setting().line(id)) {
+        // Generated lines stop only on their own body, so those of the body of the stop.
+        let body = world.bodies().id_at(body_path(stop)).ok();
+        let generated = body.and_then(|body| world.generated_lines(&body).ok());
+        for line in world
+            .lines_of_packs()
+            .chain(generated.into_iter().flatten())
+        {
             let table = Timetable::of(&line);
             let (headway, cycle) = (table.headway, table.cycle());
             for leg in 0..table.legs {
@@ -184,17 +167,27 @@ impl Core {
         number: u32,
         time: GameTime,
     ) -> Result<Option<VehiclePlace>, LookupError> {
-        let Some(line) = self.line(line).filter(|line| number < line.vehicles) else {
+        let world = self.world();
+        let line = world.line(line)?.filter(|line| number < line.vehicles);
+        let Some(line) = line else {
             return Ok(None);
         };
-        let (from, to, part) = Timetable::of(&line).way(&line, number, time);
-        let world = self.world();
+        let (from, to, part) = Timetable::of(&line).way(number, time);
+        let (from, to) = (&line.stops[from], &line.stops[to]);
         let body = world.bodies().id_at(body_path(from)).ok();
         let ground = match body {
             Some(body) => world.ground(&body)?,
             None => None,
         };
-        let position = ground.and_then(|ground| world.along(&ground, from, to, part));
+        let position = match ground {
+            Some(ground) => {
+                let ends = [from, to].map(|stop| world.stop_on(&ground, stop));
+                let [a, b] = ends;
+                a?.zip(b?)
+                    .map(|(a, b)| ground.at(great_circle(&a, &b, part)))
+            }
+            None => None,
+        };
         Ok(Some(VehiclePlace {
             from: from.clone(),
             to: to.clone(),
@@ -205,7 +198,7 @@ impl Core {
 }
 
 /// The path of the body that a stop is on.
-fn body_path(stop: &PathId) -> &str {
+pub(crate) fn body_path(stop: &PathId) -> &str {
     let mut steps = stop.path().rsplitn(3, '/');
     steps.nth(2).unwrap_or_default()
 }
@@ -269,15 +262,11 @@ impl Timetable {
         iter::successors(first, move |time| time.checked_add(headway))
     }
 
-    /// The stops that the vehicle with this number is between at a time, and how much of the leg
-    /// is behind it. Vehicle `n` starts a round when the time is `n` headways, and every cycle
-    /// before and after that. Between two rounds it waits at the first stop.
-    fn way<'a>(
-        &self,
-        line: &'a Line,
-        number: u32,
-        time: GameTime,
-    ) -> (&'a PathId, &'a PathId, f64) {
+    /// The places in the stops of the line that the vehicle with this number is between at a
+    /// time, and how much of the leg is behind it. Vehicle `n` starts a round when the time is
+    /// `n` headways, and every cycle before and after that. Between two rounds it waits at the
+    /// first stop.
+    fn way(&self, number: u32, time: GameTime) -> (usize, usize, f64) {
         let cycle = self.cycle();
         let since = (time.0 % cycle + cycle - u64::from(number) * self.headway) % cycle;
         let since = if since < self.leg * self.legs {
@@ -287,7 +276,7 @@ impl Timetable {
         };
         let (from, to) = self.ends(since / self.leg);
         let part = (since % self.leg) as f64 / self.leg as f64;
-        (&line.stops[from], &line.stops[to], part)
+        (from, to, part)
     }
 }
 
@@ -310,58 +299,219 @@ fn great_circle(from: &Site, to: &Site, part: f64) -> [f64; 3] {
     [0, 1, 2].map(|k| a[k] * cos + towards[k] * sin)
 }
 
-/// The vehicles as entities: those on a body are in the world there.
+/// The lines of a world, and their vehicles as entities: those on a body are in the world there.
 impl World<'_> {
-    /// Where on this ground a vehicle is that has `part` of the leg between two stops behind it.
-    /// `None` if a stop is on another body.
-    fn along(&self, ground: &Ground, from: &PathId, to: &PathId, part: f64) -> Option<Position> {
-        let body = ground.body.as_str();
-        let here = |stop: &PathId| is_step(body, stop.as_str());
-        if !here(from) || !here(to) {
-            return None;
+    /// The ports of a body as [`Core::ports`] has them, each with its site.
+    fn ports(&self, body: &PathId) -> Result<Vec<(Port, Site)>, GenerateError> {
+        let (Some(shape), Some(ground)) = (self.bodies().try_shape(body)?, self.ground(body)?)
+        else {
+            return Ok(Vec::new());
+        };
+        let params = Params::Port {
+            body: shape,
+            params: self.setting.generator_params().port.clone(),
+        };
+        let Content::Port(slots) = self.generators.generate(self.seed, body, &params)? else {
+            unreachable!("the port generator makes port slots");
+        };
+        let mut ports: Vec<(Port, Site)> = Vec::new();
+        for slot in slots {
+            for region in slot.regions {
+                // The sites are in the order of their paths, so the first settlement is fixed.
+                let mut sites = self.sites(&ground, region)?.into_iter();
+                if let Some(site) = sites.find(|site| site.kind == SiteKind::Settlement) {
+                    if ports.iter().all(|(port, _)| port.site != site.id) {
+                        let port = Port {
+                            id: slot.id,
+                            site: site.id.clone(),
+                        };
+                        ports.push((port, site));
+                    }
+                    break;
+                }
+            }
         }
-        let site = |stop: &PathId| self.setting.site(stop.as_str());
-        let (from, to) = (site(from)?, site(to)?);
-        Some(ground.at(great_circle(&from, &to, part)))
+        Ok(ports)
     }
 
-    /// The vehicle with this number of a line, if it is on this ground at this time.
+    /// What the generator `line` takes of the ports of a body.
+    fn line_ports(&self, body: &PathId) -> Result<Vec<LinePort>, GenerateError> {
+        let ports = self.ports(body)?;
+        // With one port there is no line, whatever its size.
+        if ports.len() < 2 {
+            return Ok(Vec::new());
+        }
+        let line_port = |(port, site): (Port, Site)| {
+            let slot = port.id.slot().strip_prefix("port-");
+            Ok(LinePort {
+                slot: slot
+                    .and_then(|number| number.parse().ok())
+                    .expect("a port slot is `port-<number>`"),
+                buildings: self.buildings_of(&site)?,
+                site: port.site,
+                direction: site.direction,
+            })
+        };
+        ports.into_iter().map(line_port).collect()
+    }
+
+    /// The lines that the generator `line` makes between the ports of a body, but for those at
+    /// the path of a line of a pack, which takes their place.
+    pub(crate) fn generated_lines(&self, body: &PathId) -> Result<Vec<Line>, GenerateError> {
+        let Some(shape) = self.bodies().try_shape(body)? else {
+            return Ok(Vec::new());
+        };
+        let ports = self.line_ports(body)?;
+        if ports.is_empty() {
+            return Ok(Vec::new());
+        }
+        let params = Params::Line {
+            radius: shape.radius,
+            ports,
+            params: self.setting.generator_params().line.clone(),
+        };
+        let Content::Line(mut lines) = self.generators.generate(self.seed, body, &params)? else {
+            unreachable!("the line generator makes lines");
+        };
+        lines.retain(|line| {
+            let authored = PathId::new(Layer::Auth, line.id.path());
+            authored.is_ok_and(|id| self.setting.line(id.as_str()).is_none())
+        });
+        Ok(lines)
+    }
+
+    /// The line with this ID: that of a pack, or else a generated one.
+    pub(crate) fn line(&self, id: &PathId) -> Result<Option<Line>, GenerateError> {
+        if let Some(line) = self.setting.line(id.as_str()) {
+            return Ok(Some(line));
+        }
+        // Only an ID that a generated line can have costs a look at the ports of a body.
+        let parts = id.path().rsplit_once('/');
+        let Some((body, _)) =
+            parts.filter(|(_, slot)| id.layer() == Layer::Gen && slot.starts_with("line-"))
+        else {
+            return Ok(None);
+        };
+        let Ok(body) = self.bodies().id_at(body) else {
+            return Ok(None);
+        };
+        let lines = self.generated_lines(&body)?;
+        Ok(lines.into_iter().find(|line| line.id == *id))
+    }
+
+    /// Every line of a pack, in the order of the IDs.
+    pub(crate) fn lines_of_packs(&self) -> impl Iterator<Item = Line> {
+        let records = self.setting.records(RecordType::Line);
+        records.filter_map(|(id, _)| self.setting.line(id))
+    }
+
+    /// The stop on this ground with this ID. `None` if it is on another body.
+    fn stop_on(&self, ground: &Ground, stop: &PathId) -> Result<Option<Site>, GenerateError> {
+        if !is_step(ground.body.as_str(), stop.as_str()) {
+            return Ok(None);
+        }
+        Ok(self.site_with_id(stop)?.map(|(_, site)| site))
+    }
+
+    /// The site with this ID and its body, if the world has it. Not through `World::entity`,
+    /// which takes far longer for a site the more sites a pack has in its region.
+    pub(crate) fn site_with_id(
+        &self,
+        id: &PathId,
+    ) -> Result<Option<(PathId, Site)>, GenerateError> {
+        let body = id.as_str().rsplitn(3, '/').nth(2);
+        let Some(Ok(body)) = body.map(str::parse::<PathId>) else {
+            return Ok(None);
+        };
+        if let Some(site) = self.setting.site(id.as_str()) {
+            return Ok(Some((body, site)));
+        }
+        // A generated one, unless a pack puts its own at the path (`Setting::sites`).
+        let authored = PathId::new(Layer::Auth, id.path());
+        if authored.is_ok_and(|id| self.setting.site(id.as_str()).is_some()) {
+            return Ok(None);
+        }
+        // The body of a pack, if a pack has one at the path, or else a generated one.
+        let bodies = self.bodies();
+        let Ok(body) = bodies.id_at(body.path()) else {
+            return Ok(None);
+        };
+        let region = id.as_str().rsplit('/').nth(1).unwrap_or_default();
+        let Some(surface) = bodies.try_shape(&body)? else {
+            return Ok(None);
+        };
+        let Some(region) = Region::from_slot(region, surface.region_grid) else {
+            return Ok(None);
+        };
+        let Ok(parent) = body.child(&region.slot()) else {
+            return Ok(None);
+        };
+        let params = Params::Region {
+            body: surface,
+            params: self.setting.generator_params().region.clone(),
+        };
+        let Content::Region(sites) = self.generators.generate(self.seed, &parent, &params)? else {
+            unreachable!("the region generator makes sites");
+        };
+        let site = sites.into_iter().find(|site| site.id == *id);
+        Ok(site.map(|site| (body, site)))
+    }
+
+    /// The stops of a line that are on this ground, in the places that they have in its stops.
+    /// `None` if no leg of the line has both ends here, so that no vehicle of it is ever here.
+    fn stops_on(
+        &self,
+        ground: &Ground,
+        line: &Line,
+    ) -> Result<Option<Vec<Option<Site>>>, GenerateError> {
+        let here = |stop: &PathId| is_step(ground.body.as_str(), stop.as_str());
+        if !line.stops.windows(2).any(|leg| leg.iter().all(here)) {
+            return Ok(None);
+        }
+        let stops = line.stops.iter().map(|stop| self.stop_on(ground, stop));
+        stops.collect::<Result<_, _>>().map(Some)
+    }
+
+    /// The vehicle with this number of a line, if it is on this ground at this time. `stops` are
+    /// what `World::stops_on` gives.
     fn on_line(
         &self,
         ground: &Ground,
         line: &Line,
+        stops: &[Option<Site>],
         number: u32,
         time: GameTime,
     ) -> Result<Option<Entity>, GenerateError> {
-        let (from, to, part) = Timetable::of(line).way(line, number, time);
-        let Some(position) = self.along(ground, from, to, part) else {
+        let (from, to, part) = Timetable::of(line).way(number, time);
+        let (Some(from), Some(to)) = (&stops[from], &stops[to]) else {
             return Ok(None);
         };
         Ok(Some(Entity {
             id: line.id.child(&format!("vehicle-{number}"))?,
             kind: EntityKind::Vehicle(line.kind),
             parent: line.id.clone(),
-            position,
+            position: ground.at(great_circle(from, to, part)),
             direction: None,
         }))
     }
 
     /// Every vehicle that is on this ground at this time.
-    /// shortcut: this looks at every vehicle of every line of the setting; index the lines by
-    /// their bodies when a setting has thousands of vehicles.
+    /// shortcut: this looks at every vehicle of every line of the setting and of every generated
+    /// line of the body, which it works out anew; index the lines by their bodies when a setting
+    /// has thousands of vehicles.
     pub(crate) fn vehicles_near(
         &self,
         ground: &Ground,
         time: GameTime,
     ) -> Result<Vec<Entity>, GenerateError> {
         let mut found = Vec::new();
-        for (id, _) in self.setting.records(RecordType::Line) {
-            let line = self
-                .setting
-                .line(id)
-                .expect("checked when the setting loaded");
+        let generated = self.generated_lines(&ground.body)?;
+        for line in self.lines_of_packs().chain(generated) {
+            let Some(stops) = self.stops_on(ground, &line)? else {
+                continue;
+            };
             for number in 0..line.vehicles {
-                found.extend(self.on_line(ground, &line, number, time)?);
+                found.extend(self.on_line(ground, &line, &stops, number, time)?);
             }
         }
         Ok(found)
@@ -374,7 +524,7 @@ impl World<'_> {
         id: &PathId,
         time: GameTime,
     ) -> Result<Vec<Entity>, GenerateError> {
-        let Some(line) = self.setting.line(id.as_str()) else {
+        let Some(line) = self.line(id)? else {
             return Ok(Vec::new());
         };
         let numbers = 0..line.vehicles;
@@ -396,11 +546,18 @@ impl World<'_> {
         let number = slot.strip_prefix("vehicle-").and_then(|n| n.parse().ok());
         // `vehicle-00` is no slot of a vehicle.
         let number = number.filter(|number: &u32| slot == format!("vehicle-{number}"));
-        let line = self.setting.line(&format!("auth:/{under}"));
-        match (line, number) {
-            (Some(line), Some(number)) if number < line.vehicles => {
-                self.vehicle_entity(&line, number, time)
-            }
+        let Some(number) = number else {
+            return Ok(None);
+        };
+        let line = match self.setting.line(&format!("auth:/{under}")) {
+            Some(line) => Some(line),
+            None => match PathId::new(Layer::Gen, under) {
+                Ok(id) => self.line(&id)?,
+                Err(_) => None,
+            },
+        };
+        match line {
+            Some(line) if number < line.vehicles => self.vehicle_entity(&line, number, time),
             _ => Ok(None),
         }
     }
@@ -412,13 +569,37 @@ impl World<'_> {
         number: u32,
         time: GameTime,
     ) -> Result<Option<Entity>, GenerateError> {
-        let (from, ..) = Timetable::of(line).way(line, number, time);
-        let Ok(body) = self.bodies().id_at(body_path(from)) else {
+        let (from, ..) = Timetable::of(line).way(number, time);
+        let Ok(body) = self.bodies().id_at(body_path(&line.stops[from])) else {
             return Ok(None);
         };
         let Some(ground) = self.ground(&body)? else {
             return Ok(None);
         };
-        self.on_line(&ground, line, number, time)
+        let Some(stops) = self.stops_on(&ground, line)? else {
+            return Ok(None);
+        };
+        self.on_line(&ground, line, &stops, number, time)
+    }
+
+    /// How many buildings the site has.
+    fn buildings_of(&self, site: &Site) -> Result<u32, GenerateError> {
+        let made = self.in_site(site)?.into_iter();
+        let buildings = made.filter(|made| matches!(made.kind, EntityKind::Building(_)));
+        Ok(buildings.count().try_into().unwrap_or(u32::MAX))
+    }
+}
+
+impl Setting {
+    /// What the generator `line` takes of the ports that a game of this seed has on this body:
+    /// [`Core::ports`], each with its direction and its number of buildings. Empty with fewer
+    /// than two ports. The editors' preview asks this.
+    pub fn line_ports(
+        &self,
+        generators: &GeneratorSet,
+        world_seed: u64,
+        body: &PathId,
+    ) -> Result<Vec<LinePort>, GenerateError> {
+        World::new(self, generators, world_seed).line_ports(body)
     }
 }

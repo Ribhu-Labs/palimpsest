@@ -13,8 +13,9 @@ use palimpsest_core::{
     determinism::ContentHasher,
     environment::Environment,
     generators::{
-        Body, BuildingKind, Cell, GalaxyParams, Params, PortParams, RegionParams, ResidentParams,
-        SiteKind, SiteParams, SpeciesParams, SystemParams, TerrainParams,
+        Body, BuildingKind, Cell, GalaxyParams, LineParams, LinePort, Params, PortParams,
+        RegionParams, ResidentParams, SiteKind, SiteParams, SpeciesParams, SystemParams,
+        TerrainParams,
     },
     path_id::PathId,
 };
@@ -121,6 +122,31 @@ pub fn inputs_hash(params: &Params) -> String {
                 hasher.u64((*ports).into());
             }
         }
+        Params::Line {
+            radius,
+            ports,
+            params,
+        } => {
+            floats(&mut hasher, &[*radius]);
+            hasher.len(ports.len());
+            for port in ports {
+                let LinePort {
+                    slot,
+                    site,
+                    direction,
+                    buildings,
+                } = port;
+                hasher.u64((*slot).into());
+                hasher.str(site.as_str());
+                floats(&mut hasher, direction);
+                hasher.u64((*buildings).into());
+            }
+            for params in [params, &LineParams::default()] {
+                let LineParams { seats, fare } = params;
+                hasher.u64((*seats).into());
+                hasher.u64((*fare).into());
+            }
+        }
         Params::Resident { buildings, params } => {
             hasher.len(buildings.len());
             for (id, kind) in buildings {
@@ -214,6 +240,30 @@ pub fn sample(generator: &str, seed: u64) -> Option<(PathId, Params)> {
                 params: PortParams::default(),
             },
         ),
+        // A port a few kilometres from the lowest one and two far from it, with sizes that the
+        // seed changes, so that the lines cover each kind.
+        "line" => {
+            let port = |slot: u32, direction: [f64; 3], buildings: u64| LinePort {
+                slot,
+                site: id(&format!("gen:/sample/system/body/r0-0-{slot}/site-0")),
+                direction,
+                buildings: buildings as u32,
+            };
+            let size = seed % 11;
+            (
+                id("auth:/sample/system/body"),
+                Params::Line {
+                    radius: body.radius,
+                    ports: vec![
+                        port(1, [1.0, 0.0, 0.0], 9),
+                        port(2, [0.999_998, 0.002, 0.0], 3 + size),
+                        port(3, [0.999_998, 0.0, 0.002], 12),
+                        port(4, [0.0, 0.6, 0.8], 3 + size),
+                    ],
+                    params: LineParams::default(),
+                },
+            )
+        }
         // Too cold for some bands, so that the lines cover where nothing lives.
         "species" => (
             id("auth:/sample/system/body"),
@@ -312,6 +362,16 @@ fn a_golden_hash_has_every_input_in_it() {
         body,
         params: PortParams { ports },
     };
+    let line = |radius, slot, site: &str, x, buildings, seats, fare| Params::Line {
+        radius,
+        ports: vec![LinePort {
+            slot,
+            site: site.parse().unwrap(),
+            direction: [x, 0.0, 0.0],
+            buildings,
+        }],
+        params: LineParams { seats, fare },
+    };
     let (cave, ruin) = (SiteKind::Cave, SiteKind::Ruin);
     let inputs = [
         terrain(body(9.0, 2), 1.0, 2.0, 3),
@@ -357,6 +417,14 @@ fn a_golden_hash_has_every_input_in_it() {
         port(body(8.0, 2), 1),
         port(body(9.0, 3), 1),
         port(body(9.0, 2), 2),
+        line(9.0, 1, "gen:/a", 1.0, 2, 3, 4),
+        line(8.0, 1, "gen:/a", 1.0, 2, 3, 4),
+        line(9.0, 2, "gen:/a", 1.0, 2, 3, 4),
+        line(9.0, 1, "gen:/b", 1.0, 2, 3, 4),
+        line(9.0, 1, "gen:/a", -1.0, 2, 3, 4),
+        line(9.0, 1, "gen:/a", 1.0, 3, 3, 4),
+        line(9.0, 1, "gen:/a", 1.0, 2, 4, 4),
+        line(9.0, 1, "gen:/a", 1.0, 2, 3, 5),
     ];
     for (k, one) in inputs.iter().enumerate() {
         for other in &inputs[..k] {

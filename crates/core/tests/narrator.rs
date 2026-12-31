@@ -112,6 +112,7 @@ fn log(facts: &[Fact]) -> Vec<(&'static str, u64)> {
         FactKind::Player(PlayerFact::Moved { .. }) => "moved",
         FactKind::Player(PlayerFact::Waited { .. }) => "waited",
         FactKind::Player(PlayerFact::Consulted { .. }) => "consulted",
+        FactKind::Player(PlayerFact::Jumped { .. }) => "jumped",
         FactKind::Player(_) => "item",
         FactKind::Macro(MacroFact::Markets(_)) => "tick",
         FactKind::Macro(MacroFact::NarratorShift(_)) => "narrator",
@@ -1547,4 +1548,33 @@ proptest! {
         prop_assert_eq!(open.unwrap_or(false), ends.is_some());
         assert_same_game(&core);
     }
+}
+
+/// A2 of issue 292. A jump runs what falls due in it, as a wait does, but no consult can be open
+/// when one starts: a consult is refused aboard, and the take-off before it takes longer than the
+/// time for an answer. So the outcome is in the log before the `jumped` fact.
+#[test]
+fn a_consult_before_a_flight_has_its_outcome_before_the_jump_and_none_starts_aboard() {
+    let setting = load_setting("tests/fixtures/saves/v1-jump/setting.toml");
+    let mut core = game_in(&setting);
+    set_answer(&mut core, None);
+    consult(&mut core).unwrap();
+    let to = core.ship().unwrap().unwrap().position;
+    core.command(Command::Teleport { to }).unwrap();
+    core.command(Command::TakeOff).unwrap();
+    assert_eq!(consult(&mut core), Err(CommandError::Aboard));
+    let body = id("auth:/rim/lode/pebble-2");
+    core.command(Command::JumpTo { body }).unwrap();
+
+    let names: Vec<_> = log(core.facts())
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect();
+    let at = |wanted| names.iter().position(|name| *name == wanted).unwrap();
+    assert!(at("consulted") < at("fallback"), "{names:?}");
+    assert!(at("fallback") < at("jumped"), "{names:?}");
+    let replayed = Core::replay(setting.clone(), 7, core.facts()).unwrap();
+    assert_eq!(replayed.state_hash(), core.state_hash());
+    let loaded = load(&setting, &core.save().unwrap());
+    assert_eq!(loaded.state_hash(), core.state_hash());
 }

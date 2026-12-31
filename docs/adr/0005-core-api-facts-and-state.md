@@ -149,10 +149,11 @@ added the direction of an entity to that section on 2026-12-31.
   and no transport, so a teleport is how the client, the editors and the tests reach a
   place that is too far to walk to. Implementer: it goes to any position whose coordinates are
   finite and not all zero, on a body with regions, and leaves the player at that height, also
-  above or under the ground. A star has no regions, so nobody can go there yet.
+  above or under the ground. A star has no regions, so nobody goes there on foot; a ship can be
+  there ([ADR 0020](0020-ships-flight-and-the-drive.md), D27).
   Other ways to a far place came later: the anomaly ([ADR 0012](0012-realms-and-anomalies.md), D3),
   and the ship, which can land at any site of its body
-  ([ADR 0020](0020-ships-flight-and-the-drive.md), D13).
+  ([ADR 0020](0020-ships-flight-and-the-drive.md), D13), and jump to another body (D24 there).
 - **D8. A move right after a move replaces it.** A `Moved` fact says where the player is
   since when. While it is the last fact, the next move takes its place and its `seq`.
   `VISION.md` A3 needs it: a player who visits many regions, meets no harm and touches nothing
@@ -241,8 +242,9 @@ added the direction of an entity to that section on 2026-12-31.
   - **Commands and events are the same as before** (D2). Only what `Core::facts` holds after
     them is not.
   - **The facts of a rule end the tail** (#32), and so do a consult and its outcome (#33). So the
-    log grows with game time, with what the player touches, the ship at each take-off and landing
-    among it, and with how often they ask for news, by at most five moves, waits and `Endured`s
+    log grows with game time, with what the player touches, the ship at each take-off, jump and
+    landing among it, and with how often they ask for news, by at most five moves, waits and
+    `Endured`s
     between two other facts, and not with the number of places that they walk or teleport to.
   - **Rejected:**
     - *Accept the growth.* A3 would then hold only for a player who never lets time pass between
