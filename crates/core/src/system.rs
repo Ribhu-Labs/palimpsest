@@ -238,10 +238,7 @@ impl<'a> Bodies<'a> {
         if system.layer() != Layer::Gen {
             return None;
         }
-        let (realm, slot) = system.path().split_once('/')?;
-        let realm = PathId::new(Layer::Auth, realm).ok()?;
-        let grid = self.setting.system_grid(realm.as_str())?;
-        let cell = Cell::from_slot(slot, grid)?;
+        let (realm, grid, cell) = self.setting.cell_at(system.path())?;
         // An authored system is whole, and takes the place of the generated one.
         let authored = format!("auth:/{}", system.path());
         let replaced = self.setting.record(RecordType::System, &authored);
