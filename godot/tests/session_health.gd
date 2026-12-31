@@ -340,9 +340,10 @@ func _lines() -> Dictionary[String, String]:
 	return lines
 
 
+## The first number of a line. `to_int` alone would join the two of `83 of 91`.
 func _number(caption: String) -> int:
 	var value: String = _lines().get(caption, "-1")
-	return value.to_int()
+	return value.get_slice(" ", 0).to_int()
 
 
 ## The panel has the numbers of the core and no other line, and `in_hand` is what it says of that.
