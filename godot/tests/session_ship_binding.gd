@@ -361,15 +361,21 @@ func _answer_without_a_ship() -> void:
 	_expect("a landing is refused", core.land(BERTH), "the player is not aboard the ship")
 
 
-## On foot on a body that has lost its regions, which a load can give.
+## On foot on a body that has lost its regions, which a load can give. The game has a ship, which
+## stands elsewhere.
 func _say_why_without_a_region() -> void:
-	var core := _game_of("lost", "region_grid = 64")
+	var ship := """
+site = [{ id = "auth:/bare/sun/base/r0-32-32/pad", name = "Pad", kind = "wild", position = [0.5, 0.5] }]
+ship = [{ id = "auth:/bare/skiff", name = "Skiff", site = "auth:/bare/sun/base/r0-32-32/pad", position = [0.0, 0.0], mass = 1_000.0, bays = 1, modules = ["engine"] }]
+module_kind = [{ id = "engine", name = "Engine", role = "engine", mass = 100.0, price = 1, size = [1, 1, 1], joins = ["front", "back"], thrust = 30_000.0 }]
+"""
+	var core := _game_of("lost", "region_grid = 64", ship)
 	_expect("to the rock", core.teleport("auth:/bare/sun/rock", PackedFloat64Array([DEEP, 0.0, 0.0])), "ok")
 	_expect("onto its ground", core.step(), "ok")
 	var here := core.player_position()
 	var save := ProjectSettings.globalize_path("user://lost/save.jsonl")
 	_expect("the game is saved", core.save(save), "ok")
-	_game_of("lost", "")
+	_game_of("lost", "", ship)
 	var loaded: Variant = Core.load(ProjectSettings.globalize_path("user://lost/setting.toml"), save)
 	_expect("the save loads", loaded is Core, true)
 	if loaded is not Core:
@@ -382,9 +388,10 @@ func _say_why_without_a_region() -> void:
 	_expect("no sky on foot without regions", core.sky(), "auth:/bare/sun/rock has no region_grid of use")
 
 
-## A new game of a setting that this session writes, with no ship and no `narrator.toml` beside
-## it. The player starts on the body `base`. `grid` is what the body `rock` has for its regions.
-func _game_of(name: String, grid: String) -> Core:
+## A new game of a setting that this session writes, with no `narrator.toml` beside it. The player
+## starts on the body `base`. `grid` is what the body `rock` has for its regions, and `more` are
+## further records.
+func _game_of(name: String, grid: String, more: String = "") -> Core:
 	var directory := "user://" + name
 	DirAccess.make_dir_recursive_absolute(directory + "/pack/records")
 	_write(directory + "/setting.toml", 'id = "bare"\npacks = ["pack"]')
@@ -397,7 +404,7 @@ body = [
   { id = "auth:/bare/sun/base", name = "Base", kind = "moon", radius = 9_000.0, gm = 8.1e7, rotation_period = 40_000.0, axial_tilt = 0.0, region_grid = 64 },
 ]
 player = [{ id = "auth:/bare/player", body = "auth:/bare/sun/base", position = [1.0, 0.0, 0.0] }]
-""" % grid)
+%s""" % [grid, more])
 	var game: Core = Core.new_game(ProjectSettings.globalize_path(directory + "/setting.toml"), 1)
 	return game
 
