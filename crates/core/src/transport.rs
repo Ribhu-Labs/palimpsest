@@ -491,6 +491,7 @@ impl World<'_> {
             kind: EntityKind::Vehicle(line.kind),
             parent: line.id.clone(),
             position: ground.at(great_circle(from, to, part)),
+            direction: None,
         }))
     }
 

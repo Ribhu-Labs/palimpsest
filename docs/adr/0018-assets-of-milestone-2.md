@@ -5,7 +5,7 @@ animals. Before the first of them is built, this document says for each kind whe
 or as a file, in which form, what the core has to report, and what is shown until a file exists.
 
 The research team made the decisions under AGENTS.md rule 12, on 2026-12-26 (#204, and #265 with the
-ruling in its comment of that day) and on 2026-12-29 (#343). D2, D3 and the work orders of D9 are the
+ruling in its comment of that day), on 2026-12-29 (#343), and D10 with #303. D2, D3 and the work orders of D9 are the
 owner's decisions: the plan of milestone 2 put them to the owner (#331, section 1, points 1 to 3), who
 agreed on 2026-12-26 (the comment of that day on #265 that records it). The others are not the owner's
 decisions, and the owner can overrule each.
@@ -99,6 +99,23 @@ kind builds its row, and adds here what it decides itself. What the client shows
   - *Work orders.* The run may file them itself for the Mac, one for each set of pieces, each when the
     Issue that shows its kind has merged, and only once D6 allows it
     ([pieces.md](../pieces.md#order-a-piece), "Order a piece").
+
+- **D10. The direction of an entity** (#303). An entity that faces somewhere has a direction in the
+  core, a unit quaternion in the axes of its body (`Entity::direction` in `crates/core/src/lookup.rs`).
+  The binding gives it as `turn`, in the axes of the view, and the client gives that to the node and
+  keeps none. An entity without one is shown as before. Today only the ship has one; the Issues that
+  show vehicles and animals fill the same field, and buildings, lockers and residents get none in
+  milestone 2 (`nothing_but_the_ship_has_a_direction` in `crates/core/tests/ship.rs`).
+  - The ship's is its attitude while it is flown. Landed, it stands upright on the plane of its site.
+  - Implementer: the site gives its top, and where it stands gives the rule for its nose: that of a
+    ship that is level there ([ADR 0020](0020-ships-flight-and-the-drive.md), D20), which it is
+    after a take-off. So a take-off turns it only from the up of the site to the up of its place,
+    also where the equator, at which that rule changes, runs between the two. Where the world no
+    longer has the site, it is level where it stands. The tests are in `crates/core/tests/ship.rs`.
+  - Implementer: a piece has its front at +Z, and the binding puts north at -Z, so a ship turned as
+    its places are converted would fly tail first. The binding adds a half turn: +Z of the node is
+    the forward of the ship and +Y its up, and so +X is its left (`rotation` in
+    `crates/godot/src/shared.rs`). `godot/tests/session_ship_turn.gd` holds it.
 
 ## What stays undecided
 

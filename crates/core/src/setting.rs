@@ -3,7 +3,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs,
+    fs, io,
     num::NonZeroU32,
     path::{Component, Path, PathBuf},
     sync::Arc,
@@ -163,7 +163,8 @@ pub struct FieldSource<'a> {
 }
 
 impl Setting {
-    /// Reads the setting's file and its packs, or reports what is wrong with them.
+    /// Reads the setting's file and its packs, or reports what is wrong with them. The
+    /// setting's file has to be a regular file or a link to one.
     pub fn load(path: &Path) -> Result<Self, Problems> {
         Self::read(path, None)
     }
@@ -198,7 +199,13 @@ impl Setting {
             file: Some(path.display().to_string()),
             ..Problem::default()
         };
-        let text = fs::File::open(path).and_then(|file| read_text(file, &mut { MOST_TEXT }));
+        // Opening a FIFO to read it waits for a writer, if it has none. `metadata` follows a link.
+        let text = fs::metadata(path).and_then(|found| {
+            if !found.is_file() {
+                return Err(io::Error::other("is not a regular file"));
+            }
+            read_text(fs::File::open(path)?, &mut { MOST_TEXT })
+        });
         let text = text.map_err(|error| error.to_string());
         let file = text.and_then(|text| {
             with_large_stack(|| toml::from_str(&text))
@@ -670,6 +677,15 @@ impl Setting {
             }
             if record_type == RecordType::Species && self.record(RecordType::Line, id).is_some() {
                 add("id", "a line has this ID".to_owned());
+            }
+            // A region is directly under its body, as a line and a species can be. Its ID is in
+            // the `gen` layer, so such a record can have its path and not its ID.
+            if matches!(record_type, RecordType::Line | RecordType::Species)
+                && let Some((body, slot)) = id.rsplit_once('/')
+                && let Some(body) = self.body(body)
+                && Region::from_slot(slot, body.region_grid).is_some()
+            {
+                add("id", "a region of its body has this path".to_owned());
             }
             if record_type == RecordType::Line {
                 if self.record(RecordType::Body, id).is_some() {

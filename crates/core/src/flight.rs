@@ -87,9 +87,16 @@ pub(crate) fn off_the_nose(forwards: f64) -> f64 {
 /// The attitude of a ship that is level where the unit vector `up` points away from the body: its
 /// top is along `up`, by the shortest turn from the axes of the body, or for `up` below the plane
 /// of the first two axes by half a turn about the first one and then the shortest.
-pub(crate) fn level([x, y, z]: [f64; 3]) -> [f64; 4] {
-    // Each has a length of 1 or more before it is made 1, also straight up and straight down.
-    let turned = if z >= 0.0 {
+pub(crate) fn level(up: [f64; 3]) -> [f64; 4] {
+    level_as(up, up[2] < 0.0)
+}
+
+/// As [`level`], but by the rule for an up below the plane of the first two axes if `below`, and by
+/// that for one above it if not. Either serves for an up near the plane.
+pub(crate) fn level_as([x, y, z]: [f64; 3], below: bool) -> [f64; 4] {
+    // Where the rule fits the up, or nearly, each has a length of nearly 1 or more before it is
+    // made 1.
+    let turned = if !below {
         [-y, x, 0.0, 1.0 + z]
     } else {
         [1.0 - z, 0.0, x, -y]

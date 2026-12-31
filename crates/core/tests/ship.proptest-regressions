@@ -1,0 +1,8 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc 5caf37f2b43f83dd7eabf55663bdd6658b3404ce6e2e713bd67ad2415a53bed4 # shrinks to spot = Spot { face: 1, i: 0, j: 0, part: [0.5, 0.5], grid: 1 }, radius = 1500.0, at = [0.0, 0.0], input = Input { thrust: [0.0, 0.0, 0.0], turn: [0.0, 0.0, 0.0], assistance: false }, steps = 1, away = [0.0, 0.0, 0.8575060230788992]
+cc 88c5dc67d2c9295a8ff0a631630c3ad9f15ff30d3af91fac9b386dc3024bba4b # shrinks to spot = Spot { face: 1, i: 0, j: 0, part: [0.5, 0.5], grid: 1 }, radius = 1500.0, at = [0.0, 0.0], input = Input { thrust: [0.0, 0.0, 0.0], turn: [0.0, 0.0, 0.0], assistance: false }, steps = 1, away = [0.0, 0.0, -0.4208099179987834]
