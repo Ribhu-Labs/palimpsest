@@ -29,8 +29,18 @@ for D12 to D16.
   - no vehicle (`a_line_without_a_vehicle_is_reported`; implementer: the field takes no number
     below 1, so a pack is refused before the merge);
   - an ID that a body has (`a_line_with_the_id_of_a_body_is_reported`);
+  - the path of a region of its body (#377; `a_line_with_the_path_of_a_region_is_reported`);
+  - the ID of a `species` record, at that record
+    ([ADR 0022](0022-life-wildlife-and-combat.md), W6;
+    `a_species_is_under_a_body_that_can_have_wildlife`);
   - another place than directly under a system or a body
     (`a_line_is_directly_under_a_system_or_a_body`).
+
+  So no line, authored or generated, has the path of a body, of a region of its body or of a
+  `species` record. A port slot (`port-<k>`, D17) and a generated species (`species-<k>`,
+  ADR 0022, W4) are directly under a body too. The loader refuses neither path for a line
+  (`a_line_with_the_path_of_a_region_is_reported`), and no query of the core looks a port slot or
+  a species up by its ID (read).
 - **D3. The word is stop.** A station is a kind of body in `CONTEXT.md`.
 - **D4. A line stays inside one system.** Between systems travel is by jump drive (`VISION.md`).
   - Implementer: a stop is under what its line is under, so that the stops of a line under a

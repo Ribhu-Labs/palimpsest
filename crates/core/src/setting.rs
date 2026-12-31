@@ -670,6 +670,15 @@ impl Setting {
             if record_type == RecordType::Species && self.record(RecordType::Line, id).is_some() {
                 add("id", "a line has this ID".to_owned());
             }
+            // A region is directly under its body, as a line and a species can be. Its ID is in
+            // the `gen` layer, so such a record can have its path and not its ID.
+            if matches!(record_type, RecordType::Line | RecordType::Species)
+                && let Some((body, slot)) = id.rsplit_once('/')
+                && let Some(body) = self.body(body)
+                && Region::from_slot(slot, body.region_grid).is_some()
+            {
+                add("id", "a region of its body has this path".to_owned());
+            }
             if record_type == RecordType::Line {
                 if self.record(RecordType::Body, id).is_some() {
                     add("id", "a body has this ID".to_owned());

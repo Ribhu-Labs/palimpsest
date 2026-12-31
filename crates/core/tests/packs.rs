@@ -3286,6 +3286,12 @@ fn a_species_is_under_a_body_that_can_have_wildlife() {
                 minutes = 1\nvehicles = 1\ncapacity = 1\nfare = 0\n";
     let text = [WHOLE, line].concat();
     refused(&text, strider, "id", "a line has this ID");
+    // The path of a region is refused too: here the last one of this grid. One past it is none.
+    let region = "auth:/rim/lode/anvil/r5-9-9";
+    let text = with_species(&both, region, homes);
+    refused(&text, region, "id", "a region of its body has this path");
+    let past = with_species(&both, "auth:/rim/lode/anvil/r5-10-9", homes);
+    load_records(&dir, &past).unwrap_or_else(|e| panic!("{e}"));
 }
 
 #[test]
@@ -3529,6 +3535,32 @@ fn a_line_with_the_id_of_a_body_is_reported() {
     let line = r#"line "auth:/rim/lode/anvil""#;
     assert_eq!(place, in_the_record(line, "id"));
     assert_eq!(message, "a body has this ID");
+}
+
+#[test]
+fn a_line_with_the_path_of_a_region_is_reported() {
+    let from = "id = 'auth:/rim/lode/tram'";
+    let under_the_body = |slot: &str| format!("id = 'auth:/rim/lode/anvil/{slot}'");
+    // The first and the last region of a grid of 1000.
+    for slot in ["r0-0-0", "r5-999-999"] {
+        let (place, message) = ship_problem("line-region", from, &under_the_body(slot));
+        let line = format!(r#"line "auth:/rim/lode/anvil/{slot}""#);
+        assert_eq!(place, in_the_record(&line, "id"));
+        assert_eq!(message, "a region of its body has this path");
+    }
+    // Outside the grid or written otherwise, so no region. A port slot and a generated species
+    // are directly under the body too, and are not refused.
+    for slot in [
+        "r6-0-0",
+        "r0-1000-0",
+        "r0-0-1000",
+        "r00-0-0",
+        "port-1",
+        "species-1",
+    ] {
+        let text = WHOLE.replace(from, &under_the_body(slot));
+        load_records(&scratch("line-no-region"), &text).unwrap_or_else(|e| panic!("{slot}: {e}"));
+    }
 }
 
 #[test]
