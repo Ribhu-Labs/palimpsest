@@ -1281,6 +1281,33 @@ fn generated_lines_count_on_each_body_that_a_line_can_take_the_player_to() {
     assert_eq!(game_at(&goal, "a").trip(&x.0), Err(TripError::TooManyStops));
 }
 
+/// Where lines of packs join many settled bodies, the generated lines of all of them count, and
+/// the plan is refused with the reason.
+#[test]
+fn a_system_of_many_settled_bodies_in_a_row_is_refused_with_the_reason() {
+    let row = |count: usize| {
+        let mut records = [site("a", 0.0, 0.0), site("b", 10_000.0, 0.0), camps(BALL)].concat();
+        let mut from = stop("a");
+        for n in 0..count {
+            let body = format!("{SYSTEM}/b{n:02}");
+            let (to, record) = wild_site(&body, "x");
+            records += &body_like_the_ball(&body);
+            records += &camps(&body);
+            records += &record;
+            records += &ferry(&format!("f{n:02}"), &from, &to);
+            from = to;
+        }
+        records
+    };
+    assert!(is_planned(&row(1)));
+    // Each body of the row names two stops of a ferry and two or more of its own lines.
+    let refused = game_at(&row(32), "a").trip(&stop("b")).unwrap_err();
+    assert_eq!(
+        refused.to_string(),
+        "the lines of the system name more than 128 stops"
+    );
+}
+
 /// No body of another system counts, also not the one that the trip goes to.
 #[test]
 fn generated_lines_of_another_system_count_for_nothing() {
