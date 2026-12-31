@@ -6954,6 +6954,56 @@ fn a_ship_arrives_at_rest_and_level() {
     assert_eq!(after.attitude, core.flight().unwrap().unwrap().attitude);
 }
 
+/// On arrival the direction of the ship (Issue 303) is its attitude, that of a ship level where it
+/// is (ADR 0020, D20): the shortest turn from the third axis of the body to straight up there, or,
+/// for an up below the plane of the first two, half a turn about the first and then the shortest.
+#[test]
+fn a_ship_that_has_jumped_faces_as_a_level_ship_does_there() {
+    let level = |place: &Position| {
+        let [x, y, z] = unit(place.coordinates);
+        let turn = if z >= 0.0 {
+            [-y, x, 0.0, 1.0 + z]
+        } else {
+            [1.0 - z, 0.0, x, -y]
+        };
+        let length = turn.iter().map(|x| x * x).sum::<f64>().sqrt();
+        turn.map(|x| x / length)
+    };
+    let direction = |core: &Core| {
+        let ship = core.entity(&id(TERN)).unwrap().unwrap();
+        ship.direction.expect("the ship faces somewhere")
+    };
+    let apart = |a: [f64; 4], b: [f64; 4]| (0..4).map(|k| (a[k] - b[k]).abs()).fold(0.0, f64::max);
+    let targets = prop::sample::select(vec![EMBER, CRAG, MOONS[0], MOONS[1]]);
+    proptest!(ProptestConfig::with_cases(48), |(
+        jumps in vec((targets, 0..40 * GameTime::HOUR.0), 1..4),
+    )| {
+        let mut core = in_flight(&JUMP, 7);
+        for (target, pause) in jumps {
+            if core.player().position.body == id(target) {
+                continue;
+            }
+            // Turned before the jump, so that it is not level on arrival by itself.
+            core.set_flight_input(Input {
+                thrust: [0.0; 3],
+                turn: [0.3, 0.7, 0.2],
+                assistance: true,
+            });
+            for _ in 0..30 {
+                core.step().unwrap();
+            }
+            wait(&mut core, pause);
+            prop_assert!(apart(direction(&core), level(&core.player().position)) > 1.0e-3);
+            jump_to(&mut core, target);
+            prop_assert_eq!(&core.player().position.body, &id(target));
+            let found = direction(&core);
+            let expected = level(&core.player().position);
+            prop_assert!(apart(found, expected) < 1.0e-9, "{:?} {:?}", found, expected);
+            prop_assert_eq!(found, core.flight().unwrap().unwrap().attitude);
+        }
+    });
+}
+
 /// R2: a ship can be at a star, and a player on foot cannot.
 #[test]
 fn a_teleport_to_a_star_takes_the_ship_and_not_a_player_on_foot() {

@@ -237,6 +237,9 @@ marked "implementer" was settled while it was built. The code is in `crates/core
   is worked out by the function that the take-off uses
   (`a_ship_arrives_on_the_line_to_the_body_that_it_left` and
   `a_jump_to_ground_above_the_arrival_radius_ends_at_the_floor` in `crates/core/tests/core_api.rs`).
+  The direction of the ship then is that of a level one
+  ([ADR 0018](0018-assets-of-milestone-2.md), D10;
+  `a_ship_that_has_jumped_faces_as_a_level_ship_does_there` there).
   - Implementer: where that line cannot be told, as without an orbit or a rotation, or in a system
     with two bodies without a parent, the ship is over the same place of the target as it was over
     the body that it left
