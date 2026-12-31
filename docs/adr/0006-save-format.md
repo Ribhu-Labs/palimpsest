@@ -493,8 +493,8 @@ Implementer:
     gives the line too;
   - that of their body, until the player is on a body with regions;
   - that of an item, until the player takes it, or this world has again what it was dropped in or
-    landed in. An item whose body the world lacks cannot be taken (W6), and one on a body without regions
-    only by a player on foot who has it in reach already, because no step, teleport or landing
+    landed in. An item whose body the world lacks cannot be taken (W6), and one on a body without
+    regions only by a player on foot who has it in reach already, because no step, teleport or landing
     leads there.
     So the line of an item whose body the world lacks goes only when the world has again what it was
     dropped in or landed in, and so does that of an item on a body without regions, unless it is
