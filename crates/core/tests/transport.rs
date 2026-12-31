@@ -997,8 +997,8 @@ fn a_generated_body_has_ports() {
     let setting = Setting::load(&path).unwrap_or_else(|e| panic!("{e}"));
     let core = Core::new_game(setting, SEED).unwrap();
     let count = core.setting().generator_params().port.ports;
-    // One port has to be past the first candidate region of its slot, or the order of the
-    // candidates would not show.
+    // One port has to be past the first candidate region of its slot, or a pick that looks at the
+    // first candidate alone would pass.
     let mut later = false;
     let system = core.system(&id("gen:/rim/s0-1"));
     for body in system.iter().filter(|body| body.region_grid.is_some()) {
