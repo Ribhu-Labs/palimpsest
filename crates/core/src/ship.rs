@@ -460,7 +460,8 @@ fn fuel_capacity(kinds: &[Option<ModuleKind>]) -> u32 {
 /// The longest jump range of these modules.
 fn jump_range(kinds: &[Option<ModuleKind>]) -> Option<f64> {
     let ranges = kinds.iter().flatten().filter_map(|kind| kind.jump_range);
-    ranges.reduce(f64::max)
+    // By comparing, as in `live`: `f64::max` is banned in the core.
+    ranges.reduce(|a, b| if b > a { b } else { a })
 }
 
 /// Where the modules sit: a row along the ship's forward axis, the first in front, with the
