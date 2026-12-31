@@ -157,7 +157,7 @@ what #134 added, it means run by the implementer of #134.
   not notice an acceptance session that is removed while another stays: that is left to review.
   `docs/verification.md`, "Skipped is not passed", says how this is proven and what else it leaves
   to review.
-- **D7. The binding is tested in a headless session, but for two questions.** Under plain
+- **D7. The binding is tested in a headless session, but for three questions.** Under plain
   `cargo test`, a test that touches a Godot type panics or aborts the test binary (run).
   - One exception (research team, #249): which provider the game of a setting gets is held by the
     Rust tests at the end of `crates/godot/src/lib.rs`. A session is kept from the HTTP provider
@@ -166,9 +166,14 @@ what #134 added, it means run by the implementer of #134.
   - The other (#392): that a FIFO in the place of a file of a save makes nothing wait is held by
     the Rust tests at the end of `crates/godot/src/save.rs`, which give each case a time limit.
     They call functions that take no Godot type.
+  - The third (#384): that what the binding keeps of `nearby` answers as the core does is held by
+    the Rust tests at the end of `crates/godot/src/shared.rs`. They use a type that takes no Godot
+    type.
 - **D8. The binding's shape.** One Godot class, `Core`, which owns one game. Each method
   calls the core's public API and converts values. Beside the game it keeps only how many differences
-  the load that made it found ([ADR 0016](0016-client-rendering-and-floating-origin.md), D9). GDScript
+  the load that made it found ([ADR 0016](0016-client-rendering-and-floating-origin.md), D9) and,
+  until the game next changes, what is near the player (ADR 0016, "Fewer calls of `nearby` and
+  `sky`"). GDScript
   keeps none that a save needs (AGENTS.md, rule 2). How a script tells that a call worked,
   and how it holds the game, are decisions of the research team (#120), made before an
   acceptance test rests on them, and so are the four warnings set to error and what they leave
@@ -216,8 +221,9 @@ what #134 added, it means run by the implementer of #134.
     ([ADR 0016](0016-client-rendering-and-floating-origin.md), D9). `read_narrator` reads the
     `narrator.toml` beside a setting and sets the HTTP provider, and `set_recorded_narrator` reads a
     transcript for the recorded fake (M6 there). `new_game` and `load` set none. Every other method
-    only calls the core and converts values, but for the queries that put an answer together from
-    several calls or from the fact log. What those choose is decided in ADR 0016, M2 to M4.
+    only calls the core, or takes what is kept of it, and converts values, but for the queries that
+    put an answer together from several calls or from the fact log. What those choose is decided in
+    ADR 0016, M2 to M4.
   - A command answers `"ok"` if it was done, and else the reason, and then it changed
     nothing. An empty answer means that the call failed inside the binding, by a panic that
     gdext caught, and does not say whether anything changed. A script tests `== "ok"` and

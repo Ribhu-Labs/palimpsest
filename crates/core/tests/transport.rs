@@ -9,9 +9,9 @@ use std::{
 
 use palimpsest_core::{
     clock::GameTime,
-    command::{Command, Core},
+    command::{Command, CommandError, Core, Event},
     determinism::{Rng, child_seed},
-    fact::Position,
+    fact::{Cause, FactKind, PlayerFact, Position},
     generators::{
         Body, Content, GeneratorSet, LineParams, LinePort, MOST_PORTS, Params, PortParams,
         PortSlot, SiteKind,
@@ -20,7 +20,7 @@ use palimpsest_core::{
     path_id::PathId,
     region::Region,
     setting::Setting,
-    transport::{Departure, Line, LineKind, Port, VehiclePlace},
+    transport::{Departure, Line, LineKind, Port, STOP_REACH, VehiclePlace},
 };
 use proptest::prelude::*;
 
@@ -1202,7 +1202,7 @@ fn the_kind_times_vehicles_seats_and_fare_of_a_line_follow_from_the_sizes_and_th
     let other = LineParams { seats: 3, fare: 7 };
     // Radius, metres, buildings, parameters, then kind, minutes, vehicles, seats and fare.
     let cases = [
-        // Short and 16 buildings: a tram, at 15 m/s. 90 minutes between departures.
+        // Short and 16 buildings: a tram, at 15 m/s. One vehicle, so 34 minutes between departures.
         (R, 15_000.0, [8, 8], &usual, (Tram, 17, 1, 64, 10)),
         // One building fewer: a bus, at 25 m/s.
         (R, 15_000.0, [8, 7], &usual, (Bus, 10, 1, 60, 10)),
@@ -1210,17 +1210,18 @@ fn the_kind_times_vehicles_seats_and_fare_of_a_line_follow_from_the_sizes_and_th
         // From 50 km on a train, at 100 m/s, whatever the sizes.
         (R, 50_001.0, [1, 1], &usual, (Train, 9, 1, 8, 10)),
         (R, 50_001.0, [30, 30], &usual, (Train, 9, 1, 240, 10)),
-        // A round trip of 334 minutes, 120 between departures.
+        // A round trip of 334 minutes and an aim of 120: three vehicles.
         (R, 999_000.0, [6, 6], &usual, (Train, 167, 3, 48, 100)),
         (R, 999_000.0, [6, 6], &other, (Train, 167, 3, 36, 70)),
-        // A day has 1,440 minutes: a round trip just over, and one of exactly, two departures.
+        // A day has 1,440 minutes, so the aim is 120: a round trip just over twice that, and one of
+        // exactly twice.
         (R, 725_000.0, [6, 6], &usual, (Train, 121, 3, 48, 80)),
         (R, 719_000.0, [6, 6], &usual, (Train, 120, 2, 48, 80)),
         // No way at all still takes a minute and a fare.
         (R, 0.0, [8, 8], &usual, (Tram, 1, 1, 64, 10)),
-        // Half a turn, with no building at all: one departure a day is enough.
+        // Half a turn, with no building at all: an aim of a day, and one vehicle is enough for it.
         (R, half_way, [0, 0], &usual, (Train, 524, 1, 0, 320)),
-        // Never fewer than 30 minutes between departures.
+        // The aim is never under 30 minutes: 35 vehicles, with departures 29.9 minutes apart.
         (R, half_way, [50, 50], &usual, (Train, 524, 35, 400, 320)),
         // At most 100 vehicles, and the seats and the fare stop at the largest number.
         (
@@ -1424,4 +1425,453 @@ fn a_generated_body_has_lines_between_its_ports() {
         }
     }
     assert!(lines > 0);
+}
+
+// -- the purse and the ticket -----------------------------------------------------
+
+/// The demo's `player` record, with this money.
+fn player_record(money: Option<u32>) -> String {
+    let money = money.map_or_else(String::new, |money| format!("money = {money}\n"));
+    format!(
+        "[[player]]\nid = 'auth:/corrowan/player'\nbody = '{PLANET}'\n\
+         position = [-189_247.0, 3_888_720.0, 228_133.0]\n{money}"
+    )
+}
+
+/// The demo with a player who has this money, the sites of the test and these records.
+fn shop_setting(money: Option<u32>, records: &str) -> Setting {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let path = root.join("settings/demo/setting.toml");
+    let text = format!("{}{}{records}", player_record(money), sites());
+    let setting = Setting::load_with_text(&path, "demo", "records/player.toml", &text);
+    setting.unwrap_or_else(|e| panic!("{e}"))
+}
+
+fn shop(money: Option<u32>, records: &str) -> Core {
+    Core::new_game(shop_setting(money, records), SEED).unwrap_or_else(|e| panic!("{e}"))
+}
+
+#[test]
+fn the_player_has_the_money_of_their_record() {
+    for (money, has) in [
+        (None, 0),
+        (Some(0), 0),
+        (Some(7), 7),
+        (Some(u32::MAX), u32::MAX),
+    ] {
+        let core = shop(money, "");
+        assert_eq!(core.money(), u64::from(has), "{money:?}");
+        assert_eq!(core.facts(), []);
+    }
+}
+
+/// A line of the planet between these stops, with this fare and these seats in its vehicle.
+fn sold(slot: &str, stops: &[&str], fare: u32, seats: u32) -> String {
+    let record = line_text(PLANET, slot, stops, [5, 1, seats]);
+    record.replace("fare = 4", &format!("fare = {fare}"))
+}
+
+fn on_planet(slot: &str) -> String {
+    format!("{PLANET}/{slot}")
+}
+
+fn buy(core: &mut Core, line: &str, to: &str) -> Result<Vec<Event>, CommandError> {
+    let (line, to) = (id(line), id(to));
+    core.command(Command::BuyTicket { line, to })
+}
+
+fn go_to(core: &mut Core, to: Position) {
+    core.command(Command::Teleport { to }).unwrap();
+}
+
+/// Puts the player at the centre of a site.
+fn stand_at(core: &mut Core, stop: &str) {
+    let to = entity(core, &id(stop)).unwrap().position;
+    go_to(core, to);
+}
+
+/// The line and the destination of the ticket that the player holds.
+fn held(core: &Core) -> Option<(PathId, PathId)> {
+    core.ticket().map(|ticket| (ticket.line, ticket.to))
+}
+
+/// Checks that this ticket is not sold, for this reason, and that nothing changed.
+fn assert_not_sold(core: &mut Core, line: &str, to: &str, error: CommandError) {
+    let stored = |core: &Core| {
+        let save = String::from_utf8(core.save().unwrap()).unwrap();
+        (save, core.money(), held(core))
+    };
+    let before = stored(core);
+    assert_eq!(buy(core, line, to), Err(error), "{line} to {to}");
+    assert_eq!(stored(core), before);
+}
+
+/// R2 and R3 of #285.
+#[test]
+fn a_ticket_takes_the_fare_and_is_held() {
+    let mut core = shop(Some(20), &sold("tram", &STOPS[..2], 7, 4));
+    let line = on_planet("tram");
+    stand_at(&mut core, STOPS[0]);
+    assert_eq!(held(&core), None);
+    let events = buy(&mut core, &line, STOPS[1]).unwrap();
+    let (line, to) = (id(&line), id(STOPS[1]));
+    let bought = Event::TicketBought {
+        line: line.clone(),
+        to: to.clone(),
+    };
+    assert_eq!(events, [bought]);
+    assert_eq!(core.money(), 13);
+    assert_eq!(held(&core), Some((line.clone(), to.clone())));
+    let fact = core.facts().last().unwrap();
+    assert_eq!(fact.cause(), &Cause::Player);
+    let kind = PlayerFact::Bought {
+        line,
+        to,
+        price: 7,
+        balance: 13,
+    };
+    assert_eq!(fact.kind(), &FactKind::Player(kind));
+}
+
+/// ADR 0021: at a stop is within 5 m of its centre.
+#[test]
+fn a_ticket_is_sold_within_5_m_of_the_centre_of_a_stop_and_not_farther() {
+    assert_eq!(STOP_REACH, 5.0);
+    let mut core = shop(Some(20), &sold("tram", &STOPS[..2], 7, 4));
+    let line = on_planet("tram");
+    let stop = entity(&core, &id(STOPS[0])).unwrap().position;
+    let beside = |metres: f64| {
+        let mut place = stop.clone();
+        place.coordinates[0] += metres;
+        place
+    };
+    go_to(&mut core, beside(5.001));
+    assert_not_sold(
+        &mut core,
+        &line,
+        STOPS[1],
+        CommandError::NotAtStop(id(&line)),
+    );
+    let edge = beside(5.0);
+    // The sum is exact at this size, so the player is 5 m away and not about that.
+    assert_eq!(distance(edge.coordinates, stop.coordinates), 5.0);
+    go_to(&mut core, edge);
+    buy(&mut core, &line, STOPS[1]).unwrap();
+    assert_eq!(core.money(), 13);
+}
+
+/// R2 of #285, and three refusals more: no such line, the player's own stop and no seats. Each
+/// changes nothing.
+#[test]
+fn what_cannot_be_bought_is_refused_and_changes_nothing() {
+    let records = sold("tram", &STOPS[..2], 7, 4)
+        + &sold("dry", &STOPS[..2], 7, 0)
+        + &sold("dear", &STOPS[..2], 21, 4)
+        + &sold("far", &STOPS[2..], 7, 4);
+    let mut core = shop(Some(20), &records);
+    let [tram, dry, dear, far, none] = ["tram", "dry", "dear", "far", "none"].map(on_planet);
+    let [a, b, c] = [STOPS[0], STOPS[1], STOPS[2]];
+    let at_no_stop = CommandError::NotAtStop(id(&tram));
+
+    // Where the game starts, and over a stop.
+    assert_not_sold(&mut core, &tram, b, at_no_stop.clone());
+    let mut above = entity(&core, &id(a)).unwrap().position;
+    above.coordinates = above.coordinates.map(|x| x * 1.001);
+    go_to(&mut core, above);
+    assert_not_sold(&mut core, &tram, b, at_no_stop);
+
+    stand_at(&mut core, a);
+    assert_not_sold(&mut core, &none, b, CommandError::NoSuchLine(id(&none)));
+    assert_not_sold(&mut core, &tram, c, CommandError::NoSuchStop(id(c)));
+    assert_not_sold(&mut core, &tram, a, CommandError::AtDestination(id(a)));
+    assert_not_sold(&mut core, &far, c, CommandError::NotAtStop(id(&far)));
+    assert_not_sold(&mut core, &dry, b, CommandError::NoSeats(id(&dry)));
+    assert_not_sold(&mut core, &dear, b, CommandError::NotEnoughMoney(id(&dear)));
+
+    buy(&mut core, &tram, b).unwrap();
+    for line in [&tram, &dear] {
+        assert_not_sold(&mut core, line, b, CommandError::TicketHeld(id(&tram)));
+    }
+}
+
+/// A balance equal to the fare, one less than it, no fare at all, and the largest amounts.
+#[test]
+fn a_ticket_is_sold_to_whoever_has_the_fare() {
+    for (money, fare) in [
+        (7, 7),
+        (6, 7),
+        (0, 0),
+        (5, 0),
+        (u32::MAX, u32::MAX),
+        (u32::MAX - 1, u32::MAX),
+        (0, u32::MAX),
+    ] {
+        let mut core = shop(Some(money), &sold("tram", &STOPS[..2], fare, 4));
+        let line = on_planet("tram");
+        stand_at(&mut core, STOPS[0]);
+        if fare > money {
+            let error = CommandError::NotEnoughMoney(id(&line));
+            assert_not_sold(&mut core, &line, STOPS[1], error);
+        } else {
+            buy(&mut core, &line, STOPS[1]).unwrap();
+            assert_eq!(core.money(), u64::from(money - fare), "{money} {fare}");
+            assert_eq!(held(&core), Some((id(&line), id(STOPS[1]))));
+        }
+    }
+}
+
+/// ADR 0021: where two stops of a line are within reach, the player is at both, so neither is a
+/// destination.
+#[test]
+fn of_two_stops_within_reach_neither_is_a_destination() {
+    let near = "auth:/corrowan/dassery/tannerow/r2-1100-960/stop-e";
+    let records = format!(
+        "[[site]]\nid = '{near}'\nname = 'Near'\nkind = 'wild'\nposition = [0.501, 0.5]\n{}",
+        sold("tram", &[STOPS[0], near, STOPS[1]], 7, 4)
+    );
+    let mut core = shop(Some(20), &records);
+    let line = on_planet("tram");
+    let [one, other] = [STOPS[0], near].map(|stop| entity(&core, &id(stop)).unwrap().position);
+    let apart = distance(one.coordinates, other.coordinates);
+    assert!(apart > 0.0 && apart < 2.0 * STOP_REACH, "{apart}");
+    let mut between = one.clone();
+    between.coordinates = [0, 1, 2].map(|k| (one.coordinates[k] + other.coordinates[k]) / 2.0);
+    go_to(&mut core, between);
+    for stop in [STOPS[0], near] {
+        assert_not_sold(
+            &mut core,
+            &line,
+            stop,
+            CommandError::AtDestination(id(stop)),
+        );
+    }
+    buy(&mut core, &line, STOPS[1]).unwrap();
+}
+
+/// Aboard, the ship is in the air, and ADR 0021 (D29) sells no ticket there.
+#[test]
+fn no_ticket_is_sold_aboard_the_ship() {
+    let mut core = shop(Some(20), &sold("tram", &STOPS[..2], 7, 4));
+    let ship = core.ship().unwrap().unwrap().position;
+    go_to(&mut core, ship);
+    core.command(Command::TakeOff).unwrap();
+    // The ship goes with the player, to the very centre of the stop.
+    stand_at(&mut core, STOPS[0]);
+    let line = on_planet("tram");
+    assert_not_sold(&mut core, &line, STOPS[1], CommandError::Aboard);
+}
+
+/// What #293 will ride is between two stops of one body. The ticket is sold all the same
+/// (ADR 0021).
+#[test]
+fn a_ticket_to_a_stop_on_another_body_is_sold() {
+    let mut core = shop(
+        Some(20),
+        &line_text(SYSTEM, "shuttle", &[STOPS[0], PAD], [30, 1, 4]),
+    );
+    let line = format!("{SYSTEM}/shuttle");
+    stand_at(&mut core, STOPS[0]);
+    buy(&mut core, &line, PAD).unwrap();
+    assert_eq!(held(&core), Some((id(&line), id(PAD))));
+}
+
+/// Buys a ticket at the first stop of a generated line, to its second, for the fare of the line.
+fn assert_sold_on(core: &mut Core, line: &PathId) {
+    let found = core.line(line).unwrap_or_else(|| panic!("no {line}"));
+    assert!(found.fare > 0);
+    let money = core.money();
+    stand_at(core, found.stops[0].as_str());
+    buy(core, line.as_str(), found.stops[1].as_str()).unwrap();
+    assert_eq!(core.money(), money - u64::from(found.fare));
+    assert_eq!(held(core), Some((line.clone(), found.stops[1].clone())));
+}
+
+/// The first generated line of a body, if it has one.
+fn generated_line(core: &Core, body: &PathId) -> Option<PathId> {
+    let ports = core.ports(body).unwrap();
+    let number = ports.get(1)?.id.slot().strip_prefix("port-")?.to_owned();
+    Some(body.child(&format!("line-{number}")).unwrap())
+}
+
+/// D6 of ADR 0021. The body is of a pack, and the ports of its generated line are generated.
+#[test]
+fn a_vehicle_of_a_generated_line_of_an_authored_body_is_on_the_ground() {
+    let core = shop(None, "");
+    let line = generated_line(&core, &id(PLANET)).unwrap();
+    let found = core.line(&line).unwrap();
+    assert!(
+        found
+            .stops
+            .iter()
+            .all(|stop| stop.as_str().starts_with("gen:")),
+        "{:?}",
+        found.stops
+    );
+    let place = core.vehicle(&line, 0, GameTime(0)).unwrap().unwrap();
+    assert!(place.position.is_some(), "{place:?}");
+}
+
+/// D8 of ADR 0021, on the same line.
+#[test]
+fn a_vehicle_of_a_generated_line_of_an_authored_body_is_near_a_player_at_its_stop() {
+    let mut core = shop(None, "");
+    let line = generated_line(&core, &id(PLANET)).unwrap();
+    // Vehicle 0 leaves the first stop at the start.
+    let first = core.line(&line).unwrap().stops[0].clone();
+    stand_at(&mut core, first.as_str());
+    let vehicle = line.child("vehicle-0").unwrap();
+    let near = core.nearby(1.0).unwrap();
+    let found = near.iter().find(|it| it.id == vehicle);
+    let found = found.unwrap_or_else(|| panic!("no {vehicle} in {near:?}"));
+    assert_eq!(entity(&core, &vehicle).as_ref(), Some(found));
+    assert!(core.contents(&line).unwrap().contains(found));
+}
+
+#[test]
+fn a_ticket_for_a_generated_line_of_an_authored_body_costs_its_fare() {
+    let mut core = shop(Some(1_000_000), "");
+    let line = generated_line(&core, &id(PLANET)).unwrap();
+    assert_sold_on(&mut core, &line);
+}
+
+#[test]
+fn a_ticket_for_a_generated_line_of_a_generated_body_costs_its_fare() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/saves");
+    let galaxy = include_str!("fixtures/saves/v1-generated/pack/records/galaxy.toml");
+    let text = format!("{galaxy}\n[[player]]\nid = 'auth:/rim/player'\nmoney = 1_000_000\n");
+    let path = fixtures.join("v1-generated/setting.toml");
+    let setting = Setting::load_with_text(&path, "galaxy", "records/galaxy.toml", &text);
+    let setting = setting.unwrap_or_else(|e| panic!("{e}"));
+    let mut core = Core::new_game(setting, SEED).unwrap();
+    let bodies = core.system(&id("gen:/rim/s0-1"));
+    let line = bodies
+        .iter()
+        .find_map(|body| generated_line(&core, &body.id));
+    assert_sold_on(&mut core, &line.expect("a generated body with a line"));
+}
+
+// -- a trade conserves money ------------------------------------------------------
+
+/// Zero, the largest amount that a record can give, a small one or any.
+fn any_amount() -> impl Strategy<Value = u32> {
+    prop_oneof![Just(0), Just(u32::MAX), 0..100_u32, any::<u32>()]
+}
+
+/// The money at the start, and the fares of three lines: each fare is any amount, the money
+/// itself or one more than it.
+fn any_prices() -> impl Strategy<Value = (u32, [u32; 3])> {
+    any_amount().prop_flat_map(|money| {
+        let fare = move || prop_oneof![any_amount(), Just(money), Just(money.saturating_add(1))];
+        (Just(money), [fare(), fare(), fare()])
+    })
+}
+
+/// What a player does about tickets. Lines and stops are picked by number.
+#[derive(Clone, Copy, Debug)]
+enum Deed {
+    /// To the centre of a stop, or far above it.
+    Go(usize, bool),
+    /// A ticket for a line, 3 of which there are and one that there is not, to a stop.
+    Buy(usize, usize),
+    Wait(u64),
+}
+
+fn any_deed() -> impl Strategy<Value = Deed> {
+    prop_oneof![
+        3 => (0..3_usize, proptest::bool::weighted(0.2)).prop_map(|(k, up)| Deed::Go(k, up)),
+        4 => (0..4_usize, 0..3_usize).prop_map(|(line, to)| Deed::Buy(line, to)),
+        1 => (0..1_000_000_u64).prop_map(Deed::Wait),
+    ]
+}
+
+/// The stops of the three lines, as places in [`STOPS`].
+const SHOP_LINES: [[usize; 2]; 3] = [[0, 1], [1, 2], [2, 0]];
+
+proptest! {
+    /// A1 of #285: the start balance is the balance plus what the facts say was spent. And each
+    /// purchase is made or refused as this test's own reading of the rules says.
+    #[test]
+    fn a_trade_conserves_money(
+        (money, fares) in any_prices(),
+        seats: [bool; 3],
+        deeds in proptest::collection::vec(any_deed(), 0..20),
+    ) {
+        let lines = ["one", "two", "three", "none"].map(on_planet);
+        let records: String = (0..3)
+            .map(|k| {
+                let stops = SHOP_LINES[k].map(|stop| STOPS[stop]);
+                sold(["one", "two", "three"][k], &stops, fares[k], u32::from(seats[k]) * 4)
+            })
+            .collect();
+        let mut core = shop(Some(money), &records);
+        // The stop that the player is at, the money and the ticket, as they should be.
+        let mut at = None;
+        let mut has = money;
+        let mut ticket: Option<(usize, usize)> = None;
+        for deed in deeds {
+            match deed {
+                Deed::Go(stop, up) => {
+                    let mut place = entity(&core, &id(STOPS[stop])).unwrap().position;
+                    if up {
+                        place.coordinates = place.coordinates.map(|x| x * 1.001);
+                    }
+                    go_to(&mut core, place);
+                    at = (!up).then_some(stop);
+                }
+                Deed::Wait(units) => wait(&mut core, units),
+                Deed::Buy(line, to) => {
+                    let name = &lines[line];
+                    let expected = if let Some((held, _)) = ticket {
+                        Err(CommandError::TicketHeld(id(&lines[held])))
+                    } else if line == 3 {
+                        Err(CommandError::NoSuchLine(id(name)))
+                    } else if !SHOP_LINES[line].contains(&to) {
+                        Err(CommandError::NoSuchStop(id(STOPS[to])))
+                    } else if !at.is_some_and(|at| SHOP_LINES[line].contains(&at)) {
+                        Err(CommandError::NotAtStop(id(name)))
+                    } else if at == Some(to) {
+                        Err(CommandError::AtDestination(id(STOPS[to])))
+                    } else if !seats[line] {
+                        Err(CommandError::NoSeats(id(name)))
+                    } else if fares[line] > has {
+                        Err(CommandError::NotEnoughMoney(id(name)))
+                    } else {
+                        Ok(())
+                    };
+                    let before = core.save().unwrap();
+                    let done = buy(&mut core, name, STOPS[to]).map(drop);
+                    prop_assert_eq!(&done, &expected);
+                    match done {
+                        Ok(()) => {
+                            has -= fares[line];
+                            ticket = Some((line, to));
+                        }
+                        Err(_) => prop_assert_eq!(core.save().unwrap(), before),
+                    }
+                }
+            }
+            let expected = ticket.map(|(line, to)| (id(&lines[line]), id(STOPS[to])));
+            prop_assert_eq!(held(&core), expected);
+            prop_assert_eq!(core.money(), u64::from(has));
+            let spent = core.facts().iter().filter_map(|fact| match fact.kind() {
+                FactKind::Player(PlayerFact::Bought { price, .. }) => Some(u64::from(*price)),
+                _ => None,
+            });
+            prop_assert_eq!(core.money() + spent.sum::<u64>(), u64::from(money));
+        }
+    }
+}
+
+/// R6 of #285: the demo's player has the fare of the line at whose stop they start.
+#[test]
+fn the_demo_player_can_buy_a_ticket_where_they_start() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let setting = Setting::load(&root.join("settings/demo/setting.toml"));
+    let mut core = Core::new_game(setting.unwrap_or_else(|e| panic!("{e}")), SEED).unwrap();
+    let line = core
+        .line(&id("auth:/corrowan/dassery/tannerow/margin-line"))
+        .unwrap();
+    let money = core.money();
+    buy(&mut core, line.id.as_str(), line.stops[1].as_str()).unwrap();
+    assert_eq!(core.money(), money - u64::from(line.fare));
 }

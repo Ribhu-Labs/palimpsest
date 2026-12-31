@@ -5,3 +5,5 @@
 id = "auth:/corrowan/player"
 body = "auth:/corrowan/dassery/tannerow"
 position = [-189_247.0, 3_888_720.0, 228_133.0]
+# The demo has no way to earn money yet, so the player starts with much of it.
+money = 100_000
