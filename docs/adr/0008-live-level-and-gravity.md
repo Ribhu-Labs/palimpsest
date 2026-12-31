@@ -142,7 +142,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
 - **Aboard the ship a step flies the ship,** and the player with it
   ([ADR 0020](0020-ships-flight-and-the-drive.md), D19). The walking and the jump of D2, and the
   falling of D3 and D4, are for a player on foot, and so is D14: over a body without `gm` the ship
-  holds still (ADR 0020, D22).
+  holds still (ADR 0020, D22). A ship also flies at a body without regions, where nobody walks (D27
+  there).
 - **Implementer: a step to no place is refused** with `NoSuchPlace`, and changes nothing. A
   teleport takes any finite coordinates, and a pack nearly any radius, `gm` and ground, so a step
   can lead to a number that is not finite, or to the centre of the body. For example it is
@@ -152,7 +153,7 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   anomaly is a teleport too ([ADR 0012](0012-realms-and-anomalies.md), D3). A take-off ends a
   fall too: aboard the player is at rest
   (`a_jump_under_way_at_a_take_off_does_not_go_on_after_the_landing` in
-  `crates/core/tests/core_api.rs`). A teleport aboard and a take-off leave the ship at
+  `crates/core/tests/core_api.rs`). A teleport aboard, a take-off and a jump leave the ship at
   rest and level, and the flight input stays (ADR 0020, D20). A command that does not
   move the player leaves the motion alone: while a wait passes, a player in the air stays where they
   are, and falls on with the next step.

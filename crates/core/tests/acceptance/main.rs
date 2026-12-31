@@ -21,3 +21,4 @@ mod b4_persistence_across_systems;
 mod b5_old_saves;
 mod b6_take_off_and_landing;
 mod b7_flight;
+mod b8_jump;

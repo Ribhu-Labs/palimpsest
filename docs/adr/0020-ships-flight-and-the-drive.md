@@ -173,7 +173,8 @@ marked "implementer" was settled while it was built.
   in no save: after a load the ship is at rest and level, with no thrust, no turn and assistance on
   (`a_save_made_in_flight_loads_with_the_ship_there_and_at_rest` in `crates/core/tests/saves.rs`).
   - Implementer: a teleport and a take-off leave it at rest and level too, and the input stays until
-    the next call, also across a teleport, a take-off and a landing.
+    the next call, also across a teleport, a take-off and a landing. A jump is as a take-off in
+    both (D26).
   - Implementer: level is with the top of the ship straight up, by the shortest turn from the axes of
     the body, or below the plane of their first two axes by half a turn about the first one and then
     the shortest (`level` in `crates/core/src/flight.rs`). So where the nose points follows from the
@@ -183,12 +184,14 @@ marked "implementer" was settled while it was built.
     input is still there after a teleport.
 - **D21. Queries.** `Core::flight` gives the velocity, the attitude, the height above the ground,
   the body and whether assistance is on, and nothing on foot. Implementer: it has no height where
-  the world has no ground there, or where `f64` has no number for the height. `Core::gravity` gives
+  the game has no such body, or where `f64` has no number for the height; a body without terrain
+  has its radius as ground (D27). `Core::gravity` gives
   `gm / r^2` at the ship's height while aboard (`there_is_no_flight_on_foot` and
   `the_gravity_aboard_is_that_at_the_height_of_the_ship` there).
 - **D22. A ship that cannot fly holds still.** Implementer: the Issue does not say what a step does
-  with a ship that a changed pack or generator leaves over a body that is gone, or has no regions or
-  no `gm`, or without thrust. A ship without mass has no thrust either, since each module that a
+  with a ship that a changed pack or generator leaves over a body that is gone, or has no
+  `gm`, or without thrust. A body that has lost its regions is not such a case: a ship flies there
+  (D27). A ship without mass has no thrust either, since each module that a
   pack has weighs something. The step is not refused: the ship stays and the clock moves, as before
   the ship was flown (`a_ship_that_cannot_fly_after_a_pack_change_holds_still` and the two
   `each_call_has_an_answer_..` tests of W6 in `crates/core/tests/saves.rs`).
@@ -200,6 +203,66 @@ marked "implementer" was settled while it was built.
   is `gm / r^2`; a take-off from where the ship stands and teleports aboard; a step of 1/60 s (ADR
   0008, D1) that changes the velocity first and moves the ship by the new one (D2); a ship that does
   not turn without a turn input; and that no step in flight there is refused.
+
+## The jump
+
+Decided in #292. What the body of the Issue and its comments decide is the research team's; what is
+marked "implementer" was settled while it was built. The code is in `crates/core/src/jump.rs`.
+
+- **D24. One drive** takes a ship to another body, inside a system and between systems:
+  `Command::JumpTo { body }`. `Core::jump()` is the player's hop. At true scale the demo's planet to
+  its moon would be about 33 hours of play at 1 km/s, and planet to planet years (arithmetic by
+  research). Inside one system is where the drive is now; range, fuel and other systems are later
+  Issues.
+- **D25. Time, fuel and order.** A jump inside a system takes `jump::IN_SYSTEM` and no fuel, so
+  nobody is stranded. It is a wait, with the macro ticks and the fallback that it reaches, then the
+  fact `jumped { to, fuel }`. `fuel` is what the ship has left, as in the fact of a landing, and is
+  there from the start so that a later fuel rule changes no line. A jump is allowed aboard alone,
+  and aboard is flying (D11). The tests
+  `a_jump_is_a_wait_of_two_hours_and_a_fact_of_the_player_and_the_plan_says_so_before`
+  and `a_jump_that_cannot_be_is_refused_and_changes_nothing` are in `crates/core/tests/core_api.rs`.
+  - Implementer: what a load refuses of a `jumped` is in ADR 0006, D13.
+  - Implementer: the command has no rule for a death in a jump, as `TakeOff` has one. Nothing
+    harms a player aboard ([ADR 0022](0022-life-wildlife-and-combat.md), E2), and a debug
+    assertion in the command holds that the wait kills nobody. A change that lets something harm a
+    player aboard decides the rule.
+  - Implementer: no consult is open when a jump starts, since a consult is refused aboard (D16) and
+    the take-off before a jump takes longer than the time for an answer. What becomes of a consult
+    is in `a_consult_before_a_flight_has_its_outcome_before_the_jump_and_none_starts_aboard`
+    (`crates/core/tests/narrator.rs`), and of one that the state has open in a jump in
+    `a_consult_that_falls_due_in_a_jump_has_its_outcome_before_the_jump`
+    (`crates/core/src/command.rs`).
+- **D26. Where the ship arrives.** At rest and level, on the line from the centre of the target to
+  that of the body that it left, both as they are when it arrives, at the height of D8 there, which
+  is worked out by the function that the take-off uses
+  (`a_ship_arrives_on_the_line_to_the_body_that_it_left` and
+  `a_jump_to_ground_above_the_arrival_radius_ends_at_the_floor` in `crates/core/tests/core_api.rs`).
+  The direction of the ship then is that of a level one
+  ([ADR 0018](0018-assets-of-milestone-2.md), D10;
+  `a_ship_that_has_jumped_faces_as_a_level_ship_does_there` there).
+  - Implementer: where that line cannot be told, as without an orbit or a rotation, or in a system
+    with two bodies without a parent, the ship is over the same place of the target as it was over
+    the body that it left
+    (`a_ship_arrives_over_the_same_place_where_the_bodies_have_no_line`, there).
+  - A jump to a place that is no number is refused with `NoSuchPlace`, as a take-off is (D13).
+- **D27. A body without regions takes a ship, not a player on foot.** Aboard, the check of a place,
+  the live step, `Core::gravity`, `Core::flight`, `Core::sky` and the load report accept it, and its
+  radius is its ground (D7). The sky there is along east, north and up at the player's own place.
+  The function `sky::sky` knows no ship, and has no sky there. The tests are
+  `a_ship_arrives_at_a_star_and_flies_there`, `a_ship_jumps_to_a_generated_star_and_flies_there`,
+  `the_sky_at_a_star_is_along_the_axes_at_the_ships_place` and
+  `a_teleport_to_a_star_takes_the_ship_and_not_a_player_on_foot` in `crates/core/tests/core_api.rs`,
+  and the two `each_call_has_an_answer_..` tests of W6 in `crates/core/tests/saves.rs`.
+- **D28. The plan.** `Core::jump_plan` gives the time and the fuel that a jump takes, or why there
+  can be none, and changes nothing. It does not ask that the player is aboard, so that a trip can be
+  planned from the ground.
+- **D29. What the acceptance test of B8 relies on**
+  (`crates/core/tests/acceptance/b8_jump.rs`): the setting
+  `crates/core/tests/fixtures/saves/v1-jump` with seed 7; its bodies `pebble`, `pebble-2`, `crag`
+  and `ember`, a star, all in one system; a market there whose stock changes in each tick of the
+  game time that the test covers; a take-off from where the ship stands; the 2 hours (D25); that a
+  jump ends aboard, at the target; and that live steps after it are not refused. It does not ask
+  where on the target the ship is.
 
 ## Considered options
 
@@ -215,6 +278,9 @@ marked "implementer" was settled while it was built.
   (rejected),** for D11: either is a new save format.
 - **Commands to board and to leave (rejected):** nothing has a place inside a ship yet.
 - **A landing anywhere on a body (rejected)** by the Issue: at sites only.
+- **Time compression, or a fast cruise inside a system (rejected),** for D24: the first changes the
+  fixed step.
+- **Arriving towards the star (rejected),** for D26: a jump to the star has no such side.
 - **Bounds from paper alone, or from a measurement alone (rejected).** Paper does not see what the code
   does, and a measurement does not say what a bound should grow with.
 
@@ -223,5 +289,7 @@ marked "implementer" was settled while it was built.
 - Flight on x86_64 beyond that of the tests that the gate runs there, under qemu, the scripted
   flight of `crates/core/tests/determinism.rs` (`a_scripted_flight_ends_in_the_recorded_state`)
   among them. The property tests of the flight step run on aarch64 alone, in a debug build.
+- Where a jump puts a ship, on x86_64 beyond `a_ship_jumps_to_the_recorded_places` in
+  `crates/core/tests/determinism.rs`.
 - How the numbers feel: the owner judges that when the ship can be flown.
 - That the ceiling of a body stays clear of its moons, for bodies that a pack makes.

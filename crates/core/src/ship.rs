@@ -7,7 +7,7 @@ use crate::{
     fact::{Place, Position, ShipPlace, StoredItem, StoredShip},
     flight::{self, arrival_radius},
     live,
-    lookup::{Entity, LookupError, dot, unit, within},
+    lookup::{Entity, LookupError, World, dot, unit, within},
     path_id::PathId,
     record::RecordType,
 };
@@ -52,9 +52,9 @@ pub struct FlightState {
     pub velocity: [f64; 3],
     /// As [`Motion::attitude`](crate::flight::Motion::attitude).
     pub attitude: [f64; 4],
-    /// In metres from the ground straight under the ship, less than 0 below it. `None` where the
-    /// world has no ground there, as for a body that no pack has now, or where `f64` has no number
-    /// for the height.
+    /// In metres from the ground straight under the ship, less than 0 below it. A body without
+    /// regions has its radius as ground. `None` where the game has no such body, as for one that
+    /// no pack has now, or where `f64` has no number for the height.
     pub height: Option<f64>,
     /// Whether the flight computer is on, as the last input has it.
     pub assistance: bool,
@@ -105,7 +105,7 @@ impl Core {
     /// The ship as it is: the stored one, or else as the packs give it, with full tanks.
     /// shortcut: until the first take-off each query that looks at the ship works out its place
     /// again, which generates the sites of one region; keep it on the `Core` if that shows.
-    fn current_ship(&self) -> Result<Option<(PathId, StoredShip)>, LookupError> {
+    pub(crate) fn current_ship(&self) -> Result<Option<(PathId, StoredShip)>, LookupError> {
         if let Some(stored) = self.state().ship() {
             return Ok(Some(stored.clone()));
         }
@@ -184,19 +184,7 @@ impl Core {
         let bodies = world.bodies();
         let shape = bodies.shape(&body).expect("the ship has a gravity there");
         let gm = bodies.gm(&body).expect("the ship has a gravity there");
-        let up = unit(position.coordinates);
-        // On a small body with rough ground the ground can be above the arrival radius.
-        let ground = world.on_ground(position).map_err(LookupError::from)?;
-        let ground = ground.ok_or(CommandError::NoSuchPlace)?;
-        let floor = flight::floor(dot(ground.coordinates, up), shape.radius);
-        let arrival = arrival_radius(gm, shape.radius);
-        let height = if floor > arrival { floor } else { arrival };
-        let to = Position {
-            coordinates: up.map(|x| x * height),
-            body,
-        };
-        // A body can be so large that this is more than any number, which no save holds.
-        check_place(&world, &to)?;
+        let to = arrival_place(&world, position, gm, shape.radius)?;
         Ok((to, (id, ship)))
     }
 
@@ -241,4 +229,36 @@ impl Core {
             Err(CommandError::TooHeavy(body.clone()))
         }
     }
+}
+
+/// Where a ship arrives from outside at the body of `over`, straight above or below it: at the
+/// arrival radius, or at the floor of a flown ship there where that is higher (ADR 0020, D7 and
+/// D8). A body without regions has its radius as ground.
+pub(crate) fn arrival_place(
+    world: &World,
+    over: &Position,
+    gm: f64,
+    radius: f64,
+) -> Result<Position, CommandError> {
+    let up = unit(over.coordinates);
+    let shape = world.bodies().try_shape(&over.body);
+    // On a small body with rough ground the ground can be above the arrival radius.
+    let ground = match shape.map_err(LookupError::from)? {
+        Some(_) => {
+            let ground = world.on_ground(over).map_err(LookupError::from)?;
+            let ground = ground.ok_or(CommandError::NoSuchPlace)?;
+            dot(ground.coordinates, up)
+        }
+        None => radius,
+    };
+    let floor = flight::floor(ground, radius);
+    let arrival = arrival_radius(gm, radius);
+    let height = if floor > arrival { floor } else { arrival };
+    let to = Position {
+        coordinates: up.map(|x| x * height),
+        body: over.body.clone(),
+    };
+    // A body can be so large that this is more than any number, which no save holds.
+    check_place(world, &to, true)?;
+    Ok(to)
 }

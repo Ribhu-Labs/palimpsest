@@ -231,9 +231,7 @@ impl World<'_> {
     pub fn region(&self, position: &Position) -> Option<Region> {
         let grid = self.bodies().shape(&position.body)?.region_grid;
         let place = position.coordinates;
-        // No direction leads from the centre to a region.
-        let valid = place.iter().all(|x| x.is_finite()) && place != [0.0; 3];
-        valid.then(|| Region::at(place, grid))
+        has_direction(place).then(|| Region::at(place, grid))
     }
 
     /// The ID of the region that a position is in, as [`World::region`] has it.
@@ -760,6 +758,11 @@ fn length(vector: [f64; 3]) -> f64 {
 
 pub(crate) fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+/// Whether a direction leads from the centre of a body to this place: none does to the centre.
+pub(crate) fn has_direction(place: [f64; 3]) -> bool {
+    place.iter().all(|x| x.is_finite()) && place != [0.0; 3]
 }
 
 /// Whether two positions are on one body and at most `radius` metres apart, in a straight line.

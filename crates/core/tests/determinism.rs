@@ -623,3 +623,31 @@ fn a_scripted_walk_ends_in_the_recorded_state() {
     assert_eq!(hash_of_facts(&core), (2, "7715e78c2ec17801".to_owned()));
     assert_eq!(core.state_hash(), "b35a4673a1dbd3e5");
 }
+
+/// Issue 292: where jumps put a ship, on the line between bodies in motion. The setting is that of
+/// a sample save.
+#[test]
+fn a_ship_jumps_to_the_recorded_places() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-jump/setting.toml"));
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let to = core.ship().unwrap().unwrap().position;
+    core.command(Command::Teleport { to }).unwrap();
+    core.command(Command::TakeOff).unwrap();
+    for (body, hours) in [
+        ("pebble-2", 0),
+        ("ember", 7),
+        ("crag", 100),
+        ("pebble", 1),
+        ("crag", 0),
+        ("ember", 500),
+    ] {
+        let duration = GameTime(hours * GameTime::HOUR.0 + 1);
+        core.command(Command::Wait { duration }).unwrap();
+        let body = format!("auth:/rim/lode/{body}").parse().unwrap();
+        core.command(Command::JumpTo { body }).unwrap();
+    }
+    assert_eq!(hash_of_facts(&core), (639, "23396f4f5042ce5f".to_owned()));
+    assert_eq!(core.state_hash(), "ec7782435a56acda");
+}

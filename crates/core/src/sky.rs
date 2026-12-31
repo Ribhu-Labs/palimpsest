@@ -8,6 +8,7 @@ use crate::{
     clock::GameTime,
     fact::Position,
     frame::Frame,
+    lookup::unit,
     path_id::PathId,
     region::Region,
     setting::Setting,
@@ -32,7 +33,8 @@ pub struct InSystem {
 #[derive(Clone, Debug, PartialEq)]
 pub struct InSky {
     pub body: PathId,
-    /// The unit vector to its centre, along east, north and up in the player's region.
+    /// The unit vector to its centre, along east, north and up in the player's region, or, on a
+    /// body without regions, where the player is.
     pub direction: [f64; 3],
     /// Half the angle that it covers, in radians.
     pub angular_radius: f64,
@@ -46,7 +48,7 @@ pub enum SkyError {
     /// generated.
     NoSuchBody(PathId),
     /// The answer needs this field of the body, and the body has no value of use for it: no pack
-    /// gives it one, or it is a generated body without regions.
+    /// gives it one, or it is a body without regions and nobody is there in a ship.
     Lacks { body: PathId, field: &'static str },
     /// This system has more than one body without a parent, so it has no origin.
     NoOrigin(PathId),
@@ -119,9 +121,10 @@ pub(crate) fn orientation_of(
 /// centre the player is has a direction of zeros.
 ///
 /// It knows the bodies of packs alone, as [`position`]: a game has
-/// [`Core::sky`](crate::command::Core::sky) for its generated ones too.
+/// [`Core::sky`](crate::command::Core::sky) for its generated ones too. It knows no ship either,
+/// so a body without regions has no sky here, while `Core::sky` can have one for a player aboard.
 pub fn sky(setting: &Setting, here: &Position, time: GameTime) -> Result<Vec<InSky>, SkyError> {
-    sky_of(Bodies::authored(setting), here, time)
+    sky_of(Bodies::authored(setting), here, time, false)
 }
 
 /// [`sky()`] in a game.
@@ -129,6 +132,7 @@ pub(crate) fn sky_of(
     bodies: Bodies,
     here: &Position,
     time: GameTime,
+    aboard: bool,
 ) -> Result<Vec<InSky>, SkyError> {
     let rotation = found(bodies, &here.body)?;
     let id = &here.body;
@@ -137,9 +141,15 @@ pub(crate) fn sky_of(
         return Err(SkyError::NoSuchPlace);
     }
     let neighbours = neighbours(bodies, id)?;
-    let shape = bodies.shape(id).ok_or_else(|| lacks(id, "region_grid"))?;
-    let region = Region::at(here.coordinates, shape.region_grid);
-    let surface = Frame::surface(region, shape).ok_or_else(|| lacks(id, "radius"))?;
+    let surface = match bodies.shape(id) {
+        Some(shape) => {
+            let region = Region::at(here.coordinates, shape.region_grid);
+            Frame::surface(region, shape).ok_or_else(|| lacks(id, "radius"))?
+        }
+        // A ship can be at a body without regions, and the axes there are those at its place.
+        None if aboard => Frame::level(unit(here.coordinates)),
+        None => return Err(lacks(id, "region_grid")),
+    };
     let rotation = rotation.ok_or_else(|| lacks(id, "rotation_period"))?;
     let centre = place(bodies, id, time)?.position;
     let turning = Frame::body(centre, rotation, time);

@@ -11,7 +11,7 @@ use crate::{
     fact::{Player, PlayerFact, Position, State},
     flight::{self, Attractor, Input, Motion},
     frame::Frame,
-    lookup::{Ground, LookupError, World, dot, unit},
+    lookup::{Ground, LookupError, World, dot, has_direction, unit},
     path_id::PathId,
     system::Bodies,
 };
@@ -39,12 +39,17 @@ const ON_GROUND: f64 = 1.0e-3;
 pub(crate) fn gravity(bodies: Bodies, body: &PathId) -> Result<f64, CommandError> {
     let shape = bodies.shape(body);
     let shape = shape.ok_or_else(|| CommandError::NoSuchBody(body.clone()))?;
-    let gm = bodies.gm(body).ok_or_else(|| CommandError::Lacks {
-        body: body.clone(),
-        field: "gm",
-    })?;
+    let gm = gm_of(bodies, body)?;
     // Not by the square of the radius, which can be no number.
     Ok(gm / shape.radius / shape.radius)
+}
+
+/// The `gm` of a body, without which it has no gravity.
+pub(crate) fn gm_of(bodies: Bodies, body: &PathId) -> Result<f64, CommandError> {
+    bodies.gm(body).ok_or_else(|| CommandError::Lacks {
+        body: body.clone(),
+        field: "gm",
+    })
 }
 
 /// The walking speed on a body, in metres per second (ADR 0008, D5).
@@ -348,15 +353,15 @@ impl Live {
     }
 
     /// What the next step makes of the motion of the ship (ADR 0020). `None` where it holds
-    /// still, as a changed pack or generator can leave it: its body is gone, or has no regions or
-    /// no `gm`, or the ship has no thrust. A ship without mass has none: each module that a pack
-    /// has weighs something.
+    /// still, as a changed pack or generator can leave it: its body is gone, or has no `gm`, or
+    /// the ship has no thrust. A ship without mass has none: each module that a pack has weighs
+    /// something.
     fn flown(&self, world: &World, ship: flight::Ship) -> Result<Option<Motion>, CommandError> {
         let position = &self.player.position;
         let body = &position.body;
         let bodies = world.bodies();
-        let shape = bodies.try_shape(body).map_err(LookupError::from)?;
-        let (Some(shape), Some(gm)) = (shape, bodies.gm(body)) else {
+        let radius = bodies.radius(body).map_err(LookupError::from)?;
+        let (Some(radius), Some(gm)) = (radius, bodies.gm(body)) else {
             return Ok(None);
         };
         if ship.thrust <= 0.0 {
@@ -367,10 +372,13 @@ impl Live {
             velocity: self.velocity,
             attitude: self.attitude(),
         };
+        // Without terrain the radius is the ground (ADR 0020, D7).
+        let ground = world.ground(body).map_err(LookupError::from)?;
+        let up = unit(position.coordinates);
         let attractor = Attractor {
             gm,
-            radius: shape.radius,
-            ground: ground(world, body)?.radius_at(unit(position.coordinates)),
+            radius,
+            ground: ground.map_or(radius, |ground| ground.radius_at(up)),
         };
         let to = flight::step(from, ship, attractor, self.input, SECONDS);
         let place = Position {
@@ -378,7 +386,7 @@ impl Live {
             coordinates: to.place,
         };
         // A pack takes nearly any radius, `gm`, ground and thrust.
-        if world.region(&place).is_none() || !to.velocity.iter().all(|x| x.is_finite()) {
+        if !has_direction(place.coordinates) || !to.velocity.iter().all(|x| x.is_finite()) {
             return Err(CommandError::NoSuchPlace);
         }
         Ok(Some(to))

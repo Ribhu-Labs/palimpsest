@@ -58,8 +58,10 @@ controls by mode in D8 and its rules are the research team's decision in #279.
     its body, and no two bodies of a game have the same path, as there is no generated system at
     the path of a pack's system. It cannot see a player in no region, because
     `region` gives the same empty text for every place in none. A game starts, and a teleport or a
-    step ends, only on a body with regions and not at its centre, but a load can give such a
-    player. So the origin stays only if `player_place` also gives a `Vector3` for it, and else it
+    step ends, on foot only on a body with regions and not at its centre, but a load can give such
+    a player, and a player aboard can be at a body without regions, such as a star
+    ([ADR 0020](0020-ships-flight-and-the-drive.md), D27). So the origin stays only if
+    `player_place` also gives a `Vector3` for it, and else it
     moves to the player (D9).
   - The hydrated nodes and the camera get their places on every frame, so they follow a move of
     the origin with no code for it. The terrain is built when the origin moves, and only then.
@@ -296,6 +298,9 @@ controls by mode in D8 and its rules are the research team's decision in #279.
     does `Gravity` where the player is in no region. The player can still wait, save and load (run, for both). At 1.7e308
     the line `Position` has 939 characters, and pushes `Near`, `Ground` and `Sky` out of the
     window (run), and `Pieces` with them if it is there (read).
+  - A ship at a body without regions is in no region either, and has a gravity (ADR 0020, D27).
+    The binding's `Core.sky` is `sky::sky`, which has no sky there (D27). What else the client
+    shows there is not verified.
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
