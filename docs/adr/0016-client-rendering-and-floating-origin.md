@@ -618,16 +618,18 @@ beside them.
   the next change and takes the narrower ones from it (`Game` in `crates/godot/src/shared.rs`,
   whose tests hold it). A wider question goes to the core as it is, and so does every question where
   250 m are refused (D3). That a narrower answer so taken is the core's own rests on a law of
-  `Core::nearby`, which the tests of `crates/core/tests/nearby.rs` hold. Why: the five cost
-  most of the frame where much is near. Nothing was rendered: a release build, headless, on one
-  aarch64 core, seed 7, `main` at e1ea86c (without #292 and #295), medians of 600, two rounds.
+  `Core::nearby`, which the tests of `crates/core/tests/nearby.rs` hold. Why: the five are most
+  of the frame. Nothing was rendered: a release build, headless, on one aarch64 core, seed 7,
+  before at `main` 235081c and after at 1232932, medians of 600, two rounds. The port is the site
+  of `port-1` of the demo's planet. At those commits that planet got no vehicle of a generated
+  line (#413), so none is near in these frames.
 
-  | | start, 11 within 250 m: before | after | settlement, 85 within 250 m: before | after |
-  | :--- | ---: | ---: | ---: | ---: |
-  | whole engine frame | 312 to 313 us | 152 us | 1,242 to 1,252 us | 550 to 553 us |
-  | `_process` | 285 to 287 us | 127 us | 1,202 to 1,209 us | 506 to 509 us |
-  | the five queries of a frame | 233 to 235 us | 76 us | 1,082 to 1,088 us | 387 to 391 us |
-  | `in_reach` alone after a change | 36 to 37 us | 47 us | 177 us | 180 us |
+  | before → after, in us | start, 11 within 250 m | settlement, 85 within 250 m | port, 70 within 250 m |
+  | :--- | ---: | ---: | ---: |
+  | whole engine frame | 1,479 to 1,481 → 388 to 390 | 2,419 to 2,427 → 790 to 793 | 2,303 to 2,307 → 726 to 733 |
+  | `_process` | 1,450 to 1,452 → 362 | 2,373 to 2,375 → 742 to 745 | 2,257 to 2,261 → 681 to 683 |
+  | the five queries of a frame | 1,390 to 1,392 → 310 to 311 | 2,250 to 2,252 → 626 | 2,149 to 2,152 → 580 |
+  | `in_reach` alone after a change | 267 to 268 → 279 to 280 | 407 to 410 → 413 to 414 | 394 to 395 → 403 to 404 |
 
   The last row is the cost: a narrow question that is the first after a change, such as that of the
   take key, now reads 250 m. Rejected: keeping the widest radius asked, as one very wide question
