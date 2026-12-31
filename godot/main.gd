@@ -257,6 +257,8 @@ func _hydrate() -> void:
 		var id: String = entity["id"]
 		if nodes.has(id):
 			nodes[id].position = entity["place"]
+			if entity.has("turn"):
+				nodes[id].quaternion = entity["turn"]
 			gone.erase(id)
 	for id: String in gone:
 		nodes[id].free()
