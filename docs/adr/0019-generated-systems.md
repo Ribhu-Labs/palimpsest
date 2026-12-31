@@ -146,8 +146,8 @@ migration ([ADR 0006](0006-save-format.md), W1; `added_generators` in
   (`a_view_of_the_world_makes_a_generated_system_once_and_keeps_it_for_no_other`). One call can
   build more than one view and then makes a system more than once: where something was stored on
   a body of it, `nearby` made it two or three times, and `contents` and a take-off twice (run).
-  - **An authored system is whole:** only its authored bodies exist. It takes the place of the
-    generated system at its path, and at another path it is beside the generated ones
+  - **An authored system is whole:** only its authored bodies exist. It replaces the generated
+    system at its path, and at another path it is beside the generated ones
     (`crates/core/tests/acceptance/b3_authored_and_generated.rs`). A pack cannot author one body
     or site inside a generated system, because the loader asks for a record above it
     ([ADR 0004](0004-content-pack-format.md), "Under").
@@ -185,11 +185,17 @@ decision (AGENTS.md, rule 10):
   `orbit`, and a planet's `parent` is the slot `star` (D9). What the player took has the
   player as its `Entity::parent`.
 - At seed 7, B3 expects more than one body in `s3-4`, something within 3 km of the point
-  [radius, 0, 0] on `pebble`, the lamp among it, and something of its own within 3 km of that point on the first
-  body with regions of more than ten generated systems. B4 expects a building with an item
-  directly in it near the equator of a planet of `s0-1`, and more than 100 entities in all near
-  one point on each of the first 100 systems.
-- An authored system at a slot takes the generated one's place without a `position`.
+  [radius, 0, 0] on `pebble`, the lamp among it, and something of its own within 3 km of that
+  point on the first body with regions of more than ten generated systems.
+- B4 names no generated system. At seed 7 it expects a generated planet, of any system of the
+  realm, with a building that has an item directly in it near the equator of its first face.
+  Taking the systems in the order of their cells, it expects 100 with a body that has regions,
+  and more than 100 entities in all near one point of the first such body of each. It visits them
+  from the last to the first and expects the save after a hundred visits to be that after the
+  last ten of them.
+- B4 waits 30 days on `pebble`, which has no environment, and expects the wait not to be cut and
+  the game to go on after it.
+- An authored system at a slot replaces the generated one, without a `position`.
 - `b5_old_saves` loads `golden/saves/v1.jsonl`, `v1-market.jsonl` and `v1-narrator.jsonl`, each
   in the fixture setting of its name, takes `Difference::Generator` with no `saved` as the only
   difference, and expects the game to write each line after the header as it was.
