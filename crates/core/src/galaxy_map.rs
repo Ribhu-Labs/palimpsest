@@ -83,7 +83,8 @@ impl Core {
         let world = self.world();
         let system = system_of(&self.player().position.body).ok_or(MapError::NotOnMap)?;
         let here = place(&world, &system)?.ok_or(MapError::NotOnMap)?;
-        if range.is_nan() || range < 0.0 {
+        // Nothing is within NaN, and the cells that the range reaches could not be told.
+        if range.is_nan() {
             return Ok(Vec::new());
         }
         // A system with a place is directly under its realm.

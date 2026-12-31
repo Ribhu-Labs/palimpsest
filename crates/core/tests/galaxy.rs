@@ -388,6 +388,9 @@ fn a_range_that_needs_too_many_cells_is_refused() {
         let near = large.systems_near(20.0).unwrap();
         assert!(near.len() > 3, "{near:?}");
         assert!(near.iter().all(|near| near.distance <= 20.0));
+        for nothing in [f64::NAN, -20.0, f64::NEG_INFINITY] {
+            assert_eq!(large.systems_near(nothing), Ok(vec![]), "{nothing}");
+        }
     }
     // The far corner of the largest grid, and far outside it.
     let edge = f64::from(u32::MAX);
@@ -396,6 +399,22 @@ fn a_range_that_needs_too_many_cells_is_refused() {
     assert!(near.len() > 1, "{near:?}");
     let outside = lattice("outside", u32::MAX, [-1.0e30, 1.0e30, 0.0]);
     assert_eq!(outside.systems_near(20.0).unwrap().len(), 1);
+}
+
+#[test]
+fn systems_at_one_distance_are_in_the_order_of_their_ids() {
+    // So far off that every cell is at the same distance, as `f64` has it.
+    let core = lattice("one-distance", 12, [2.0e23, 0.0, 0.0]);
+    let found = core.systems_near(f64::INFINITY).unwrap();
+    let (home, cells) = found.split_first().unwrap();
+    assert_eq!(home.id, id("auth:/rim/lode"));
+    assert_eq!(cells.len(), 144);
+    assert!(cells.iter().all(|near| near.distance == cells[0].distance));
+    // As text, so `s10-0` is before `s2-0`.
+    assert!(
+        cells.windows(2).all(|two| two[0].id < two[1].id),
+        "{cells:?}"
+    );
 }
 
 #[test]
