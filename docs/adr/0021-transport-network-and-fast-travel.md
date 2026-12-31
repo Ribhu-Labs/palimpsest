@@ -208,12 +208,18 @@ for D12 to D16, D24 and D25.
     rule of D2.
   - Rejected: joining each port to each other one, which names far more stops (D16).
 - **D22. Implementer: the kind of a line follows from the distance along the ground and, on a
-  short line, from the buildings of its two ports; its departures are closer together between
-  larger settlements; its seats grow with the buildings and its fare with the distance.** The
-  numbers are the constants of `generators/line.rs`, and
+  short line, from the buildings of its two ports; between larger settlements the generator aims
+  at departures that are no farther apart; its seats grow with the buildings and its fare with
+  the distance.** The numbers are the constants of `generators/line.rs`, and
   `the_kind_times_vehicles_seats_and_fare_of_a_line_follow_from_the_sizes_and_the_distance` holds
   them. A generated line has a bound on its vehicles below that of D10, so that a query that
   looks at each ends soon. Wealth and owner come in milestone 3, with a new version (D9).
+  - The aim (`DAY_MINUTES` over the buildings of the two ports, not under `LEAST_HEADWAY`) is
+    the longest time between departures that the generator chooses the number of vehicles for. A
+    line has whole vehicles, one or more, and its departures follow from the round trip and their
+    number (D5). So they can be much closer than the aim, and are not always closer between
+    larger settlements, as where the buildings make a bus into a slower tram. They are farther
+    apart than the aim only where the bound on vehicles bites.
   - The seats and the fare are `params.seats` and `params.fare` of the `generator_params` record
     `line` (`the_packs_set_the_seats_and_the_fare_of_generated_lines` in
     `crates/core/tests/packs.rs`). Their meaning and defaults are on `LineParams`.
