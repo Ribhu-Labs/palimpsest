@@ -210,8 +210,8 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   - a consult or an outcome that cannot follow the facts before it, and a deadline that passed without
     an outcome ([below](#the-narrators-facts-and-the-shift)).
 - **What a load does not check,** and takes as the save has it.
-  Of these the load report has only what this world does not have: the parent of a drop (W7),
-  the body of the player (W6), and a generator or a pack (W1, W3):
+  Of these the load report has only what this world does not have: the parent of a drop or a
+  throw (W7), the body of the player (W6), and a generator or a pack (W1, W3):
   - the parent of a drop or a throw, or whether it exists, not even against other drops at the
     same place.
     So a log with two parents for one place loads, although no new game writes it: a game that
@@ -280,6 +280,11 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   moons and a site on the other one. The same holds for its files (#283). That of
   `v1-generated.jsonl` is in `crates/core/tests/fixtures/saves/v1-generated/`: the packs of
   `v1-ship`, and one that gives the realm a `system_grid`. The same holds for its files (#290).
+  The record file that `v1-market`, `v1-narrator`, `v1-throw` and `v1-use` each add says at its
+  top that with a changed byte the load report is no longer empty. Those reports are not empty
+  without one either: each has a line for every generator that the header of its sample does not
+  name, and there is at least one (`with_added` in `crates/core/tests/saves.rs`). A changed byte
+  adds the line of the pack to them. The files do not change, so the comments stay.
 
 ## Markets and the facts of a rule
 
@@ -381,8 +386,8 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
 - **W1. Another version of a generator is a line of the report and no error:** its name and both
   versions. A generator that only one side has is such a line too, with no version on the other
   side. What was promoted comes from the save, and all else from the generators that are here.
-- **W2. A promoted item stays where it is.** If what it was dropped in is gone, it is at the same
-  place in the nearest thing around it that is left, and the report says so (W7).
+- **W2. A promoted item stays where it is.** If what it was dropped in or landed in is gone, it is
+  at the same place in the nearest thing around it that is left, and the report says so (W7).
 - **W3. The packs are compared by ID, version and content hash** (D14). The report names a pack
   that is missing, added, at another version, or at the same version with other content, and
   the packs that both sides have, if they are in another order than in the save. The order
@@ -487,12 +492,13 @@ Implementer:
   - that of the player, until the setting has that player again. A setting with no player
     gives the line too;
   - that of their body, until the player is on a body with regions;
-  - that of an item, until the player takes it, or this world has again what it was dropped
-    in. An item whose body the world lacks cannot be taken (W6), and one on a body without regions
-    only by a player on foot who has it in reach already, because no step, teleport or landing
-    leads there.
+  - that of an item, until the player takes it, or this world has again what it was dropped in or
+    landed in. An item whose body the world lacks cannot be taken (W6), and one on a body without
+    regions only by a player on foot who has it in reach already, because no step, teleport or
+    landing leads there.
     So the line of an item whose body the world lacks goes only when the world has again what it was
-    dropped in, and so does that of an item on a body without regions, unless it is in reach.
+    dropped in or landed in, and so does that of an item on a body without regions, unless it is
+    in reach.
 
   So a report that is not empty does not always say that the world has changed since the save.
 - **The report has no text of its own.** What the player is shown of it is the client's part
