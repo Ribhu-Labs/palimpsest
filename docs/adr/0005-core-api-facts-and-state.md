@@ -23,7 +23,8 @@ macro tick and its market on 2026-12-24; [ADR 0010](0010-macro-tick-and-market.m
 they are. #33 brought the opening, D1, D3, D4, D5, D10 and D13 in line with the narrator and its
 fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) says what they are.
 #275 pointed D12 at the resolver of bodies and added the queries `Core::sky`, `Core::body` and
-`Core::system` to [What a query gives](#what-a-query-gives) on 2026-12-29.
+`Core::system` to [What a query gives](#what-a-query-gives) on 2026-12-29. #290 brought D12 and
+that section in line with the generated systems in the world on 2026-12-30.
 
 ## Decisions
 
@@ -182,8 +183,9 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
 - **D12. Only what has a parent in the world is in the world** (#26, R8). The lookup keeps
   the invariant of ADR 0003, D2. It resolves an ID from the top down: a body that the resolver
   of bodies has (`Bodies`, `crates/core/src/system.rs`),
-  a region of that body's grid, a site that `Setting::sites` gives for that region, and then
-  what is in the site. A generator runs only for a parent that was found that way.
+  a region of that body's grid, a site of that region (`Setting::sites_on`,
+  `crates/core/src/setting.rs`), and then what is in the site. A generator runs only for a parent
+  that was found that way.
   - Where a pack has a site, the generated site at its path is not in the world, and nothing
     generated is under that path, whichever layer an ID names.
   - `entity` gives `None` for an ID that is not in the world, and `nearby` lists no such
@@ -267,14 +269,18 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
   reference that cannot be written through (#152). With it a caller asks the core's own
   functions about this game: `sky::sky`, with the player's position and `Core::time`, and
   `Frame::surface`, through `Setting::body` and `Region::at`. So there is one accessor, and no
-  wrapper for each function. `Core::sky` is the exception, by the next point.
+  wrapper for each function. `Core::sky` is the exception, by the next point. `sky::sky` and
+  `Setting::body` know the bodies of packs alone (#290).
 - **`Core::sky`, `Core::body` and `Core::system` go through one resolver of bodies** (#275),
   `Bodies` in `crates/core/src/system.rs`, and so do the lookup, the live step, the schedule and
-  the commands, so that a body that no pack makes can come in there. What `Setting` reads of a
-  body for itself stays with it: in its checks at the load, for its sites and for
-  `Setting::environment`. `sky::position`, `sky::orientation`, `sky::sky`, `Setting::body` and
-  `Setting::sites` keep their signatures, for authored systems. `Core::body` gives what a body
-  is, not where it is at a time. The test
+  the commands, and `Core::environment`. The bodies of generated systems come in there (#290,
+  [ADR 0019](0019-generated-systems.md), D16). `Setting` still reads a body of a pack from its
+  record, in its checks at the load and in `Setting::body`, `sites`, `environment` and
+  `habitat`. `sky::position`, `sky::orientation`, `sky::sky`, `Setting::body` and
+  `Setting::sites` keep their signatures, for authored systems.
+  `Setting::body_in_game` gives the radius and the regions of a body of any system, and
+  `Core::system_position` the place of a generated system in its realm (ADR 0019, D17).
+  `Core::body` gives what a body is, not where it is at a time. The test
   `the_core_gives_every_body_and_its_sky_as_sky_and_setting_do` in
   `crates/core/tests/core_api.rs` compares the queries with `sky` and `Setting`.
 - **`Core::ground` gives the place on the ground** straight above or below a position, with the
@@ -282,7 +288,7 @@ fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) sa
   than 1 mm below the ground, and neither walks nor jumps, at the same place
   ([ADR 0008](0008-live-level-and-gravity.md), D4). It is `None` where `Core::region` gives
   `None`: at the centre of the body, for coordinates that are not finite, and for a body that
-  the setting does not have or that has no regions. Implementer: also where the ground is so
+  the game does not have or that has no regions. Implementer: also where the ground is so
   far from the centre that `f64` has no number for it (D6).
 - **`Core::gravity` gives the gravity under the player** in m/s^2 (#152). It is the number that
   a live step on foot uses, from the same function ([ADR 0008](0008-live-level-and-gravity.md), D3).

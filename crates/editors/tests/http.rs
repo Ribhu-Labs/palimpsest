@@ -2081,8 +2081,8 @@ fn a_preview_of_the_system_shows_its_bodies() {
         params: ours.generator_params().system.clone(),
     };
     let form = page(&editors, &preview("system", &[]));
-    // The first system that a pack has.
-    assert_eq!(held(&form, "parent"), "auth:/corrowan/dassery");
+    // The first slot of the first realm, in the layer in which the game generates a system.
+    assert_eq!(held(&form, "parent"), "gen:/corrowan/s0-0");
 
     let system = "gen:/corrowan/s3-4";
     let (Content::System(bodies), hash) = made(7, system, params) else {
@@ -2371,9 +2371,9 @@ fn what_a_generator_cannot_take_is_refused_with_its_reason() {
 }
 
 /// The seed of a generator comes from the whole ID of the parent, so the layer counts. The game makes
-/// the terrain of a body from its ID in the layer auth and the sites of a region from its ID in the
-/// layer gen, and generates nothing in a site that a pack made. So with the other layer a preview
-/// would show what is nowhere in the game.
+/// the terrain of a body from its ID, in the layer auth for a body of a pack and in gen for a
+/// generated one, and the sites of a region from its ID in the layer gen, and generates nothing in a
+/// site that a pack made. So with the other layer a preview would show what is nowhere in the game.
 #[test]
 fn a_parent_is_in_the_layer_in_which_the_game_has_it() {
     let editors = Editors::start(&demo());
@@ -2415,7 +2415,7 @@ fn the_parent_of_what_is_in_a_site_is_directly_in_a_region_of_a_body() {
         get(&editors, &preview(generator, &fields))
     };
     let why = "field `parent`: must be the path ID of a site, in the layer gen, in a region of a \
-               body of the setting";
+               body with regions";
     let mut taken = Vec::new();
     for generator in ["site", "resident"] {
         for parent in [
@@ -3482,4 +3482,84 @@ fn ships_and_module_kinds_are_listed_and_a_module_kind_is_changed() {
     let html = page(&editors, &format!("/record?{kind}"));
     let row = ["joins", "[&quot;front&quot;, &quot;top&quot;]", "demo"];
     assert!(text(&html).windows(3).any(|cells| cells == row), "{html}");
+}
+
+// -- generated systems (#290) --------------------------------------------------------------
+
+/// The form starts at a generated system, in the layer in which the game has it, and says that
+/// it looks none up. No system of a pack has generated bodies.
+#[test]
+fn the_parent_of_a_system_is_in_the_layer_gen() {
+    let (_copy, setting) = stars("preview-system-parent");
+    let editors = Editors::start(&setting);
+    let form = page(&editors, &preview("system", &[]));
+    // The first realm that has generated systems, though another comes before it.
+    assert_eq!(held(&form, "parent"), "gen:/rim/s0-0");
+    let note = "The form does not look up whether the game has this system.";
+    assert!(form.contains(note), "{form}");
+    for (parent, expected) in [
+        ("gen:/rim/s0-0", 200),
+        ("auth:/rim/s0-0", 422),
+        ("auth:/corrowan/dassery", 422),
+    ] {
+        let query = preview("system", &[("seed", "7"), ("parent", parent)]);
+        let (status, html) = get(&editors, &query);
+        assert_eq!(status, expected, "{parent}: {html}");
+        let why = "field `parent`: must be the path ID of a system, in the layer gen";
+        assert_eq!(html.contains(why), expected == 422, "{parent}: {html}");
+    }
+}
+
+/// R2 of #290: the terrain and the regions of a generated body, which no record has.
+#[test]
+fn the_preview_takes_a_generated_body_as_the_parent() {
+    let (_copy, setting) = stars("preview-generated-body");
+    let editors = Editors::start(&setting);
+    let ours = Setting::load(&setting).unwrap();
+    let params = Params::System {
+        params: ours.generator_params().system.clone(),
+    };
+    let (Content::System(bodies), _) = made(7, "gen:/rim/s0-0", params) else {
+        panic!("no bodies")
+    };
+    // The last one: at seed 8 its slot is empty.
+    let body = bodies
+        .iter()
+        .rev()
+        .find(|b| b.region_grid.is_some())
+        .unwrap();
+    let shape = Body {
+        radius: body.radius,
+        region_grid: body.region_grid.unwrap(),
+    };
+    let parent = body.id.to_string();
+    let region = format!("{parent}/r0-0-0");
+    let terrain = Params::Terrain {
+        body: shape,
+        params: ours.generator_params().terrain.clone(),
+    };
+    let sites = Params::Region {
+        body: shape,
+        params: ours.generator_params().region.clone(),
+    };
+    for (generator, parent, params) in [("terrain", &parent, terrain), ("region", &region, sites)] {
+        let fields = [("seed", "7"), ("parent", parent.as_str())];
+        let html = page(&editors, &preview(generator, &fields));
+        assert_hash(&html, &made(7, parent, params).1);
+    }
+    let site = format!("{region}/site-0");
+    for generator in ["site", "resident"] {
+        let fields = [("seed", "7"), ("parent", site.as_str())];
+        page(&editors, &preview(generator, &fields));
+    }
+    // A body of another seed, a slot that no body fills, and a star, which has no regions.
+    for (seed, parent) in [
+        ("8", parent.as_str()),
+        ("7", "gen:/rim/s0-0/planet-9"),
+        ("7", "gen:/rim/s0-0/star"),
+    ] {
+        let fields = [("seed", seed), ("parent", parent)];
+        let (status, html) = get(&editors, &preview("terrain", &fields));
+        assert_eq!(status, 422, "{seed} {parent}: {html}");
+    }
 }

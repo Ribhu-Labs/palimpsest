@@ -1,4 +1,4 @@
-//! Where the bodies of a setting are at a game time, how they are turned, and the sky that
+//! Where the bodies of a game are at a game time, how they are turned, and the sky that
 //! follows for the player (`docs/adr/0007-frames-and-celestial-motion.md`).
 
 use std::{f64::consts::PI, fmt};
@@ -42,9 +42,11 @@ pub struct InSky {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SkyError {
-    /// No pack of the setting has a body with this ID.
+    /// There is no body with this ID: none of a pack, and for a query of a game none that is
+    /// generated.
     NoSuchBody(PathId),
-    /// The answer needs this field of the body, and no pack gives it a value of use.
+    /// The answer needs this field of the body, and the body has no value of use for it: no pack
+    /// gives it one, or it is a generated body without regions.
     Lacks { body: PathId, field: &'static str },
     /// This system has more than one body without a parent, so it has no origin.
     NoOrigin(PathId),
@@ -70,9 +72,11 @@ impl fmt::Display for SkyError {
 
 impl std::error::Error for SkyError {}
 
-/// Where a body is at `time`.
+/// Where a body of a pack is at `time`. This and the other functions here know no generated
+/// body. A game has [`Core::sky`](crate::command::Core::sky) for the sky with them, and no
+/// query for the position or the axes of one.
 pub fn position(setting: &Setting, body: &PathId, time: GameTime) -> Result<InSystem, SkyError> {
-    position_of(Bodies(setting), body, time)
+    position_of(Bodies::authored(setting), body, time)
 }
 
 /// [`position`] of a body of a game.
@@ -87,13 +91,13 @@ pub(crate) fn position_of(
 }
 
 /// The axes of the frame of a body at `time`, as unit vectors of its system. The last one is
-/// its north pole.
+/// its north pole. Of the bodies of packs alone, as [`position`].
 pub fn orientation(
     setting: &Setting,
     body: &PathId,
     time: GameTime,
 ) -> Result<[[f64; 3]; 3], SkyError> {
-    orientation_of(Bodies(setting), body, time)
+    orientation_of(Bodies::authored(setting), body, time)
 }
 
 /// [`orientation`] of a body of a game.
@@ -113,8 +117,11 @@ pub(crate) fn orientation_of(
 ///
 /// A body that the player is inside of has an angular radius of pi, and one at whose very
 /// centre the player is has a direction of zeros.
+///
+/// It knows the bodies of packs alone, as [`position`]: a game has
+/// [`Core::sky`](crate::command::Core::sky) for its generated ones too.
 pub fn sky(setting: &Setting, here: &Position, time: GameTime) -> Result<Vec<InSky>, SkyError> {
-    sky_of(Bodies(setting), here, time)
+    sky_of(Bodies::authored(setting), here, time)
 }
 
 /// [`sky()`] in a game.

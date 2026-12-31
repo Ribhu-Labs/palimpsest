@@ -159,7 +159,7 @@ pub enum Event {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum CommandError {
-    /// The setting has no body with this ID that has regions.
+    /// The game has no body with this ID that has regions.
     NoSuchBody(PathId),
     /// The coordinates are the centre of the body, or not all finite. They can be those of the
     /// ground at the far side of an anomaly, or of where a take-off would bring the ship.
@@ -325,11 +325,7 @@ impl Core {
     pub fn new_game(setting: Setting, seed: u64) -> Result<Self, NewGameError> {
         let generators = GeneratorSet::standard();
         let (id, start) = setting.player().ok_or(NewGameError::NoPlayer)?;
-        let world = World {
-            setting: &setting,
-            generators: &generators,
-            seed,
-        };
+        let world = World::new(&setting, &generators, seed);
         let position = world.on_ground(&start)?;
         let position = position.ok_or(NewGameError::NoGround)?;
         let state = State::new(seed, id, position);
@@ -751,11 +747,7 @@ impl Core {
         if !heading.is_finite() || !pitch.is_finite() {
             return Err(CommandError::NoAim);
         }
-        let world = World {
-            setting: &self.setting,
-            generators: &self.generators,
-            seed: self.state.seed(),
-        };
+        let world = World::new(&self.setting, &self.generators, self.state.seed());
         // The step in which it lands must not fail for want of what it is in.
         // shortcut: asked of the start only; ask it of the whole way if a setting ever has a body
         // where a drop can tell what is there in one place and not in another.
@@ -774,11 +766,7 @@ impl Core {
     /// runs what is due, and then writes where each item lies.
     pub fn step(&mut self) -> Result<Vec<Event>, CommandError> {
         let now = self.time();
-        let world = World {
-            setting: &self.setting,
-            generators: &self.generators,
-            seed: self.state.seed(),
-        };
+        let world = World::new(&self.setting, &self.generators, self.state.seed());
         let (landed, threw) = self.live.step(&world, now, self.state.aboard())?;
         let to = self.time();
         let consult = self.state.consult();
@@ -829,15 +817,12 @@ impl Core {
     }
 
     pub(crate) fn world(&self) -> World<'_> {
-        World {
-            setting: &self.setting,
-            generators: &self.generators,
-            seed: self.state.seed(),
-        }
+        World::new(&self.setting, &self.generators, self.state.seed())
     }
 
     /// The setting that the game was made with or loaded into. With it a caller asks the other
-    /// functions of the core, such as [`sky`](crate::sky::sky), about this game.
+    /// functions of the core about this game. [`sky`](crate::sky::sky) is one, which knows the
+    /// bodies of the packs alone: [`Core::sky`] has the generated ones too.
     pub fn setting(&self) -> &Setting {
         &self.setting
     }
@@ -867,8 +852,8 @@ impl Core {
     }
 
     /// The ID of the region that a position is in, above or below its ground. `None` if
-    /// it is the centre of its body or not finite, or if the setting has no such body with
-    /// regions.
+    /// it is the centre of its body or not finite, or if the game has no such body with
+    /// regions, and for a generated body where the generator fails.
     pub fn region(&self, position: &Position) -> Option<PathId> {
         self.world().region_id(position)
     }
@@ -894,10 +879,11 @@ impl Core {
         self.state.life().at(self.time())
     }
 
-    /// The environment of the body with this ID. `None` if no pack gives the body one, which
-    /// means that the body is harmless, and for an ID that is no body of the setting.
+    /// The environment of the body with this ID. `None` for a body of a pack that gives it
+    /// none, which means that the body is harmless, for an ID that is no body of the game, and
+    /// for a generated body where the generator fails.
     pub fn environment(&self, body: &PathId) -> Option<Environment> {
-        self.setting.environment(body.as_str())
+        self.world().bodies().environment(body)
     }
 
     /// How often the game has worked out where a resident is, since it was made or loaded. Only
@@ -933,7 +919,7 @@ impl Core {
     }
 
     /// The site, building, container, item, resident, vehicle or ship with this ID, if it is in
-    /// the world. A promoted item or ship is given as long as a pack has its body, but for an item
+    /// the world. A promoted item or ship is given as long as the game has its body, but for an item
     /// that is used up.
     pub fn entity(&self, id: &PathId) -> Result<Option<Entity>, LookupError> {
         if self.state.used().contains_key(id) {
@@ -999,7 +985,7 @@ impl Core {
     }
 
     /// A promoted item, as its stored state has it, in what the world has around it now. `None`
-    /// if no pack has its body.
+    /// if the game has no such body.
     fn stored(&self, id: &PathId, item: &StoredItem, parents: &Parents) -> Option<Entity> {
         let player = self.player();
         let (parent, position) = match &item.place {
@@ -1103,7 +1089,8 @@ pub(crate) fn in_reach(position: &Position, here: &Position) -> bool {
 
 /// Refuses a place that the player cannot be at.
 pub(crate) fn check_place(world: &World, place: &Position) -> Result<(), CommandError> {
-    if world.bodies().shape(&place.body).is_none() {
+    let shape = world.bodies().try_shape(&place.body);
+    if shape.map_err(LookupError::from)?.is_none() {
         return Err(CommandError::NoSuchBody(place.body.clone()));
     }
     world

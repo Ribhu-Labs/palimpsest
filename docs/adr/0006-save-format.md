@@ -141,7 +141,10 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   from where it lay, and after it landed the coil dropped there, so that a load that took the
   landing for the player's place would refuse the drop. The core made that file. The session of
   `golden/saves/v1-ship.jsonl` is there too (#283): a take-off from the camp, a teleport aboard to
-  the other moon, a wait of an hour, and a landing there. The core made that file.
+  the other moon, a wait of an hour, and a landing there. The core made that file. The session of
+  `golden/saves/v1-generated.jsonl` is there too (#290), a save with what a game holds on generated
+  bodies: a landing on a generated moon, and on a generated planet an item dropped in a house and
+  another carried. The core made that file.
 - **D10. Severity** medium, for the reasons in #27.
 - **D11. A replay checks a take and a drop as the game does** (R8). `Core::replay` turns each move,
   take and drop into its command and sends it through `Core::command`. It applies a wait itself,
@@ -213,7 +216,7 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
     So a log with two parents for one place loads, although no new game writes it: a game that
     goes on from a save with a wrong parent writes the right one at its next drop there;
   - whether the world has the item of a take, and whether it is an item there;
-  - whether the setting has the body of a place in the log, but for the player's last place;
+  - whether the world has the body of a place in the log, but for the player's last place;
   - where a throw landed, how far that is from the player, and whether time passed before it;
   - the reach of a take of an item that was not dropped before;
   - the place where the game started. The log says it only with a drop before the first move or
@@ -273,7 +276,9 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   `crates/core/tests/fixtures/saves/v1-throw/`: the pack of `v1`, and one that gives a moon a `gm`.
   The same holds for its files (#281). That of `v1-ship.jsonl` is in
   `crates/core/tests/fixtures/saves/v1-ship/`: the pack of `v1`, and one with a ship, a `gm` for both
-  moons and a site on the other one. The same holds for its files (#283).
+  moons and a site on the other one. The same holds for its files (#283). That of
+  `v1-generated.jsonl` is in `crates/core/tests/fixtures/saves/v1-generated/`: the packs of
+  `v1-ship`, and one that gives the realm a `system_grid`. The same holds for its files (#290).
 
 ## Markets and the facts of a rule
 
@@ -387,11 +392,16 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
 - **W5. Severity** medium, for the reasons in #30.
 - **W6. A missing or changed pack never refuses a load.** So the setting can have another player
   than the save, or none: the game keeps the one of the save. And the player can be on a body
-  that no pack has, or that has no regions now: they stay there. Both are lines of the report.
+  that the world does not have, of a pack or generated, or that has no regions now: they stay
+  there. Both are lines of the report.
   A drop on foot on such a body is refused with `NoSuchBody`, as a step is, and changes nothing
-  (run). The table is what each command and each method of the loaded game does there (run:
-  `each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard` in
-  `crates/core/tests/saves.rs`). Aboard the ship, `Take`, `Drop`, `UseAnomaly`,
+  (run). The table is what each command and each method of the loaded game does there (run, in
+  `crates/core/tests/saves.rs`:
+  `each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard` for a pack's body,
+  and `each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions` for a generated
+  one, where `species`, `biome` and `trip` were run and no test holds them, #379;
+  `system_position` asks for no body, and neither test calls it). Aboard the
+  ship, `Take`, `Drop`, `UseAnomaly`,
   `ConsultNarrator`, `TakeOff` and `throw` are refused with `Aboard` before the world is asked.
   Each other call does aboard what it does on foot, but where its row says otherwise.
 
@@ -399,7 +409,7 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | :--- | :--- |
   | `Teleport` | checks only the place it goes to; works to a body with regions, else `NoSuchBody` |
   | `Wait`, `Sleep`, `Use` | work |
-  | `Take` | asks reach only: `NoSuchItem` for an item whose body no pack has, else as anywhere |
+  | `Take` | asks reach only: `NoSuchItem` for an item whose body the world lacks, else as anywhere |
   | `Drop` | `NoSuchBody` for what is carried |
   | `throw` | `NoSuchBody` for what is carried |
   | `set_move_input`, `jump` | set the input, ask nothing |
@@ -411,15 +421,15 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `region` | `None` |
   | `ground` | `Ok(None)` |
   | `gravity` | `Err(NoSuchBody)` |
-  | `nearby` | empty from the world; the promoted items there that W7 gives, and the ship there where a pack has the body |
-  | `entity`, `contents` | do not ask the player's place, but for what is carried and a flown ship, which is where the player is. A ship is given only where a pack has its body |
+  | `nearby` | empty from the world; the promoted items there that W7 gives, and the ship there where the world has the body |
+  | `entity`, `contents` | do not ask the player's place, but for what is carried and a flown ship, which is where the player is. A ship is given only where the world has its body |
   | `market`, `line`, `departures`, `vehicle` | ask the packs and the game, not the player's place |
-  | `environment`, `body`, `system` | ask the packs, which have nothing of a body that no pack has |
+  | `environment`, `body`, `system` | ask the world, which has nothing of a body that it lacks |
   | `species`, `biome` | none for such a body |
-  | `trip` | `NoSuchSite` for a site that the world lacks, else `NoSuchBody` |
+  | `trip` | `NoSuchSite` for a site that the world lacks, and for one on a generated body (#379), else `NoSuchBody` |
   | `ConsultNarrator` | `NoSuchMarket` or `NoPrompt` if the packs lack those, else `NotAtMarket` |
   | `UseAnomaly` | `NoAnomaly` |
-  | `pump`, `set_provider` | do not ask the player's place |
+  | `pump`, `set_provider`, `system_position` | do not ask the player's place |
   | `sky`, and `sky::sky` with `Core::setting` | its own error |
   | `time`, `player`, `facts`, `state_hash`, `setting`, `condition`, `schedule_evaluations`, `macro_ticks`, `market_visits`, `save` | ask no world |
 
@@ -433,8 +443,8 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
     at the path of a generated one is another site. A step that is an item or a resident now
     does not count ([ADR 0009](0009-lazy-resident-schedules.md), S6). A region counts if the
     body's grid has its slot.
-  - With no such step it is the body, as long as a pack has it, with or without regions. If no
-    pack has the body, no query gives the item. It stays in the save, and the report has it
+  - With no such step it is the body, as long as the world has it, with or without regions. If
+    the world does not have the body, no query gives the item. It stays in the save, and the report has it
     with no place here.
   - Of the promoted items, a query works out a parent only for those that pass every test that
     needs no parent (carried, body, distance; for `contents`, whether the ID asked for is a step
@@ -461,6 +471,11 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
 
 Implementer:
 
+- **A generator that fails is no missing body** (#290, [ADR 0019](0019-generated-systems.md),
+  D16). `Core::load` gives `LoadError::Generate` where a generator fails for the body of the
+  player or of a promoted item
+  (`a_failing_system_generator_is_an_error_and_no_missing_body` in
+  `crates/core/tests/core_api.rs`).
 - **The list has a fixed order:** the generators by name; for each pack of the save, in its
   order, what became of it; the added packs in this world's order; the order of the packs; the
   player; the player's body; and the items by ID.
@@ -472,10 +487,10 @@ Implementer:
     gives the line too;
   - that of their body, until the player is on a body with regions;
   - that of an item, until the player takes it, or this world has again what it was dropped
-    in. An item whose body no pack has cannot be taken (W6), and one on a body without regions
+    in. An item whose body the world lacks cannot be taken (W6), and one on a body without regions
     only by a player on foot who has it in reach already, because no step, teleport or landing
     leads there.
-    So the line of an item whose body no pack has goes only when the world has again what it was
+    So the line of an item whose body the world lacks goes only when the world has again what it was
     dropped in, and so does that of an item on a body without regions, unless it is in reach.
 
   So a report that is not empty does not always say that the world has changed since the save.
@@ -508,7 +523,15 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
   save of another person decides on this again (#224, D3). An authored site runs no generator for
   what is in it, and costs two passes over all records of the setting instead, one for the buildings
   and one for the items (`World::in_site` in `crates/core/src/lookup.rs`, which calls
-  `Setting::records`). Two saves just under 256 MiB:
+  `Setting::records`).
+  The generator `system` runs during a load too (#290), and a view keeps only the system that
+  it made last. Where each stored parent is under its body, as a game writes them, the items of
+  one system are looked up one after another. Where the parents do not follow the bodies, it
+  can run about once for each different pair of parent and body. The lookup of what 20 items
+  are in, on bodies of two generated systems by turns, ran it 4 times with each parent under
+  its body and 21 times with all parents under one body (run, by counting in a test that is
+  not in the repository).
+  Two saves just under 256 MiB:
   - 488,265 items that each name another missing thing in one site of the demo,
     `gen:/corrowan/dassery/pellerby/r4-2-4/site-1`: 1.9 s, and 55 s with the code before #224.
   - 488,412 items that each name another real site of Tannerow, each in another region: 39 s. This

@@ -459,3 +459,39 @@ fn the_sample_save_with_a_ship_has_the_recorded_state_hash() {
     let (core, _) = load.unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(core.state_hash(), "1b10fc2d290b537b");
 }
+
+/// Issue 290: a game on generated bodies. It lands the ship at a settlement of a generated moon
+/// and walks there, then takes an item on a generated planet and throws it there. The setting is
+/// that of a sample save.
+#[test]
+fn a_game_on_generated_bodies_has_the_recorded_facts() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-generated/setting.toml"));
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let to = core.ship().unwrap().unwrap().position;
+    core.command(Command::Teleport { to }).unwrap();
+    core.command(Command::TakeOff).unwrap();
+    let to = Position {
+        body: "gen:/rim/s0-1/planet-1-moon-1".parse().unwrap(),
+        coordinates: [0.0, 0.0, 438_000.0],
+    };
+    core.command(Command::Teleport { to }).unwrap();
+    let site = core.landing_sites().unwrap().pop().expect("a site").id;
+    core.command(Command::Land { site }).unwrap();
+    core.set_move_input([0.6, -0.8], 0.4);
+    for _ in 0..120 {
+        core.step().unwrap();
+    }
+    let item: PathId = "gen:/rim/s0-1/planet-1/r0-0-773/site-2/house-5/locker-1/item-1"
+        .parse()
+        .unwrap();
+    let to = core.entity(&item).unwrap().unwrap().position;
+    core.command(Command::Teleport { to }).unwrap();
+    core.command(Command::Take { item: item.clone() }).unwrap();
+    core.throw(item, 1.0, 0.7).unwrap();
+    let landed = (0..10_000).any(|_| !core.step().unwrap().is_empty());
+    assert!(landed);
+    assert_eq!(hash_of_facts(&core), (12, "451bd53aeb2bad5c".to_owned()));
+    assert_eq!(core.state_hash(), "8c25175b4d248549");
+}

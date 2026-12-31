@@ -374,6 +374,19 @@ impl Setting {
         let Some(surface) = self.body(body.as_str()) else {
             return Ok(None);
         };
+        self.sites_on(generators, world_seed, body, surface, region)
+            .map(Some)
+    }
+
+    /// [`Setting::sites`] of a body with these regions, whoever made it.
+    pub(crate) fn sites_on(
+        &self,
+        generators: &GeneratorSet,
+        world_seed: u64,
+        body: &PathId,
+        surface: generators::Body,
+        region: Region,
+    ) -> Result<Vec<Site>, GenerateError> {
         let params = Params::Region {
             body: surface,
             params: self.params.region.clone(),
@@ -392,7 +405,7 @@ impl Setting {
             sites.push(site);
         }
         sites.sort_by(|a, b| a.id.path().cmp(b.id.path()));
-        Ok(Some(sites))
+        Ok(sites)
     }
 
     /// The buildings that the generator makes in the generated site `site` of this kind, with

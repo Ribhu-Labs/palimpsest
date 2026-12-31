@@ -47,7 +47,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
     from a device, and a position that is no number could not be saved.
   - A jump counts for the next step that is not refused, and for no other. In the air it does
     nothing, and is not kept for the landing.
-- **D3. Gravity** is `gm / radius^2` of the body that the player is on, from its record, and
+- **D3. Gravity** is `gm / radius^2` of the body that the player is on, from its record or, for a
+  generated body, from the generator `system` ([ADR 0019](0019-generated-systems.md), D16), and
   points at the centre of the body. It is the same at every height, and `Core::gravity` gives
   it. A step is semi-implicit Euler: the speed changes first, and the new speed moves the
   player. In the game of seed 7 a fall from 10 m took 106 steps on the demo's planet and 220 on

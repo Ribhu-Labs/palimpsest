@@ -30,8 +30,8 @@ impl Core {
         }))
     }
 
-    /// Where the player can go in the realm that they are in, an `Array[Dictionary]`: first the bodies
-    /// that have regions, then the authored sites, both in the order of the IDs. Each has the `name`
+    /// Places to go to in the realm that the player is in, an `Array[Dictionary]`: first the bodies
+    /// of packs that have regions, then the authored sites, both in the order of the IDs. Each has the `name`
     /// and what `teleport` takes, `body` and `position`. A body has no place of its own, so this is
     /// one on its ground at the equator, far from the poles (ADR 0016, M4).
     #[func]
