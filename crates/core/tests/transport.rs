@@ -1663,7 +1663,7 @@ fn no_ticket_is_sold_aboard_the_ship() {
     assert_not_sold(&mut core, &line, STOPS[1], CommandError::Aboard);
 }
 
-/// What #293 will ride is between two stops of one body. The ticket is sold all the same
+/// A ride is between two stops of one body. The ticket is sold all the same
 /// (ADR 0021).
 #[test]
 fn a_ticket_to_a_stop_on_another_body_is_sold() {
@@ -2557,7 +2557,7 @@ fn a_live_step_that_passes_the_arrival_makes_it() {
     }
 }
 
-/// Of the ride from the first stop to the third, the arrival is on a whole hour.
+/// One step reaches the arrival and a whole hour. The authored ride arrives on the hour.
 #[test]
 fn a_live_step_passes_an_hour_and_the_arrival_at_once() {
     for mut at in rides() {
@@ -2596,7 +2596,7 @@ fn a_live_step_passes_an_hour_and_the_arrival_at_once() {
     }
 }
 
-/// A sleep right after the arrival, which left a wait on each side of it.
+/// A sleep right after the arrival, with the wait up to it cut there, or ending there.
 #[test]
 fn a_player_sleeps_after_a_ride() {
     for past in [0, 1] {
