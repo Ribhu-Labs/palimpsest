@@ -164,8 +164,8 @@ marked "implementer" was settled while it was built.
     `a_flight_step_that_an_item_refuses_leaves_the_ship` there, and
     `a_flight_step_to_no_velocity_changes_nothing` in `crates/core/src/command.rs`).
   - A step that flies the ship makes the terrain of the body, as one on foot does. In a release
-    build on the development host it took 2.0 microseconds on the demo's planet and 7.4 to 7.7 on a
-    generated moon, against 1.7 to 1.8 and 7.5 to 7.9 on foot (run, 100,000 steps each).
+    build on the development host it took 2.0 to 2.1 microseconds on the demo's planet and 7.4 to
+    7.7 on a generated moon, against 1.7 to 1.8 and 7.5 to 7.9 on foot (run, 100,000 steps each).
 - **D20. What is live.** `Core::set_flight_input` takes the input of D4. It is transient, as that of
   walking is (ADR 0008, D2). The velocity, the attitude and the input, the assistance with it, are
   in no save: after a load the ship is at rest and level, with no thrust, no turn and assistance on
