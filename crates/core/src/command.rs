@@ -1127,7 +1127,8 @@ impl Core {
     /// ship where the world has no region for it.
     pub fn contents(&self, id: &PathId) -> Result<Vec<Entity>, LookupError> {
         let below = self.world().contents(id, self.now())?;
-        // What an item is in now is a step of what it was dropped in, or its body.
+        // What an item is in now is a step of what it was dropped in or landed in, or its body.
+        // One in the air is in the region under it.
         let mut found = self.with_stored(below, |place| match place {
             Place::Carried => *id == self.player().id,
             Place::In { parent, position } => {

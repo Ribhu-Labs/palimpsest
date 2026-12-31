@@ -111,8 +111,8 @@ pub struct LoadReport {
     /// In the order of the variants of [`Difference`], but for the packs of the save: of
     /// these it says one after the other what became of each. An empty list says that this
     /// world has the generators and packs of the save, its player, regions on the body of the
-    /// player, and what each item was dropped in. One that is not empty does not always say
-    /// that the world has changed since the save: see [`Difference`].
+    /// player, and what each item was dropped in or landed in. One that is not empty does not
+    /// always say that the world has changed since the save: see [`Difference`].
     pub differences: Vec<Difference>,
 }
 
@@ -589,7 +589,7 @@ pub(crate) fn read(
 }
 
 /// What a game holds and `world` does not have: the player, regions under them, and what each
-/// item was dropped in.
+/// item was dropped in or landed in.
 fn not_here(world: World, state: &State) -> Result<Vec<Difference>, GenerateError> {
     let mut found = Vec::new();
     let player = state.player();

@@ -290,12 +290,13 @@ with exposure and death on 2026-12-30;
   `Setting::body` know the bodies of packs alone (#290).
 - **`Core::sky`, `Core::body` and `Core::system` go through one resolver of bodies** (#275),
   `Bodies` in `crates/core/src/system.rs`, and so do the lookup, the live step, the schedule and
-  the commands, and `Core::environment`. The bodies of generated systems come in there (#290,
-  [ADR 0019](0019-generated-systems.md), D16). `Setting` still reads a body of a pack from its
+  the commands, `Core::environment`, and `Core::species`, `biome` and `trip` (#379). The bodies
+  of generated systems come in there (#290, [ADR 0019](0019-generated-systems.md), D16). `Setting` still reads a body of a pack from its
   record, in its checks at the load and in `Setting::body`, `sites`, `environment` and
   `habitat`. `sky::position`, `sky::orientation`, `sky::sky`, `Setting::body` and
   `Setting::sites` keep their signatures, for authored systems.
-  `Setting::body_in_game` gives the radius and the regions of a body of any system, and
+  `Setting::body_in_game` gives the radius and the regions of a body of any system,
+  `Setting::habitat_in_game` the environment of one that can have wildlife, and
   `Core::system_position` the place of a generated system in its realm (ADR 0019, D17).
   `Core::body` gives what a body is, not where it is at a time. The test
   `the_core_gives_every_body_and_its_sky_as_sky_and_setting_do` in
@@ -348,8 +349,9 @@ with exposure and death on 2026-12-30;
 
 ## Not verified
 
-- Queries and commands on x86_64 beyond those in `crates/core/tests/determinism.rs`: the tests of the
-  core's API run on aarch64 only.
+- Queries and commands on x86_64 beyond those of the core's test targets `determinism` and
+  `acceptance`, which the gate runs there under qemu (`scripts/gate.sh`): the tests in
+  `crates/core/tests/core_api.rs`, among others, run on aarch64 only.
 - How long a query takes in the client with many entities near.
   [ADR 0016](0016-client-rendering-and-floating-origin.md) has the times at the start of the
   demo.

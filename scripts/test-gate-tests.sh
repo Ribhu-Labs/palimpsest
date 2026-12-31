@@ -419,7 +419,7 @@ mkdir -p "$p"/{scripts,packaging/licenses/rust-std/crate-1,docs,packs/demo/piece
 cp scripts/release.sh scripts/godot-session.sh scripts/clean-env.sh "$p/scripts/"
 echo 0.1.0 > "$p/VERSION"
 echo dist > "$p/.gitignore"
-for f in packaging/README.md packaging/COPYRIGHT packaging/licenses/MPL-2.0.txt packaging/licenses/rust-std/crate-1/LICENSE docs/milestone-1-playtest.md packs/demo/pack.toml settings/demo/setting.toml settings/demo/narrator.toml; do
+for f in LICENSE packaging/README.md packaging/COPYRIGHT packaging/licenses/MPL-2.0.txt packaging/licenses/rust-std/crate-1/LICENSE docs/milestone-1-playtest.md packs/demo/pack.toml settings/demo/setting.toml settings/demo/narrator.toml; do
     echo "$f" > "$p/$f"
 done
 readme() { echo "glibc $1 or later" > "$p/packaging/README.md"; }
@@ -503,8 +503,11 @@ check "a variable that is not on the list does not reach the gate of a release" 
 check "a file that is not committed is not in the copy that is packed" eval 'grep -qx VERSION "$tmp/release/files" && ! grep -qx not-committed "$tmp/release/files"'
 check "the game does not start beside narrator.toml" eval '[ -e "$tmp/release/started" ] && [[ $out != *"narrator.toml is beside the game"* ]]'
 packed="$(cd "$tmp/release" && tar -xzf "$p"/dist/*.tar.gz && cd palimpsest-0.1.0-linux-arm64 && find . -type f | LC_ALL=C sort | tr '\n' ' ')" || true
-check "the package has what it is to have and no more" [ "$packed" = "./BUILD ./COPYRIGHT ./README.md ./libpalimpsest_godot.so ./licenses/GODOT_COPYRIGHT.txt ./licenses/MPL-2.0.txt ./licenses/MPL-SOURCES.txt ./licenses/RUST-STD-COPYRIGHT.html ./licenses/a-1/LICENSE-MIT ./licenses/rust-std/SOURCES.txt ./licenses/rust-std/crate-1/LICENSE ./milestone-1-playtest.md ./packs/demo/pack.toml ./packs/demo/pieces/item/lamp.json ./palimpsest-editors ./palimpsest.arm64 ./palimpsest.pck ./settings/demo/narrator.toml ./settings/demo/setting.toml " ]
+check "the package has what it is to have and no more" [ "$packed" = "./BUILD ./COPYRIGHT ./LICENSE ./README.md ./libpalimpsest_godot.so ./licenses/GODOT_COPYRIGHT.txt ./licenses/MPL-2.0.txt ./licenses/MPL-SOURCES.txt ./licenses/RUST-STD-COPYRIGHT.html ./licenses/a-1/LICENSE-MIT ./licenses/rust-std/SOURCES.txt ./licenses/rust-std/crate-1/LICENSE ./milestone-1-playtest.md ./packs/demo/pack.toml ./packs/demo/pieces/item/lamp.json ./palimpsest-editors ./palimpsest.arm64 ./palimpsest.pck ./settings/demo/narrator.toml ./settings/demo/setting.toml ./source.tar.gz " ]
 check "BUILD names the commit" grep -qx "commit: $(git -C "$p" rev-parse HEAD)" "$tmp/release/palimpsest-0.1.0-linux-arm64/BUILD"
+source="$tmp/release/palimpsest-0.1.0-linux-arm64/source.tar.gz"
+check "source.tar.gz is the source of the commit that BUILD names" eval '[ "$(gzip -dc "$source" | git get-tar-commit-id)" = "$(git -C "$p" rev-parse HEAD)" ]'
+check "and its files are in the directory of the version" eval 'entries="$(tar -tzf "$source")" && ! grep -qv "^palimpsest-0\.1\.0/" <<<"$entries"'
 check "MPL-SOURCES.txt says where the source of an MPL crate is" grep -qx https://crates.io/crates/b/2 "$tmp/release/palimpsest-0.1.0-linux-arm64/licenses/MPL-SOURCES.txt"
 check "the archive does not name its builder" eval 'owners="$(tar --numeric-owner -tvzf "$p"/dist/*.tar.gz)" && ! grep -v " 0/0 " <<<"$owners"'
 
@@ -558,6 +561,9 @@ good; first="$tmp/release/no-rm" release "a narrator.toml that stays beside the 
 check "and no game started beside it" [ ! -e "$tmp/release/started" ]
 good; printf '<a href="/pack?id=demo-addon">demo-addon</a>200' > "$tmp/release/page"
 release "editors that do not show the demo pack" "the editors did not answer 200 with a link to the pack demo"
+mkdir "$tmp/release/no-archive"
+stand_in "$tmp/release/no-archive/git" '[ "$1" != archive ] || exit 1; exec "'"$(command -v git)"'" "$@"'
+good; first="$tmp/release/no-archive" release "a git archive that fails" "git archive could not make source.tar.gz"
 no_glibc='sed -i s/GLIBC_/x/g "$out/palimpsest.arm64" "$out/libpalimpsest_godot.so" target/*/release/palimpsest-editors'
 good; echo "$no_glibc" > "$tmp/release/in-export"
 release "binaries that name no glibc" "the highest glibc that the binaries name is none, and packaging/README.md says 2.34"
@@ -574,6 +580,13 @@ release "a README with no glibc number" "the highest glibc that the binaries nam
 good; echo "$no_glibc" > "$tmp/release/in-export"
 release "no glibc number in the README or in the binaries" "the highest glibc that the binaries name is none, and packaging/README.md says none"
 readme 2.34
+no_licence="the commit has no LICENSE, or an empty one"
+good; rm "$p/LICENSE" "$tmp/release/names"; commit
+release "a commit with no LICENSE" "$no_licence"
+check "and the gate was not started without it" [ ! -e "$tmp/release/names" ]
+good; : > "$p/LICENSE"; commit
+release "a commit with an empty LICENSE" "$no_licence"
+echo LICENSE > "$p/LICENSE"
 # This commit has no narrator.toml. The case after it stops before that matters.
 good; rm "$p/settings/demo/narrator.toml"; commit
 release "a package without narrator.toml" "the archive does not hold the narrator.toml of the commit"

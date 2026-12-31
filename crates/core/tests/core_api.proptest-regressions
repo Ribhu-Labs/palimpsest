@@ -9,3 +9,4 @@ cc 5d76c231ab9114fb600ae43c01cc67c2f801e32ead5db4c49d1c46e94997e3f0 # shrinks to
 cc 5e4d2fcf743a1f9171ec7c64a4bbbd0243fb29edac0753be9ad94a99fec98ce1 # shrinks to direction = [0.3713742202840944, 0.26374002098965027, 0.0], up = 1526.5091825275904, radius = 159.46460990828527
 cc 8fe0c06f7c2f48744d46efe19d303188c8b007aeb37e12b1f777c6de3724c7d8 # shrinks to seed = 0, grid = 2, (i, j) = (0, 0), slot = "planet-0", authored = false, authored_body = false, planet_chance = 0.0
 cc 46e8502a8c30e354197f0908368a90e586b5ceb2bbf8e7528d80a9a83fa07071 # shrinks to direction = [0.0, 0.9065865679360586, 0.2836517598211926], height = 1.0, pick = Index(9223372036854775808)
+cc b535ec72b9da8f924b3c9c2439dc991d9f9d271d5ad72fcb0eb7465f2e3a540b # shrinks to seed = 7677533597291470535, grid = 1, (i, j) = (0, 0), slot = "planet-1", authored = false, authored_body = false, planet_chance = 0.6, direction = [0.0, 0.0, 1.0], region_site = 1

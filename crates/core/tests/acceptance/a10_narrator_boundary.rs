@@ -3,8 +3,8 @@
 //! The provider is the recorded fake. The world is that of a sample save, and one more market, so
 //! nothing here depends on the demo. One case compares the whole request with a recorded one. In the
 //! others the fake takes any, because they are about what becomes of an answer. Not looked at: the
-//! third sentence, a real server, which has a test of its own; the words of the fallback; a consult
-//! that the core refuses; and the save and the replay of an accepted proposal.
+//! third sentence, a local test server, which has a test of its own; the words of the fallback; a
+//! consult that the core refuses; and the save and the replay of an accepted proposal.
 
 use std::path::Path;
 

@@ -135,6 +135,8 @@ bodies ([ADR 0005](0005-core-api-facts-and-state.md), D12).
     site on one that of `site` and `resident`
     (`the_preview_takes_a_generated_body_as_the_parent` there). Its size is that of the seed
     in the form.
+  - Implementer (#379): so can a generated body be the parent of `species`, which takes its
+    environment from the seed in the form too (the same test).
 
 A save from before one of these generators gets a line in its load report and needs no
 migration ([ADR 0006](0006-save-format.md), W1; `added_generators` in
@@ -163,14 +165,16 @@ migration ([ADR 0006](0006-save-format.md), W1; `added_generators` in
     `a_save_on_a_generated_body_that_is_gone_loads_with_a_report`).
   - Implementer: an error of a generator is not a body that is gone. Where they run the
     generator that fails, `Core::load`, `Teleport`, `Land`, `Core::ground`, `system_position`,
-    `entity`, and `contents` of a region or a site give its error. `Core::body`, `system`,
-    `environment` and `region` have no error to give: there they give what they give for a
-    body that is not there (all run; `a_failing_system_generator_is_an_error_and_no_missing_body`
-    holds the load, the teleport, the ground, `system_position` and `system`).
-  - `Core::species`, `Core::biome` and `Core::trip` still read the record of a body (#379). On
-    a generated body the first two find nothing and give no error. A trip to a site on a
-    generated body is refused with `NoSuchSite`, and one from a generated body to a site that
-    the world has on a pack's body with `NoSuchBody` (run, not held by a test).
+    `entity`, `species`, `biome`, `trip`, and `contents` of a region or a site give its error.
+    `Core::body`, `system`, `environment` and `region` have no error to give: there they give
+    what they give for a body that is not there (all run;
+    `a_failing_system_generator_is_an_error_and_no_missing_body` holds the load, the teleport,
+    the ground, `system_position`, `system`, `species`, `biome` and a trip to a site there, and
+    `a_trip_from_a_generated_body_to_a_site_of_a_pack_has_no_way` a trip from there).
+  - `Core::species`, `Core::biome` and `Core::trip` answer for a generated body too (#379;
+    `a_generated_body_has_species_and_a_biome_on_land`,
+    `a_trip_between_two_sites_of_a_generated_body_is_a_walk` and
+    `a_generated_body_is_there_only_in_a_system_that_the_realm_has`).
   - The Godot binding reads the shape of the player's body and the sky from the records
     (`crates/godot/src/shared.rs` and `sky.rs`), so the client cannot show a generated body.
     Its list of places has none.

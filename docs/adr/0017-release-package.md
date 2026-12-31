@@ -14,10 +14,12 @@ does is in the script; this file has what was decided and why.
 ## Decisions
 
 - **D1. The archive** `palimpsest-<version>-linux-arm64.tar.gz` and a `.sha256` beside it. It has the
-  game, the editors, the packs and the settings, a README, the guide, licence texts and notices (D8), and
-  a file `BUILD` that names the commit. It has no date, because the commit has one. The list is in the
-  case "the package has what it is to have and no more" of `scripts/test-gate-tests.sh`. It does not take
-  the place of A15, which asks for the project in the editor.
+  game, the editors, the packs and the settings, a README, the guide, licence texts and notices (D8), the
+  project's licence as `LICENSE`, `source.tar.gz` with the source of the commit
+  ([ADR 0023](0023-licence.md)), and a file `BUILD` that names the commit. It has no date, because the
+  commit has one. The list is in the case "the package has what it is to have and no more" of
+  `scripts/test-gate-tests.sh`. It does not take the place of A15, which asks for the project in the
+  editor.
 - **D2. Linux arm64 only.** It is the platform of the machine that the agents work on, so they can run the
   package there. x86_64 is the owner's to ask for, and so is macOS ([ADR 0015](0015-godot-binding-and-headless-tests.md), D2).
 - **D3. The version** is the file `VERSION`, `0.<milestone>.<fix>`, and `scripts/release.sh` reads it
@@ -43,8 +45,9 @@ does is in the script; this file has what was decided and why.
     the environment lets it through, and it can lie outside `HOME`. Built without its remap, the editors and
     the library held such a path 57 and 163 times, and with it 0 times (run). The search at the end looks for
     the text of `HOME`, `CARGO_HOME` and the temporary directory in the bytes of each file. It does not see
-    into what is compressed, such as the scripts in the pck, or where a link leads, and it looks for no other
-    path. The last lines of the script say so.
+    into what is compressed, such as the scripts in the pck and `source.tar.gz`, or where a link leads, and
+    it looks for no other path. The last lines of the script say so. `source.tar.gz` holds only what is
+    committed.
   - *The glibc number of `packaging/README.md` is compared with that of the binaries, and not generated*
     (#345): a placeholder would leave the committed file unreadable for a person. Cases of
     `scripts/test-gate-tests.sh`, such as "a README with another glibc number".
@@ -131,8 +134,8 @@ does is in the script; this file has what was decided and why.
     `3f3d9e0024b1921b067d6f7f88deb4a60cbe7a78e76c64e3f1d7fc3b779b9d04`, fetched on 2026-12-26.
   - The engine's `COPYRIGHT.txt` is the one of its tag. A text made from the engine itself lacked one
     notice (research team).
-  - `COPYRIGHT` states no licence for the project's own files, because the repository states none. That
-    is the owner's to decide.
+  - The licence of the project's own files, and what `COPYRIGHT` says of it:
+    [ADR 0023](0023-licence.md).
   - A piece whose `.json` has other `inputs` than `none` stops the script. Some such texts bring no
     licence, so that can stop it for nothing. The Issue that adds the first such piece decides
     ([docs/pieces.md](../pieces.md)).
@@ -202,8 +205,9 @@ green. The list has what was tried. It is not shown to be whole.
 - **The export's files:** that the program or the pck is missing, and that any of the three is empty.
 - **The clone:** `--untracked-files=all`, which is there for a builder whose git shows no untracked file.
 - **What is in the files.** The case for the contents knows names. Only the commit in `BUILD`, the address
-  of an MPL crate and the presence of `narrator.toml` are read. So nothing holds the other lines of
-  `BUILD`, the text around the addresses, or that a licence file has the right text.
+  of an MPL crate, the commit and the file names of `source.tar.gz` and the presence of `narrator.toml`
+  are read. So nothing holds the other lines of `BUILD`, the text around the addresses, or that a licence
+  file has the right text.
 - **The list of crates:** which crates `cargo tree` is asked for, and what is taken out of its answer; the
   stops for no crate at all and for a crate without a directory; the names of a licence file other than
   `LICENSE`, and that only files in the crate's top directory count.

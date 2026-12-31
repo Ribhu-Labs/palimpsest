@@ -619,8 +619,8 @@ impl<'a> Parents<'a> {
         Ok(Self { known })
     }
 
-    /// What one of the items is in that was dropped in `parent`, or the ship that stands there,
-    /// at a place on `body`: the nearest step of the ID of `parent` that is in the world, itself
+    /// What one of the items, or the ship, is in now whose `Place::In` has `parent` and a
+    /// position on `body`: the nearest step of the ID of `parent` that is in the world, itself
     /// included, or else the body. `None` if the game has no such body.
     pub fn now(&self, parent: &PathId, body: &PathId) -> Option<PathId> {
         self.known.get(&(parent, body)).cloned()

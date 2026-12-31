@@ -8,11 +8,11 @@ use crate::{
     command::{Core, MOST_WAIT},
     generators::{Content, Params},
     live::{STEP, walk_speed},
-    lookup::{LookupError, dot, is_step, unit},
+    lookup::{LookupError, World, dot, is_step, unit},
     path_id::{Layer, PathId},
     record::RecordType,
     region::Region,
-    system::system_of,
+    system::{Bodies, system_of},
     transport::{Line, Timetable, seats_taken},
 };
 
@@ -128,11 +128,9 @@ pub struct Leg {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum TripError {
-    /// The world has no site with this ID. A site that the world has on a generated body gets
-    /// this too (#379).
+    /// The world has no site with this ID.
     NoSuchSite(PathId),
-    /// The body that the player is on has no regions, or the setting has no such body, as it has
-    /// no generated one (#379).
+    /// The body that the player is on has no regions, or the game has no such body.
     NoSuchBody(PathId),
     /// No trip of at most the longest wait gets there.
     NoWay(PathId),
@@ -205,12 +203,15 @@ impl Ways {
 impl Core {
     /// The trip from where and when the player is to the site `to`.
     pub fn trip(&self, to: &PathId) -> Result<Trip, TripError> {
+        // One view, so that a generated system is made once for the whole plan.
+        let world = self.world();
+        let bodies = world.bodies();
         let no_site = || TripError::NoSuchSite(to.clone());
-        let (body, direction) = self.site_at(to)?.ok_or_else(no_site)?;
-        let goal = self.place(&body, direction).ok_or_else(no_site)?;
+        let (body, direction) = self.site_at(&world, to)?.ok_or_else(no_site)?;
+        let goal = place(bodies, &body, direction)?.ok_or_else(no_site)?;
         // How high the player is does not matter: they set out from the place below.
         let player = &self.player().position;
-        let start = self.place(&player.body, unit(player.coordinates));
+        let start = place(bodies, &player.body, unit(player.coordinates))?;
         let start = start.ok_or_else(|| TripError::NoSuchBody(player.body.clone()))?;
 
         let system = system_of(&player.body);
@@ -230,8 +231,8 @@ impl Core {
         let mut places = BTreeMap::new();
         for stop in lines.iter().flat_map(|line| &line.stops) {
             // The loader refuses a line with a stop that is no site, and a site without a place.
-            if let Some((body, direction)) = self.site_at(stop)?
-                && let Some(place) = self.place(&body, direction)
+            if let Some((body, direction)) = self.site_at(&world, stop)?
+                && let Some(place) = place(bodies, &body, direction)?
             {
                 places.insert(stop.clone(), place);
             }
@@ -246,7 +247,7 @@ impl Core {
 
         let now = self.time().0;
         let deadline = now.saturating_add(MOST_WAIT.0);
-        let seed = self.world().seed;
+        let seed = world.seed;
         let tables: Vec<Timetable> = lines.iter().map(Timetable::of).collect();
 
         let mut ways = Ways {
@@ -355,9 +356,13 @@ impl Core {
     }
 
     /// The body of the site with this ID, and the direction of the site from its centre. `None`
-    /// if the world has no such site, or the site is on a generated body (#379). Not through
-    /// `Core::entity`, which takes far longer for a site the more sites a pack has in its region.
-    fn site_at(&self, id: &PathId) -> Result<Option<(PathId, [f64; 3])>, LookupError> {
+    /// if the world has no such site. Not through `Core::entity`, which takes far longer for a
+    /// site the more sites a pack has in its region.
+    fn site_at(
+        &self,
+        world: &World,
+        id: &PathId,
+    ) -> Result<Option<(PathId, [f64; 3])>, LookupError> {
         let body = id.as_str().rsplitn(3, '/').nth(2);
         let Some(Ok(body)) = body.map(str::parse::<PathId>) else {
             return Ok(None);
@@ -370,11 +375,13 @@ impl Core {
         if authored.is_ok_and(|id| self.setting().site(id.as_str()).is_some()) {
             return Ok(None);
         }
-        let Ok(body) = PathId::new(Layer::Auth, body.path()) else {
+        // The body of a pack, if a pack has one at the path, or else a generated one.
+        let bodies = world.bodies();
+        let Ok(body) = bodies.id_at(body.path()) else {
             return Ok(None);
         };
         let region = id.as_str().rsplit('/').nth(1).unwrap_or_default();
-        let Some(surface) = self.setting().body(body.as_str()) else {
+        let Some(surface) = bodies.try_shape(&body)? else {
             return Ok(None);
         };
         let Some(region) = Region::from_slot(region, surface.region_grid) else {
@@ -387,7 +394,6 @@ impl Core {
             body: surface,
             params: self.setting().generator_params().region.clone(),
         };
-        let world = self.world();
         let Content::Region(sites) = world.generators.generate(world.seed, &parent, &params)?
         else {
             unreachable!("the region generator makes sites");
@@ -395,15 +401,15 @@ impl Core {
         let site = sites.into_iter().find(|site| site.id == *id);
         Ok(site.map(|site| (body, site.direction)))
     }
+}
 
-    /// `None` if the setting has no such body with regions.
-    fn place(&self, body: &PathId, direction: [f64; 3]) -> Option<Place> {
-        let radius = self.setting().body(body.as_str())?.radius;
-        Some(Place {
-            body: body.clone(),
-            direction,
-            radius,
-            speed: walk_speed(self.world().bodies(), body),
-        })
-    }
+/// `None` if the game has no such body with regions.
+fn place(bodies: Bodies, body: &PathId, direction: [f64; 3]) -> Result<Option<Place>, LookupError> {
+    let shape = bodies.try_shape(body)?;
+    Ok(shape.map(|shape| Place {
+        body: body.clone(),
+        direction,
+        radius: shape.radius,
+        speed: walk_speed(bodies, body),
+    }))
 }

@@ -221,8 +221,8 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   - a consult or an outcome that cannot follow the facts before it, and a deadline that passed without
     an outcome ([below](#the-narrators-facts-and-the-shift)).
 - **What a load does not check,** and takes as the save has it.
-  Of these the load report has only what this world does not have: the parent of a drop (W7),
-  the body of the player (W6), and a generator or a pack (W1, W3):
+  Of these the load report has only what this world does not have: the parent of a drop or a
+  throw (W7), the body of the player (W6), and a generator or a pack (W1, W3):
   - the parent of a drop or a throw, or whether it exists, not even against other drops at the
     same place.
     So a log with two parents for one place loads, although no new game writes it: a game that
@@ -297,6 +297,11 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
   `v1-ship`, and one that gives both moons an environment that harms. The same holds for its files
   (#286), and the acceptance test of B18 plays there too
   ([ADR 0022](0022-life-wildlife-and-combat.md), "What the acceptance test of B18 relies on").
+  The record file that `v1-market`, `v1-narrator`, `v1-throw` and `v1-use` each add says at its
+  top that with a changed byte the load report is no longer empty. Those reports are not empty
+  without one either: each has a line for every generator that the header of its sample does not
+  name, and there is at least one (`with_added` in `crates/core/tests/saves.rs`). A changed byte
+  adds the line of the pack to them. The files do not change, so the comments stay.
 
 ## Markets and the facts of a rule
 
@@ -398,8 +403,8 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
 - **W1. Another version of a generator is a line of the report and no error:** its name and both
   versions. A generator that only one side has is such a line too, with no version on the other
   side. What was promoted comes from the save, and all else from the generators that are here.
-- **W2. A promoted item stays where it is.** If what it was dropped in is gone, it is at the same
-  place in the nearest thing around it that is left, and the report says so (W7).
+- **W2. A promoted item stays where it is.** If what it was dropped in or landed in is gone, it is
+  at the same place in the nearest thing around it that is left, and the report says so (W7).
 - **W3. The packs are compared by ID, version and content hash** (D14). The report names a pack
   that is missing, added, at another version, or at the same version with other content, and
   the packs that both sides have, if they are in another order than in the save. The order
@@ -417,8 +422,7 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   `crates/core/tests/saves.rs`:
   `each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard` for a pack's body,
   and `each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions` for a generated
-  one, where `species`, `biome` and `trip` were run and no test holds them, #379;
-  `system_position` asks for no body, and neither test calls it). Aboard the
+  one; `system_position` asks for no body, and neither test calls it). Aboard the
   ship, `Take`, `Drop`, `UseAnomaly`,
   `ConsultNarrator`, `TakeOff` and `throw` are refused with `Aboard` before the world is asked.
   Each other call does aboard what it does on foot, but where its row says otherwise.
@@ -445,7 +449,7 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `market`, `line`, `departures`, `vehicle` | ask the packs and the game, not the player's place |
   | `environment`, `body`, `system` | ask the world, which has nothing of a body that it lacks |
   | `species`, `biome` | none for such a body |
-  | `trip` | `NoSuchSite` for a site that the world lacks, and for one on a generated body (#379), else `NoSuchBody` |
+  | `trip` | `NoSuchSite` for a site that the world lacks, else `NoSuchBody` |
   | `ConsultNarrator` | `NoSuchMarket` or `NoPrompt` if the packs lack those, else `NotAtMarket` |
   | `UseAnomaly` | `NoAnomaly` |
   | `pump`, `set_provider`, `system_position` | do not ask the player's place |
@@ -505,12 +509,13 @@ Implementer:
   - that of the player, until the setting has that player again. A setting with no player
     gives the line too;
   - that of their body, until the player is on a body with regions;
-  - that of an item, until the player takes it, or this world has again what it was dropped
-    in. An item whose body the world lacks cannot be taken (W6), and one on a body without regions
-    only by a player on foot who has it in reach already, because no step, teleport or landing
-    leads there.
+  - that of an item, until the player takes it, or this world has again what it was dropped in or
+    landed in. An item whose body the world lacks cannot be taken (W6), and one on a body without
+    regions only by a player on foot who has it in reach already, because no step, teleport or
+    landing leads there.
     So the line of an item whose body the world lacks goes only when the world has again what it was
-    dropped in, and so does that of an item on a body without regions, unless it is in reach.
+    dropped in or landed in, and so does that of an item on a body without regions, unless it is
+    in reach.
 
   So a report that is not empty does not always say that the world has changed since the save.
 - **The report has no text of its own.** What the player is shown of it is the client's part
@@ -616,15 +621,16 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
 
 ## Not verified
 
-- That a save loads on x86_64 is checked for `v1.jsonl` and `v1-ship.jsonl` only, in the test
-  target `determinism`. That target also compares the fact lines of saves that are written there,
-  and none of their other lines.
+- Loads on x86_64 beyond those of the core's test targets `determinism` and `acceptance`, which the
+  gate runs there under qemu (`scripts/gate.sh`). Neither target compares the header line of a
+  save that it writes with that of a sample save.
 - The first ID counts between a generated and an authored place (D1): no test. With
   `.next()` in place of `.min()` for sites in `World::building_or_site`, every test of
   `saves` stayed green (a reviewer of PR #144, in a scratch clone).
 - That `Parents::new` in `crates/core/src/lookup.rs` empties `things` between two sites: no test.
   It bounds memory, which no test of the core sees, and changes no answer (#250, D3; read).
-- Loads into a changed world ran on aarch64 only.
+- Loads into a changed world on x86_64 beyond those of `determinism` and `acceptance`: those of
+  `crates/core/tests/saves.rs`, among others, run on aarch64 only.
 - The memory of a load into a changed world was measured once, by a reviewer of PR #163: at
   most 1.03 GB at the greatest size, with the 264 MB held before the load.
 - A saved player under another `terrain` generator: no test. The load leaves their place as it

@@ -186,7 +186,7 @@ because no diff shows what is in a `.glb`:
   "made": "2026-12-28",
   "tool": "<program and version, and the model that drove it or made the shape>",
   "inputs": "none, or what went in and who made it",
-  "terms": "<under which terms the tool gives its output, with a link; they have to let this repository hold and publish it>"
+  "terms": "<under which terms the tool gives its output, with a link; they have to let this repository hold the piece and publish it under its licence>"
 }
 ```
 
@@ -198,8 +198,9 @@ does then ([ADR 0017](adr/0017-release-package.md), D8).
 No name, account or path of a person in it or in the `.glb`: the mirror carries both. The script that
 makes the piece, if there is one, comes with it, as `art/<pack>/<ID>.py`. A `.blend` stays on the Mac.
 
-`terms` says for each tool what holds, where that stands, and that publishing here is allowed. This
-was enough for the first piece, by the reading of the research team, which is no legal advice:
+`terms` says for each tool what holds, where that stands, and that this repository may hold the piece
+and publish it under its licence. This was enough for the first piece, by the reading of the research
+team, which is no legal advice:
 
 > Blender: its GPL applies to the program and not to the artwork made with it,
 > https://docs.blender.org/manual/en/latest/getting_started/about/license.html. Claude: Anthropic
@@ -358,8 +359,8 @@ A PR has the `.glb` and the `.json` of each piece, and its script if it has one,
 ## Who judges, and how a piece is changed or removed
 
 **The review team** judges the rules, original work, what the order asks, and the terms: the reviewer
-opens the links in `terms` and says in the review whether they let this repository hold and publish the
-file. **How a piece looks is the owner's,** whenever the owner sees it, before or after the merge.
+opens the links in `terms` and says in the review whether they let this repository hold the file and
+publish it under its licence. **How a piece looks is the owner's,** whenever the owner sees it, before or after the merge.
 Nobody has to approve it first. "I do not like it" is a new order.
 
 **To change or replace a piece,** send new files at the same paths in a new PR, with the `.json`

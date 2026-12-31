@@ -81,10 +81,10 @@ D16.
     rides. The leg by ship comes with the Issue that brings the ship into trips.
   - It shows the fare, the fuel and the risk, never what happens on the way. A walk and a ride
     burn no fuel and have no risk. Implementer: the risk is in parts per thousand.
-  - Implementer: a trip goes to a site, authored or generated, but not yet to or from a generated
-    body (#379)
+  - Implementer: a trip goes to a site, authored or generated
     (`what_is_no_site_of_the_world_is_refused` and
-    `a_generated_site_is_one_to_go_to_until_a_pack_replaces_it`).
+    `a_generated_site_is_one_to_go_to_until_a_pack_replaces_it`), on a generated body too (#379;
+    `a_trip_between_two_sites_of_a_generated_body_is_a_walk` in `crates/core/tests/core_api.rs`).
 - **D13. A walk is at the speed of the body** ([ADR 0008](0008-live-level-and-gravity.md), D5),
   and takes as long as the live level takes to step it, to within 2%
   (`a_walk_takes_as_long_as_stepping_it_does`). Implementer:
@@ -100,7 +100,7 @@ D16.
   - It is boarded at the first departure with a free seat. A departure with every seat taken
     is let go (`a_full_departure_is_let_go`): else the capacity of a line would mean nothing to
     a trip. The seats at the stops that the player rides past do not matter, as they are
-    aboard.
+    in the vehicle already.
   - A line without seats takes nobody (`a_line_without_seats_is_not_ridden`).
   - The search for a free seat ends at the latest arrival that a trip can have (D16; the
     `take_while` in `Core::trip`). No test reaches that end: a departure of a line with seats is
