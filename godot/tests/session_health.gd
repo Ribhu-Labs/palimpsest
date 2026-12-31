@@ -186,7 +186,7 @@ func _sleep_in_the_building() -> void:
 ## Outside again, one more hour is the end.
 func _die_in_a_wait() -> void:
 	await _walk_to(_out)
-	var health := _number("HEALTH")
+	var health: int = _scene.core.condition()["health"]
 	await _steps(100)
 	await _check_panel("outside again", "cable-spool (1 of 2)")
 	_expect("health falls outside again", _number("HEALTH") < health, true)
