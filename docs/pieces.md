@@ -359,8 +359,8 @@ A PR has the `.glb` and the `.json` of each piece, and its script if it has one,
 ## Who judges, and how a piece is changed or removed
 
 **The review team** judges the rules, original work, what the order asks, and the terms: the reviewer
-opens the links in `terms` and says in the review whether they let this repository hold and publish the
-file. **How a piece looks is the owner's,** whenever the owner sees it, before or after the merge.
+opens the links in `terms` and says in the review whether they let this repository hold the file and
+publish it under its licence. **How a piece looks is the owner's,** whenever the owner sees it, before or after the merge.
 Nobody has to approve it first. "I do not like it" is a new order.
 
 **To change or replace a piece,** send new files at the same paths in a new PR, with the `.json`
