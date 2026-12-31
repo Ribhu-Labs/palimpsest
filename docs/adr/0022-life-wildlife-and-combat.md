@@ -45,7 +45,7 @@ settled while building it.
     place where somebody stands needs, and a higher limit later refuses no pack that loads today.
   - Implementer: `radiation` is a dose rate, not a grade from 0 to 1, so that what protects
     against it can be given in the same unit. `toxicity` is a grade, because no substances exist
-    that a concentration could be of. What it does to a player is for the Issue that makes it act.
+    that a concentration could be of. What each value does to a player is in E1.
   - The ranges are in `crates/core/src/record.rs`, and `every_field_takes_its_values_and_refuses_others`
     in `crates/core/tests/packs.rs` tries their ends.
 
@@ -106,7 +106,129 @@ to judge. The tests named under D7, D9 and D10 and
 | the shortest sleep | 6 standard hours |
 | the demo's patch kit mends | 40 points of health |
 
-Exposure to an environment and death are not in this: they come with a later Issue.
+Exposure to an environment and death came with #286: [below](#exposure-protection-and-death).
+
+## Exposure, protection and death
+
+`VISION.md` has health that depends on the environment (criterion B18 of milestone 2). The log
+forgets where the player has been ([ADR 0005](0005-core-api-facts-and-state.md), D13), so exposure
+cannot be worked out afterwards. The research team decided E1 to E3 and E5 to E7 in #286 under
+AGENTS.md rule 12, and the owner decided E8 to E10 on 2026-12-30. E4 and the points marked
+"implementer" were settled while building it. Unless said, the tests named here are in `crates/core/tests/life.rs`.
+
+- **E1. Four things harm:** a lack of oxygen, temperature, radiation and toxins, each past a
+  threshold. A body without an environment harms nobody
+  (`each_harm_starts_past_its_threshold_and_not_at_it`,
+  `a_visit_to_a_body_that_harms_nobody_writes_no_fact`).
+  - Implementer: the values. What a harm takes is whole points of health per standard hour,
+    rounded up, so that anything past a threshold takes one point at least. The four add up.
+
+    | Harm | Takes nothing | Takes, per standard hour, past that |
+    | --- | --- | --- |
+    | oxygen | `pressure` times `oxygen` is 10,000 Pa or more | 120 points times the share of 10,000 Pa that is missing |
+    | temperature | from 230 to 320 K | 1 point for each kelvin beyond |
+    | radiation | 1.0e-5 Sv/h or less | 1 point for each further 1.0e-5 Sv/h |
+    | toxins | `toxicity` of 0.5 or less | 200 points times what is above 0.5 |
+
+  - Implementer: oxygen is taken as its partial pressure, so a vacuum needs no threshold of
+    `pressure`. The temperature is the mean of the body, not that of the biome (W2): a harm
+    changes only where the body or what protects changes.
+- **E2. What protects:** a carried item whose item kind `protects` against a harm, against that
+  harm alone; being in a building; and being aboard the ship. The last two stop all four. Nothing
+  is worn by command (`an_item_protects_against_what_its_kind_names_and_nothing_else`,
+  `a_building_protects_over_and_under_its_footprint`,
+  `beside_the_ship_and_during_a_take_off_the_ship_does_not_protect`).
+  - Implementer: "in a building" is what a drop there is
+    ([ADR 0006](0006-save-format.md), D1): over or under its footprint, at any height.
+  - Implementer: an item in the air is not with the player (T3) and does not protect
+    (`a_suit_protects_only_while_it_is_with_the_player`).
+  - Implementer: where the lookup cannot tell which building a place is in, as on a body with
+    regions so small that a site reaches more of them than a query reads, the player is in none
+    (`where_the_lookup_cannot_tell_the_player_is_in_no_building`).
+  - Implementer: the lookup is asked last, only where the carried items leave a harm, and it then
+    costs each live step on foot. In a release build on the development host a step took 37
+    microseconds unprotected on a generated moon, against 7.6 before #286, and 4.4 against 1.0 on
+    an authored one; with a suit that keeps every harm off, 7.8 and 1.1 (run, 100,000 steps
+    each). No answer of the lookup is kept from one step to the next.
+- **E3. One fact of the player, `endured`,** holds what is left of their health and what each of
+  the four takes, as whole numbers. It is written when what harms them changes: they come into or
+  out of a harm or its protection. Between two such facts that does not change, so the condition is
+  a closed form of the game time (`the_condition_equals_that_of_a_reference_that_steps`,
+  `many_waits_harm_as_much_as_one`).
+  - Implementer: hunger, thirst and fatigue are not in it, which departs from the words of #286,
+    "holds the whole condition". A `used` says whether it fed and watered, and a `slept` ends the
+    fatigue at its time. Neither is a move, a wait or an `endured`, so the collapse at the tail
+    takes neither out, and waits that it joins keep the clock
+    (`a_load_and_a_replay_give_the_needs_over_joined_waits`).
+  - A new one takes the place of the one at the tail of the log, as a move does of a move
+    ([ADR 0005](0005-core-api-facts-and-state.md), D13), so however often the player crosses in and
+    out, the tail holds one (`however_often_the_player_crosses_the_tail_holds_one_endured`).
+  - A replay and a load take its values from the log and check their range, as of an outcome of the
+    narrator: health from one part to what the needs leave, and each harm up to what the ranges of
+    an environment can give (`a_replay_takes_the_harm_from_the_log`,
+    `a_load_and_a_replay_refuse_a_harm_that_no_world_has`).
+  - A hurt from the live level will be a fact of the player too: rule 8 bars a rule or an NPC from
+    changing an individual, and the player is one. Nothing hurts yet.
+  - Implementer: health is counted in 216,000ths of a point, the number of time units of an hour,
+    so that no harm is rounded and no crossing forgives any.
+  - Implementer: the core writes it at the start of a game, behind a command and a live step, and
+    before the time of a wait passes, where a throw or a changed pack has changed the harm since
+    the last one (`a_new_game_on_a_harmful_body_starts_in_the_harm`,
+    `a_live_step_that_changes_the_harm_writes_it`, `a_wait_writes_a_changed_harm_first`). A refused
+    command writes none.
+  - Implementer: a load writes none. A save from before #286 has none, so the harm of where its
+    player is starts with the first wait, live step or command
+    (`a_save_without_an_endured_starts_in_the_harm_at_the_first_step_or_wait`).
+- **E4. Harm takes from the health that the player has,** which is never above the ceiling of D6.
+  So a player whom the needs hold down has less time in a harm
+  (`harm_takes_from_health_that_the_needs_hold_down`,
+  `a_slow_harm_takes_from_what_the_needs_left`), and what a use or a sleep would mend above
+  the ceiling takes no harm in its place (`health_mended_above_the_ceiling_is_not_kept_from_the_harm`).
+  Needs alone still never kill (D7).
+  - Rejected: health as the lower of the ceiling and of what the harm alone left. A hungry player
+    would walk into a harm and see nothing happen until the harm had taken what the needs had
+    already taken.
+- **E5. Death needs no fact:** the player is dead when their health is 0, and when that is follows
+  from the facts. A wait is cut at that moment. After it every command, live step and throw is
+  refused with `Dead`, and only a load goes back (`a_wait_is_cut_where_the_player_dies`,
+  `a_dead_player_can_only_load`). Rejected: a respawn, which `VISION.md` does not mention.
+  - A sleep that death cuts writes no `slept`, and a take-off that it cuts no `took_off`
+    (`a_sleep_and_a_take_off_that_death_cuts_write_no_more`).
+  - A live step in which the player dies makes a commit
+    (`the_step_in_which_the_player_dies_is_in_the_log`).
+  - Implementer: a load and a replay refuse what a dead player cannot have done: a take, a drop, a
+    consult, a use, a sleep, a take-off and a landing
+    (`a_load_and_a_replay_refuse_what_a_dead_player_does`). A move, a wait and an `endured` they
+    take as they are: before the last `endured` the log need not have the harm that there was
+    (`a_load_takes_the_waits_before_the_last_endured_as_they_are`).
+  - Implementer: a thrown item that lands in the step of the death lands. One that is still in the
+    air stays there, as no step follows, and the save has it carried (`a_throw_at_the_moment_of_death`).
+    A consult that is open at the death can still get its outcome from a `Core::pump`, which
+    changes macro state only.
+- **E6. `Core::condition` also says what each harm takes now,** in points of health per standard
+  hour, 0 for none, and whether the player is dead.
+  - Implementer: not the readings at the player's place. `Core::environment` has those, and a
+    protected player would have numbers that nothing gives.
+- **E7. A kind that protects is in no generated site,** so the generator `site` picks from the
+  same kinds as before and keeps its version (`a_kind_that_protects_is_in_no_generated_site` in
+  `crates/core/tests/packs.rs`). The demo has one, the pressure suit, which a record puts into the
+  crane shed of Gantry Nine.
+- **E8. Beside a landed ship the player is not protected** (the owner): aboard means flying
+  ([ADR 0020](0020-ships-flight-and-the-drive.md), D11). A suit or a building protects there.
+- **E9. During the 30 minutes of a take-off the player is not protected; during a landing they
+  are** (the owner). That follows the facts: `took_off` is written after the wait, so during it
+  the player stands where they were, and the ship does not protect them. A nearly dead player can
+  die while taking off. Implementer: a suit or a building protects during a take-off as before it.
+- **E10. The demo's moon stays harmless in the data** (the owner), though it would be airless. To
+  change it needs a change of the A3 test (D3).
+
+**What the acceptance test of B18 relies on,**
+`crates/core/tests/acceptance/b18_life_systems.rs`, is the setting in
+`crates/core/tests/fixtures/saves/v1-endured/`, the thresholds and rates of E1, the camp of that
+setting, whose lamp lies outside its hut and whose coil and suit lie in it, a second moon whose
+environment harms otherwise, and a ship that takes off from the camp. The setting has no generated
+site: its chances for `region` are 0. No animal lives on either moon, by W3: the first is too cold in
+every biome and the second has no air (`no_animal_lives_on_a_moon_of_the_exposure_tests`).
 
 ## A throw
 

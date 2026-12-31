@@ -38,6 +38,9 @@ const USE_GOLDEN: &str = include_str!("../../../golden/saves/v1-use.jsonl");
 /// The sample save of format 1 with an item that was thrown.
 const THROW_GOLDEN: &str = include_str!("../../../golden/saves/v1-throw.jsonl");
 
+/// The sample save of format 1 with what harms the player.
+const ENDURED_GOLDEN: &str = include_str!("../../../golden/saves/v1-endured.jsonl");
+
 /// The files of the one pack of the setting that the sample save was made with.
 const MANIFEST: &str = include_str!("fixtures/saves/v1/pack/pack.toml");
 const PACK: &str = include_str!("fixtures/saves/v1/pack/records/world.toml");
@@ -2654,6 +2657,55 @@ fn a_player_can_be_where_the_world_has_no_regions() {
     }
 }
 
+/// E1 and E3 of ADR 0022 on a body that a later pack has changed: without regions it harms as
+/// before, and gone it harms nobody from the first wait on.
+#[test]
+fn a_player_in_a_harm_can_be_where_the_world_has_no_regions() {
+    // 5 points per hour of radiation.
+    let moon = format!("id = \"{OTHER_MOON}\"\n");
+    let harm = "environment = { pressure = 6.0e4, oxygen = 0.2, temperature = 280.0, \
+                radiation = 6.0e-5, toxicity = 0.0 }\n";
+    let setting = |name: &str, records: String| {
+        let records = records.replacen(&moon, &format!("{moon}{harm}"), 1);
+        setting_of(name, MANIFEST, &[("world.toml", &records)])
+    };
+    let whole = setting("harm-whole", PACK.to_owned());
+    let mut core = Core::new_game(whole, 7).unwrap();
+    go(&mut core, &elsewhere());
+    wait(&mut core, GameTime::HOUR.0);
+    let save = text(&core);
+    let in_the_harm = core.condition();
+    assert_eq!((in_the_harm.health, in_the_harm.radiation), (95, 5));
+
+    let bare = setting("harm-bare", without_regions(OTHER_MOON));
+    let gone = setting("harm-gone", without(PACK, &[("body", OTHER_MOON)]));
+    // The harm and the health after one hour and, behind that, a sleep of 6, which mends 25 but
+    // no higher than the needs leave.
+    for (setting, radiation, waited, slept) in [(bare, 5, 90, 85), (gone, 0, 95, 94)] {
+        let (mut core, report) = load_changed(&setting, GeneratorSet::standard(), &save);
+        let body = id(OTHER_MOON);
+        assert!(report.contains(&Difference::PlayerBody { body: body.clone() }));
+        assert_eq!(core.condition(), in_the_harm);
+
+        wait(&mut core, GameTime::HOUR.0);
+        let c = core.condition();
+        assert_eq!((c.health, c.radiation), (waited, radiation));
+        let duration = LEAST_SLEEP;
+        core.command(Command::Sleep { duration }).unwrap();
+        let c = core.condition();
+        assert_eq!((c.health, c.radiation), (slept, radiation));
+
+        core.set_move_input([0.0, 1.0], 0.0);
+        let before = text(&core);
+        assert_eq!(core.step(), Err(CommandError::NoSuchBody(body)));
+        assert_eq!(text(&core), before);
+
+        let (again, _) = load_changed(&setting, GeneratorSet::standard(), &before);
+        assert_eq!(again.condition(), core.condition());
+        assert_eq!(text(&again), before);
+    }
+}
+
 /// The world has nothing there that an item can be in.
 #[test]
 fn a_drop_where_the_world_has_no_regions_is_refused() {
@@ -4074,7 +4126,7 @@ fn a_ship_can_be_where_the_world_has_no_body() {
 /// What the calls of the W6 table need besides the ship: a lamp that feeds, a market with its
 /// prompt, a line at the camp and an environment on the other moon.
 fn around_the_ship() -> String {
-    let environment = "gm = 4.5e6\nenvironment = { pressure = 6.0e4, oxygen = 0.1, \
+    let environment = "gm = 4.5e6\nenvironment = { pressure = 6.0e4, oxygen = 0.2, \
                        temperature = 280.0, radiation = 0.0, toxicity = 0.0 }\n";
     let market = MARKET_PACK.split_once("[[market]]").unwrap().1;
     let news = include_str!("fixtures/saves/v1-narrator/pack/records/news.toml");
@@ -4415,13 +4467,59 @@ fn the_sample_save_on_a_generated_body_loads_and_holds_the_session() {
     assert_eq!(ship.position.body, id(GEN_MOON));
 }
 
-/// As `the_session_makes_the_sample_save`.
+/// The text of a save with the fact lines as they would be had the core written no `endured`:
+/// without those lines, with the waits that they keep apart as one, and numbered anew.
+fn without_endured(save: &str) -> String {
+    let mut lines = Vec::new();
+    let mut facts: Vec<(u64, serde_json::Value)> = Vec::new();
+    for line in save.lines() {
+        let Ok(mut value) = serde_json::from_str::<serde_json::Value>(line) else {
+            panic!("{line}");
+        };
+        let Some(fact) = value.get_mut("fact") else {
+            lines.push(line.to_owned());
+            continue;
+        };
+        if fact["kind"].get("endured").is_some() {
+            continue;
+        }
+        let duration = |kind: &serde_json::Value| kind["waited"]["duration"].as_u64();
+        if let Some(more) = duration(&fact["kind"])
+            && let Some((_, last)) = facts.last_mut()
+            && let Some(before) = duration(&last["kind"])
+        {
+            last["kind"]["waited"]["duration"] = (before + more).into();
+            continue;
+        }
+        let time = fact["time"].as_u64().unwrap();
+        facts.push((time, fact.take()));
+    }
+    for (seq, (time, fact)) in facts.iter().enumerate() {
+        let (cause, kind) = (&fact["cause"], &fact["kind"]);
+        lines.push(format!(
+            r#"{{"fact":{{"seq":{seq},"time":{time},"cause":{cause},"kind":{kind}}}}}"#
+        ));
+    }
+    lines.join("\n") + "\n"
+}
+
+/// The values of each JSON line, whatever the order of their keys.
+fn values(save: &str) -> Vec<serde_json::Value> {
+    let lines = save.lines().map(serde_json::from_str);
+    lines.collect::<Result<_, _>>().unwrap()
+}
+
+/// As `the_session_makes_the_sample_save`. The sample is older than `endured`, and its session is
+/// on generated bodies that harm: but for those facts it is written as then.
 #[test]
 fn the_session_makes_the_sample_save_on_a_generated_body() {
     let core = generated_session();
-    assert_eq!(text(&core), written_now(GENERATED_GOLDEN));
+    let written = text(&core);
+    assert!(written.contains(r#""endured""#), "{written}");
+    let then = written_now(GENERATED_GOLDEN);
+    assert_eq!(values(&without_endured(&written)), values(&then));
     let replayed = Core::replay(WITH_GENERATED.clone(), 7, core.facts()).unwrap();
-    assert_eq!(text(&replayed), written_now(GENERATED_GOLDEN));
+    assert_eq!(text(&replayed), written);
 }
 
 /// A `system` generator of another version, whose bodies have no regions.
@@ -4457,7 +4555,14 @@ impl Generator for NoRegions {
 /// regions now. Left out is `system_position`, which asks for no body.
 #[test]
 fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
-    let pack = around_the_ship();
+    // With a suit, without which the take-off from the moon would kill the player.
+    let worn = id(&format!("{HUT}/suit"));
+    let pack = format!(
+        "{}\n[[item_kind]]\nid = 'suit'\nname = 'Suit'\n\
+         protects = ['oxygen', 'temperature', 'radiation', 'toxins']\n\
+         [[item]]\nid = '{worn}'\nkind = 'suit'\nposition = [2.0, -1.0]\n",
+        around_the_ship()
+    );
     let galaxy = include_str!("fixtures/saves/v1-generated/pack/records/galaxy.toml");
     let whole = setting_of_packs(
         "generated-whole",
@@ -4475,6 +4580,7 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
     let [lamp, coil] = [id(LAMP), id(COIL)];
     let start = || {
         let mut core = Core::new_game(whole.clone(), 7).unwrap();
+        fetch(&mut core, &worn);
         fetch(&mut core, &lamp);
         fetch(&mut core, &coil);
         core
@@ -4692,11 +4798,9 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
     }
 }
 
-/// Today nothing that a visit to a generated system writes outlives the next visit, so the save
-/// after a hundred visits is that after one. #286 may change this test, with a reason: a fact that
-/// it writes when the player enters or leaves a harmful environment replaces itself at the tail of
-/// the log, and then one visit need not leave what more of them leave. The acceptance test of B4
-/// compares a hundred visits with ten.
+/// Nothing that these visits to generated systems write outlives the next visit, so the save after
+/// a hundred visits is that after one. The acceptance test of B4 compares a hundred visits with
+/// ten.
 #[test]
 fn a_hundred_visits_to_generated_systems_leave_the_save_that_one_leaves() {
     let after = |systems: usize| {
@@ -4871,4 +4975,102 @@ fn a_ship_that_cannot_fly_after_a_pack_change_holds_still() {
         assert_eq!(core.step(), Ok(vec![]));
     }
     assert_ne!(core.player().position, place);
+}
+
+// -- exposure ----------------------------------------------------------------
+
+/// The setting of the sample save `golden/saves/v1-endured.jsonl`: both moons harm.
+static WITH_ENDURED: LazyLock<Setting> = LazyLock::new(|| {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-endured/setting.toml"));
+    setting.unwrap_or_else(|e| panic!("{e}"))
+});
+
+/// The things of that setting that protect.
+const SUIT: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/hut/suit";
+const MASK: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/hut/mask";
+
+/// The session that made `golden/saves/v1-endured.jsonl`: a new game on a moon that harms, 6
+/// minutes outside, the mask and the suit taken in the hut, the suit dropped outside and taken
+/// again, a sleep, a take-off, a landing on the other moon, and there, with the suit dropped, half
+/// an hour in the vacuum with the mask and two live steps.
+fn endured_session() -> Core {
+    let mut core = Core::new_game(WITH_ENDURED.clone(), 7).unwrap();
+    wait(&mut core, HOUR / 10);
+    fetch(&mut core, &id(MASK));
+    fetch(&mut core, &id(SUIT));
+    let lamp = entity(&core, &id(LAMP)).position;
+    go(&mut core, &lamp);
+    put(&mut core, &id(SUIT)).unwrap();
+    take(&mut core, &id(SUIT)).unwrap();
+    let duration = GameTime(6 * HOUR);
+    core.command(Command::Sleep { duration }).unwrap();
+    let ship = core.ship().unwrap().unwrap().position;
+    go(&mut core, &ship);
+    core.command(Command::TakeOff).unwrap();
+    let above = Position {
+        body: id(OTHER_MOON),
+        coordinates: [0.0, 0.0, 2_000.0],
+    };
+    go(&mut core, &above);
+    let site = id("auth:/rim/lode/pebble-2/r0-3-3/yard");
+    core.command(Command::Land { site }).unwrap();
+    put(&mut core, &id(SUIT)).unwrap();
+    wait(&mut core, HOUR / 2);
+    for _ in 0..2 {
+        assert_eq!(core.step(), Ok(vec![]));
+    }
+    core
+}
+
+/// AGENTS.md, rule 7, for the fact `endured`.
+#[test]
+fn the_sample_save_with_a_harm_loads_and_holds_the_session() {
+    let load = Core::load(WITH_ENDURED.clone(), ENDURED_GOLDEN.as_bytes());
+    let (core, report) = load.unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(report.differences, with_added(ENDURED_GOLDEN, vec![]));
+    assert_eq!(text(&core), written_now(ENDURED_GOLDEN));
+    let c = core.condition();
+    // The cold of the vacuum, which the mask does not keep off.
+    let harms = [c.oxygen, c.temperature, c.radiation, c.toxins];
+    assert_eq!((c.health, harms, c.dead), (79, [0, 30, 0, 0], false));
+    assert_eq!(core.player().carried, BTreeSet::from([id(MASK)]));
+
+    let endured = |health, harm: [u32; 4]| PlayerFact::Endured {
+        health,
+        oxygen: harm[0],
+        temperature: harm[1],
+        radiation: harm[2],
+        toxins: harm[3],
+    };
+    let found: Vec<_> = core
+        .facts()
+        .iter()
+        .filter_map(|fact| match fact.kind() {
+            FactKind::Player(kind @ PlayerFact::Endured { .. }) => Some(kind.clone()),
+            _ => None,
+        })
+        .collect();
+    let point = HOUR;
+    // In the hut, with the suit on the ground and then with it, and beside the ship without it.
+    let expected = [
+        endured(883 * point / 10, [0; 4]),
+        endured(883 * point / 10, [0, 30, 2, 25]),
+        endured(883 * point / 10, [0; 4]),
+        endured(94 * point, [0, 30, 0, 0]),
+    ];
+    assert_eq!(found, expected);
+}
+
+/// As `the_session_makes_the_sample_save`.
+#[test]
+fn the_session_makes_the_sample_save_with_a_harm() {
+    let core = endured_session();
+    assert_eq!(text(&core), written_now(ENDURED_GOLDEN));
+    // The facts of the save: the two steps at the end are no facts of the running game yet.
+    let load = Core::load(WITH_ENDURED.clone(), ENDURED_GOLDEN.as_bytes());
+    let facts = load.unwrap_or_else(|e| panic!("{e}")).0.facts().to_vec();
+    let replayed = Core::replay(WITH_ENDURED.clone(), 7, &facts).unwrap();
+    assert_eq!(text(&replayed), written_now(ENDURED_GOLDEN));
+    assert_eq!(replayed.state_hash(), core.state_hash());
 }

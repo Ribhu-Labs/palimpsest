@@ -214,6 +214,17 @@ pub enum PlayerFact {
         parent: PathId,
         position: Position,
     },
+    /// What harms the player changed at the time of the fact, or the game started in a harm
+    /// (`docs/adr/0022-life-wildlife-and-combat.md`, E3). `health` is what they had left then, in
+    /// 216,000ths of a point, and the others what each takes from then on, in points of health
+    /// per standard hour.
+    Endured {
+        health: u64,
+        oxygen: u32,
+        temperature: u32,
+        radiation: u32,
+        toxins: u32,
+    },
     /// The player took off in the ship, which is at `to` since the time of the fact, with the
     /// player aboard. The time of the take-off passed in the `Waited` before it.
     TookOff { to: Position },
@@ -378,27 +389,41 @@ impl State {
     /// says, which is taken on trust (`docs/adr/0006-save-format.md`, D13). Its place, the
     /// rest of its state, is what the take changes.
     ///
-    /// Moves and waits touch nothing. Those at the end of the log become at most a wait, a
-    /// move and a wait, so that a player who only looks around does not make it grow.
+    /// Moves, waits and `endured`s touch no item. Those at the end of the log have at most one
+    /// move, one `endured` and no two waits side by side, so that a player who only looks around,
+    /// or who steps in and out of a harm, does not make it grow.
+    ///
+    /// Of a dead player it takes a move, a wait, an `endured` and the landing of a thrown item
+    /// alone (ADR 0022, E5).
     pub fn act(&mut self, kind: PlayerFact, item_kind: Option<&str>) -> Result<(), CommandError> {
         let time = self.time;
+        let does = !matches!(
+            kind,
+            PlayerFact::Moved { .. }
+                | PlayerFact::Waited { .. }
+                | PlayerFact::Endured { .. }
+                | PlayerFact::Threw { .. }
+        );
+        if does && self.life.dead(time) {
+            return Err(CommandError::Dead);
+        }
         match &kind {
             PlayerFact::Moved { to } => {
                 self.player.position = to.clone();
-                // Only a wait can be behind the last move with nothing else in between.
-                let wait = self.facts.pop_if(|last| {
-                    matches!(last.kind, FactKind::Player(PlayerFact::Waited { .. }))
-                });
-                self.facts
-                    .pop_if(|last| matches!(last.kind, FactKind::Player(PlayerFact::Moved { .. })));
-                if let Some(Fact {
-                    time,
-                    kind: FactKind::Player(wait),
-                    ..
-                }) = wait
-                {
-                    self.log(time, wait);
+                self.replace(|kind| matches!(kind, PlayerFact::Moved { .. }));
+            }
+            &PlayerFact::Endured {
+                health,
+                oxygen,
+                temperature,
+                radiation,
+                toxins,
+            } => {
+                let harm = [oxygen, temperature, radiation, toxins];
+                if !self.life.endured(time, health, harm) {
+                    return Err(CommandError::BadCondition);
                 }
+                self.replace(|kind| matches!(kind, PlayerFact::Endured { .. }));
             }
             PlayerFact::Waited { duration } => {
                 let end = time
@@ -543,6 +568,32 @@ impl State {
     /// Whether the player is aboard the ship, which is then flown.
     pub fn aboard(&self) -> bool {
         matches!(&self.ship, Some((_, ship)) if ship.place == ShipPlace::Flown)
+    }
+
+    /// Takes out of the moves, waits and `endured`s at the end of the log the one that `is` says,
+    /// if there is one: the fact that is to follow them says what it said (D13 of ADR 0005).
+    fn replace(&mut self, is: fn(&PlayerFact) -> bool) {
+        let ends = |fact: &Fact| {
+            !matches!(
+                fact.kind,
+                FactKind::Player(
+                    PlayerFact::Moved { .. }
+                        | PlayerFact::Waited { .. }
+                        | PlayerFact::Endured { .. }
+                )
+            )
+        };
+        let tail = self.facts.iter().rposition(ends).map_or(0, |at| at + 1);
+        let found = self.facts[tail..]
+            .iter()
+            .position(|fact| matches!(&fact.kind, FactKind::Player(kind) if is(kind)));
+        let Some(at) = found else { return };
+        // Those behind it are put back one by one, so that waits that now meet become one.
+        for fact in self.facts.split_off(tail + at).into_iter().skip(1) {
+            if let FactKind::Player(kind) = fact.kind {
+                self.log(fact.time, kind);
+            }
+        }
     }
 
     /// Puts a fact of the player at the end of the log. A wait right after a wait makes

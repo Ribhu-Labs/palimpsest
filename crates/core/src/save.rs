@@ -744,7 +744,10 @@ fn follow(
         }
         // Where the item landed is not where the player was.
         PlayerFact::Threw { position, .. } => return check_centre(position),
-        PlayerFact::Waited { .. } | PlayerFact::Used { .. } | PlayerFact::Slept => return Ok(()),
+        PlayerFact::Waited { .. }
+        | PlayerFact::Used { .. }
+        | PlayerFact::Slept
+        | PlayerFact::Endured { .. } => return Ok(()),
         PlayerFact::TookOff { to } => {
             if state.aboard() {
                 return Err(CommandError::Aboard.to_string());

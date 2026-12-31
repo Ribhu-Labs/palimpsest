@@ -166,6 +166,8 @@ marked "implementer" was settled while it was built.
   - A step that flies the ship makes the terrain of the body, as one on foot does. In a release
     build on the development host it took 2.0 to 2.1 microseconds on the demo's planet and 7.4 to
     7.7 on a generated moon, against 1.7 to 1.8 and 7.5 to 7.9 on foot (run, 100,000 steps each).
+    Since #286 a step on foot of an unprotected player on a body that harms costs more
+    ([ADR 0022](0022-life-wildlife-and-combat.md), E2).
 - **D20. What is live.** `Core::set_flight_input` takes the input of D4. It is transient, as that of
   walking is (ADR 0008, D2). The velocity, the attitude and the input, the assistance with it, are
   in no save: after a load the ship is at rest and level, with no thrust, no turn and assistance on

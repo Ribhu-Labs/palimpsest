@@ -35,6 +35,11 @@ id = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/crane-shed/spool"
 kind = "cable-spool"
 position = [10.0, 0.5]
 
+[[item]]
+id = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/crane-shed/suit"
+kind = "pressure-suit"
+position = [15.0, 10.0]
+
 [[building]]
 id = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/supply-counter"
 kind = "store"

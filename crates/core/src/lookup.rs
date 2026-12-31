@@ -373,8 +373,20 @@ impl World<'_> {
     /// as it does not for the region. A site reaches as far as a generator can put a thing in
     /// it, whoever made it. Where several overlap, it is the one whose ID comes first.
     pub fn building_or_site(&self, position: &Position) -> Result<Option<PathId>, LookupError> {
+        let [building, site] = self.around(position)?;
+        Ok(building.or(site))
+    }
+
+    /// Whether a position is in a building, as [`World::building_or_site`] has it. Where the
+    /// lookup cannot tell, it is in none.
+    pub(crate) fn in_building(&self, position: &Position) -> bool {
+        matches!(self.around(position), Ok([Some(_), _]))
+    }
+
+    /// The building and the site that a position is in, each the one whose ID comes first.
+    fn around(&self, position: &Position) -> Result<[Option<PathId>; 2], LookupError> {
         let Some(ground) = self.ground(&position.body)? else {
-            return Ok(None);
+            return Ok([None, None]);
         };
         let direction = unit(position.coordinates);
         let (mut buildings, mut sites) = (Vec::new(), Vec::new());
@@ -382,20 +394,23 @@ impl World<'_> {
             let Some(here) = ground.on_plane(&site, direction) else {
                 continue;
             };
+            let reaches = here[0] * here[0] + here[1] * here[1] <= SITE_REACH * SITE_REACH;
+            // A generator puts nothing farther than that, so a live step that asks need not run
+            // it for a site that is.
+            if !reaches && site.id.layer() == Layer::Gen {
+                continue;
+            }
             for made in self.in_site(&site)? {
                 let covers = |k: usize| (here[k] - made.place[k]).abs() <= made.footprint[k] / 2.0;
                 if matches!(made.kind, EntityKind::Building(_)) && covers(0) && covers(1) {
                     buildings.push(made.id);
                 }
             }
-            if here[0] * here[0] + here[1] * here[1] <= SITE_REACH * SITE_REACH {
+            if reaches {
                 sites.push(site.id);
             }
         }
-        Ok(buildings
-            .into_iter()
-            .min()
-            .or_else(|| sites.into_iter().min()))
+        Ok([buildings.into_iter().min(), sites.into_iter().min()])
     }
 
     /// Every site that can have something within `radius` of `from`, and some more.

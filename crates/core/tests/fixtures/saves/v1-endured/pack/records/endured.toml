@@ -1,0 +1,50 @@
+# What the sample save golden/saves/v1-endured.jsonl has and v1-ship.jsonl does not. That save has
+# the hash of the files of this pack, so with one changed byte, here or in pack.toml, its load
+# report has a line for the pack.
+
+# Every harm: too little oxygen, cold, radiation and toxins. No animal lives in such cold.
+[[body]]
+id = "auth:/rim/lode/pebble"
+environment.pressure = 101_325.0
+environment.oxygen = 0.05
+environment.temperature = 200.0
+environment.radiation = 3.0e-5
+environment.toxicity = 0.625
+
+# A vacuum, as cold.
+[[body]]
+id = "auth:/rim/lode/pebble-2"
+environment.pressure = 0.0
+environment.oxygen = 0.0
+environment.temperature = 200.0
+environment.radiation = 0.0
+environment.toxicity = 0.0
+
+[[item_kind]]
+id = "suit"
+name = "Suit"
+protects = ["oxygen", "temperature", "radiation", "toxins"]
+
+[[item_kind]]
+id = "mask"
+name = "Mask"
+protects = ["oxygen"]
+
+# Both in the hut of the camp.
+[[item]]
+id = "auth:/rim/lode/pebble/r0-3-3/site-1/hut/suit"
+kind = "suit"
+position = [4.0, -3.0]
+
+[[item]]
+id = "auth:/rim/lode/pebble/r0-3-3/site-1/hut/mask"
+kind = "mask"
+position = [1.0, -3.0]
+
+# No generated site: what stands on these moons is what packs put there.
+[[generator_params]]
+id = "region"
+params.settlement = 0.0
+params.ruin = 0.0
+params.cave = 0.0
+params.wild = 0.0
