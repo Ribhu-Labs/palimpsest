@@ -97,7 +97,7 @@ func _look(when: String) -> Vector3:
 	_expect(when + ": the ship's answer has a turn", answers[SHIP].has("turn"), true)
 	if answers[SHIP].has("turn"):
 		var turn: Quaternion = answers[SHIP]["turn"]
-		_expect(when + ": the ship's node has the rotation of the answer", ship.quaternion.is_equal_approx(turn), true)
+		_expect(when + ": the ship's node has the rotation of the answer", ship.basis.is_equal_approx(Basis(turn)), true)
 	for id: String in answers:
 		if id == SHIP:
 			continue
