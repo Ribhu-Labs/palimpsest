@@ -645,12 +645,21 @@ fn a_region_has_a_herd_of_each_species_that_lives_in_it() {
 
 /// The count is the density times the area in the species' biomes, times a wave of the seasons
 /// whose mean over a season is 1.
+/// At the middle of a face, and near a corner of one, where a step of angle covers less.
 #[test]
 fn a_count_is_the_density_times_the_area_times_the_season() {
     let mut core = game(
         herds_of(&format!("{FLAT}{}", record("all", 1_000.0, &BIOMES, 1.0))),
         7,
     );
+    let corner = region_at(&core, BODY, [1.0, 0.95, 0.9]);
+    let expected = 1_000.0 * area(&corner) / 1.0e6;
+    let found = mean(over_a_season(&mut core, &corner, "all"));
+    assert!(
+        (found - expected).abs() < 0.01 * expected,
+        "{found} {expected}"
+    );
+
     let region = region_at(&core, BODY, EQUATOR);
     let expected = 1_000.0 * area(&region) / 1.0e6;
     assert!(expected > 2_000.0, "{expected}");
@@ -694,6 +703,53 @@ fn a_region_cut_by_the_edge_of_a_biome_counts_only_the_part_in_it() {
     );
     let both = parts[0] + parts[1];
     assert!((both - whole).abs() < 0.01 * whole, "{parts:?} {whole}");
+}
+
+/// The wave of a species starts where the species draws it.
+#[test]
+fn two_species_have_their_seasons_at_their_own_times() {
+    let both = ["one", "other"].map(|slot| record(slot, 1_000.0, &BIOMES, 1.0));
+    let setting = herds_of(&format!("{FLAT}{}", both.concat()));
+    let [one, other] = ["one", "other"].map(|slot| {
+        let mut core = game(setting.clone(), 7);
+        let region = region_at(&core, BODY, EQUATOR);
+        over_a_season(&mut core, &region, slot)
+    });
+    assert_ne!(one, other);
+}
+
+/// A species of which a region has less than one animal in the mean lives in some regions.
+#[test]
+fn a_sparse_species_lives_in_some_regions() {
+    let sparse = record("sparse", 0.1, &BIOMES, 1.0);
+    let core = game(herds_of(&format!("{FLAT}{sparse}")), 7);
+    let counts: Vec<u64> = (0..100)
+        .map(|k| {
+            let direction = [
+                1.0,
+                f64::from(k % 10) / 40.0,
+                f64::from(k / 10) / 40.0 + 0.01,
+            ];
+            count(&core, &region_at(&core, BODY, direction), "sparse")
+        })
+        .collect();
+    // 0.1 per km^2 of about 2.4 km^2.
+    let found = counts.iter().filter(|count| **count > 0).count();
+    assert!((5..60).contains(&found), "{found}");
+}
+
+/// The biome of a place takes the height of its ground: here are highlands.
+#[test]
+fn a_species_of_the_highlands_lives_where_the_ground_is_high() {
+    let high = record("high", 1_000.0, &["equatorial-highland"], 1.0);
+    let core = game(herds_of(&high), 7);
+    // All round the equator.
+    let found = (0..200).any(|k| {
+        let (sin, cos) = libm::sincos(f64::from(k) * 0.1);
+        let direction = [cos, sin, f64::from(k % 7) / 20.0];
+        count(&core, &region_at(&core, BODY, direction), "high") > 0
+    });
+    assert!(found);
 }
 
 #[test]
@@ -1085,6 +1141,9 @@ fn each_number_below_the_count_is_an_animal() {
                 }
                 assert_eq!(core.contents(&herd.id), Ok(Vec::new()));
             }
+            // A region has no record, so its ID is always a generated one.
+            let authored = id(&format!("auth:/{}", region.path()));
+            assert_eq!(core.herds(&authored), Ok(Vec::new()));
             assert_eq!(
                 core.contents(&region)
                     .unwrap()
@@ -1309,6 +1368,27 @@ fn an_animal_roams_slower_than_its_species_can_move() {
     assert!(moved[0] > 100.0 && moved[1] > 10.0, "{moved:?}");
     assert_eq!(moved[2], 0.0);
     assert_eq!(before[2], first[2]);
+}
+
+/// The home of an animal is its own, whatever its herd counts at the time.
+#[test]
+fn an_animal_keeps_its_home_when_the_count_changes() {
+    let mut core = game(herds_of(FLAT), 7);
+    let region = region_at(&core, BODY, EQUATOR);
+    let herd_id = herd(&core, &region, "species-2").unwrap().id;
+    let first: Vec<_> = (0..20)
+        .map(|k| animal(&core, &individual(&herd_id, k)).position.coordinates)
+        .collect();
+    let mut counts = BTreeSet::new();
+    for _ in 0..12 {
+        wait(&mut core, MOST_WAIT.0);
+        counts.insert(count(&core, &region, "species-2"));
+        for (k, first) in (0..).zip(&first) {
+            let now = animal(&core, &individual(&herd_id, k)).position.coordinates;
+            assert!(apart(*first, now) <= 40.0 + 1e-6, "{k}");
+        }
+    }
+    assert!(counts.len() > 6, "{counts:?}");
 }
 
 /// The game of a new save with its clock put at `time`: one wait that long.
