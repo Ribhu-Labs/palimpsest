@@ -2,6 +2,8 @@
 //! what a change of its modules gives (`docs/adr/0020-ships-flight-and-the-drive.md`, "Take-off
 //! and landing" and "Refit").
 
+use std::borrow::Borrow;
+
 use crate::{
     clock::GameTime,
     command::{CommandError, Core, check_place},
@@ -127,7 +129,7 @@ impl Core {
             return Ok(None);
         };
         let kinds = self.kinds(&ship.modules);
-        let flight::Ship { mass, thrust } = self.mass_and_thrust(&id, &ship);
+        let flight::Ship { mass, thrust } = self.weigh(&id, kinds.iter().flatten());
         let (position, site) = match ship.place {
             ShipPlace::Flown => (self.player().position.clone(), None),
             ShipPlace::Landed { site, position } => (position, Some(site)),
@@ -244,7 +246,7 @@ impl Core {
             fuel,
             ..ship.clone()
         };
-        let flight::Ship { mass, thrust } = self.mass_and_thrust(&id, &new);
+        let flight::Ship { mass, thrust } = self.weigh(&id, kinds.iter().flatten());
         let plan = RefitPlan {
             paid,
             returned,
@@ -415,11 +417,21 @@ impl Core {
     /// What the ship is to its motion. A module that no pack has now weighs and pushes nothing,
     /// and the hull weighs nothing where no pack has the ship's record now.
     pub(crate) fn mass_and_thrust(&self, id: &PathId, ship: &StoredShip) -> flight::Ship {
+        // Not by way of `kinds`, which would allocate in each live step.
+        let modules = ship.modules.iter();
+        self.weigh(id, modules.filter_map(|id| self.setting().module_kind(id)))
+    }
+
+    /// [`Core::mass_and_thrust`] of the ship `id` with modules of these kinds.
+    fn weigh(
+        &self,
+        id: &PathId,
+        modules: impl Iterator<Item = impl Borrow<ModuleKind>>,
+    ) -> flight::Ship {
         let hull = self.setting().record(RecordType::Ship, id.as_str());
         let hull = hull.and_then(|record| record.float("mass")).unwrap_or(0.0);
-        let modules = ship.modules.iter();
-        let modules = modules.filter_map(|id| self.setting().module_kind(id));
         let (mass, thrust) = modules.fold((hull, 0.0), |(mass, thrust), module| {
+            let module = module.borrow();
             (mass + module.mass, thrust + module.thrust.unwrap_or(0.0))
         });
         flight::Ship { mass, thrust }
