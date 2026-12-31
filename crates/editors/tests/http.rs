@@ -3522,7 +3522,7 @@ fn the_preview_takes_a_generated_body_as_the_parent() {
     let (Content::System(bodies), _) = made(7, "gen:/rim/s0-0", params) else {
         panic!("no bodies")
     };
-    // The last one: at another seed its slot is empty.
+    // The last one: at seed 8 its slot is empty.
     let body = bodies
         .iter()
         .rev()

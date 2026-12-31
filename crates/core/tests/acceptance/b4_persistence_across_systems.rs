@@ -29,7 +29,8 @@ fn systems() -> impl Iterator<Item = String> {
     (0..16).flat_map(|i| (0..16).map(move |j| format!("gen:/rim/s{i}-{j}")))
 }
 
-/// Above the middle of a region of the first face of a body.
+/// A place on the equator of the first face of a body, at the reference radius: the middle of the
+/// `i`th of `region_grid` even lengths across the flat face of the cube.
 fn above(body: &Body, i: u32) -> Position {
     let radius = body.radius.unwrap();
     let grid = f64::from(body.region_grid.unwrap().get());
@@ -41,10 +42,10 @@ fn above(body: &Body, i: u32) -> Position {
     }
 }
 
-/// Stands in the first building with an item in it that a walk along the equators of the planets
-/// comes by, system after system, and gives the building's ID, the item and the star of that
-/// system. A planet goes round the star. No one system is named: which of them have such a
-/// building is not part of the criterion.
+/// Stands in the first building with an item in it that a walk along the equator of the first
+/// face of each planet comes by, system after system, and gives the building's ID, the item and
+/// the star of that system. A planet goes round the star. No one system is named: which of them
+/// have such a building is not part of the criterion.
 fn enter_a_building(core: &mut Core) -> (PathId, Entity, PathId) {
     for system in systems() {
         let star: PathId = format!("{system}/star").parse().unwrap();
@@ -74,9 +75,9 @@ fn enter_a_building(core: &mut Core) -> (PathId, Entity, PathId) {
     panic!("no building with an item on a generated planet");
 }
 
-/// Takes the lamp of the authored camp where the player starts to know, takes an item of a
-/// building on a generated planet and drops the lamp there. Gives the lamp, the building, the
-/// item that was taken and the star of the system.
+/// Takes the lamp of the authored camp, takes an item of a building on a generated planet and
+/// drops the lamp in that building. Gives the lamp, the building, the item that was taken and the
+/// star of the system.
 fn change_a_building(core: &mut Core) -> (PathId, PathId, PathId, PathId) {
     let lamp: PathId = "auth:/rim/lode/pebble/r0-3-3/site-1/lamp".parse().unwrap();
     let at = core.entity(&lamp).unwrap().unwrap().position;
@@ -139,9 +140,10 @@ fn an_item_in_a_building_on_a_generated_planet_is_there_after_thirty_days_away()
     assert!(inside.iter().all(|found| found.id != taken), "{inside:?}");
 }
 
-/// The save of a game with a lamp on the planet in which the player then went to the first
-/// `systems` generated systems, looked round and left. The visits go from the last of them to the
-/// first, so games of ten systems and more share their last ten visits, in the same order.
+/// The save of a game with a lamp on the planet in which the player then went to a body in each
+/// of the first `systems` generated systems that have one with regions, and looked round. The
+/// visits go from the last of them to the first, so games of ten systems and more share their last
+/// ten visits, in the same order.
 fn after_visits(systems: usize) -> Vec<u8> {
     let mut core = Core::new_game(setting(), 7).unwrap();
     change_a_building(&mut core);

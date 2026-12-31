@@ -4115,7 +4115,8 @@ fn assert_unchanged(core: &mut Core, command: Command, error: CommandError) {
 }
 
 /// ADR 0006, W6: each command and method of a game whose player is on a body that the world does
-/// not have, or that has no regions now, on foot with the ship elsewhere, on foot at the ship, and aboard.
+/// not have, or that has no regions now, on foot with the ship elsewhere, on foot at the ship, and
+/// aboard. Left out is `system_position`, which asks for no body.
 #[test]
 fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
     let pack = around_the_ship();
@@ -4346,7 +4347,8 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
     assert_unchanged(&mut core, command, CommandError::NoPrompt);
 }
 
-/// The sample save of format 1 with items on a generated body, and the ship landed on another.
+/// The sample save of format 1 with an item lying on a generated planet, another taken there, and
+/// the ship landed on a generated moon.
 const GENERATED_GOLDEN: &str = include_str!("../../../golden/saves/v1-generated.jsonl");
 
 /// [`WITH_SHIP`] with generated systems.
@@ -4446,7 +4448,7 @@ impl Generator for NoRegions {
 
 /// Issue 290: ADR 0006, W6, for a generated body that the player is on, which is gone or has no
 /// regions now. Left out are `species`, `biome` and `trip`, which still read the record of a body
-/// (#379).
+/// (#379), and `system_position`, which asks for no body.
 #[test]
 fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
     let pack = around_the_ship();
@@ -4639,7 +4641,7 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
             assert_eq!(core.throw(item(), 0.0, 1.0), Err(aboard_or(no_body())));
             assert_eq!(text(&core), before);
 
-            // What works.
+            // The live level, and what works.
             core.set_move_input([0.0, 1.0], 0.0);
             core.jump();
             if aboard {

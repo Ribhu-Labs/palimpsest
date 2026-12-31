@@ -11,8 +11,8 @@ use palimpsest_core::{
     setting::Setting,
 };
 
-/// An authored system in the cell s3-4, with one body in the slot of a generated planet. It has
-/// no `position`.
+/// An authored system in the cell s3-4, with one body, in the slot `planet-1`. It has no
+/// `position`.
 const OWN: &str = "
 [[system]]
 id = 'auth:/rim/s3-4'
@@ -63,8 +63,8 @@ fn setting(name: &str, own: Option<&str>) -> Setting {
     setting.unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// What is near the middle of one region of the first body with regions of this system, if the
-/// system has such a body.
+/// What is near one point of this system, if it has a body with regions: the point on the x axis,
+/// at the reference radius, of the first such body in the order of the IDs.
 fn near(core: &mut Core, system: &PathId) -> Option<Vec<Entity>> {
     let body = core
         .system(system)
@@ -102,7 +102,7 @@ fn an_authored_system_is_whole_and_no_other_system_changes_with_it() {
     assert!(body.rotation.is_none() && body.orbit.is_none());
     assert_eq!(with.environment(&body.id), None);
 
-    // Nothing of the generated system at its path is there.
+    // No body of the generated system at its path is there.
     assert!(with.system(&replaced).is_empty());
     for body in without.system(&replaced) {
         assert_eq!(with.body(&body.id), None, "{}", body.id);

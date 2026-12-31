@@ -460,9 +460,9 @@ fn the_sample_save_with_a_ship_has_the_recorded_state_hash() {
     assert_eq!(core.state_hash(), "1b10fc2d290b537b");
 }
 
-/// Issue 290: a game on generated bodies. It lands the ship at a settlement of a generated moon,
-/// walks and throws there, and takes an item on a generated planet. The setting is that of a
-/// sample save.
+/// Issue 290: a game on generated bodies. It lands the ship at a settlement of a generated moon
+/// and walks there, then takes an item on a generated planet and throws it there. The setting is
+/// that of a sample save.
 #[test]
 fn a_game_on_generated_bodies_has_the_recorded_facts() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");

@@ -853,7 +853,7 @@ impl Core {
 
     /// The ID of the region that a position is in, above or below its ground. `None` if
     /// it is the centre of its body or not finite, or if the game has no such body with
-    /// regions.
+    /// regions, and for a generated body where the generator fails.
     pub fn region(&self, position: &Position) -> Option<PathId> {
         self.world().region_id(position)
     }
@@ -880,7 +880,8 @@ impl Core {
     }
 
     /// The environment of the body with this ID. `None` for a body of a pack that gives it
-    /// none, which means that the body is harmless, and for an ID that is no body of the game.
+    /// none, which means that the body is harmless, for an ID that is no body of the game, and
+    /// for a generated body where the generator fails.
     pub fn environment(&self, body: &PathId) -> Option<Environment> {
         self.world().bodies().environment(body)
     }
