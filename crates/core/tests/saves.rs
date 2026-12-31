@@ -5477,6 +5477,56 @@ fn a_load_refuses_a_purchase_that_cannot_be() {
     assert_refused(&text(&core), &[bought(12, 488)], &aboard);
 }
 
+/// E5 of ADR 0022. The log is that of a game, but for an `endured` before the wait, which leaves so
+/// little health that the wait kills.
+#[test]
+fn a_replay_refuses_the_purchase_of_a_dead_player() {
+    let mut core = Core::new_game(WITH_TICKET.clone(), 7).unwrap();
+    let camp = entity(&core, &id(CAMP)).position;
+    go(&mut core, &camp);
+    wait(&mut core, 2 * HOUR);
+    buy(&mut core, LOOP, HALT).unwrap();
+    // So nothing but the death can refuse the purchase.
+    let alive = Core::replay(WITH_TICKET.clone(), 7, core.facts()).unwrap();
+    assert_eq!(held(&alive), Some((id(LOOP), id(HALT))));
+
+    let mut kinds: Vec<_> = core
+        .facts()
+        .iter()
+        .map(|fact| match fact.kind() {
+            FactKind::Player(kind) => (fact.time(), kind.clone()),
+            _ => panic!("{fact:?}"),
+        })
+        .collect();
+    let waited = kinds
+        .iter()
+        .position(|(_, kind)| matches!(kind, PlayerFact::Waited { .. }))
+        .unwrap();
+    let dying = PlayerFact::Endured {
+        health: 1,
+        oxygen: 120,
+        temperature: 0,
+        radiation: 0,
+        toxins: 0,
+    };
+    kinds.insert(waited, (kinds[waited].0, dying));
+    let facts: Vec<_> = (0..)
+        .zip(kinds)
+        .map(|(seq, (time, kind))| Fact::by_player(seq, time, kind))
+        .collect();
+    let (bought, before) = facts.split_last().unwrap();
+    assert!(matches!(
+        bought.kind(),
+        FactKind::Player(PlayerFact::Bought { .. })
+    ));
+    let dead = Core::replay(WITH_TICKET.clone(), 7, before).unwrap();
+    assert!(dead.condition().dead);
+    // A replay gives no reason, only the fact that it refuses.
+    let error = Core::replay(WITH_TICKET.clone(), 7, &facts).err();
+    let seq = bought.seq();
+    assert_eq!(error, Some(ReplayError::Fact { seq }));
+}
+
 #[test]
 fn a_load_refuses_a_purse_line_that_the_facts_do_not_give() {
     let load = |save: &str| {
