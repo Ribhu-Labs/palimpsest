@@ -386,5 +386,7 @@ Unless said, the tests named here are in `crates/core/tests/wildlife.rs`.
 
 Left out: destruction of habitat, which `VISION.md` has among what changes populations. Research
 found nothing in milestone 2 that destroys habitat, as building is milestone 3 (#294, Open
-questions). Populations and single animals come with later Issues. The demo's planet and moon have no
-environment (D3), so the demo has no wildlife.
+questions). Populations and single animals come with later Issues. The demo's packs give no body an
+environment, so no body of its records has wildlife
+(`a_body_without_an_environment_or_without_ground_has_no_wildlife` in
+`crates/core/tests/wildlife.rs`).
