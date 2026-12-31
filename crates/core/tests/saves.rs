@@ -3757,6 +3757,11 @@ fn a_load_aboard_reports_no_missing_body_under_the_player() {
 /// header at the time that they lead to.
 fn with_facts(save: &str, facts: &[PlayerFact]) -> String {
     let base = load_ship(save).unwrap_or_else(|e| panic!("{e}"));
+    with_facts_after(&base, save, facts)
+}
+
+/// [`with_facts`], where `base` is the game of `save`.
+fn with_facts_after(base: &Core, save: &str, facts: &[PlayerFact]) -> String {
     let (mut seq, mut time) = (base.facts().len(), base.time().0);
     let mut lines = String::new();
     for kind in facts {
@@ -5786,6 +5791,582 @@ proptest! {
             _ = buy(&mut core, LOOP, HALT);
             prop_assert!(core.money() <= money);
             wait(&mut core, HOUR);
+            let again = load(&save(&core)).unwrap_or_else(|error| panic!("{error}"));
+            prop_assert_eq!(again.state_hash(), core.state_hash());
+        }
+    }
+}
+
+// -- the ride -------------------------------------------------------------------------
+
+/// The sample save of format 1 made in the middle of a ride.
+const RIDE_GOLDEN: &str = include_str!("../../../golden/saves/v1-ride.jsonl");
+
+/// [`SAMPLE`] with money for the player, a line of three stops and a gravity on its moon.
+static WITH_RIDE: LazyLock<Setting> = LazyLock::new(|| {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-ride/setting.toml"));
+    setting.unwrap_or_else(|e| panic!("{e}"))
+});
+
+/// The files of the pack of [`WITH_RIDE`] that [`SAMPLE`] has not.
+const RIDE_MANIFEST: &str = include_str!("fixtures/saves/v1-ride/pack/pack.toml");
+const RIDE_PACK: &str = include_str!("fixtures/saves/v1-ride/pack/records/ride.toml");
+/// The third stop of the line, an hour from the camp.
+const END: &str = "auth:/rim/lode/pebble/r0-1-1/yard";
+
+/// Checks that the player is at `end`, but for rounding.
+fn assert_at_the_end(core: &Core, end: &Position) {
+    let here = &core.player().position;
+    assert_eq!(here.body, end.body);
+    let off = [0, 1, 2].map(|k| (here.coordinates[k] - end.coordinates[k]).abs());
+    assert!(off.iter().all(|x| *x < 1.0e-6), "{off:?}");
+}
+
+/// A player at the camp with a ticket to the third stop.
+fn with_ticket(setting: &Setting) -> Core {
+    let mut core = Core::new_game(setting.clone(), 7).unwrap();
+    let camp = entity(&core, &id(CAMP)).position;
+    go(&mut core, &camp);
+    buy(&mut core, LOOP, END).unwrap();
+    core
+}
+
+fn board(core: &mut Core) {
+    core.command(Command::Board).unwrap();
+}
+
+/// The time from now to the arrival of the ride.
+fn left(core: &Core) -> u64 {
+    core.ride().expect("a ride").arrival.0 - core.time().0
+}
+
+/// The session that made `golden/saves/v1-ride.jsonl`: a new game, at the camp a ticket to the
+/// third stop, a boarding a little later, a third of the ride waited away and ten live steps.
+fn ride_session() -> Core {
+    let mut core = with_ticket(&WITH_RIDE);
+    wait(&mut core, 1);
+    board(&mut core);
+    let third = left(&core) / 3;
+    wait(&mut core, third);
+    core.set_move_input([0.0, 1.0], 0.0);
+    for _ in 0..10 {
+        core.step().unwrap();
+    }
+    core
+}
+
+/// Checks that a load of the save and a replay of its log give this game.
+fn assert_ride_saved(setting: &Setting, core: &Core) {
+    let saved = text(core);
+    let (again, report) =
+        Core::load(setting.clone(), saved.as_bytes()).unwrap_or_else(|e| panic!("{e}: {saved}"));
+    assert_eq!(report.differences, []);
+    assert_eq!(text(&again), saved);
+    let replayed = Core::replay(setting.clone(), 7, again.facts());
+    let replayed = replayed.unwrap_or_else(|e| panic!("{e}: {saved}"));
+    for other in [again, replayed] {
+        assert_eq!(other.state_hash(), core.state_hash(), "{saved}");
+        assert_eq!(other.player(), core.player(), "{saved}");
+        assert_eq!(other.ride(), core.ride(), "{saved}");
+        assert_eq!(other.ticket(), core.ticket(), "{saved}");
+        assert_eq!(other.money(), core.money(), "{saved}");
+    }
+}
+
+/// AGENTS.md, rule 7, for the facts of a ride, of which a save has no line of their own.
+#[test]
+fn the_sample_save_with_a_ride_loads_and_is_written_back() {
+    let load = Core::load(WITH_RIDE.clone(), RIDE_GOLDEN.as_bytes());
+    let (mut core, report) = load.unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(report.differences, with_added(RIDE_GOLDEN, vec![]));
+    assert_eq!(text(&core), written_now(RIDE_GOLDEN));
+    let ride = core.ride().expect("a save in the middle of a ride");
+    assert_eq!((ride.line, ride.to), (id(LOOP), id(END)));
+    assert!(core.time() < ride.arrival);
+    assert_eq!((core.money(), core.ticket()), (488, None));
+    let left = left(&core);
+    wait(&mut core, left);
+    assert_eq!(core.ride(), None);
+    assert_at_the_end(&core, &entity(&core, &id(END)).position);
+}
+
+/// As `the_session_makes_the_sample_save`.
+#[test]
+fn the_session_makes_the_sample_save_with_a_ride() {
+    let core = ride_session();
+    assert_eq!(text(&core), written_now(RIDE_GOLDEN));
+    let (loaded, _) = Core::load(WITH_RIDE.clone(), RIDE_GOLDEN.as_bytes()).unwrap();
+    let replayed = Core::replay(WITH_RIDE.clone(), 7, loaded.facts()).unwrap();
+    assert_eq!(text(&replayed), written_now(RIDE_GOLDEN));
+}
+
+/// A game that was loaded on the way rides on as the one that was saved.
+#[test]
+fn a_save_on_a_ride_loads_and_rides_on() {
+    let mut core = ride_session();
+    assert_ride_saved(&WITH_RIDE, &core);
+    let load = Core::load(WITH_RIDE.clone(), &save(&core));
+    let (mut loaded, _) = load.unwrap_or_else(|e| panic!("{e}"));
+    for game in [&mut core, &mut loaded] {
+        for _ in 0..5 {
+            game.step().unwrap();
+        }
+        let left = left(game);
+        wait(game, left + 1);
+        assert_eq!(game.ride(), None);
+    }
+    assert_eq!(text(&loaded), text(&core));
+    assert_ride_saved(&WITH_RIDE, &core);
+}
+
+/// A boarding and a landing of a thrown item on a ride are in one log with no move between.
+#[test]
+fn what_was_thrown_before_a_ride_comes_down_during_it() {
+    let mut core = with_ticket(&WITH_RIDE);
+    fetch(&mut core, &id(LAMP));
+    let camp = entity(&core, &id(CAMP)).position;
+    go(&mut core, &camp);
+    core.throw(id(LAMP), 0.0, 1.0).unwrap();
+    board(&mut core);
+    let landed = Event::ItemLanded { item: id(LAMP) };
+    let events: Vec<_> = (0..2_000).flat_map(|_| core.step().unwrap()).collect();
+    assert_eq!(events, [landed]);
+    assert_ride_saved(&WITH_RIDE, &core);
+}
+
+/// The ride setting with the ship of its sample save too.
+static RIDE_AND_SHIP: LazyLock<Setting> = LazyLock::new(|| {
+    let packs: [(&str, &[(&str, &str)]); 3] = [
+        (MANIFEST, &[("world.toml", PACK)]),
+        (RIDE_MANIFEST, &[("ride.toml", RIDE_PACK)]),
+        (SHIP_MANIFEST, &[("ship.toml", SHIP_PACK)]),
+    ];
+    setting_of_packs("ride-and-ship", &packs)
+});
+
+/// Loads `save` of [`RIDE_AND_SHIP`] with these facts behind it.
+fn load_after(save: &str, facts: &[PlayerFact]) -> (String, Result<(), LoadError>) {
+    let base = Core::load(RIDE_AND_SHIP.clone(), save.as_bytes())
+        .unwrap()
+        .0;
+    let changed = with_facts_after(&base, save, facts);
+    let loaded = Core::load(RIDE_AND_SHIP.clone(), changed.as_bytes()).map(drop);
+    (changed, loaded)
+}
+
+/// R5 of #293, and what else the log shows that no game can have. A load asks neither the world
+/// nor the packs whether a vehicle left at that time or where it went.
+#[test]
+fn a_load_refuses_a_ride_that_cannot_be() {
+    // A ship that has flown and stands by the camp, the lamp carried, and a ticket.
+    let mut core = Core::new_game(RIDE_AND_SHIP.clone(), 7).unwrap();
+    let ship = core.ship().unwrap().unwrap().position;
+    go(&mut core, &ship);
+    core.command(Command::TakeOff).unwrap();
+    core.command(Command::Land { site: id(CAMP) }).unwrap();
+    let parked = core.player().position.clone();
+    fetch(&mut core, &id(LAMP));
+    let camp = entity(&core, &id(CAMP)).position;
+    go(&mut core, &camp);
+    buy(&mut core, LOOP, END).unwrap();
+    go(&mut core, &parked);
+    let (save, now) = (text(&core), core.time().0);
+    let end = entity(&core, &id(END)).position;
+
+    // A ride of ten hours, which is long enough for a sleep.
+    let takes = 10 * HOUR;
+    let boarded = PlayerFact::Boarded {
+        line: id(LOOP),
+        vehicle: 999,
+        to: id(END),
+        arrival: GameTime(now + takes),
+        place: end.clone(),
+    };
+    let changed = |change: &dyn Fn(&mut PlayerFact)| {
+        let mut fact = boarded.clone();
+        change(&mut fact);
+        fact
+    };
+    let wait = |units| waited(GameTime(units));
+    let used = PlayerFact::Used {
+        item: id(LAMP),
+        feeds: true,
+        waters: false,
+        heals: 0,
+    };
+    let harmed = |health| PlayerFact::Endured {
+        health,
+        oxygen: 120,
+        temperature: 0,
+        radiation: 0,
+        toxins: 0,
+    };
+
+    // What a game can have: the load takes each line, and the entity lines say less.
+    for facts in [
+        vec![boarded.clone()],
+        vec![boarded.clone(), wait(takes - 1)],
+        vec![boarded.clone(), wait(takes), PlayerFact::Arrived],
+        vec![
+            boarded.clone(),
+            wait(takes),
+            PlayerFact::Arrived,
+            wait(HOUR),
+        ],
+        vec![boarded.clone(), used.clone()],
+        vec![boarded.clone(), harmed(1_000_000)],
+        // A death on the way, which makes no arrival.
+        vec![harmed(1), boarded.clone(), wait(2 * takes)],
+    ] {
+        let (changed, loaded) = load_after(&save, &facts);
+        match loaded {
+            Err(LoadError::Facts { what }) => assert_ne!(what, "arrival of the ride", "{facts:?}"),
+            other => panic!("{facts:?}: {other:?}: {changed}"),
+        }
+    }
+
+    let refused = |facts: &[PlayerFact], message: &str| {
+        let (changed, loaded) = load_after(&save, facts);
+        let last = changed.lines().count();
+        match loaded {
+            Err(LoadError::Line {
+                line,
+                message: found,
+            }) => {
+                assert!(
+                    line == last && found == message,
+                    "{facts:?}: {line}: {found}"
+                );
+            }
+            other => panic!("{facts:?}: {other:?}"),
+        }
+    };
+    // The boarding itself.
+    for change in [
+        (&|fact: &mut PlayerFact| {
+            let PlayerFact::Boarded { arrival, .. } = fact else {
+                unreachable!()
+            };
+            arrival.0 -= 10 * HOUR;
+        }) as &dyn Fn(&mut PlayerFact),
+        &|fact| {
+            let PlayerFact::Boarded { vehicle, .. } = fact else {
+                unreachable!()
+            };
+            *vehicle = 1_000;
+        },
+        &|fact| {
+            let PlayerFact::Boarded { place, .. } = fact else {
+                unreachable!()
+            };
+            place.body = id(OTHER_MOON);
+        },
+    ] {
+        refused(&[changed(change)], CANNOT);
+    }
+    let centre = changed(&|fact| {
+        let PlayerFact::Boarded { place, .. } = fact else {
+            unreachable!()
+        };
+        place.coordinates = [0.0; 3];
+    });
+    refused(&[centre], &CommandError::NoSuchPlace.to_string());
+    // A ride without a ticket for it.
+    let no_ticket = CommandError::NoTicket.to_string();
+    let other_line = changed(&|fact| {
+        let PlayerFact::Boarded { line, .. } = fact else {
+            unreachable!()
+        };
+        *line = id(HALT);
+    });
+    let other_stop = changed(&|fact| {
+        let PlayerFact::Boarded { to, .. } = fact else {
+            unreachable!()
+        };
+        *to = id(HALT);
+    });
+    refused(&[other_line], &no_ticket);
+    refused(&[other_stop], &no_ticket);
+    // The ticket is used up by the ride.
+    let done = [
+        boarded.clone(),
+        wait(takes),
+        PlayerFact::Arrived,
+        changed(&|fact| {
+            let PlayerFact::Boarded { arrival, .. } = fact else {
+                unreachable!()
+            };
+            arrival.0 += 10 * HOUR;
+        }),
+    ];
+    refused(&done, &no_ticket);
+
+    // An arrival without a boarding, before its time and after it, and no other fact in its
+    // place.
+    let none = CommandError::NotRiding.to_string();
+    refused(&[PlayerFact::Arrived], &none);
+    for units in [takes - 1, takes + 1] {
+        refused(&[boarded.clone(), wait(units), PlayerFact::Arrived], CANNOT);
+    }
+    refused(&[boarded.clone(), wait(takes), used.clone()], CANNOT);
+    let dead = CommandError::Dead.to_string();
+    refused(&[harmed(1), wait(HOUR), boarded.clone()], &dead);
+    refused(
+        &[harmed(1), boarded.clone(), wait(takes), PlayerFact::Arrived],
+        &dead,
+    );
+    for units in [takes, 2 * takes] {
+        let (changed, loaded) = load_after(&save, &[boarded.clone(), wait(units)]);
+        let what = "arrival of the ride";
+        assert_eq!(loaded, Err(LoadError::Facts { what }), "{changed}");
+    }
+
+    // What a rider cannot do, between the boarding and the arrival.
+    let riding = CommandError::Riding.to_string();
+    let market = id(MARKET);
+    let coil = id(COIL);
+    let hut = id(HUT);
+    for facts in [
+        vec![PlayerFact::Moved { to: camp.clone() }],
+        vec![PlayerFact::Took { item: coil }],
+        vec![PlayerFact::Dropped {
+            item: id(LAMP),
+            parent: hut,
+            position: parked.clone(),
+        }],
+        vec![PlayerFact::Consulted { market }],
+        vec![wait(LEAST_SLEEP.0), PlayerFact::Slept],
+        vec![PlayerFact::Bought {
+            line: id(LOOP),
+            to: id(END),
+            price: 12,
+            balance: 476,
+        }],
+        vec![
+            wait(SEQUENCE.0),
+            PlayerFact::TookOff {
+                to: higher(&parked, 1.5),
+            },
+        ],
+        vec![boarded.clone()],
+    ] {
+        let mut facts = facts;
+        facts.insert(0, boarded.clone());
+        refused(&facts, &riding);
+    }
+    // Nor aboard the ship.
+    core.command(Command::TakeOff).unwrap();
+    let save = text(&core);
+    let later = changed(&|fact| {
+        let PlayerFact::Boarded { arrival, .. } = fact else {
+            unreachable!()
+        };
+        arrival.0 += SEQUENCE.0;
+    });
+    let (_, loaded) = load_after(&save, &[later]);
+    let aboard = CommandError::Aboard.to_string();
+    assert!(
+        matches!(&loaded, Err(LoadError::Line { message, .. }) if *message == aboard),
+        "{loaded:?}"
+    );
+}
+
+/// The facts of a game, as their times and kinds, numbered again.
+fn numbered(facts: &[(u64, PlayerFact)]) -> Vec<Fact> {
+    let facts = (0..).zip(facts.iter().cloned());
+    facts
+        .map(|(seq, (time, kind))| Fact::by_player(seq, GameTime(time), kind))
+        .collect()
+}
+
+/// A replay makes each ride from the world, and refuses a log that says another one.
+#[test]
+fn a_replay_refuses_a_ride_that_cannot_be() {
+    let mut core = with_ticket(&WITH_RIDE);
+    wait(&mut core, 1);
+    board(&mut core);
+    let left = left(&core);
+    wait(&mut core, left + HOUR);
+    let facts: Vec<_> = core
+        .facts()
+        .iter()
+        .map(|fact| match fact.kind() {
+            FactKind::Player(kind) => (fact.time().0, kind.clone()),
+            _ => panic!("{fact:?}"),
+        })
+        .collect();
+    let replay = |facts: &[(u64, PlayerFact)]| {
+        let replayed = Core::replay(WITH_RIDE.clone(), 7, &numbered(facts));
+        replayed.map(|core| core.state_hash())
+    };
+    assert_eq!(replay(&facts), Ok(core.state_hash()));
+    let at = |kind: &dyn Fn(&PlayerFact) -> bool| {
+        facts.iter().position(|(_, found)| kind(found)).unwrap()
+    };
+    let boarding = at(&|kind| matches!(kind, PlayerFact::Boarded { .. }));
+    let arrival = at(&|kind| matches!(kind, PlayerFact::Arrived));
+    let refused = |facts: &[(u64, PlayerFact)], seq: usize| {
+        let seq = seq as u64;
+        assert_eq!(replay(facts), Err(ReplayError::Fact { seq }), "{facts:?}");
+    };
+
+    // Another vehicle, arrival or place than that of the departure then.
+    for change in 0..3 {
+        let mut other = facts.clone();
+        let PlayerFact::Boarded {
+            vehicle,
+            arrival,
+            place,
+            ..
+        } = &mut other[boarding].1
+        else {
+            unreachable!()
+        };
+        match change {
+            0 => *vehicle += 1,
+            1 => arrival.0 += 1,
+            _ => place.coordinates[0] += 1.0,
+        }
+        refused(&other, boarding);
+    }
+    // No departure is at that time.
+    let mut early = facts.clone();
+    let PlayerFact::Waited { duration } = &mut early[boarding - 1].1 else {
+        panic!("{early:?}");
+    };
+    duration.0 -= 1;
+    early[boarding].0 -= 1;
+    refused(&early, boarding);
+
+    // The log ends where the arrival is due, or goes on without it.
+    refused(&facts[..arrival], arrival);
+    let mut without = facts.clone();
+    without.remove(arrival);
+    refused(&without, arrival);
+    // An arrival before its time, and one with no ride.
+    let mut before = facts[..=arrival].to_vec();
+    let PlayerFact::Waited { duration } = &mut before[arrival - 1].1 else {
+        panic!("{before:?}");
+    };
+    duration.0 -= 1;
+    before[arrival].0 -= 1;
+    refused(&before, arrival);
+    refused(&[(0, PlayerFact::Arrived)], 0);
+    // A move on the way.
+    let mut moved = facts[..=boarding].to_vec();
+    let to = core.player().position.clone();
+    moved.push((moved[boarding].0, PlayerFact::Moved { to }));
+    refused(&moved, boarding + 1);
+}
+
+/// ADR 0006, W6: a ride that a save has, in a world that has changed since, and what `Board`
+/// refuses there.
+#[test]
+fn each_call_has_an_answer_on_a_ride_in_a_changed_world() {
+    let ride = ride_session();
+    let waiting = text(&with_ticket(&WITH_RIDE));
+    let riding = text(&ride);
+    let changed = |name: &str, records: &str| {
+        let packs: [(&str, &[(&str, &str)]); 2] = [
+            (MANIFEST, &[("world.toml", PACK)]),
+            (RIDE_MANIFEST, &[("ride.toml", records)]),
+        ];
+        setting_of_packs(name, &packs)
+    };
+    let replaced = |from: &str, to: &str| {
+        assert!(RIDE_PACK.contains(from), "{from}");
+        RIDE_PACK.replace(from, to)
+    };
+    let stop = |site: &str| format!("    \"{site}\",\n");
+    let line = id(LOOP);
+    let end = entity(&ride, &id(END)).position;
+    // The third stop is no longer on the line.
+    let shorter = replaced(&stop(END), "");
+    let without_line = RIDE_PACK.split("# From the camp").next().unwrap();
+    let cases = [
+        (
+            "no-line",
+            without_line.to_owned(),
+            CommandError::NoSuchLine(line.clone()),
+        ),
+        ("shorter", shorter, CommandError::NoSuchStop(id(END))),
+        (
+            "no-seats",
+            replaced("capacity = 1", "capacity = 0"),
+            CommandError::NoSeats(line.clone()),
+        ),
+        // Vehicle 1 is gone, or runs another way.
+        (
+            "one-vehicle",
+            replaced("vehicles = 2", "vehicles = 1"),
+            CommandError::NoTicket,
+        ),
+        (
+            "other-times",
+            replaced("minutes = 30", "minutes = 7"),
+            CommandError::NoTicket,
+        ),
+        (
+            "no-gravity",
+            replaced("gm = 1.0e7\n", "radius = 1_500.0\n"),
+            CommandError::NoTicket,
+        ),
+    ];
+    for (name, records, error) in cases {
+        let setting = changed(&format!("ride-{name}"), &records);
+        if error != CommandError::NoTicket {
+            let (mut core, _) = load_changed(&setting, GeneratorSet::standard(), &waiting);
+            assert_eq!(core.boarding(), Err(error.clone()), "{name}");
+            assert_unchanged(&mut core, Command::Board, error);
+        }
+        let (mut core, _) = load_changed(&setting, GeneratorSet::standard(), &riding);
+        let found = core.ride().unwrap();
+        let kept = ride.ride().unwrap();
+        assert_eq!(
+            (found.line, found.vehicle, found.to, found.arrival),
+            (kept.line, kept.vehicle, kept.to, kept.arrival),
+            "{name}"
+        );
+        assert_eq!(found.position, core.player().position);
+        assert_eq!(core.boarding(), Err(CommandError::Riding), "{name}");
+        assert_unchanged(&mut core, Command::Board, CommandError::Riding);
+        assert_eq!(core.step(), Ok(vec![]), "{name}");
+        core.nearby(10.0).unwrap();
+        let left = left(&core);
+        wait(&mut core, left);
+        assert_eq!(core.ride(), None, "{name}");
+        assert_at_the_end(&core, &end);
+        assert_unchanged(&mut core, Command::Board, CommandError::NoTicket);
+        load_changed(&setting, GeneratorSet::standard(), &text(&core));
+    }
+}
+
+proptest! {
+    /// The sample save with a ride, with up to three bytes changed, gives an error or a game,
+    /// whose save loads, and which rides on.
+    #[test]
+    fn a_broken_save_with_a_ride_is_an_error_or_a_game(
+        edits in vec((any::<prop::sample::Index>(), 0..4u8, any::<u8>()), 1..=3),
+    ) {
+        let load = |save: &[u8]| Core::load(WITH_RIDE.clone(), save).map(|(core, _)| core);
+        let mut bytes = RIDE_GOLDEN.as_bytes().to_vec();
+        for (at, edit, by) in edits {
+            let at = at.index(bytes.len());
+            let digit = b'0' + by % 10;
+            match edit {
+                0 => bytes[at] = by,
+                1 => bytes[at] = digit,
+                2 => _ = bytes.remove(at),
+                _ => bytes.insert(at, digit),
+            }
+        }
+        if let Ok(mut core) = load(&bytes) {
+            let before = save(&core);
+            let again = load(&before).unwrap_or_else(|error| panic!("{error}"));
+            prop_assert_eq!(save(&again), before);
+            _ = core.step();
+            _ = core.command(Command::Wait { duration: GameTime(2 * HOUR) });
             let again = load(&save(&core)).unwrap_or_else(|error| panic!("{error}"));
             prop_assert_eq!(again.state_hash(), core.state_hash());
         }

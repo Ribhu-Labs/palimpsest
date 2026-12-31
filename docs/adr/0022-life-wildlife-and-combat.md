@@ -134,7 +134,8 @@ AGENTS.md rule 12, and the owner decided E8 to E10 on 2026-12-30. E4 and the poi
     `pressure`. The temperature is the mean of the body, not that of the biome (W2): a harm
     changes only where the body or what protects changes.
 - **E2. What protects:** a carried item whose item kind `protects` against a harm, against that
-  harm alone; being in a building; and being aboard the ship. The last two stop all four. Nothing
+  harm alone; being in a building; and being aboard the ship. The last two stop all four, but on
+  a ride a building does not ([ADR 0021](0021-transport-network-and-fast-travel.md), D36). Nothing
   is worn by command (`an_item_protects_against_what_its_kind_names_and_nothing_else`,
   `a_building_protects_over_and_under_its_footprint`,
   `beside_the_ship_and_during_a_take_off_the_ship_does_not_protect`).
@@ -197,11 +198,13 @@ AGENTS.md rule 12, and the owner decided E8 to E10 on 2026-12-30. E4 and the poi
   - A live step in which the player dies makes a commit
     (`the_step_in_which_the_player_dies_is_in_the_log`).
   - Implementer: a load and a replay refuse what a dead player cannot have done: a take, a drop, a
-    consult, a use, a sleep, a take-off, a jump, a landing and the purchase of a ticket
+    consult, a use, a sleep, a take-off, a jump, a landing, the purchase of a ticket, a boarding
+    and an arrival
     (`a_load_and_a_replay_refuse_what_a_dead_player_does`, and for a jump
     `a_load_refuses_a_jump_that_cannot_be` in `crates/core/tests/saves.rs`; for a purchase
     `a_load_refuses_a_purchase_that_cannot_be` and
-    `a_replay_refuses_the_purchase_of_a_dead_player` there). A move, a wait and an `endured` they
+    `a_replay_refuses_the_purchase_of_a_dead_player` there; for a boarding and an arrival
+    `a_load_refuses_a_ride_that_cannot_be` there). A move, a wait and an `endured` they
     take as they are: before the last `endured` the log need not have the harm that there was
     (`a_load_takes_the_waits_before_the_last_endured_as_they_are`).
   - Implementer: a thrown item that lands in the step of the death lands. One that is still in the

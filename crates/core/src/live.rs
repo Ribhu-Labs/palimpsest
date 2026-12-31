@@ -267,8 +267,17 @@ impl Live {
         GameTime(stored.0 + self.steps * STEP)
     }
 
+    /// The time that the steps since the last commit took, which the caller then stores: they are
+    /// no steps any more.
+    pub fn take_time(&mut self) -> GameTime {
+        let passed = self.time(GameTime(0));
+        self.steps = 0;
+        passed
+    }
+
     /// Makes facts of the steps since the last commit, if there are any: the time that they
-    /// took, and then where they brought the player. The motion goes on.
+    /// took, and then, on foot or aboard, where they brought the player. A ride moves nobody in
+    /// the log. The motion goes on.
     pub fn commit(&mut self, state: &mut State) {
         self.log(state);
         self.steps = 0;
@@ -282,7 +291,8 @@ impl Live {
             let moved = PlayerFact::Moved {
                 to: self.player.position.clone(),
             };
-            for fact in [waited, moved] {
+            let moved = state.ride().is_none().then_some(moved);
+            for fact in [waited].into_iter().chain(moved) {
                 let done = state.act(fact, None);
                 done.expect("a step past the end of time is refused");
             }
@@ -302,12 +312,14 @@ impl Live {
     /// Takes one step at the time `now`, or changes nothing. Says whether the player landed,
     /// and gives the facts of the items that did, in the order of their IDs. For a player aboard,
     /// `aboard` is the ship, and in place of the motion on foot the step does what
-    /// [`Live::flown`] makes of it.
+    /// [`Live::flown`] makes of it. For a player on a ride, `ride` is where the vehicle is at the
+    /// end of the step, and the player is there.
     pub fn step(
         &mut self,
         world: &World,
         now: GameTime,
         aboard: Option<flight::Ship>,
+        ride: Option<Position>,
     ) -> Result<(bool, Vec<PlayerFact>), CommandError> {
         if now.0.checked_add(STEP).is_none() {
             return Err(CommandError::EndOfTime);
@@ -323,7 +335,10 @@ impl Live {
                 }
                 (to, 0.0, false)
             }
-            None => self.motion(world)?,
+            None => match ride {
+                Some(place) => (place, 0.0, false),
+                None => self.motion(world)?,
+            },
         };
         let mut thrown = BTreeMap::new();
         let mut threw = Vec::new();

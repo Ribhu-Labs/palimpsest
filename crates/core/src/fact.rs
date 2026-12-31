@@ -248,6 +248,19 @@ pub enum PlayerFact {
         price: u32,
         balance: u64,
     },
+    /// The player boarded the vehicle `vehicle` of `line`, which left their stop at the time of
+    /// the fact, with their ticket to the stop `to`. It reaches `place`, that of `to`, at
+    /// `arrival`.
+    Boarded {
+        line: PathId,
+        vehicle: u32,
+        to: PathId,
+        arrival: GameTime,
+        place: Position,
+    },
+    /// The ride is over: the player stands at the place of the `Boarded` before it since the time
+    /// of the fact.
+    Arrived,
 }
 
 /// What changes macro state only. A save has these as they are here, as it has those of the
@@ -354,6 +367,16 @@ pub(crate) struct StoredPurse {
     pub ticket: Option<Ticket>,
 }
 
+/// The ride that the player is on, as its `boarded` fact says it.
+#[derive(Clone)]
+pub(crate) struct StoredRide {
+    pub line: PathId,
+    pub vehicle: u32,
+    pub to: PathId,
+    pub arrival: GameTime,
+    pub place: Position,
+}
+
 /// Everything about a game that is stored. What follows from it is computed.
 #[derive(Clone)]
 pub(crate) struct State {
@@ -373,6 +396,8 @@ pub(crate) struct State {
     /// From the first fact of money or of a ticket on. Until then the money is what the
     /// player's record says.
     purse: Option<StoredPurse>,
+    /// From a boarding to its arrival. It follows from the facts.
+    ride: Option<StoredRide>,
     facts: Vec<Fact>,
     /// It follows from the facts, and is kept so that no step has to look for it.
     consult: Option<Consult>,
@@ -400,6 +425,7 @@ impl State {
             markets: BTreeMap::new(),
             demand: BTreeMap::new(),
             purse: None,
+            ride: None,
             facts: Vec::new(),
             consult: None,
             narrated: BTreeMap::new(),
@@ -420,7 +446,8 @@ impl State {
     /// or who steps in and out of a harm, does not make it grow.
     ///
     /// Of a dead player it takes a move, a wait, an `endured` and the landing of a thrown item
-    /// alone (ADR 0022, E5).
+    /// alone (ADR 0022, E5). Of a player on a ride it takes no move, take, drop, consult, sleep,
+    /// take-off, purchase or boarding.
     pub fn act(&mut self, kind: PlayerFact, item_kind: Option<&str>) -> Result<(), CommandError> {
         let time = self.time;
         let does = !matches!(
@@ -432,6 +459,19 @@ impl State {
         );
         if does && self.life.dead(time) {
             return Err(CommandError::Dead);
+        }
+        if matches!(
+            kind,
+            PlayerFact::Moved { .. }
+                | PlayerFact::Took { .. }
+                | PlayerFact::Dropped { .. }
+                | PlayerFact::Consulted { .. }
+                | PlayerFact::Slept
+                | PlayerFact::TookOff { .. }
+                | PlayerFact::Bought { .. }
+                | PlayerFact::Boarded { .. }
+        ) {
+            self.on_foot()?;
         }
         match &kind {
             PlayerFact::Moved { to } => {
@@ -576,6 +616,30 @@ impl State {
                     }),
                 });
             }
+            PlayerFact::Boarded {
+                line,
+                vehicle,
+                to,
+                arrival,
+                place,
+            } => {
+                let held = self.purse.as_mut().filter(|purse| {
+                    let ticket = purse.ticket.as_ref();
+                    ticket.is_some_and(|ticket| ticket.line == *line && ticket.to == *to)
+                });
+                held.ok_or(CommandError::NoTicket)?.ticket = None;
+                self.ride = Some(StoredRide {
+                    line: line.clone(),
+                    vehicle: *vehicle,
+                    to: to.clone(),
+                    arrival: *arrival,
+                    place: place.clone(),
+                });
+            }
+            PlayerFact::Arrived => {
+                let ride = self.ride.take().ok_or(CommandError::NotRiding)?;
+                self.player.position = ride.place;
+            }
         }
         self.log(time, kind);
         Ok(())
@@ -604,6 +668,26 @@ impl State {
             FactKind::Macro(_) => None,
         });
         matches!(last, Some(PlayerFact::Waited { duration: waited }) if *waited >= duration)
+    }
+
+    /// Refuses with `Riding` what a player on a ride cannot do (ADR 0021, D35). A command asks
+    /// this before it does anything.
+    pub fn on_foot(&self) -> Result<(), CommandError> {
+        match self.ride {
+            Some(_) => Err(CommandError::Riding),
+            None => Ok(()),
+        }
+    }
+
+    pub fn ride(&self) -> Option<&StoredRide> {
+        self.ride.as_ref()
+    }
+
+    /// Whether the player is on a ride whose arrival the clock has reached, and lived to it: then
+    /// the next fact of the player is `Arrived`.
+    pub fn arrival_due(&self) -> bool {
+        let ride = self.ride.as_ref();
+        ride.is_some_and(|ride| ride.arrival <= self.time && !self.life.dead(ride.arrival))
     }
 
     /// The ship, if it has ever taken off.
@@ -836,6 +920,22 @@ impl State {
                 hasher.str(line.as_str());
                 hasher.str(to.as_str());
             }
+        }
+        // Without one the hash is that of a game without a ride.
+        if let Some(StoredRide {
+            line,
+            vehicle,
+            to,
+            arrival,
+            place,
+        }) = &self.ride
+        {
+            hasher.str("ride");
+            hasher.str(line.as_str());
+            hasher.u64((*vehicle).into());
+            hasher.str(to.as_str());
+            hasher.u64(arrival.0);
+            hash_position(&mut hasher, place)?;
         }
         Ok(hasher.finish())
     }

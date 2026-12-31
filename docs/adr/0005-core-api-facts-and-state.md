@@ -46,6 +46,8 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
     ([ADR 0011](0011-narrator-interface.md));
   - in a live step in which a thrown item lands, by a commit and the fact of the throw
     ([ADR 0022](0022-life-wildlife-and-combat.md), T4);
+  - in a live step that reaches the arrival of a ride, by the wait of a commit and the arrival
+    ([ADR 0021](0021-transport-network-and-fast-travel.md), D37);
   - in a live step that changes what harms the player or in which they die, by a commit and, for a
     change, the fact `endured` ([ADR 0022](0022-life-wildlife-and-combat.md), E3 and E5).
 
@@ -175,7 +177,8 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
   - The hash covers the seed, the time, the player's ID, body and coordinates, the ship from its
     first take-off on ([ADR 0020](0020-ships-flight-and-the-drive.md), D12), the player's money and
     ticket from the first fact of them on
-    ([ADR 0021](0021-transport-network-and-fast-travel.md), D26), and the ID,
+    ([ADR 0021](0021-transport-network-and-fast-travel.md), D26), the ride while there is one
+    (D33 there), and the ID,
     item kind and place of each promoted item ([ADR 0006](0006-save-format.md)), of one that is used
     up the ID and item kind alone ([ADR 0022](0022-life-wildlife-and-combat.md), D8), the ID, stock
     and price of each stored market ([ADR 0010](0010-macro-tick-and-market.md), P12), and the
@@ -186,9 +189,10 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
     move, and their logs differ. #26 asks that two waits end at the same hash as one that is as
     long. Since D13 their logs are the same too, if no fact of a rule or of the narrator comes
     between the two.
-  - A replay checks each fact of the player as a command would, but for the limit of a wait, and
-    compares it with the one that it made. It runs the macro ticks itself, and compares the facts of
-    rules that these make with those in the log ([ADR 0010](0010-macro-tick-and-market.md), P4).
+  - A replay checks each fact of the player as a command would, but for the limit of a wait and
+    the wait of a boarding, makes an arrival itself ([ADR 0006](0006-save-format.md), D11), and
+    compares each fact with the one that it made. It runs the macro ticks itself, and compares the
+    facts of rules that these make with those in the log ([ADR 0010](0010-macro-tick-and-market.md), P4).
     It asks no narrator: when an outcome came, and what the narrator proposed, is taken from the log
     and checked ([ADR 0011](0011-narrator-interface.md), "Save, load and replay"). Where a thrown
     item landed is taken from the log too
@@ -311,8 +315,8 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
   `the_core_gives_every_body_and_its_sky_as_sky_and_setting_do` in
   `crates/core/tests/core_api.rs` compares the queries with `sky` and `Setting`.
 - **`Core::ground` gives the place on the ground** straight above or below a position, with the
-  terrain of this game's seed and generators (#152). A live step puts a player on foot who is more
-  than 1 mm below the ground, and neither walks nor jumps, at the same place
+  terrain of this game's seed and generators (#152). A live step puts a player on foot, not on a
+  ride, who is more than 1 mm below the ground, and neither walks nor jumps, at the same place
   ([ADR 0008](0008-live-level-and-gravity.md), D4). It is `None` where `Core::region` gives
   `None`: at the centre of the body, for coordinates that are not finite, and for a body that
   the game does not have or that has no regions. Implementer: also where the ground is so
