@@ -19,8 +19,8 @@ use crate::{
     fact::Position,
     generators::{
         self, Behaviour, BiomeKind, BodyPlan, Building, Cell, Content, Diet, GalaxyParams,
-        GenerateError, GeneratorSet, Params, RegionParams, ResidentParams, Site, SiteKind,
-        SiteParams, Species, SpeciesParams, SystemParams, TerrainParams,
+        GenerateError, GeneratorSet, Params, PortParams, RegionParams, ResidentParams, Site,
+        SiteKind, SiteParams, Species, SpeciesParams, SystemParams, TerrainParams,
     },
     life::HARMS,
     lookup::is_step,
@@ -99,6 +99,7 @@ pub struct Setting {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GeneratorParams {
     pub galaxy: GalaxyParams,
+    pub port: PortParams,
     pub region: RegionParams,
     pub resident: ResidentParams,
     pub site: SiteParams,
@@ -915,6 +916,14 @@ impl Setting {
                 },
             ),
             (
+                of("port"),
+                "params",
+                Params::Port {
+                    body,
+                    params: params.port,
+                },
+            ),
+            (
                 of("region"),
                 "params",
                 Params::Region {
@@ -1127,6 +1136,7 @@ fn generator_params(records: &BTreeMap<RecordKey, Record>) -> GeneratorParams {
     };
     let GeneratorParams {
         galaxy,
+        port,
         region,
         resident,
         site,
@@ -1137,6 +1147,7 @@ fn generator_params(records: &BTreeMap<RecordKey, Record>) -> GeneratorParams {
     let (g, r, h) = (get("galaxy"), get("region"), get("resident"));
     let (s, y, t) = (get("site"), get("system"), get("terrain"));
     let w = get("species");
+    let p = get("port");
     // No generated site has a kind that protects (ADR 0022, E7).
     let kinds = records.iter().filter(|((t, _), record)| {
         let protects = record.strings("protects");
@@ -1145,6 +1156,9 @@ fn generator_params(records: &BTreeMap<RecordKey, Record>) -> GeneratorParams {
     GeneratorParams {
         galaxy: GalaxyParams {
             cell_size: g.float("params.cell_size").unwrap_or(galaxy.cell_size),
+        },
+        port: PortParams {
+            ports: p.integer("params.ports").unwrap_or(port.ports),
         },
         region: RegionParams {
             settlement: r.float("params.settlement").unwrap_or(region.settlement),

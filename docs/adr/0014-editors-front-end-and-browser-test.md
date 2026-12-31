@@ -333,8 +333,8 @@ and create none.
   with the parameters of the setting. The page has the hash of the output, and then the entities by
   slot in a table, or for `terrain` a map of the heights of one region. Seeds and hashes are text
   on the page.
-  - **The parent is in the layer in which the game has it.** For `terrain` that is a body of a
-    pack in the layer `auth`, or a generated one in the layer `gen`
+  - **The parent is in the layer in which the game has it.** For `terrain` and `port` that is a
+    body of a pack in the layer `auth`, or a generated one in the layer `gen`
     ([ADR 0019](0019-generated-systems.md), D15, which also has the parent of `system`). For
     `region`, `site` and `resident` it is in the layer `gen`: the game makes the sites of a region
     from its ID in that layer, and generates nothing in a site that a pack made. The seed of a

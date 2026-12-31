@@ -308,7 +308,7 @@ fn each_mistake_in_a_pack_is_reported_with_its_place() {
             "unknown-generator.toml",
             r#"generator_params "weather""#,
             "id",
-            "must be one of galaxy, region, resident, site, species, system, terrain",
+            "must be one of galaxy, port, region, resident, site, species, system, terrain",
         ],
         [
             "unknown-parameter.toml",
@@ -1095,6 +1095,7 @@ fn every_field_takes_its_values_and_refuses_others() {
             ],
         ),
         ("generator_params", "galaxy", vec![finite("cell_size")]),
+        ("generator_params", "port", vec![count("ports")]),
         (
             "generator_params",
             "region",
@@ -1228,6 +1229,7 @@ fn the_field_paths_are_the_fields_that_the_loader_takes() {
     let terrain = ["params.amplitude", "params.wavelength", "params.octaves"];
     let params = RecordType::GeneratorParams;
     assert_eq!(params.field_paths("species"), ["params.species"]);
+    assert_eq!(params.field_paths("port"), ["params.ports"]);
     assert_eq!(params.field_paths("terrain"), terrain);
     assert!(params.field_paths("weather").is_empty());
     let item_kind = ["name", "feeds", "waters", "heals", "protects"];
@@ -1360,6 +1362,9 @@ protects = ['oxygen'] # optional
 [[generator_params]]
 id = 'galaxy'
 params.cell_size = 1.0e16 # optional
+[[generator_params]]
+id = 'port'
+params.ports = 2 # optional
 [[generator_params]]
 id = 'region'
 params.settlement = 0.1 # optional
@@ -3298,6 +3303,25 @@ fn a_count_of_species_slots_that_the_generator_refuses_does_not_load() {
     let record = r#"generator_params "species""#;
     assert_eq!(place, ["pack", "records/a.toml", record, "params"]);
     assert_eq!(message, "a body has at most 32 species slots, not 33");
+}
+
+// -- ports --------------------------------------------------------------------
+
+#[test]
+fn a_count_of_port_slots_that_the_generator_refuses_does_not_load() {
+    let dir = scratch("port-count");
+    let load = |count: u32| {
+        let records = format!("[[generator_params]]\nid = 'port'\nparams.ports = {count}\n");
+        load_records(&dir, &records)
+    };
+    for count in [0, 31] {
+        let setting = load(count).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(setting.generator_params().port.ports, count);
+    }
+    let (place, message) = only_problem(load(32));
+    let record = r#"generator_params "port""#;
+    assert_eq!(place, ["pack", "records/a.toml", record, "params"]);
+    assert_eq!(message, "a body has at most 31 port slots, not 32");
 }
 
 // -- ships --------------------------------------------------------------------

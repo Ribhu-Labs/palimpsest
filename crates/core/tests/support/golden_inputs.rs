@@ -13,8 +13,8 @@ use palimpsest_core::{
     determinism::ContentHasher,
     environment::Environment,
     generators::{
-        Body, BuildingKind, Cell, GalaxyParams, Params, RegionParams, ResidentParams, SiteKind,
-        SiteParams, SpeciesParams, SystemParams, TerrainParams,
+        Body, BuildingKind, Cell, GalaxyParams, Params, PortParams, RegionParams, ResidentParams,
+        SiteKind, SiteParams, SpeciesParams, SystemParams, TerrainParams,
     },
     path_id::PathId,
 };
@@ -114,6 +114,13 @@ pub fn inputs_hash(params: &Params) -> String {
                 hasher.u64((*species).into());
             }
         }
+        Params::Port { body, params } => {
+            write_body(&mut hasher, body);
+            for params in [params, &PortParams::default()] {
+                let PortParams { ports } = params;
+                hasher.u64((*ports).into());
+            }
+        }
         Params::Resident { buildings, params } => {
             hasher.len(buildings.len());
             for (id, kind) in buildings {
@@ -198,6 +205,13 @@ pub fn sample(generator: &str, seed: u64) -> Option<(PathId, Params)> {
             id("auth:/sample/system"),
             Params::System {
                 params: SystemParams::default(),
+            },
+        ),
+        "port" => (
+            id("auth:/sample/system/body"),
+            Params::Port {
+                body,
+                params: PortParams::default(),
             },
         ),
         // Too cold for some bands, so that the lines cover where nothing lives.
@@ -294,6 +308,10 @@ fn a_golden_hash_has_every_input_in_it() {
             params: SpeciesParams { species },
         }
     };
+    let port = |body, ports| Params::Port {
+        body,
+        params: PortParams { ports },
+    };
     let (cave, ruin) = (SiteKind::Cave, SiteKind::Ruin);
     let inputs = [
         terrain(body(9.0, 2), 1.0, 2.0, 3),
@@ -335,6 +353,10 @@ fn a_golden_hash_has_every_input_in_it() {
         species([1.0, 0.1, 2.0, 3.5, 0.2], 1),
         species([1.0, 0.1, 2.0, 3.0, 0.4], 1),
         species([1.0, 0.1, 2.0, 3.0, 0.2], 2),
+        port(body(9.0, 2), 1),
+        port(body(8.0, 2), 1),
+        port(body(9.0, 3), 1),
+        port(body(9.0, 2), 2),
     ];
     for (k, one) in inputs.iter().enumerate() {
         for other in &inputs[..k] {

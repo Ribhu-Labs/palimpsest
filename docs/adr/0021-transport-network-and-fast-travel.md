@@ -4,13 +4,15 @@
 timetables, fares and capacity, and fast travel over it. What it calls a station is a stop here
 (D3). Later Issues of the network and of fast travel add their decisions to this record.
 
-The research team made these decisions under AGENTS.md rule 12, D1 to D11 in #277 and D12 to
-D16 in #284. The points marked "implementer" were left open there and settled while building it.
+The research team made these decisions under AGENTS.md rule 12, D1 to D11 in #277, D12 to
+D16 in #284 and D17 to D20 in #289. The points marked "implementer" were left open there and
+settled while building it.
 The words "line", "stop", "vehicle", "departure" and "trip" are in
-[CONTEXT.md](../../CONTEXT.md). The code is in `crates/core/src/transport.rs`, and that of D12 to
-D16 in `crates/core/src/trip.rs`. A test named here without a file is in
-`crates/core/tests/transport.rs` for D1 to D11, and in `crates/core/tests/trip.rs` for D12 to
-D16.
+[CONTEXT.md](../../CONTEXT.md). The code is in `crates/core/src/transport.rs`, that of D12 to
+D16 in `crates/core/src/trip.rs`, and the generator of D17 in
+`crates/core/src/generators/port.rs`. A test named here without a file is in
+`crates/core/tests/transport.rs` for D1 to D11 and D17 to D20, and in `crates/core/tests/trip.rs`
+for D12 to D16.
 
 ## Decisions
 
@@ -134,6 +136,43 @@ D16.
     (`a_body_with_many_sites_gives_the_same_plan`). A plan looks up the stops of the lines and
     the site that it goes to (`Core::site_at`), and passes over all records of the setting once,
     to find the lines.
+
+- **D17. A body has a short list of ports, the settlements where generated lines are to stop,
+  and a generator `port` chooses them** (`Core::ports`). The network cannot be every settlement:
+  at its chances the demo's planet has about 10 million, and one query reads at most 1,000
+  regions. `port` makes no market and no settlement. For each slot `port-<k>` of a body it draws
+  32 candidate regions from the slot's own child seed
+  (`the_candidates_of_a_port_slot_come_from_its_own_child_seed`), and the core takes the first of
+  them that has a settlement, authored or generated
+  (`a_port_is_in_the_first_candidate_region_of_its_slot_that_has_a_settlement`).
+  - The generator's output is the candidates alone. So a change of what is in a region, by the
+    generator `region` or by a pack, is no new version of `port`.
+  - Implementer: the editors' preview shows the candidates of each slot and says that it shows no
+    ports (`a_preview_shows_what_the_core_makes_of_the_values_of_the_setting` in
+    `crates/editors/tests/http.rs`).
+  - A generated body has ports too (`a_generated_body_has_ports`).
+  - At the demo's chances all 32 miss about once in 700,000. The slot then has no port
+    (`a_slot_whose_candidates_have_no_settlement_has_no_port`), and a place with no stop has no
+    transport, which `VISION.md` allows.
+  - A port keeps the number of its slot, so a body can have ports and no `port-1`. What is to
+    join ports to `port-1` has to say what it does then.
+- **D18. Implementer: of two slots that come to one settlement the lower keeps it, and the higher
+  has no port.** So no site is given twice, and no line between two ports has one stop twice
+  (`of_two_slots_with_one_settlement_the_lower_keeps_it_and_the_higher_has_no_port`).
+  - Rejected: the higher slot going on to its next candidate. Which site a slot takes would then
+    depend on the slots before it.
+  - The cost: on a body with few regions a slot can have no port although another region has a
+    settlement that no port has.
+- **D19. Implementer: of several settlements in a region a port takes the one whose ID comes
+  first,** as the sites of a region are in the order of their paths, whoever made them
+  (`of_several_settlements_in_a_region_a_port_takes_the_first_by_slot`).
+- **D20. Implementer: a body has 4 port slots, or what `params.ports` of the `generator_params`
+  record `port` says, and at most 31**
+  (`a_count_of_port_slots_that_the_generator_refuses_does_not_load` in
+  `crates/core/tests/packs.rs`).
+  - 31 times 32 is 992 regions, the most slots whose candidates stay within what one query reads.
+  - The default is small because of D16: lines with seats that join each port of a body to one
+    of them name 6 stops with 4 ports, of the 128 that they may name in a whole system.
 
 ## The demo
 

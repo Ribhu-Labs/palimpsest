@@ -291,7 +291,8 @@ with exposure and death on 2026-12-30, and D8 on 2026-12-31;
   `Setting::body` know the bodies of packs alone (#290).
 - **`Core::sky`, `Core::body` and `Core::system` go through one resolver of bodies** (#275),
   `Bodies` in `crates/core/src/system.rs`, and so do the lookup, the live step, the schedule and
-  the commands, `Core::environment`, and `Core::species`, `biome` and `trip` (#379). The bodies
+  the commands, `Core::environment`, `Core::species`, `biome` and `trip` (#379), and `Core::ports`
+  (#289). The bodies
   of generated systems come in there (#290, [ADR 0019](0019-generated-systems.md), D16). `Setting` still reads a body of a pack from its
   record, in its checks at the load and in `Setting::body`, `sites`, `environment` and
   `habitat`. `sky::position`, `sky::orientation`, `sky::sky`, `Setting::body` and

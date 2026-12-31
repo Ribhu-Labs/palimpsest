@@ -17,11 +17,14 @@ use crate::{
 };
 
 mod galaxy;
+mod port;
 mod species;
 mod system;
 
 pub use galaxy::{Cell, GalaxyParams, MOST_CELL, System};
 use galaxy::{GALAXY, GalaxyGenerator};
+pub use port::{MOST_PORTS, PortParams, PortSlot};
+use port::{PORT, PortGenerator};
 pub use species::{
     Behaviour, Biome, BiomeKind, BodyPlan, Diet, MOST_SPECIES, Species, SpeciesParams, Wildlife,
 };
@@ -49,7 +52,7 @@ pub trait Generator {
 pub struct GeneratorSet(BTreeMap<&'static str, Box<dyn Generator>>);
 
 impl GeneratorSet {
-    /// `galaxy`, `region`, `resident`, `site`, `species`, `system` and `terrain`.
+    /// `galaxy`, `port`, `region`, `resident`, `site`, `species`, `system` and `terrain`.
     pub fn standard() -> Self {
         let mut set = Self(BTreeMap::new());
         set.insert(Box::new(TerrainGenerator));
@@ -59,6 +62,7 @@ impl GeneratorSet {
         set.insert(Box::new(GalaxyGenerator));
         set.insert(Box::new(SystemGenerator));
         set.insert(Box::new(SpeciesGenerator));
+        set.insert(Box::new(PortGenerator));
         set
     }
 
@@ -109,6 +113,8 @@ pub enum Params {
         environment: Environment,
         params: SpeciesParams,
     },
+    /// The parent is a body.
+    Port { body: Body, params: PortParams },
 }
 
 impl Params {
@@ -122,6 +128,7 @@ impl Params {
             Self::Galaxy { .. } => GALAXY,
             Self::System { .. } => SYSTEM,
             Self::Species { .. } => SPECIES,
+            Self::Port { .. } => PORT,
         }
     }
 }
@@ -139,6 +146,8 @@ pub enum Content {
     System(Vec<SystemBody>),
     /// The biomes of a body and its species.
     Species(Wildlife),
+    /// The port slots of a body, in order.
+    Port(Vec<PortSlot>),
 }
 
 impl Content {
@@ -193,6 +202,12 @@ impl Content {
                 }
             }
             Self::Species(wildlife) => wildlife.write(&mut hasher)?,
+            Self::Port(slots) => {
+                hasher.len(slots.len());
+                for slot in slots {
+                    slot.write(&mut hasher);
+                }
+            }
         }
         Ok(hasher.finish())
     }
@@ -889,7 +904,7 @@ mod tests {
     }
 
     /// An input for each generator.
-    fn inputs() -> [(PathId, Params); 7] {
+    fn inputs() -> [(PathId, Params); 8] {
         let region = Region {
             face: 3,
             i: 4,
@@ -937,7 +952,12 @@ mod tests {
             },
             params: SpeciesParams::default(),
         };
+        let ports = Params::Port {
+            body: BODY,
+            params: PortParams::default(),
+        };
         [
+            (id("auth:/prime/sol/planet"), ports),
             (planet, terrain),
             (region, sites),
             (site.clone(), settlement),
@@ -958,6 +978,7 @@ mod tests {
         let found: Vec<_> = set.iter().map(|g| (g.name(), g.version())).collect();
         let expected = [
             ("galaxy", 1),
+            ("port", 1),
             ("region", 1),
             ("resident", 1),
             ("site", 1),
@@ -1185,6 +1206,26 @@ mod tests {
             let made = GeneratorSet::standard().generate(7, &id("gen:/prime/site-0"), &params);
             let error = made.unwrap_err().to_string();
             assert!(error.contains(r#""la\0mp""#), "{kind:?}: {error}");
+        }
+    }
+
+    #[test]
+    fn more_than_31_port_slots_are_refused() {
+        let made = |ports| {
+            let params = Params::Port {
+                body: BODY,
+                params: PortParams { ports },
+            };
+            GeneratorSet::standard().generate(7, &id("auth:/prime/sol/planet"), &params)
+        };
+        let Ok(Content::Port(slots)) = made(31) else {
+            panic!("31 port slots are refused");
+        };
+        assert_eq!(slots.len(), 31);
+        for ports in [32, u32::MAX] {
+            let error = made(ports).unwrap_err().to_string();
+            let expected = format!("a body has at most 31 port slots, not {ports}");
+            assert_eq!(error, expected);
         }
     }
 
