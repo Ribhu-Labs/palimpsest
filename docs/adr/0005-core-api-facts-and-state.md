@@ -320,6 +320,11 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
   `None`: at the centre of the body, for coordinates that are not finite, and for a body that
   the game does not have or that has no regions. Implementer: also where the ground is so
   far from the centre that `f64` has no number for it (D6).
+- **`Core::grounds` gives the ground under many places** of one body at once, as coordinates,
+  each as `Core::ground` gives it (#302;
+  `the_ground_under_many_places_is_that_under_each_alone`). It makes a generated system and the
+  terrain once for all of them
+  (`the_ground_under_many_places_makes_the_system_and_the_terrain_once`).
 - **`Core::gravity` gives the gravity under the player** in m/s^2 (#152). It is the number that
   a live step on foot uses, from the same function ([ADR 0008](0008-live-level-and-gravity.md), D3),
   and aboard the ship that at the ship's height ([ADR 0020](0020-ships-flight-and-the-drive.md),

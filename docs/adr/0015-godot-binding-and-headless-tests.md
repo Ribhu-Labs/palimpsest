@@ -184,7 +184,8 @@ what #134 added, it means run by the implementer of #134.
     acceptance test, so once it is on main it changes only by the owner's decision, and in two
     PRs. A change to something in this list needs both too (AGENTS.md, rule 10;
     `docs/verification.md`, "Changing an acceptance test on main"). What the list does not name,
-    such as one more key in an answer, stays free.
+    such as one more key in an answer, stays free. The list takes no method that a later Issue
+    adds (#302): each module under `crates/godot/src/` documents its own.
     - The main scene that the project names (`application/run/main_scene`), and its property
       `core`. The scene can be freed and made anew. Each time it has a game in `core` by the
       first physics frame, with no key pressed. A load may put another `Core` there.

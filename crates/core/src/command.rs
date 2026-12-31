@@ -1127,6 +1127,21 @@ impl Core {
         Ok(self.world().on_ground(position)?)
     }
 
+    /// [`Core::ground`] of each of these places of one body, in their order, as coordinates.
+    /// The body and its terrain are made once for all of them.
+    pub fn grounds(
+        &self,
+        body: &PathId,
+        places: &[[f64; 3]],
+    ) -> Result<Vec<Option<[f64; 3]>>, LookupError> {
+        let ground = self.world().ground(body)?;
+        let under = |&place: &[f64; 3]| {
+            let found = ground.as_ref()?.at(unit(place)).coordinates;
+            has_direction(found).then_some(found)
+        };
+        Ok(places.iter().map(under).collect())
+    }
+
     /// The gravity under the player, in metres per second squared, as the next live step uses it
     /// if it moves the player or the ship. It points at the centre of the body. On foot it is the
     /// same at every height, that at the radius; aboard it is that at the height of the ship.

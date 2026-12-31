@@ -5445,6 +5445,102 @@ fn core_body_and_core_system_give_the_kind_of_each_authored_and_generated_body()
     }
 }
 
+/// A place of a body: any direction at any distance, and often a pole, the equator, an edge of a
+/// face, the centre, or what is no number.
+fn anywhere() -> impl Strategy<Value = [f64; 3]> {
+    let way = prop_oneof![
+        proptest::array::uniform3(-1.0..1.0),
+        proptest::sample::select(vec![
+            [0.0, 0.0, 1.0],
+            [0.0, 0.0, -1.0],
+            [1.0, 0.0, 0.0],
+            [0.0, -1.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [1.0, -1.0, 1.0],
+            [0.0; 3],
+            [f64::NAN, 1.0, 0.0],
+            [f64::INFINITY, 0.0, 0.0],
+        ]),
+    ];
+    (way, -3.0..9.0)
+        .prop_map(|(way, magnitude): ([f64; 3], f64)| way.map(|x| x * 10f64.powf(magnitude)))
+}
+
+proptest! {
+    /// A8 of #302. The bodies are those of the demo's authored system and of a generated one,
+    /// each with a star, and two IDs of no body.
+    #[test]
+    fn the_ground_under_many_places_is_that_under_each_alone(
+        seed: u64,
+        body: prop::sample::Index,
+        places in vec(anywhere(), 0..12),
+    ) {
+        let core = new_game(&DEMO, seed);
+        let systems = ["auth:/corrowan/dassery", "gen:/corrowan/s0-0"];
+        let made = systems.into_iter().flat_map(|system| core.system(&id(system)));
+        let gone = ["auth:/corrowan/dassery/gone", "gen:/corrowan/s0-0/planet-9"];
+        let bodies: Vec<_> = made.map(|body| body.id).chain(gone.map(id)).collect();
+        let body = body.get(&bodies);
+        let alone: Vec<_> = places
+            .iter()
+            .map(|&coordinates| {
+                let place = Position { body: body.clone(), coordinates };
+                core.ground(&place).unwrap().map(|ground| ground.coordinates)
+            })
+            .collect();
+        prop_assert_eq!(core.grounds(body, &places), Ok(alone), "{}", body);
+    }
+}
+
+/// A standard generator, which counts its runs.
+struct Counted {
+    name: &'static str,
+    runs: Rc<Cell<usize>>,
+}
+
+impl Generator for Counted {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn version(&self) -> u32 {
+        1
+    }
+
+    fn generate(
+        &self,
+        world_seed: u64,
+        parent: &PathId,
+        params: &Params,
+    ) -> Result<Content, GenerateError> {
+        self.runs.set(self.runs.get() + 1);
+        GeneratorSet::standard().generate(world_seed, parent, params)
+    }
+}
+
+/// R5 of #302.
+#[test]
+fn the_ground_under_many_places_makes_the_system_and_the_terrain_once() {
+    let save = new_game(&DEMO, 7).save().unwrap();
+    let [system, terrain] = [(); 2].map(|()| Rc::new(Cell::new(0)));
+    let mut set = GeneratorSet::standard();
+    for (name, runs) in [("system", &system), ("terrain", &terrain)] {
+        let runs = runs.clone();
+        set.insert(Box::new(Counted { name, runs }));
+    }
+    let core = Core::load_with(DEMO.clone(), set, &save).unwrap().0;
+    let made = core.system(&id("gen:/corrowan/s0-0"));
+    let generated = made.into_iter().find(|body| body.region_grid.is_some());
+    let places: Vec<_> = (0..100).map(|k| [1.0e7, f64::from(k), 0.0]).collect();
+    for (body, systems) in [(generated.unwrap().id, 1), (id(PLANET), 0)] {
+        system.set(0);
+        terrain.set(0);
+        let found = core.grounds(&body, &places).unwrap();
+        assert_eq!(found.iter().flatten().count(), places.len(), "{body}");
+        assert_eq!((system.get(), terrain.get()), (systems, 1), "{body}");
+    }
+}
+
 #[test]
 fn a_generated_body_has_its_sites_and_what_is_in_them() {
     let body = system_body(GEN_PLANET);

@@ -52,6 +52,8 @@ which is #412's.
     and this loses nothing that a 32-bit number shows: at the radius of the demo's planet
     neighbouring `f64` are 4.7e-10 m apart, and at 1,024 m neighbouring 32-bit numbers are
     1.2e-4 m apart (worked out).
+  - Aboard the ship at a body without regions, such as a star, the axes are those over the ship's
+    place (`Frame::over`, #302), whatever the origin, so they turn as the ship moves.
   - Implementer: +X is east, +Y is up and -Z is north. These are right-handed as Godot's axes
     are, and a camera that nobody turned looks along -Z, which is north.
   - Implementer: the camera is 1.7 m above the player's place.
@@ -81,8 +83,9 @@ which is #412's.
     ([ADR 0018](0018-assets-of-milestone-2.md), D10).
   - Every entity gets a node, also one of a kind that the client does not know. `EntityKind` can
     gain kinds. The binding calls such a kind `other`, and it is shown as a plain box. Today a
-    vehicle of a line ([ADR 0021](0021-transport-network-and-fast-travel.md), D8) and the ship are
-    such kinds (`kind` in `crates/godot/src/shared.rs`).
+    vehicle of a line ([ADR 0021](0021-transport-network-and-fast-travel.md), D8) is such a kind.
+    The ship has the kind `ship` (#302), and the kit has nothing for it yet, so it is a plain box
+    too (`kind` in `crates/godot/src/shared.rs`).
 - **D4. The terrain** is one mesh of the ground on a grid around the origin (`Core.ground`).
   Implementer:
   - The grid has 89 lines each way, so 7,921 places. They are 32 m apart up to 1,056 m from the
@@ -103,11 +106,14 @@ which is #412's.
 
     So an item of the kit, which is 0.4 m high, can be half buried in the middle of a square,
     however near the origin that is. The origin itself is on the grid.
-  - One patch took about 260 ms in the debug build, which is the one that the client opens with
-    today, and 9.5 ms in a release build, with 3.3 ms and 3.1 ms more for the mesh (run, one
-    patch each). So a move of the origin stops the debug client for a quarter of a second.
-    Nearly all of it is one call of `Core::ground` for each place, and each makes the terrain of
-    the body again. A query of the core for many places would save that; it is not made here.
+  - The binding asks the core for the whole patch in one call, `Core::grounds`, which makes a
+    generated system and the terrain once (#302). On the demo's planet one patch takes about
+    145 ms in the debug build, which is the one that the client opens with today, and 3.6 ms in a
+    release build. With one call for each place it was about 250 ms and 9.1 ms (medians of 20
+    calls of `Core.ground`, run for #302 on the development host, pinned to one core). So a move of
+    the origin still stops the debug client for more than a tenth of a second. The mesh is built on
+    top of that: 3.3 ms in the debug build and 3.1 ms in a release build (run before #302, one
+    patch each).
   - Where one place of the grid has no ground that a number of Godot reaches, there is no patch.
 - **D5. The sky,** on every frame, from `Core.sky`.
   - A `DirectionalLight3D` shines along the way from the star. Implementer: it fades out while
@@ -302,8 +308,10 @@ which is #412's.
     the line `Position` has 939 characters, and pushes `Near`, `Ground` and `Sky` out of the
     window (run), and `Pieces` with them if it is there (read).
   - A ship at a body without regions is in no region either, and has a gravity (ADR 0020, D27).
-    The binding's `Core.sky` is `sky::sky`, which has no sky there (D27). What else the client
-    shows there is not verified.
+    While the player is aboard there, the binding answers (#302): its view stands over the ship
+    (D2), its ground is empty and its sky is that of `Core::sky`. The client's lines `Ground`,
+    `Near`, `Sky` and `Step` are then empty (`_answer_at_a_star` in
+    `godot/tests/session_ship_binding.gd`). What else it shows there is not verified.
 - **D10. The condition of the player** (#296) is on a small panel in the lower right
   (`godot/vitals.gd`), dressed like the overlay. The condition and what is carried are what the
   core gives in the frame ([ADR 0022](0022-life-wildlife-and-combat.md)): the client keeps no
@@ -338,9 +346,11 @@ which is #412's.
   the core takes it. It is the client's own number and no state that a save needs, and so is
   the pitch, which the core never gets. When the origin goes to another region of the body, the
   client adds `turn`, the angle between the north of the two, so that the view and the walk go
-  straight on. On another body it stays the same number. Where `turn` has no answer, in no region
-  or after a panic, the heading stays. The origin moves before the step, so its region is the
-  player's at every step. The arrow keys turn the view by a quarter turn a second, and the pitch
+  straight on. On another body it stays the same number. Where `turn` has no answer, on foot in no
+  region or after a panic, the heading stays. Aboard at a body without regions both places have the
+  ship's axes (D2), so `turn` gives 0 there, to within rounding, although those axes turn as the
+  ship moves (read). The origin moves before the step, so its region is the player's at every step.
+  The arrow keys turn the view by a quarter turn a second, and the pitch
   stops straight up and straight down.
 - **K2. A command is given only for the player's input.** Another one would log a fact that
   names the player as its cause (AGENTS.md rule 8).
@@ -513,7 +523,8 @@ implementer of #190 where a point is marked so. What a person who makes a piece 
 ## The binding's read side
 
 What a script writes for each method that this part added. ADR 0015, D8, has the rule: each
-argument is given as exactly that type.
+argument is given as exactly that type. The methods of the ship and its flight (#302) are not
+listed here: `crates/godot/src/ship.rs` documents them.
 
 | Method | Arguments | Answer |
 | --- | --- | --- |
@@ -535,7 +546,8 @@ argument is given as exactly that type.
 - Implementer: all but `region`, `pack_directories`, `entity_kinds`, `differences`, `news` and `condition` are
   declared to give a `Variant`, because they give a `String` with the reason where there is no answer. That is the form
   of `Core.new_game`. The core says why for all of them but `player_place`; the binding does
-  for an origin that is in no region of the player's body, or too far away for a number. A script
+  for an origin that is in no region of the player's body (but not aboard at a body without
+  regions, D2), or too far away for a number. A script
   asks for the type that it wants (`is Array`, `is float`) and shows a `String` as the reason.
 - `nearby` has the binding's first `float` argument. A script gives it a `float`, not an `int`
   variable (ADR 0015, D8). Godot loads and runs a script that gives the `int` variable (run by a

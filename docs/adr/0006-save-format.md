@@ -482,6 +482,7 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `landing_sites` | none while the ship is at such a body |
   | `region` | `None` |
   | `ground` | `Ok(None)` |
+  | `grounds` | `Ok`, with `None` for each place |
   | `gravity` | `Err(NoSuchBody)` |
   | `nearby` | empty from the world; the promoted items there that W7 gives, and the ship there where the world has the body |
   | `entity`, `contents` | do not ask the player's place, but for what is carried and a flown ship, which is where the player is. A ship is given only where the world has its body |

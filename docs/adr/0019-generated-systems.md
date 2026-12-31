@@ -180,9 +180,9 @@ migration ([ADR 0006](0006-save-format.md), W1; `added_generators` in
     `a_generated_body_has_species_and_a_biome_on_land`,
     `a_trip_between_two_sites_of_a_generated_body_is_a_walk` and
     `a_generated_body_is_there_only_in_a_system_that_the_realm_has`).
-  - The Godot binding reads the shape of the player's body and the sky from the records
-    (`crates/godot/src/shared.rs` and `sky.rs`), so the client cannot show a generated body.
-    Its list of places has none.
+  - The Godot binding reads the shape of the player's body, the ground and the sky through this
+    resolver (#302; `_answer_on_a_generated_body` in `godot/tests/session_ship_binding.gd`). Its
+    list of places has none of a generated body.
 - **D17. The place of one system** (implementer): `Core::system_position` gives that of a
   generated system, from `galaxy` with the realm's `auth:` record as the parent (D3;
   `a_generated_system_is_where_the_galaxy_generator_puts_it_under_its_realm`). It gives none
