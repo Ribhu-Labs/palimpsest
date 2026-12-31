@@ -144,8 +144,7 @@ func _use_what_is_in_hand() -> void:
 	var hunger := _number("HUNGER")
 	_expect("the player is hungry", hunger > 0, true)
 	_pad = false
-	await _tap("use_item")
-	await _check_panel("after the rations", "patch-kit (1 of 2)")
+	await _tap_and_check("use_item", func() -> bool: return _carried_kinds().size() < 3, "after the rations", "patch-kit (1 of 2)")
 	_expect("the rations still the hunger", _number("HUNGER"), 0)
 	_expect("and are gone", _carried_kinds(), ["item/patch-kit", "item/water-flask"])
 	var health := _number("HEALTH")
@@ -176,9 +175,8 @@ func _sleep_in_the_building() -> void:
 	_expect("the line of the page", _marked_line(), "Sleep for 8 hours")
 	await _fits("with the panel open")
 	var time := _scene.core.time()
-	await _tap("ui_accept")
+	await _tap_and_check("ui_accept", func() -> bool: return _scene.core.time() - time > HOUR, "after the sleep", "cable-spool (1 of 2)")
 	_expect("eight hours pass, and the four steps of the press", _scene.core.time() - time, 8 * HOUR + 4 * STEP)
-	await _check_panel("after the sleep", "cable-spool (1 of 2)")
 	_expect("the player is rested", _number("FATIGUE"), 0)
 	_expect("the reason of the use goes with the sleep", _readout("Refused"), "")
 
@@ -193,9 +191,7 @@ func _die_in_a_wait() -> void:
 	await _tap("item_next")
 	await _check_panel("the water in hand", "water-flask (2 of 2)")
 	_pad = false
-	await _tap("wait")
-	_expect("the player is dead", _scene.core.condition()["dead"], true)
-	await _check_panel("dead", "water-flask (2 of 2)")
+	await _tap_and_check("wait", func() -> bool: return _scene.core.condition()["dead"], "dead", "water-flask (2 of 2)")
 	# The message names these two.
 	var names: Array = InputMap.action_get_events("load").map(func(event: InputEvent) -> String: return event.as_text())
 	_expect("the key that loads", names.any(func(name: String) -> bool: return name.begins_with("F9")), true)
@@ -387,6 +383,25 @@ func _fits(when: String) -> void:
 		print("%s: paged panel %s" % [when, upper])
 	print("%s: panel %s, overlay %s" % [when, lower, _scene.overlay.get_global_rect()])
 	await physics_frame
+
+
+## `_tap`, with a look at the panel in the first frame that is drawn after the change: with
+## `_process` off, nothing is drawn before `_check_panel` draws.
+func _tap_and_check(action: String, changed: Callable, when: String, in_hand: String) -> void:
+	_scene.set_process(false)
+	_press(action)
+	var frames := 0
+	while frames < 3 and not changed.call():
+		await physics_frame
+		frames += 1
+	_expect(when + ": the change has come", changed.call(), true)
+	_check_panel(when, in_hand)
+	_scene.set_process(true)
+	_press(action, false)
+	# Four steps in all, as of `_tap`.
+	for i: int in 4 - frames:
+		await physics_frame
+	_scene._process(0)
 
 
 ## Presses the key of an action, or its button, holds it for two steps and lets go of it for two.
