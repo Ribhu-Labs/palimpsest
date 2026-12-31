@@ -1566,7 +1566,7 @@ fn a_sleep_and_a_take_off_that_death_cuts_write_no_more() {
     );
     assert_eq!(kinds(&core).len(), 2, "{:?}", kinds(&core));
 
-    // Half a day of hunger and thirst, and then too little health left to take off.
+    // Too little health left for the half hour of a take-off.
     let mut core = new_game(&ENDURED);
     let ship = core.ship().unwrap().unwrap().position;
     go(&mut core, ship);
@@ -1650,8 +1650,8 @@ fn a_throw_at_the_moment_of_death() {
     assert!(again.player().carried.contains(&id(LAMP)));
 }
 
-/// E5: a consult that is open at the death changes a market, and a new one is refused. An
-/// anomaly leads into a harm, and no dead player uses it.
+/// E5: a consult that is open at the death can still get its answer, which changes a market, and
+/// a new one is refused. An anomaly leads into a harm, and no dead player uses it.
 #[test]
 fn a_consult_and_an_anomaly_at_the_moment_of_death() {
     let gates = ["pebble", "pebble-2"].map(|body| format!("auth:/rim/lode/{body}/r0-1-1/gate"));
@@ -1677,16 +1677,31 @@ fn a_consult_and_an_anomaly_at_the_moment_of_death() {
 
     let market = id(&format!("{CAMP}/market"));
     go_outside(&mut core);
-    core.set_provider(Some(silent()));
+    let failing = r#"[{"reply": {"error": "no"}}]"#;
+    let failing = FakeProvider::from_transcript(failing).unwrap();
+    core.set_provider(Some(Box::new(failing)));
     let consult = Command::ConsultNarrator {
         market: market.clone(),
     };
+    // A minute before the death: a consult is open for ten.
+    let now = core.time().0;
+    wait(&mut core, LIFE - now - HOUR / 60);
     core.command(consult.clone()).unwrap();
     wait(&mut core, DAY);
     assert!(core.condition().dead);
     assert_eq!(core.command(consult), Err(CommandError::Dead));
     assert_eq!(core.command(Command::UseAnomaly), Err(CommandError::Dead));
+    let events = core.pump();
+    assert!(
+        matches!(events[..], [Event::DemandShifted { .. }]),
+        "{events:?}"
+    );
+    let last = core.facts().last().unwrap();
+    assert!(matches!(last.kind(), FactKind::Macro(_)), "{last:?}");
+    assert!(core.condition().dead);
     loaded_in(&setting, &core.save().unwrap());
+    let replayed = Core::replay(setting, 7, core.facts()).unwrap();
+    assert_eq!(replayed.state_hash(), core.state_hash());
 }
 
 /// The save and the facts of this game, in which the `endured` with this number, from 0, leaves
@@ -1727,7 +1742,8 @@ fn a_load_and_a_replay_refuse_what_a_dead_player_does() {
         "[[item_kind]]\nid = 'ration'\nname = 'x'\nfeeds = true\n\
          [[item]]\nid = '{CAMP}/ration'\nkind = 'ration'\nposition = [1.0, 1.0]\n"
     );
-    // The ship's pack last of the two, for its gravity, which the ship can lift off from.
+    // The ship's pack after the narrator's: of the two it gives the gravity that the ship can
+    // lift off from.
     let packs = ["v1", "v1-narrator", "v1-ship", "v1-endured"];
     let setting = packs_and("refused", &packs, &extra);
     let ration = format!("{CAMP}/ration");
@@ -1879,14 +1895,42 @@ fn a_replay_takes_the_harm_from_the_log() {
 #[test]
 fn a_load_takes_the_waits_before_the_last_endured_as_they_are() {
     let mut core = new_game(&ENDURED);
+    // A take, behind which the first `endured` stays.
+    let out = outside(&core);
+    go(&mut core, out.clone());
+    take(&mut core, &id(LAMP));
     go_inside(&mut core);
     wait(&mut core, DAY);
-    go_outside(&mut core);
-    // In the log the day passes before the one `endured`, which is that of the way out.
+    go(&mut core, out);
+    // In the log the day passes in the harm of the first `endured`, longer than the player would
+    // live in it, and the move and the last `endured` come behind it.
+    let endured = |kind: &&PlayerFact| matches!(kind, PlayerFact::Endured { .. });
+    assert_eq!(kinds(&core).iter().filter(endured).count(), 2);
     let again = loaded_in(&ENDURED, &core.save().unwrap());
     assert_eq!((health(&again), harms(&again)), (55, ON_PEBBLE));
     let replayed = Core::replay(ENDURED.clone(), 7, core.facts()).unwrap();
     assert_eq!(replayed.facts(), core.facts());
+
+    // A wait that starts after the death, in the save of a game that only moved.
+    let mut walked = new_game(&ENDURED);
+    go_inside(&mut walked);
+    let save = text(&walked);
+    let moved = facts_of(&save)
+        .into_iter()
+        .find(|(_, kind)| kind.starts_with(r#"{"moved""#));
+    let [oxygen, temperature, radiation, toxins] = ON_PEBBLE;
+    let doomed = format!(
+        r#"{{"endured":{{"health":1,"oxygen":{oxygen},"temperature":{temperature},"radiation":{radiation},"toxins":{toxins}}}}}"#
+    );
+    let waited = r#"{"waited":{"duration":10}}"#.to_owned();
+    let facts = [
+        (0, doomed),
+        (0, waited.clone()),
+        (10, moved.expect("a move").1),
+        (10, waited),
+    ];
+    let dead = loaded_in(&ENDURED, forged(&save, 20, &facts).as_bytes());
+    assert!(dead.condition().dead);
 }
 
 /// E3: a save from before there were harms has no `endured`. The harm starts with the first step
@@ -1933,14 +1977,11 @@ enum Exposed {
 }
 
 /// The things of a history: two that protect and two to use.
-const THINGS: [(&str, &str); 4] = [
-    (SUIT, "hut/suit"),
-    (MASK, "hut/mask"),
-    (
-        "auth:/rim/lode/pebble/r0-3-3/site-1/hut/ration",
-        "hut/ration",
-    ),
-    ("auth:/rim/lode/pebble/r0-3-3/site-1/hut/kit", "hut/kit"),
+const THINGS: [&str; 4] = [
+    SUIT,
+    MASK,
+    "auth:/rim/lode/pebble/r0-3-3/site-1/hut/ration",
+    "auth:/rim/lode/pebble/r0-3-3/site-1/hut/kit",
 ];
 
 /// A test-only reference of E4 that steps through the time a second at a time: each second the
@@ -2012,7 +2053,7 @@ impl Reference {
                 self.inside = true;
             }
             Exposed::Item(k) if !self.used[k] => {
-                let (thing, name) = THINGS[k];
+                let thing = THINGS[k];
                 if self.carried[k] {
                     // Dropped in the hut, where the next take finds it.
                     go_inside(core);
@@ -2020,12 +2061,11 @@ impl Reference {
                 } else {
                     fetch(core, thing);
                 }
-                let _ = name;
                 self.carried[k] = !self.carried[k];
                 self.inside = true;
             }
             Exposed::Use(k) if k >= 2 && self.carried[k] => {
-                let item = id(THINGS[k].0);
+                let item = id(THINGS[k]);
                 core.command(Command::Use { item }).unwrap();
                 let (feeds, heals) = if k == 2 { (true, 0) } else { (false, 30) };
                 self.mend([feeds, false, false], heals);

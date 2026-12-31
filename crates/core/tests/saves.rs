@@ -4741,11 +4741,9 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
     }
 }
 
-/// Today nothing that a visit to a generated system writes outlives the next visit, so the save
-/// after a hundred visits is that after one. #286 may change this test, with a reason: a fact that
-/// it writes when the player enters or leaves a harmful environment replaces itself at the tail of
-/// the log, and then one visit need not leave what more of them leave. The acceptance test of B4
-/// compares a hundred visits with ten.
+/// Nothing that these visits to generated systems write outlives the next visit, so the save after
+/// a hundred visits is that after one. The acceptance test of B4 compares a hundred visits with
+/// ten.
 #[test]
 fn a_hundred_visits_to_generated_systems_leave_the_save_that_one_leaves() {
     let after = |systems: usize| {

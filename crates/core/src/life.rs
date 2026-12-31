@@ -60,8 +60,10 @@ pub struct Condition {
     pub thirst: u32,
     /// From 0, rested, to 100.
     pub fatigue: u32,
-    /// What a lack of oxygen takes from the player as they are now, in points of health per
-    /// standard hour: 0 where there is none, or where something protects them.
+    /// What a lack of oxygen takes from the player, in points of health per standard hour, as
+    /// the last `endured` says it: 0 where there was none, or something protected them. A new
+    /// game, a command and a live step write one where that has changed, so a throw shows with the
+    /// next live step or accepted command.
     pub oxygen: u32,
     /// The same of heat or cold.
     pub temperature: u32,
@@ -186,9 +188,6 @@ impl Life {
 
     /// When the health reaches 0 by the closed form of [`Life::health_at`].
     fn death(&self) -> Option<GameTime> {
-        if self.health == 0 {
-            return Some(self.since);
-        }
         let rate = self.rate();
         if rate == 0 {
             return None;
@@ -258,5 +257,23 @@ impl Life {
         let health = self.health_at(now);
         self.slept = now;
         self.mend(now, health, SLEEP_HEALS);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A generator can give a body more than a pack can: no harm is more than an `endured` takes.
+    #[test]
+    fn no_environment_takes_more_than_the_most() {
+        let environment = Environment {
+            pressure: 0.0,
+            oxygen: 0.0,
+            temperature: f64::MAX,
+            radiation: f64::MAX,
+            toxicity: f64::MAX,
+        };
+        assert_eq!(harm_of(&environment), MOST_HARM);
     }
 }

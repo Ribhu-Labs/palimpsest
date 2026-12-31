@@ -862,8 +862,8 @@ fn any_command() -> impl Strategy<Value = Command> {
     prop_oneof![teleport, wait]
 }
 
-/// ADR 0005, D13, for a player who touched nothing: the log is at most a wait, a move and a
-/// wait, and what they say is so. The move is `last_move`, the last one that there was.
+/// ADR 0005, D13, for a player who touched nothing and met no harm: the log is at most a wait, a
+/// move and a wait, and what they say is so. The move is `last_move`, the last one that there was.
 fn tail_rule(core: &Core, last_move: &Option<(GameTime, Position)>) -> Result<(), TestCaseError> {
     prop_assert!(core.facts().len() <= 3, "{:?}", core.facts());
     let (mut now, mut moves, mut after_wait) = (0, Vec::new(), false);
@@ -910,8 +910,8 @@ proptest! {
         prop_assert_eq!(again.player(), core.player());
     }
 
-    /// "Invariants" of `docs/verification.md`: a player who touches nothing leaves at most
-    /// a wait, a move and a wait, and what they say is so.
+    /// "Invariants" of `docs/verification.md`: a player who touches nothing, and meets no harm,
+    /// leaves at most a wait, a move and a wait, and what they say is so.
     #[test]
     fn moves_and_waits_leave_at_most_three_facts(
         seed: u64,
