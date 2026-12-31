@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize, de::IgnoredAny};
 
 use crate::{
     clock::GameTime,
-    command::{CommandError, in_reach},
+    command::{CommandError, REACH, in_reach},
     fact::{
         Cause, ChangedMarket, Fact, FactKind, MacroFact, Place, PlayerFact, Position, ShipPlace,
         State, StoredDemand, StoredItem, StoredMarket, StoredPurse, StoredShip, UsedItem,
@@ -398,8 +398,8 @@ pub(crate) fn read(
     let mut seq = 0;
     // The ship's line is the ship at the end. A take-off or a refit promotes the ship with it, and
     // what a fact says of the ship counts from that fact on: no check of a fact takes from the line
-    // what a later fact could have changed (ADR 0006, D13). The fuel is unknown until the first fact that holds it,
-    // and a later rule of the fuel is to be checked against this.
+    // what a later fact could have changed (ADR 0006, D13). The fuel is unknown until the first
+    // fact that holds it, and a later rule of the fuel is to be checked against this.
     let mut fuel: Option<u32> = None;
     // A jump while the fuel was unknown, by its line and what it says. Without a refit behind it
     // the fuel of the ship's line is what the ship had.
@@ -773,8 +773,9 @@ const CANNOT_FOLLOW: &str = "the fact cannot follow those before it";
 /// have, and what a player aboard the ship, or one on the ground, cannot do. In a game
 /// `Core::command` takes these from the state, so [`State::act`] does not check them. What a
 /// command works out from the world is not checked: ADR 0006, D13. `last_place` is where the log
-/// has the player, from its first move, drop, take-off, landing or arrival on. `fuel` is that of
-/// the ship as the facts before say it, `None` while none has.
+/// has the player, from its first move, drop, take-off, landing or arrival on. Until then a
+/// refit has them by the ship. `fuel` is that of the ship as the facts before say it, `None`
+/// while none has.
 fn follow(
     last_place: &mut Option<Position>,
     state: &State,
@@ -797,18 +798,28 @@ fn follow(
     let place = match kind {
         PlayerFact::Moved { to } => to,
         PlayerFact::Dropped { position, .. } => {
-            if last_place.as_ref().is_some_and(|last| last != position) {
+            let away = match last_place {
+                Some(last) => last != position,
+                None => standing(state).is_some_and(|at| !within(position, at, SHIP_REACH)),
+            };
+            if away {
                 return Err(CANNOT_FOLLOW.into());
             }
             position
         }
         PlayerFact::Took { item } => {
-            // Whoever dropped it was somewhere, so the last place is known.
-            if let Some(Place::In { position, .. }) = state.items().get(item).map(|i| &i.place)
-                && let Some(last) = last_place
-                && !in_reach(position, last)
-            {
-                return Err(CommandError::OutOfReach(item.clone()).to_string());
+            // Whoever dropped it was somewhere, so the last place is known. A throw says no
+            // place of the player, but behind it a refit can still have them by the ship.
+            if let Some(Place::In { position, .. }) = state.items().get(item).map(|i| &i.place) {
+                let near = match last_place {
+                    Some(last) => in_reach(position, last),
+                    None => {
+                        standing(state).is_none_or(|at| within(position, at, SHIP_REACH + REACH))
+                    }
+                };
+                if !near {
+                    return Err(CommandError::OutOfReach(item.clone()).to_string());
+                }
             }
             return Ok(());
         }
@@ -835,7 +846,8 @@ fn follow(
             place,
             ..
         } => {
-            let elsewhere = last_place.as_ref().is_some_and(|l| l.body != place.body);
+            let body = body_of_player(last_place.as_ref(), state);
+            let elsewhere = body.is_some_and(|body| *body != place.body);
             if *arrival <= state.time() || *vehicle >= MOST_VEHICLES || elsewhere {
                 return Err(CANNOT_FOLLOW.into());
             }
@@ -853,20 +865,13 @@ fn follow(
             if state.aboard() {
                 return Err(CommandError::Aboard.to_string());
             }
-            // Where the ship stands is in the log from its first landing or refit on.
-            let stands = match state.ship() {
-                Some((_, ship)) => match &ship.place {
-                    ShipPlace::Landed { position, .. } => Some(position),
-                    ShipPlace::Flown => None,
-                },
-                None => None,
-            };
-            if let (Some(stands), Some(last)) = (stands, &last_place)
+            if let (Some(stands), Some(last)) = (standing(state), &last_place)
                 && !within(stands, last, SHIP_REACH)
             {
                 return Err(CommandError::TooFarFromShip.to_string());
             }
-            if !state.waited(SEQUENCE) || last_place.as_ref().is_some_and(|l| l.body != to.body) {
+            let body = body_of_player(last_place.as_ref(), state);
+            if !state.waited(SEQUENCE) || body.is_some_and(|body| *body != to.body) {
                 return Err(CANNOT_FOLLOW.into());
             }
             to
@@ -957,6 +962,20 @@ fn follow(
     check_centre(place)?;
     *last_place = Some(place.clone());
     Ok(())
+}
+
+/// Where the ship stands, once the log has landed or refitted it.
+fn standing(state: &State) -> Option<&Position> {
+    match &state.ship()?.1.place {
+        ShipPlace::Landed { position, .. } => Some(position),
+        ShipPlace::Flown => None,
+    }
+}
+
+/// The body that the log has the player on: that of their last place, or, while there is none,
+/// that of the ship that stands, which a refit has had them by.
+fn body_of_player<'a>(last: Option<&'a Position>, state: &'a State) -> Option<&'a PathId> {
+    last.or_else(|| standing(state)).map(|at| &at.body)
 }
 
 /// Refuses what can be no site of the body of `position`: a site is a region and a slot under it.

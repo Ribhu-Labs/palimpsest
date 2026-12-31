@@ -7021,6 +7021,374 @@ fn a_load_refuses_a_refit_far_from_where_the_player_started() {
     assert_eq!(load(&far), Some(LoadError::Facts { what }));
 }
 
+/// R5 of Issue 299: a refit as the first fact has the player by the ship, so a take-off or a
+/// boarding behind it, with no move between, is from that body.
+#[test]
+fn a_load_holds_a_take_off_and_a_boarding_to_the_body_of_a_refit() {
+    let records = |ship_at: &str| {
+        let ship = REFIT_PACK
+            .replace(
+                &format!("site = \"{DOCK}\""),
+                &format!("site = \"{ship_at}\""),
+            )
+            .replace("position = [-20.0, 0.0]", "position = [0.0, 0.0]");
+        assert_ne!(ship, REFIT_PACK);
+        ship
+    };
+    // The ship is to stand at the stop, and the player is to start there, with no move in the log.
+    let camp_record = format!("\n[[site]]\nid = \"{CAMP}\"\nkind = \"settlement\"\n");
+    let records = format!("{}{camp_record}", records(CAMP));
+    let setting_at = |name: &str, position: &str| {
+        let world = PACK.replace("position = [0.0, 0.0, -1.0]", position);
+        let packs: [(&str, &[(&str, &str)]); 3] = [
+            (MANIFEST, &[("world.toml", &world)]),
+            (RIDE_MANIFEST, &[("ride.toml", RIDE_PACK)]),
+            (REFIT_MANIFEST, &[("refit.toml", &records)]),
+        ];
+        setting_of_packs(name, &packs)
+    };
+    let away = setting_at("refit-away-from-the-stop", "position = [0.0, 0.0, -1.0]");
+    let camp = entity(&Core::new_game(away, 7).unwrap(), &id(CAMP)).position;
+    let at = camp.coordinates.map(|x| format!("{x:?}")).join(", ");
+    let setting = setting_at("refit-at-the-stop", &format!("position = [{at}]"));
+
+    let mut flown = Core::new_game(setting.clone(), 7).unwrap();
+    refit(&mut flown, 1, "").unwrap();
+    wait(&mut flown, SEQUENCE.0);
+    flown.command(Command::TakeOff).unwrap();
+    let mut rode = Core::new_game(setting.clone(), 7).unwrap();
+    refit(&mut rode, 1, "").unwrap();
+    buy(&mut rode, LOOP, END).unwrap();
+    board(&mut rode);
+    for (core, facts, fact) in [(&flown, 3, "took_off"), (&rode, 4, "boarded")] {
+        assert_eq!(core.facts().len(), facts, "no move before the refit");
+        let saved = text(core);
+        let load = |save: &str| Core::load(setting.clone(), save.as_bytes()).err();
+        assert_eq!(load(&saved), None);
+        // The same log with the place of the fact on the other moon.
+        let line = saved.lines().last().unwrap();
+        assert!(line.contains(fact), "{line}");
+        let body = format!("\"body\":\"{MOON}\"");
+        let elsewhere = line.replace(&body, &format!("\"body\":\"{OTHER_MOON}\""));
+        assert_ne!(line, elsewhere);
+        let found = load(&saved.replace(line, &elsewhere));
+        let line = saved.lines().count();
+        let message = "the fact cannot follow those before it".to_string();
+        assert_eq!(found, Some(LoadError::Line { line, message }), "{fact}");
+    }
+}
+
+/// What ADR 0006, D13 has a load ask of where the player is: each fact that needs them at a
+/// place, behind each fact that says where they are. The logs are made by hand, on the entity
+/// lines of a game, and a log that the load takes is taken line by line: what those lines say is
+/// not compared.
+#[test]
+fn a_load_refuses_a_fact_where_the_log_does_not_have_the_player() {
+    let setting = &*RIDE_AND_REFIT;
+    let mut game = Core::new_game(setting.clone(), 7).unwrap();
+    for item in [LAMP, COIL] {
+        let at = entity(&game, &id(item)).position;
+        go(&mut game, &at);
+        take(&mut game, &id(item)).unwrap();
+    }
+    beside(&mut game);
+    refit(&mut game, 1, "").unwrap();
+    let entities: String = text(&game)
+        .lines()
+        .filter(|line| !line.starts_with("{\"fact\":"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    let new = Core::new_game(setting.clone(), 7).unwrap();
+    assert_eq!(game.time(), new.time(), "the header is that of a new game");
+
+    let ship = game.ship().unwrap().unwrap();
+    let (stands, fuel, balance) = (ship.position.clone(), ship.fuel, game.money());
+    // A place on the body of the ship, and one on the other moon.
+    let near = moved_by(&stands, [0.0, 0.0, 2.0]);
+    let far = above_other_moon();
+    let wait = |time: GameTime| PlayerFact::Waited { duration: time };
+    let take_off = |to: &Position| PlayerFact::TookOff { to: to.clone() };
+    let jumped = |to: &Position| PlayerFact::Jumped {
+        to: to.clone(),
+        fuel,
+    };
+    let set_down = |site: &str, position: &Position| PlayerFact::SetDown {
+        site: id(site),
+        position: position.clone(),
+        fuel,
+    };
+    let refitted_at = |site: &str, position: &Position| PlayerFact::Refitted {
+        site: id(site),
+        position: position.clone(),
+        modules: vec!["cockpit".to_owned()],
+        fuel,
+        paid: 0,
+        returned: 0,
+        balance,
+    };
+    let bought = PlayerFact::Bought {
+        line: id(LOOP),
+        to: id(END),
+        price: 0,
+        balance,
+    };
+    let boarded = |place: &Position, arrival: GameTime| PlayerFact::Boarded {
+        line: id(LOOP),
+        vehicle: 0,
+        to: id(END),
+        arrival,
+        place: place.clone(),
+    };
+    let later = GameTime(100 * HOUR);
+    let took = |item: &str| PlayerFact::Took { item: id(item) };
+    let dropped = |item: &str, position: &Position| PlayerFact::Dropped {
+        item: id(item),
+        parent: id(CAMP),
+        position: position.clone(),
+    };
+    let thrown = |position: &Position| PlayerFact::Threw {
+        item: id(LAMP),
+        parent: id(CAMP),
+        position: position.clone(),
+    };
+
+    // What says where the player is, and where that is: on the body of the ship.
+    let columns = [
+        ("first", vec![], &near),
+        ("move", vec![PlayerFact::Moved { to: near.clone() }], &near),
+        ("drop", vec![took(COIL), dropped(COIL, &near)], &near),
+        ("take-off", vec![wait(SEQUENCE), take_off(&near)], &near),
+        (
+            "jump",
+            vec![
+                wait(SEQUENCE),
+                take_off(&far),
+                wait(GameTime(2 * HOUR)),
+                jumped(&near),
+            ],
+            &near,
+        ),
+        (
+            "landing",
+            vec![
+                wait(SEQUENCE),
+                take_off(&near),
+                wait(SEQUENCE),
+                set_down(DOCK, &stands),
+            ],
+            &stands,
+        ),
+        ("refit", vec![refitted_at(DOCK, &stands)], &near),
+        (
+            "arrival",
+            vec![
+                bought.clone(),
+                boarded(&near, GameTime::HOUR),
+                wait(GameTime::HOUR),
+                PlayerFact::Arrived,
+            ],
+            &near,
+        ),
+    ];
+
+    let cannot = "the fact cannot follow those before it".to_string();
+    let aboard = CommandError::Aboard.to_string();
+    let on_foot = CommandError::NotAboard.to_string();
+    let too_far = CommandError::TooFarFromShip.to_string();
+    let out_of_reach = CommandError::OutOfReach(id(LAMP)).to_string();
+    let mut wrong = Vec::new();
+    for (column, before, here) in &columns {
+        let flies = matches!(*column, "take-off" | "jump");
+        // What the load says of a fact that no game has here, or `None` where the log cannot
+        // show that.
+        let unless_aboard = |on_the_ground: Option<&String>| {
+            if flies {
+                Some(aboard.clone())
+            } else {
+                on_the_ground.filter(|_| *column != "first").cloned()
+            }
+        };
+        let if_aboard = if flies { &cannot } else { &on_foot };
+        // Each row: the fact; what is ahead of the column; the last facts of a log that no game
+        // has and of one that a game can have; and what the load says of the first.
+        let rows = [
+            (
+                "take-off",
+                vec![],
+                vec![wait(SEQUENCE), take_off(&far)],
+                vec![wait(SEQUENCE), take_off(&near)],
+                unless_aboard(Some(&cannot)),
+            ),
+            (
+                "landing",
+                vec![],
+                vec![wait(SEQUENCE), set_down(YARD, &far)],
+                vec![wait(SEQUENCE), set_down(DOCK, &stands)],
+                Some(if_aboard.clone()),
+            ),
+            (
+                "jump",
+                vec![],
+                vec![wait(GameTime(2 * HOUR)), jumped(&near)],
+                vec![wait(GameTime(2 * HOUR)), jumped(&far)],
+                Some(if_aboard.clone()),
+            ),
+            (
+                "boarding",
+                vec![],
+                // Aboard, the purchase before it is refused already.
+                if flies {
+                    vec![boarded(&far, later)]
+                } else {
+                    vec![bought.clone(), boarded(&far, later)]
+                },
+                vec![bought.clone(), boarded(&near, later)],
+                unless_aboard(Some(&cannot)),
+            ),
+            // A purchase holds no place.
+            (
+                "purchase",
+                vec![],
+                vec![bought.clone()],
+                vec![bought.clone()],
+                unless_aboard(None),
+            ),
+            (
+                "refit",
+                vec![],
+                vec![refitted_at(YARD, &far)],
+                vec![refitted_at(DOCK, &stands)],
+                unless_aboard(Some(if matches!(*column, "landing" | "refit") {
+                    &cannot
+                } else {
+                    &too_far
+                })),
+            ),
+            (
+                "drop",
+                vec![took(LAMP)],
+                vec![dropped(LAMP, &far)],
+                vec![dropped(LAMP, here)],
+                unless_aboard(Some(&cannot)),
+            ),
+            // A throw leaves the item where it landed, and a take needs the player by it.
+            (
+                "take",
+                vec![took(LAMP)],
+                vec![thrown(&far), took(LAMP)],
+                vec![thrown(&near), took(LAMP)],
+                unless_aboard(Some(&out_of_reach)),
+            ),
+            // An arrival is at the place of its boarding, which the row of that holds.
+            (
+                "arrival",
+                vec![],
+                vec![PlayerFact::Arrived],
+                vec![],
+                Some(CommandError::NotRiding.to_string()),
+            ),
+        ];
+        for (row, first, bad, good, refused) in rows {
+            let load = |facts: &[PlayerFact]| {
+                let facts = [&first[..], before, facts].concat();
+                let log = with_facts_after(&new, &entities, &facts);
+                let found = Core::load(setting.clone(), log.as_bytes()).err();
+                (log.lines().count(), found)
+            };
+            let taken = |facts: &[PlayerFact]| match load(facts).1 {
+                None | Some(LoadError::Facts { .. }) => None,
+                other => other,
+            };
+            let (line, found) = load(&bad);
+            match &refused {
+                Some(message) => {
+                    let message = message.clone();
+                    if found != Some(LoadError::Line { line, message }) {
+                        wrong.push(format!("{row} after {column}: {found:?}"));
+                    }
+                }
+                None if taken(&bad).is_some() => wrong.push(format!(
+                    "{row} after {column}, which nothing shows: {found:?}"
+                )),
+                None => {}
+            }
+            // Where the fact is refused for what the player is, no log of it can be had.
+            let never = refused
+                .as_ref()
+                .is_some_and(|message| [&aboard, &on_foot].contains(&message) || row == "arrival");
+            if !never && let Some(found) = taken(&good) {
+                wrong.push(format!("{row} after {column}, the good log: {found:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// How far a refit, with no move in the log, lets a drop and a take be from the ship.
+#[test]
+fn a_load_holds_a_drop_and_a_take_to_the_reach_of_the_ship_of_a_refit() {
+    let setting = &*RIDE_AND_REFIT;
+    let mut game = Core::new_game(setting.clone(), 7).unwrap();
+    let at = entity(&game, &id(LAMP)).position;
+    go(&mut game, &at);
+    take(&mut game, &id(LAMP)).unwrap();
+    beside(&mut game);
+    refit(&mut game, 1, "").unwrap();
+    let entities: String = text(&game)
+        .lines()
+        .filter(|line| !line.starts_with("{\"fact\":"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    let new = Core::new_game(setting.clone(), 7).unwrap();
+    let ship = game.ship().unwrap().unwrap();
+    let refit_fact = refitted(&game, &["cockpit"], ship.fuel, (0, 0, game.money()));
+    let item = id(LAMP);
+    let took = PlayerFact::Took { item: item.clone() };
+    let out_of_reach = CommandError::OutOfReach(item.clone()).to_string();
+    let cannot = "the fact cannot follow those before it".to_string();
+    // The ship reaches 15 m, and the player 3 m from where they are.
+    for (metres, drops, takes) in [
+        (14.9, true, true),
+        (15.1, false, true),
+        (17.9, false, true),
+        (18.1, false, false),
+    ] {
+        let there = moved_by(&ship.position, [0.0, 0.0, metres]);
+        let (parent, position) = (id(CAMP), there);
+        let dropped = PlayerFact::Dropped {
+            item: item.clone(),
+            parent: parent.clone(),
+            position: position.clone(),
+        };
+        let thrown = PlayerFact::Threw {
+            item: item.clone(),
+            parent,
+            position,
+        };
+        for (facts, follows, message) in [
+            (vec![refit_fact.clone(), dropped], drops, &cannot),
+            (
+                vec![thrown, refit_fact.clone(), took.clone()],
+                takes,
+                &out_of_reach,
+            ),
+        ] {
+            let facts = [vec![took.clone()], facts].concat();
+            let log = with_facts_after(&new, &entities, &facts);
+            let found = Core::load(setting.clone(), log.as_bytes()).err();
+            let line = log.lines().count();
+            let message = message.clone();
+            match found {
+                None | Some(LoadError::Facts { .. }) => assert!(follows, "{metres} m: {facts:?}"),
+                found => {
+                    assert!(!follows, "{metres} m: {facts:?}: {found:?}");
+                    assert_eq!(found, Some(LoadError::Line { line, message }), "{metres} m");
+                }
+            }
+        }
+    }
+}
+
 const REFIT_MANIFEST: &str = include_str!("fixtures/saves/v1-refit/pack/pack.toml");
 const REFIT_PACK: &str = include_str!("fixtures/saves/v1-refit/pack/records/refit.toml");
 

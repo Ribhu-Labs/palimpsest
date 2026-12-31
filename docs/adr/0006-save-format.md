@@ -210,15 +210,23 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   - a take of an item that the player carries, and a drop or a throw of one that they do not
     carry;
   - a drop where the log does not have the player: at another place than the last move, drop,
-    take-off, jump or landing before it, or, with no move, take-off or landing in the log, than the
-    place in the player's line. For this last one the error names the place of the player and no
-    line;
+    take-off, jump, landing or arrival before it, or, with no move, take-off or landing in the log,
+    than the place in the player's line. For this last one the error names the place of the player
+    and no line;
   - a move, a take-off, a jump or a landing to the centre of a body, a drop or a throw there, or a
     player's line with that place.
     Where a thrown item landed is no place of the player
     (`a_load_refuses_a_throw_that_cannot_follow` and the sample save with a throw, in
     `crates/core/tests/saves.rs`);
   - a take of an item that an earlier drop or throw put more than 3 m away or on another body;
+  - behind a refit with no move, drop, take-off, jump, landing or arrival before it, what a player
+    by the ship cannot do, since a refit has them within 15 m of it: a take-off or a boarding from
+    another body, a drop farther from the ship, and a take of such an item farther from the ship
+    than those 15 m and 3 m together
+    (`a_load_refuses_a_fact_where_the_log_does_not_have_the_player`,
+    `a_load_holds_a_take_off_and_a_boarding_to_the_body_of_a_refit` and
+    `a_load_holds_a_drop_and_a_take_to_the_reach_of_the_ship_of_a_refit`, in
+    `crates/core/tests/saves.rs`);
   - a take of an item that has no entity line, because the line has its kind;
   - a use of an item that the player does not carry, a use that gives nothing, a take of an item
     that is used up, and a sleep without a wait of 6 standard hours or more before it
@@ -297,7 +305,8 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   - where a throw landed, how far that is from the player, and whether time passed before it;
   - the reach of a take of an item that was not dropped before;
   - the place where the game started. The log says it only with a drop before the first move or
-    take-off, and with no move and no take-off it is the place in the player's line;
+    take-off, or, to within the reach of the ship, with a refit there, and with no move and no
+    take-off it is the place in the player's line;
   - the kind of an item, which is in its entity line;
   - whether the world has the site of a landing, where a take-off, a jump or a landing put the
     ship, the fuel that a landing left, the hull in the ship's line, and the modules and the fuel
