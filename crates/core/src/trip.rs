@@ -16,7 +16,7 @@ use crate::{
     transport::{Line, Timetable, body_path, seats_taken},
 };
 
-/// The most stops that the lines of one system name for a plan, each as often as a line names it.
+/// The most stops that the lines of one plan name, each as often as a line names it.
 pub const MOST_STOPS: usize = 128;
 
 /// The most ways that one plan keeps to compare.

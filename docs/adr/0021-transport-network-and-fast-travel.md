@@ -5,14 +5,14 @@ timetables, fares and capacity, and fast travel over it. What it calls a station
 (D3). Later Issues of the network and of fast travel add their decisions to this record.
 
 The research team made these decisions under AGENTS.md rule 12, D1 to D11 in #277, D12 to
-D16 in #284 and D17 to D20 in #289. The points marked "implementer" were left open there and
-settled while building it.
+D16 in #284, D17 to D20 in #289 and D21 to D25 in #295. The points marked "implementer" were
+left open there and settled while building it.
 The words "line", "stop", "vehicle", "departure" and "trip" are in
 [CONTEXT.md](../../CONTEXT.md). The code is in `crates/core/src/transport.rs`, that of D12 to
-D16 in `crates/core/src/trip.rs`, and the generator of D17 in
-`crates/core/src/generators/port.rs`. A test named here without a file is in
-`crates/core/tests/transport.rs` for D1 to D11 and D17 to D20, and in `crates/core/tests/trip.rs`
-for D12 to D16.
+D16 in `crates/core/src/trip.rs`, and the generators of D17 and D21 in `port.rs` and `line.rs`
+of `crates/core/src/generators/`. A test named here without a file is in
+`crates/core/tests/transport.rs` for D1 to D11 and D17 to D23, and in `crates/core/tests/trip.rs`
+for D12 to D16, D24 and D25.
 
 ## Decisions
 
@@ -20,7 +20,8 @@ for D12 to D16.
   are formulas of game time, as a resident's schedule is ([ADR 0009](0009-lazy-resident-schedules.md)).
   No query of them makes a fact, and a wait stores nothing of them:
   `after_a_wait_every_vehicle_is_where_its_timetable_puts_it_and_nothing_was_stepped` in
-  `crates/core/tests/acceptance/b11_timetable.rs`. No generator makes a line yet.
+  `crates/core/tests/acceptance/b11_timetable.rs`. The generator `line` makes the ground lines
+  of D21.
 - **D2. A `line` record is directly under a system or a body.** `crates/core/src/record.rs` has
   its fields. The loader refuses the following, after the merge unless said otherwise. The tests
   are in `crates/core/tests/packs.rs`:
@@ -123,9 +124,10 @@ for D12 to D16.
 - **D16. Bounds on one plan.** A plan that breaks one is refused.
   - A trip arrives at most `MOST_WAIT`, 30 standard days, after it is asked for
     (`a_ride_that_arrives_after_the_longest_wait_is_refused`).
-  - Implementer: the lines of the system that have seats name at most 128 stops, each as often
-    as a line names it (`a_network_of_more_stops_than_the_most_is_refused`). This bounds the
-    stops, the lines and the rides from a stop together.
+  - Implementer: the lines of a plan that have seats name at most 128 stops, each as often as a
+    line names it (`a_network_of_more_stops_than_the_most_is_refused`). They are those of the
+    packs in the system and the generated ones of D24. This bounds the stops, the lines and the
+    rides from a stop together.
   - Implementer: the search keeps at most 10,000 ways
     (`a_search_that_would_keep_more_ways_than_the_most_is_refused`). The bound on stops is not
     enough: with a quick dear line and a slow free one from each stop of a chain, the ways that
@@ -134,11 +136,11 @@ for D12 to D16.
     (D15).
   - Neither bound counts the other sites of a body
     (`a_body_with_many_sites_gives_the_same_plan`). A plan looks up the stops of the lines and
-    the site that it goes to (`Core::site_at`), and passes over all records of the setting once,
-    to find the lines.
+    the site that it goes to (`World::site_with_id`), passes over all records of the setting
+    once, to find the lines of the packs, and works out the ports of the bodies of D24.
 
-- **D17. A body has a short list of ports, the settlements where generated lines are to stop,
-  and a generator `port` chooses them** (`Core::ports`). The network cannot be every settlement:
+- **D17. A body has a short list of ports, the settlements that generated lines join, and a
+  generator `port` chooses them** (`Core::ports`). The network cannot be every settlement:
   at its chances the demo's planet has about 10 million, and one query reads at most 1,000
   regions. `port` makes no market and no settlement. For each slot `port-<k>` of a body it draws
   32 candidate regions from the slot's own child seed
@@ -154,8 +156,7 @@ for D12 to D16.
   - At the demo's chances all 32 miss about once in 700,000. The slot then has no port
     (`a_slot_whose_candidates_have_no_settlement_has_no_port`), and a place with no stop has no
     transport, which `VISION.md` allows.
-  - A port keeps the number of its slot, so a body can have ports and no `port-1`. What is to
-    join ports to `port-1` has to say what it does then.
+  - A port keeps the number of its slot, so a body can have ports and no `port-1` (D21).
 - **D18. Implementer: of two slots that come to one settlement the lower keeps it, and the higher
   has no port.** So no site is given twice, and no line between two ports has one stop twice
   (`of_two_slots_with_one_settlement_the_lower_keeps_it_and_the_higher_has_no_port`).
@@ -171,12 +172,65 @@ for D12 to D16.
   (`a_count_of_port_slots_that_the_generator_refuses_does_not_load` in
   `crates/core/tests/packs.rs`).
   - 31 times 32 is 992 regions, the most slots whose candidates stay within what one query reads.
-  - The default is small because of D16: lines with seats that join each port of a body to one
-    of them name 6 stops with 4 ports, of the 128 that they may name in a whole system.
+  - The default is small because of D16: the lines of D21 name 6 stops with 4 ports, of the
+    128 that one plan may have.
+
+- **D21. A generator `line`, version 1, joins each port of a body to the one with the lowest
+  slot number that the body has,** which need not be `port-1` (D17)
+  (`each_port_is_joined_to_the_lowest_port_that_the_body_has` and
+  `a_body_without_port_1_joins_its_ports_to_the_lowest_one`). A body with one port or none has
+  no line (`a_body_with_one_port_or_none_has_no_line`). So a line follows from its own two ports,
+  one of them the lowest (`a_line_does_not_depend_on_any_other_port_than_its_own_and_the_lowest`).
+  - It takes the ports, each with its direction and its number of buildings, as parameters, as
+    `resident` takes the buildings of `site` ([ADR 0003](0003-path-ids-generators-and-world-scale.md),
+    D8), and does not run `site` or `port` itself, for the reason given there.
+  - Implementer: the line to `port-<k>` has the slot `line-<k>`, under the body. A slot of its
+    own: a generated line at the slot of a port would have the ID of the port.
+  - Rejected: joining each port to each other one, which names far more stops (D16).
+- **D22. Implementer: the kind of a line follows from the distance along the ground and, on a
+  short line, from the buildings of its two ports; its departures are closer together between
+  larger settlements; its seats grow with the buildings and its fare with the distance.** The
+  numbers are the constants of `generators/line.rs`, and
+  `the_kind_times_vehicles_seats_and_fare_of_a_line_follow_from_the_sizes_and_the_distance` holds
+  them. A generated line has a bound on its vehicles below that of D10, so that a query that
+  looks at each ends soon. Wealth and owner come in milestone 3, with a new version (D9).
+  - The seats and the fare are `params.seats` and `params.fare` of the `generator_params` record
+    `line` (`the_packs_set_the_seats_and_the_fare_of_generated_lines` in
+    `crates/core/tests/packs.rs`). Their meaning and defaults are on `LineParams`.
+  - The editors' preview shows the lines that a game of a seed has on a body
+    (`a_preview_shows_what_the_core_makes_of_the_values_of_the_setting` in
+    `crates/editors/tests/http.rs`).
+  - A setting lists the kinds that `line` makes among those of its entities
+    ([ADR 0018](0018-assets-of-milestone-2.md), D7), for every setting
+    (`every_kind_of_a_generated_line_is_a_kind_of_the_setting`).
+- **D23. Generated lines are computed by each query and never stored, and every query of a line
+  and the trip plan take them as they take those of packs** (D1;
+  `every_query_of_a_line_gives_a_generated_one` and
+  `a_generated_body_has_lines_between_its_ports`). A `line` record of a pack at the path of a
+  generated line replaces it, as a whole, and the others stay
+  (`an_authored_line_replaces_the_generated_one_at_its_path` in `crates/core/tests/packs.rs`).
+  - Implementer: nothing is cached. The PR of #295 has the measured times.
+- **D24. Implementer: a plan has the generated lines of the bodies that it can ride on:** the
+  one where the player is, the one that the trip goes to, and those that a line with seats of a
+  pack joins to another body. A generated line stays on its body, so no line of another body can
+  take the player anywhere. Tests:
+  `generated_lines_count_on_each_body_that_a_line_can_take_the_player_to`,
+  `generated_lines_of_another_system_count_for_nothing` and
+  `generated_lines_count_toward_the_most_stops`.
+  - They count toward the bound of D16. Without a line of a pack at most two bodies count, which
+    stays under it at the most ports of D20. Where lines of packs join many settled bodies the
+    plan is refused, with the reason
+    (`a_system_of_many_settled_bodies_in_a_row_is_refused_with_the_reason`).
+  - Rejected: every body of the system, which costs more and reaches the bound at bodies that
+    the trip cannot use.
+- **D25. Implementer: D15 holds for generated lines, also where the order of the IDs is not that
+  of the slot numbers**
+  (`of_two_generated_lines_that_are_as_good_the_one_whose_id_comes_first_is_ridden`).
 
 ## The demo
 
-`packs/demo/records/transport.toml` has one line, between Gantry Nine, where the player starts,
+The ports of the demo have generated lines too. `packs/demo/records/transport.toml`
+has one line, between Gantry Nine, where the player starts,
 and The Margin (`the_demo_has_one_line_from_gantry_nine_to_the_margin` in
 `crates/core/tests/packs.rs`). So a vehicle is at the start:
 `the_authored_site_has_what_the_packs_put_there` in `crates/core/tests/core_api.rs`.
@@ -195,3 +249,18 @@ on `main`. It has a setting of its own, so the demo's line can change. It relies
   between two bodies;
 - the ID of a vehicle: that of its line in the generated layer, with the slot
   `vehicle-<number>`, from 0.
+
+## What the acceptance test of B14 relies on
+
+`crates/core/tests/acceptance/b14_generated_network.rs` changes only by the owner's decision
+once it is on `main`. It has a setting of its own: a planet with regions, and no line,
+settlement or ship of a pack. It relies on:
+
+- `Core::ports`, `Core::departures`, `Core::line`, `Core::trip`, `Core::entity` of a site, whose
+  position is its centre, the teleport command, `Core::save` and `Core::facts`;
+- the layer `gen` for the ID of a generated line;
+- each port being a stop of a generated line that goes to another port. It asserts no kind,
+  number, slot or shape of the lines;
+- with its seed and the defaults of the generators, two ports or more, the first and the last
+  of them far enough apart that a ride arrives before a walk, so that the plan between them
+  rides a generated line. A ship that the autopilot flies (#313) is not in its setting.

@@ -1,5 +1,5 @@
-//! The lines of the transport network, where their vehicles are, and the ports of a body
-//! (`docs/adr/0021-transport-network-and-fast-travel.md`).
+//! The lines of the transport network, those of the packs and the generated ones, where their
+//! vehicles are, and the ports of a body (`docs/adr/0021-transport-network-and-fast-travel.md`).
 
 use std::iter;
 
@@ -72,7 +72,7 @@ pub(crate) const LINE_KINDS: [LineKind; 5] = [
     LineKind::Ferry,
 ];
 
-/// A settlement of a body where generated lines are to stop.
+/// A settlement of a body that generated lines join.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Port {

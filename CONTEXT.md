@@ -109,9 +109,9 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | life | An NPC's home, household and family, job, education, time off, relationships and life events. Macro state. |
 | life event | A change in an NPC's life: birth, growing up, graduating, hiring, losing a job, moving, marriage, children, retirement, death. |
 | transport network | The lines, stops, vehicles, timetables, fares and capacity that everyone travels by. Macro state. |
-| line | One route of the transport network, with its stops, vehicles, seats and fare. A `line` record of a pack describes it, directly under a system or a body ([ADR 0021](docs/adr/0021-transport-network-and-fast-travel.md)). |
+| line | One route of the transport network, with its stops, vehicles, seats and fare. A `line` record of a pack describes it, directly under a system or a body, or the generator `line` makes it between the ports of a body ([ADR 0021](docs/adr/0021-transport-network-and-fast-travel.md)). |
 | stop | A site that a line goes to, at its centre. Not a station, which is a kind of body. |
-| port | A settlement of a body where generated lines are to stop. A body has a few, chosen among its settlements with the generator `port`; computed, never stored ([ADR 0021](docs/adr/0021-transport-network-and-fast-travel.md), D17). |
+| port | A settlement of a body that generated lines join. A body has a few, chosen among its settlements with the generator `port`; computed, never stored ([ADR 0021](docs/adr/0021-transport-network-and-fast-travel.md), D17). |
 | vehicle | What runs on a line. Where it is follows from the game time, and is never stored. While it is on the ground it is an entity, with a slot under its line. |
 | departure | A vehicle leaving a stop at a time, for the next one. |
 | trip | One journey over the transport network or by own means, with route, time and cost. |
