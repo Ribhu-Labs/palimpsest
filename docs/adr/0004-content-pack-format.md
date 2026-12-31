@@ -65,7 +65,9 @@ settled while building it. "Run" and "read" mean what they mean in
 - **D6. Authored over generated.** A `site` record whose ID is the path of a
   generated site's slot, in the `auth` layer, replaces that site with everything
   under it. What is in it is what packs author under it; nothing is generated there.
-  `Setting::sites` gives the sites of a region by this rule.
+  `Setting::sites` gives the sites of a region by this rule. A `system` record at the path of a
+  generated system replaces it too, and stays in its cell
+  ([ADR 0019](0019-generated-systems.md), D16 and D18).
   - Implementer: an authored site at a path where no site was generated is added to the
     region. One that is not in a region of a body with a `region_grid` is an error,
     because nothing could ever show it.
