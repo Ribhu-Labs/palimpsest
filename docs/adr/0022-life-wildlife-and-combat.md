@@ -168,9 +168,9 @@ named here are in `crates/core/tests/core_api.rs`.
   higher or lower the item came down again. It is red otherwise, so whoever changes the `gm`,
   `radius` or terrain of one of the two bodies, or the start of the demo, runs it.
 
-Not verified: how a throw feels to a player, and flights on x86_64 beyond those that
-`crates/core/tests/determinism.rs` records. A body whose gravity is next to nothing keeps an item
-in the air until the game is loaded again (worked out).
+Not verified: how a throw feels to a player, and flights on x86_64 beyond those of the core's test
+targets `determinism` and `acceptance`, which the gate runs there (`scripts/gate.sh`). A body whose
+gravity is next to nothing keeps an item in the air until the game is loaded again (worked out).
 
 ## Wildlife
 

@@ -88,7 +88,7 @@ config() {
 
 # The steps of the gate that the cases judge, and in `named` those that name a test target.
 named=('acceptance tests of the core' 'browser test of the editors' 'acceptance tests of the editors'
-    'acceptance tests of the narrator provider' 'determinism on x86_64'
+    'acceptance tests of the narrator provider' 'determinism and acceptance tests of the core on x86_64'
     'determinism and acceptance tests of the core, release')
 steps=('no .cargo directory' 'no build script in the workspace (rules 4 and 11)' tests "${named[@]}"
     'client sessions' 'acceptance session of the client')
@@ -257,7 +257,7 @@ says 'no build script target, but its output holds "custom-build" in another str
 # of that one shows up. "tests" runs every target.
 setup "$passing"
 echo "$failing" > "$core/tests/acceptance/main.rs"
-expect "only the acceptance target of the core fails" tests 'acceptance tests of the core' 'determinism and acceptance tests of the core, release'
+expect "only the acceptance target of the core fails" tests 'acceptance tests of the core' 'determinism and acceptance tests of the core on x86_64' 'determinism and acceptance tests of the core, release'
 
 setup "$passing"
 echo "$failing" > "$editors/tests/browser.rs"
@@ -273,7 +273,7 @@ expect "only the acceptance target of the narrator provider fails" tests 'accept
 
 setup "$passing"
 echo "$failing" > "$core/tests/determinism.rs"
-expect "only the determinism target of the core fails" tests 'determinism on x86_64' 'determinism and acceptance tests of the core, release'
+expect "only the determinism target of the core fails" tests 'determinism and acceptance tests of the core on x86_64' 'determinism and acceptance tests of the core, release'
 
 # From here on only the two steps of sessions can fail.
 setup "$passing"

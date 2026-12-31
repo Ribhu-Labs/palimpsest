@@ -145,7 +145,7 @@ x86_64_tests() {
     CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="$x86/usr/bin/qemu-x86_64-static -L $x86/usr/x86_64-linux-gnu" \
         cargo_tests --target x86_64-unknown-linux-gnu "$@"
 }
-step "determinism on x86_64" x86_64_tests --release -p palimpsest-core --test determinism -- --include-ignored
+step "determinism and acceptance tests of the core on x86_64" x86_64_tests --release -p palimpsest-core --test determinism --test acceptance -- --include-ignored
 # What the release package ships (ADR 0017): this profile on this architecture.
 step "determinism and acceptance tests of the core, release" native_tests --release -p palimpsest-core --test determinism --test acceptance -- --include-ignored
 
