@@ -1843,3 +1843,17 @@ proptest! {
         }
     }
 }
+
+/// R6 of #285: the demo's player has the fare of the line at whose stop they start.
+#[test]
+fn the_demo_player_can_buy_a_ticket_where_they_start() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let setting = Setting::load(&root.join("settings/demo/setting.toml"));
+    let mut core = Core::new_game(setting.unwrap_or_else(|e| panic!("{e}")), SEED).unwrap();
+    let line = core
+        .line(&id("auth:/corrowan/dassery/tannerow/margin-line"))
+        .unwrap();
+    let money = core.money();
+    buy(&mut core, line.id.as_str(), line.stops[1].as_str()).unwrap();
+    assert_eq!(core.money(), money - u64::from(line.fare));
+}
