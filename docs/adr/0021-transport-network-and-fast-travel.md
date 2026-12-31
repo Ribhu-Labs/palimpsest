@@ -144,9 +144,10 @@ for D12 to D16, D24 and D25.
   - A trip arrives at most `MOST_WAIT`, 30 standard days, after it is asked for
     (`a_ride_that_arrives_after_the_longest_wait_is_refused`).
   - Implementer: the lines of a plan that have seats name at most 128 stops, each as often as a
-    line names it (`a_network_of_more_stops_than_the_most_is_refused`). They are those of the
-    packs in the system and the generated ones of D24. This bounds the stops, the lines and the
-    rides from a stop together.
+    line names it (`MOST_STOPS` in `crates/core/src/trip.rs`;
+    `a_network_of_more_stops_than_the_most_is_refused`). They are those of the packs in the
+    system and the generated ones of D24. This bounds the stops, the lines and the rides from a
+    stop together.
   - Implementer: the search keeps at most 10,000 ways
     (`a_search_that_would_keep_more_ways_than_the_most_is_refused`). The bound on stops is not
     enough: with a quick dear line and a slow free one from each stop of a chain, the ways that
@@ -191,8 +192,8 @@ for D12 to D16, D24 and D25.
   (`a_count_of_port_slots_that_the_generator_refuses_does_not_load` in
   `crates/core/tests/packs.rs`).
   - 31 times 32 is 992 regions, the most slots whose candidates stay within what one query reads.
-  - The default is small because of D16: the lines of D21 name 6 stops with 4 ports, of the
-    128 that one plan may have.
+  - The default is small because of D16: the lines of D21 name 6 stops with 4 ports, which all
+    count toward its bound.
 
 - **D21. A generator `line`, version 1, joins each port of a body to the one with the lowest
   slot number that the body has,** which need not be `port-1` (D17)
