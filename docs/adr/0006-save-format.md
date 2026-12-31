@@ -400,7 +400,8 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   `crates/core/tests/saves.rs`:
   `each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard` for a pack's body,
   and `each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions` for a generated
-  one, where `species`, `biome` and `trip` were run and no test holds them, #379). Aboard the
+  one, where `species`, `biome` and `trip` were run and no test holds them, #379;
+  `system_position` asks for no body, and neither test calls it). Aboard the
   ship, `Take`, `Drop`, `UseAnomaly`,
   `ConsultNarrator`, `TakeOff` and `throw` are refused with `Aboard` before the world is asked.
   Each other call does aboard what it does on foot, but where its row says otherwise.
@@ -430,7 +431,7 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `trip` | `NoSuchSite` for a site that the world lacks, and for one on a generated body (#379), else `NoSuchBody` |
   | `ConsultNarrator` | `NoSuchMarket` or `NoPrompt` if the packs lack those, else `NotAtMarket` |
   | `UseAnomaly` | `NoAnomaly` |
-  | `pump`, `set_provider` | do not ask the player's place |
+  | `pump`, `set_provider`, `system_position` | do not ask the player's place |
   | `sky`, and `sky::sky` with `Core::setting` | its own error |
   | `time`, `player`, `facts`, `state_hash`, `setting`, `condition`, `schedule_evaluations`, `macro_ticks`, `market_visits`, `save` | ask no world |
 
@@ -524,7 +525,15 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
   save of another person decides on this again (#224, D3). An authored site runs no generator for
   what is in it, and costs two passes over all records of the setting instead, one for the buildings
   and one for the items (`World::in_site` in `crates/core/src/lookup.rs`, which calls
-  `Setting::records`). Two saves just under 256 MiB:
+  `Setting::records`).
+  The generator `system` runs during a load too (#290), and a view keeps only the system that
+  it made last. Where each stored parent is under its body, as a game writes them, the items of
+  one system are looked up one after another. Where the parents do not follow the bodies, it
+  can run about once for each different pair of parent and body. The lookup of what 20 items
+  are in, on bodies of two generated systems by turns, ran it 4 times with each parent under
+  its body and 21 times with all parents under one body (run, by counting in a test that is
+  not in the repository).
+  Two saves just under 256 MiB:
   - 488,265 items that each name another missing thing in one site of the demo,
     `gen:/corrowan/dassery/pellerby/r4-2-4/site-1`: 1.9 s, and 55 s with the code before #224.
   - 488,412 items that each name another real site of Tannerow, each in another region: 39 s. This

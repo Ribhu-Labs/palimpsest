@@ -95,7 +95,7 @@ pub(crate) struct World<'a> {
     pub setting: &'a Setting,
     pub generators: &'a GeneratorSet,
     pub seed: u64,
-    /// Generated bodies, for as long as this is there.
+    /// The generated bodies made last, for as long as this is there.
     pub made: Made,
 }
 

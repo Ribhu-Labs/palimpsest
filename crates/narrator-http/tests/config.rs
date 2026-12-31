@@ -2,7 +2,15 @@
 //! `docs/adr/0013-http-narrator-provider.md`. Nothing here makes a provider: the default endpoint
 //! is a real model on some machines.
 
-use std::{fs, path::Path, process, thread};
+use std::{
+    fs,
+    os::unix::fs::symlink,
+    path::{Path, PathBuf},
+    process::{self, Command},
+    sync::mpsc,
+    thread,
+    time::Duration,
+};
 
 use palimpsest_narrator_http::Config;
 
@@ -17,12 +25,16 @@ fn parse(text: &str) -> Config {
     toml::from_str(text).unwrap_or_else(|error| panic!("{error}"))
 }
 
+/// A path of this test and this run, because both can overlap with others.
+fn scratch(end: &str) -> PathBuf {
+    let test = thread::current();
+    let name = format!("{}-{}.{end}", test.name().unwrap(), process::id());
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join(name)
+}
+
 /// What is said of a file with this text, without the path. The file is gone afterwards.
 fn mistake(text: &str) -> String {
-    // Of this test and this run, because both can overlap with others.
-    let test = thread::current();
-    let name = format!("{}-{}.toml", test.name().unwrap(), process::id());
-    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let path = scratch("toml");
     fs::write(&path, text).unwrap();
     let loaded = Config::load(&path);
     fs::remove_file(&path).unwrap();
@@ -251,4 +263,90 @@ fn a_file_that_is_not_there_is_named() {
     let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join("no-such-narrator.toml");
     let error = Config::load(&path).unwrap_err();
     assert!(error.contains("no-such-narrator.toml"), "{error}");
+}
+
+#[test]
+fn a_fifo_is_refused_and_so_is_a_link_to_one() {
+    let (fifo, link) = (scratch("fifo"), scratch("link"));
+    assert!(
+        Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success()
+    );
+    symlink(&fifo, &link).unwrap();
+    for path in [&fifo, &link] {
+        // Nobody opens the FIFO to write, so opening it to read would wait: hence the bound.
+        let (sender, receiver) = mpsc::channel();
+        let loaded = path.clone();
+        thread::spawn(move || sender.send(Config::load(&loaded)));
+        let loaded = receiver.recv_timeout(Duration::from_secs(10));
+        let refused = format!("{}: is not a regular file", path.display());
+        assert_eq!(loaded.expect("the load gave no answer"), Err(refused));
+    }
+    fs::remove_file(link).unwrap();
+    fs::remove_file(fifo).unwrap();
+}
+
+#[test]
+fn a_directory_is_refused() {
+    let directory = Path::new(env!("CARGO_TARGET_TMPDIR"));
+    let refused = format!("{}: is not a regular file", directory.display());
+    assert_eq!(Config::load(directory), Err(refused));
+}
+
+#[test]
+fn a_link_to_a_regular_file_is_read() {
+    let (file, link) = (scratch("toml"), scratch("link"));
+    fs::write(&file, "model = \"linked\"").unwrap();
+    symlink(&file, &link).unwrap();
+    let loaded = Config::load(&link);
+    fs::remove_file(link).unwrap();
+    fs::remove_file(file).unwrap();
+    assert_eq!(loaded, Ok(parse("model = \"linked\"")));
+}
+
+/// What is said of a file that is `{key} = 1`, where the key names no field.
+fn unknown(key: &str) -> String {
+    mistake(&format!("{key} = 1"))
+}
+
+/// The message that is expected for it, with the name as it is to be shown.
+fn said_of(name: &str) -> String {
+    let fields = "`endpoint`, `model`, `timeout_ms`, `max_completion_tokens`";
+    format!(": line 1: unknown field `{name}`, expected one of {fields}")
+}
+
+/// A message can have the name of an unknown field, which is text of the file.
+#[test]
+fn what_could_turn_break_or_hide_a_line_is_escaped_in_a_name() {
+    // The name as the file has it in a basic string, and as the message is to show it.
+    let cases = [
+        (r"a\nMoney 99\u202E", r"a\nMoney 99\u{202e}"),
+        (r"a\rb", r"a\rb"),
+        (r"a\u001Bb", r"a\u{1b}b"),
+        (r"a\u200Bb", r"a\u{200b}b"),
+        (r"a\u2066b", r"a\u{2066}b"),
+        (r"a\uFEFFb", r"a\u{feff}b"),
+        // A combining accent too, though it can be seen.
+        (r"e\u0301", r"e\u{301}"),
+    ];
+    for (written, shown) in cases {
+        assert_eq!(unknown(&format!("\"{written}\"")), said_of(shown));
+    }
+}
+
+#[test]
+fn an_ordinary_message_reads_as_before() {
+    assert_eq!(unknown("api_key"), said_of("api_key"));
+    let accents = "clé-für-Straße";
+    assert_eq!(unknown(&format!("\"{accents}\"")), said_of(accents));
+    let quotes = unknown(r#""a \"b\" 'c' `d` \\e""#);
+    assert_eq!(quotes, said_of(r#"a "b" 'c' `d` \e"#));
+    // A message of the TOML parser, which has a `"` and a `\` in it.
+    let error = mistake(r#"model = "\q""#);
+    let expected = r#"`b`, `e`, `f`, `n`, `r`, `\`, `"`, `x`, `u`, `U`"#;
+    let reason = format!("missing escaped value, expected {expected}");
+    assert_eq!(error, format!(": line 1: model: {reason}"));
 }

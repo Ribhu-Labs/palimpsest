@@ -45,7 +45,8 @@ pub enum SkyError {
     /// There is no body with this ID: none of a pack, and for a query of a game none that is
     /// generated.
     NoSuchBody(PathId),
-    /// The answer needs this field of the body, and no pack gives it a value of use.
+    /// The answer needs this field of the body, and the body has no value of use for it: no pack
+    /// gives it one, or it is a generated body without regions.
     Lacks { body: PathId, field: &'static str },
     /// This system has more than one body without a parent, so it has no origin.
     NoOrigin(PathId),
@@ -72,7 +73,8 @@ impl fmt::Display for SkyError {
 impl std::error::Error for SkyError {}
 
 /// Where a body of a pack is at `time`. This and the other functions here know no generated
-/// body: [`Core`](crate::command::Core) has those.
+/// body. A game has [`Core::sky`](crate::command::Core::sky) for the sky with them, and no
+/// query for the position or the axes of one.
 pub fn position(setting: &Setting, body: &PathId, time: GameTime) -> Result<InSystem, SkyError> {
     position_of(Bodies::authored(setting), body, time)
 }

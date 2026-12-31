@@ -47,8 +47,9 @@ pub(crate) struct Bodies<'a> {
     world: Option<&'a World<'a>>,
 }
 
-/// The bodies of the generated system that was asked for last. A [`World`] keeps them for as long
-/// as it is there: nothing is stored. A call that builds a second one makes them again.
+/// The bodies of the generated system that was made last. A [`World`] keeps them until it makes
+/// another system or is gone: nothing is stored. A call that builds a second `World` makes them
+/// again.
 #[derive(Default)]
 pub(crate) struct Made(RefCell<Option<(PathId, Rc<[SystemBody]>)>>);
 
@@ -78,8 +79,8 @@ impl<'a> Bodies<'a> {
         self.find(id).ok().flatten()
     }
 
-    /// What the generators need of a body, if it has regions. This and [`Bodies::gm`] read
-    /// no more than that: a live step asks for them several times.
+    /// What the generators need of a body, if it has regions. Of a body of a pack, this and
+    /// [`Bodies::gm`] read no more than that: a live step asks for them several times.
     pub fn try_shape(self, id: &PathId) -> Result<Option<generators::Body>, GenerateError> {
         if let Some(shape) = self.setting.body(id.as_str()) {
             return Ok(Some(shape));
@@ -180,8 +181,8 @@ impl<'a> Bodies<'a> {
         Ok(Some(made.position))
     }
 
-    /// The ID of the body at this path: that of a pack if a pack has a body there, or else that
-    /// of a generated one.
+    /// The ID of the body at this path: that of a pack if a pack has a body there, or else the ID
+    /// that a generated body would have there, whether the game has one or not.
     pub fn id_at(self, path: &str) -> Result<PathId, InvalidPathId> {
         match PathId::new(Layer::Auth, path) {
             Ok(id) if self.setting.record(RecordType::Body, id.as_str()).is_some() => Ok(id),
@@ -330,13 +331,14 @@ impl Core {
         sky::sky_of(self.world().bodies(), &self.player().position, self.time())
     }
 
-    /// The body with this ID, if the game has it.
+    /// The body with this ID, if the game has it. `None` too for a generated body where the
+    /// generator fails.
     pub fn body(&self, id: &PathId) -> Option<Body> {
         self.world().bodies().get(id)
     }
 
     /// The bodies of the system with this ID, in the order of their IDs. Empty if the game has
-    /// no body there.
+    /// no body there, and for a generated system where the generator fails.
     pub fn system(&self, id: &PathId) -> Vec<Body> {
         self.world().bodies().of_system(id)
     }
@@ -345,5 +347,33 @@ impl Core {
     /// `None` for anything else, a system of a pack too (ADR 0019, D17).
     pub fn system_position(&self, id: &PathId) -> Result<Option<[f64; 3]>, LookupError> {
         Ok(self.world().bodies().position(id)?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use super::*;
+
+    /// One view is asked for a body of one system, then of another, then of the first again, and
+    /// gives each as a view that was asked nothing before does.
+    #[test]
+    fn one_view_gives_the_bodies_of_two_generated_systems_in_any_order() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let setting = Setting::load(&root.join("tests/fixtures/saves/v1-generated/setting.toml"));
+        let setting = setting.unwrap_or_else(|e| panic!("{e}"));
+        let generators = GeneratorSet::standard();
+        let fresh = |id: &PathId| World::new(&setting, &generators, 7).bodies().find(id);
+        let [a, b]: [PathId; 2] =
+            ["gen:/rim/s0-1/planet-1", "gen:/rim/s3-4/planet-2"].map(|id| id.parse().unwrap());
+        for order in [[&a, &b, &a], [&b, &a, &b]] {
+            let view = World::new(&setting, &generators, 7);
+            for id in order {
+                let alone = fresh(id);
+                assert!(matches!(alone, Ok(Some(_))), "{id}");
+                assert_eq!(view.bodies().find(id), alone, "{id}");
+            }
+        }
     }
 }

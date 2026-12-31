@@ -5290,7 +5290,7 @@ fn region_sites(body: &SystemBody, region: Region) -> Vec<Site> {
     }
 }
 
-/// The place above the middle of a site of a generated body, at the reference radius.
+/// The place of a site of a generated body, at the reference radius.
 fn over(body: &SystemBody, site: &Site) -> Position {
     at(body.id.as_str(), site.direction.map(|x| x * body.radius))
 }
@@ -5522,7 +5522,7 @@ fn failing(name: &'static str) -> (GeneratorSet, GenerateError) {
 /// The lamp that the pack of the sample save v1.jsonl has in its camp.
 const LAMP_OF_CAMP: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/lamp";
 
-/// Walks up to the lamp of the camp and takes it.
+/// Teleports to the lamp of the camp and takes it.
 fn take_the_lamp(core: &mut Core) -> PathId {
     let lamp = id(LAMP_OF_CAMP);
     let to = entity(core, &lamp).unwrap().position;
@@ -5679,7 +5679,8 @@ fn a_player_walks_on_a_generated_moon_and_sees_its_sky() {
         .collect();
     let others: Vec<_> = others.into_iter().filter(|b| *b != moon.id).collect();
     assert_eq!(seen, others);
-    // The planet that the moon goes round is between the two ends of its orbit.
+    // The angular radius of the planet that the moon goes round is between what the two ends of
+    // the moon's orbit give.
     let orbit = moon.orbit.unwrap();
     let found = sky.iter().find(|one| one.body == planet.id).unwrap();
     let ends = [1.0, -1.0].map(|side| {
@@ -5789,7 +5790,7 @@ fn a_setting_gives_the_shape_of_every_body_of_a_game() {
         shape(7, GEN_MOON),
         Ok(Some(shape_of(&system_body(GEN_MOON))))
     );
-    // Another seed, another moon.
+    // At seed 8 no body fills that slot.
     assert_ne!(shape(8, GEN_MOON), shape(7, GEN_MOON));
     let star = "gen:/rim/s0-1/star";
     for no_regions in [star, "gen:/rim/s0-1/planet-2", "gen:/rim/lode/pebble"] {
@@ -5858,7 +5859,7 @@ fn a_ship_does_not_land_on_a_heavy_generated_planet_or_at_a_missing_site() {
     let site = core.landing_sites().unwrap().remove(0).id;
     let heavy = CommandError::TooHeavy(planet.id);
     refused_unchanged(&mut core, Command::Land { site: site.clone() }, heavy);
-    // A site of the planet is none of the moon, and neither has this one.
+    // The moon has neither the site of the planet nor a `site-99` in this region.
     teleport(&mut core, &at(GEN_MOON, [0.0, 0.0, moon.radius + 2_000.0]));
     let region = core.region(&core.player().position).unwrap();
     for site in [site, region.child("site-99").unwrap()] {

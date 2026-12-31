@@ -127,6 +127,10 @@ bodies ([ADR 0005](0005-core-api-facts-and-state.md), D12).
     The form does not look the system up, and the page says so: the demo has no `system_grid`,
     so a lookup would refuse every ID there. The test is
     `the_parent_of_a_system_is_in_the_layer_gen` in `tests/http.rs`.
+  - Implementer (#290): the form starts at `gen:/<realm>/s0-0` of the first realm with a
+    `system_grid`, or else of the first realm. The demo has no `system_grid`, so its default
+    names a system that the game never makes (the test above, and
+    `a_preview_of_the_system_shows_its_bodies` there).
   - Implementer (#290): a generated body can be the parent of `terrain` and `region`, and a
     site on one that of `site` and `resident`
     (`the_preview_takes_a_generated_body_as_the_parent` there). Its size is that of the seed
@@ -141,21 +145,28 @@ migration ([ADR 0006](0006-save-format.md), W1; `added_generators` in
 `crates/core/tests/core_api.rs` has the tests that are named here without a file.
 
 - **D16. Generated systems and bodies never become records** (#290, decided by the research
-  team). The resolver of bodies computes them when it is asked. Each view of the world that the
-  core builds keeps one system for as long as it is there
-  (`a_view_of_the_world_makes_a_generated_system_once_and_keeps_it_for_no_other`). One call can
-  build more than one view and then makes a system more than once: where something was stored on
-  a body of it, `nearby` made it two or three times, and `contents` and a take-off twice (run).
-  - **An authored system is whole:** only its authored bodies exist. It takes the place of the
-    generated system at its path, and at another path it is beside the generated ones
+  team). The resolver of bodies computes them when it is asked.
+  - Implementer: each view of the world that the core builds keeps the system that it made
+    last, for as long as the view is there
+    (`a_view_of_the_world_makes_a_generated_system_once_and_keeps_it_for_no_other`, and
+    `one_view_gives_the_bodies_of_two_generated_systems_in_any_order` in
+    `crates/core/src/system.rs`). One call can build more than one view, and then makes a
+    system more than once (run).
+  - **An authored system is whole:** only its authored bodies exist. It replaces the generated
+    system at its path, and at another path it is beside the generated ones
     (`crates/core/tests/acceptance/b3_authored_and_generated.rs`). A pack cannot author one body
     or site inside a generated system, because the loader asks for a record above it
     ([ADR 0004](0004-content-pack-format.md), "Under").
   - A position names its body by path ID, so a player or an item on a `gen:` body fits save
     format 1. A body that a new version of `system` no longer makes is as one that a pack no
     longer has ([ADR 0006](0006-save-format.md), W1 and W6;
-    `a_save_on_a_generated_body_that_is_gone_loads_with_a_report`). An error of a generator is
-    not a body that is gone (`a_failing_system_generator_is_an_error_and_no_missing_body`).
+    `a_save_on_a_generated_body_that_is_gone_loads_with_a_report`).
+  - Implementer: an error of a generator is not a body that is gone. Where they run the
+    generator that fails, `Core::load`, `Teleport`, `Land`, `Core::ground`, `system_position`,
+    `entity`, and `contents` of a region or a site give its error. `Core::body`, `system`,
+    `environment` and `region` have no error to give: there they give what they give for a
+    body that is not there (all run; `a_failing_system_generator_is_an_error_and_no_missing_body`
+    holds the load, the teleport, the ground, `system_position` and `system`).
   - `Core::species`, `Core::biome` and `Core::trip` still read the record of a body (#379). On
     a generated body the first two find nothing and give no error. A trip to a site on a
     generated body is refused with `NoSuchSite`, and one from a generated body to a site that
@@ -175,7 +186,7 @@ decision (AGENTS.md, rule 10):
 
 - `b3_authored_and_generated` and `b4_persistence_across_systems` use the files of the packs in
   `crates/core/tests/fixtures/saves/v1`, `v1-ship` and `v1-generated`: the realm `auth:/rim`
-  with `system_grid`, the player, and the lamp
+  with a `system_grid` of 16, the player, and the lamp
   `auth:/rim/lode/pebble/r0-3-3/site-1/lamp`. B3 expects the system `auth:/rim/lode` to have
   `pebble` and `pebble-2` alone, with radius 1500, `region_grid` 5, `gm` 2.25e6 and 4.5e6, and
   no parent, rotation, orbit or environment.
@@ -185,14 +196,29 @@ decision (AGENTS.md, rule 10):
   `orbit`, and a planet's `parent` is the slot `star` (D9). What the player took has the
   player as its `Entity::parent`.
 - At seed 7, B3 expects more than one body in `s3-4`, something within 3 km of the point
-  [radius, 0, 0] on `pebble`, the lamp among it, and something of its own within 3 km of that point on the first
-  body with regions of more than ten generated systems. B4 expects a building with an item
-  directly in it near the equator of a planet of `s0-1`, and more than 100 entities in all near
-  one point on each of the first 100 systems.
-- An authored system at a slot takes the generated one's place without a `position`.
+  [radius, 0, 0] on `pebble`, the lamp among it, and something of its own within 3 km of that
+  point on the first body with regions of more than ten generated systems.
+- B4 names no generated system. It goes through the cells `s0-0` to `s15-15`, those of the grid
+  of 16. At seed 7 it expects a generated planet, of any system of the realm, with a building
+  that has an item directly in it near the equator of its first face.
+  Taking the systems in the order of their cells, it expects 100 with a body that has regions,
+  and more than 100 entities in all near one point of the first such body of each. It visits them
+  from the last to the first and expects the save after a hundred visits to be that after the
+  last ten of them.
+- B4 waits 30 days on `pebble`, which has no environment, and expects the wait not to be cut and
+  the game to go on after it.
+- An authored system at a slot replaces the generated one, without a `position`.
 - `b5_old_saves` loads `golden/saves/v1.jsonl`, `v1-market.jsonl` and `v1-narrator.jsonl`, each
   in the fixture setting of its name, takes `Difference::Generator` with no `saved` as the only
   difference, and expects the game to write each line after the header as it was.
+
+Implementer: "does not grow the save" in B4 is read as this: the save after visits to a
+hundred systems is the save after the visits to the last ten of them. The comparison is not
+with one visit, because #286 may write one fact when the player enters or leaves a harmful
+environment. So growth that stops within ten visits passes B4. Today the save is also that
+after one visit, which
+`a_hundred_visits_to_generated_systems_leave_the_save_that_one_leaves` in
+`crates/core/tests/saves.rs` holds; #286 may change it.
 
 ## What the acceptance test of B2 relies on
 
