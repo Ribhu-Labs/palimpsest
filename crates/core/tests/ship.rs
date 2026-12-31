@@ -14,8 +14,6 @@ use proptest::{array::uniform2, array::uniform3, collection::vec, prelude::*};
 
 const BODY: &str = "auth:/rim/lode/pebble";
 const SHIP: &str = "auth:/rim/tern";
-/// Where the ship stands at the start, in every setting here.
-const HOME: &str = "auth:/rim/lode/pebble/r0-0-0/home";
 
 /// A region of a grid, and a place in it: where the centre of a site is.
 #[derive(Clone, Copy, Debug)]
@@ -27,8 +25,8 @@ struct Spot {
     grid: u32,
 }
 
-/// Every latitude and longitude, and both poles, where the third axis of the body is straight up
-/// or straight down.
+/// Every latitude and longitude, both poles, where the third axis of the body is straight up or
+/// straight down, and the equator, on whose two sides a level ship has its nose differently.
 fn anywhere() -> impl Strategy<Value = Spot> {
     let free = (1..=64_u32).prop_flat_map(|grid| {
         (0..6_u8, 0..grid, 0..grid, uniform2(0.001..0.999_f64)).prop_map(
@@ -41,36 +39,32 @@ fn anywhere() -> impl Strategy<Value = Spot> {
             },
         )
     });
-    // The middle of the middle region of an odd grid is the pole.
-    let pole = (4..6_u8, 0..32_u32).prop_map(|(face, half)| Spot {
+    // The middle of the middle region of an odd grid is the middle of its face.
+    let middle = (0..6_u8, 0..32_u32).prop_map(|(face, half)| Spot {
         face,
         i: half,
         j: half,
         part: [0.5; 2],
         grid: 2 * half + 1,
     });
-    prop_oneof![4 => free, 1 => pole]
+    prop_oneof![3 => free, 1 => middle]
 }
 
-fn yard(spot: Spot) -> String {
+/// A site in the region of the spot. The ship stands at `home` at the start.
+fn site(spot: Spot, name: &str) -> String {
     let Spot { face, i, j, .. } = spot;
-    format!("{BODY}/r{face}-{i}-{j}/yard")
+    format!("{BODY}/r{face}-{i}-{j}/{name}")
 }
 
 /// A moon with 1 m/s^2 at its surface, a ship of 3 t with 30 kN at `home`, `at` metres from its
-/// centre, and a second site `yard` if it is wanted.
+/// centre, and a second site `yard` if it is wanted, at the same place.
 fn setting(name: &str, radius: f64, spot: Spot, at: [f64; 2], with_yard: bool) -> Setting {
     let Spot {
         part: [p, q], grid, ..
     } = spot;
     let gm = radius * radius;
     let [x, y] = at;
-    // The home is where the yard is not: the first region, or the second face for a yard there.
-    let home = if yard(spot).contains("/r0-0-0/") {
-        HOME.replace("/r0-", "/r1-")
-    } else {
-        HOME.to_owned()
-    };
+    let home = site(spot, "home");
     let mut records = format!(
         "[[realm]]\nid = 'auth:/rim'\nname = 'Rim'\n\
          [[system]]\nid = 'auth:/rim/lode'\nname = 'Lode'\n\
@@ -88,7 +82,7 @@ fn setting(name: &str, radius: f64, spot: Spot, at: [f64; 2], with_yard: bool) -
     if with_yard {
         records += &format!(
             "[[site]]\nid = '{}'\nname = 'Yard'\nkind = 'wild'\nposition = [{p:?}, {q:?}]\n",
-            yard(spot)
+            site(spot, "yard")
         );
     }
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("ship-{name}-{}", process::id()));
@@ -135,7 +129,7 @@ fn entity(core: &Core, id: &PathId) -> Entity {
 fn direction(core: &Core) -> [f64; 4] {
     let ship = entity(core, &id(SHIP));
     assert_eq!(ship.kind, EntityKind::Ship);
-    let near = core.nearby(1.0e3).unwrap();
+    let near = core.nearby(60.0).unwrap();
     assert!(near.contains(&ship), "{ship:?} {near:?}");
     assert!(core.contents(&ship.parent).unwrap().contains(&ship));
     let direction = ship.direction.expect("the ship faces somewhere");
@@ -158,6 +152,18 @@ fn beside_the_ship(setting: Setting) -> Core {
     core
 }
 
+/// Takes off with the landed ship, whose site has this up. Two quaternions that differ only in
+/// their sign are one rotation, and half their angle is about the length between them.
+fn takes_off_from(core: &mut Core, up: [f64; 3]) -> Result<(), TestCaseError> {
+    let own = unit(entity(core, &id(SHIP)).position.coordinates);
+    let landed = direction(core);
+    core.command(Command::TakeOff).unwrap();
+    let flown = direction(core);
+    let turn = apart(landed, flown).min(apart(landed.map(|x| -x), flown));
+    prop_assert!(turn <= apart(up, own) + 1.0e-6, "{:?} {:?}", landed, flown);
+    Ok(())
+}
+
 /// Any input, mostly a small one.
 fn any_input() -> impl Strategy<Value = Input> {
     let part = || prop_oneof![8 => -1.5..1.5_f64, 1 => any::<f64>()];
@@ -172,8 +178,8 @@ fn any_input() -> impl Strategy<Value = Input> {
 
 proptest! {
     /// A1 of Issue 303, the landing, and the landed ship of its decisions: it stands upright on the
-    /// plane of its site, with its nose as that of a ship that is level over the centre of the
-    /// site, whatever it did before it landed there.
+    /// plane of its site, whatever it did before it landed there, and a take-off, which leaves it
+    /// level, turns it by no more than from the up of the site to the up of its own place.
     #[test]
     fn a_landed_ship_stands_upright_on_the_plane_of_its_site(
         spot in anywhere(),
@@ -185,31 +191,23 @@ proptest! {
     ) {
         prop_assume!(away != [0.0; 3]);
         let mut core = beside_the_ship(setting("landed", radius, spot, at, true));
-        let home = entity(&core, &id(SHIP)).parent;
+        let home = id(&site(spot, "home"));
         let up = unit(entity(&core, &home).position.coordinates);
         let before = direction(&core);
         prop_assert!(apart(top(before), up) < 1.0e-9, "{:?} {:?}", top(before), up);
-
-        core.command(Command::TakeOff).unwrap();
-        // Level over the centre of the site, it is turned as it was on the ground.
-        let centre = entity(&core, &home).position.coordinates;
-        teleport(&mut core, centre);
-        prop_assert!(apart(direction(&core), before) < 1.0e-9);
+        takes_off_from(&mut core, up)?;
 
         teleport(&mut core, unit(away).map(|x| x * radius * 2.0));
         core.set_flight_input(input);
         for _ in 0..steps {
             core.step().unwrap();
         }
-        let site = id(&yard(spot));
-        core.command(Command::Land { site: site.clone() }).unwrap();
-        let up = unit(entity(&core, &site).position.coordinates);
+        let yard = id(&site(spot, "yard"));
+        core.command(Command::Land { site: yard.clone() }).unwrap();
+        let up = unit(entity(&core, &yard).position.coordinates);
         let landed = direction(&core);
         prop_assert!(apart(top(landed), up) < 1.0e-9, "{:?} {:?}", top(landed), up);
-        core.command(Command::TakeOff).unwrap();
-        let centre = entity(&core, &site).position.coordinates;
-        teleport(&mut core, centre);
-        prop_assert!(apart(direction(&core), landed) < 1.0e-9);
+        takes_off_from(&mut core, up)?;
     }
 
     /// A1 of Issue 303: in flight the direction is the attitude, which every step turns as the
@@ -249,12 +247,12 @@ proptest! {
     ) {
         let mut core = beside_the_ship(setting("gone", radius, spot, [0.0, 0.0], true));
         core.command(Command::TakeOff).unwrap();
-        core.command(Command::Land { site: id(&yard(spot)) }).unwrap();
+        core.command(Command::Land { site: id(&site(spot, "yard")) }).unwrap();
         let save = core.save().unwrap();
         let without = setting("gone-after", radius, spot, [0.0, 0.0], false);
         let (core, _) = Core::load(without, &save).unwrap_or_else(|e| panic!("{e}"));
         let ship = entity(&core, &id(SHIP));
-        prop_assert_ne!(ship.parent, id(&yard(spot)));
+        prop_assert_ne!(ship.parent, id(&site(spot, "yard")));
         let up = unit(ship.position.coordinates);
         let found = direction(&core);
         prop_assert!(apart(top(found), up) < 1.0e-9, "{:?} {:?}", top(found), up);

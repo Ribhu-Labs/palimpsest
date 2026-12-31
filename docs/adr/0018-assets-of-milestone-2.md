@@ -103,10 +103,11 @@ kind builds its row, and adds here what it decides itself. What the client shows
   show vehicles and animals fill the same field, and buildings, lockers and residents get none in
   milestone 2 (`nothing_but_the_ship_has_a_direction` in `crates/core/tests/ship.rs`).
   - The ship's is its attitude while it is flown. Landed, it stands upright on the plane of its site.
-  - Implementer: its nose then is as that of a ship that is level over the centre of the site
-    ([ADR 0020](0020-ships-flight-and-the-drive.md), D20), so a take-off turns it by next to nothing.
-    Where the world no longer has the site, it is level where it stands. The tests are in
-    `crates/core/tests/ship.rs`.
+  - Implementer: the site gives its top, and where it stands gives the rule for its nose: that of a
+    ship that is level there ([ADR 0020](0020-ships-flight-and-the-drive.md), D20), which it is
+    after a take-off. So a take-off turns it only from the up of the site to the up of its place,
+    also where the equator, at which that rule changes, runs between the two. Where the world no
+    longer has the site, it is level where it stands. The tests are in `crates/core/tests/ship.rs`.
   - Implementer: a piece has its front at +Z, and the binding puts north at -Z, so a ship turned as
     its places are converted would fly tail first. The binding adds a half turn: +Z of the node is
     the forward of the ship and +Y its up, and so +X is its left (`rotation` in
