@@ -513,7 +513,7 @@ fn a_step_turns_the_ship_and_then_thrusts() {
 
 /// Assistance carries the weight along the axes that the turn leaves too (D3). A pitch moves the
 /// line of gravity within the ship, so along the axes that the step starts with a part of the weight
-/// would be left, about 2e-3 m/s after the one step.
+/// would be left, about 1.5e-3 m/s after the one step.
 #[test]
 fn assistance_carries_the_weight_along_the_axes_after_the_turn() {
     let pitch = Input {

@@ -123,7 +123,7 @@ also says what the Issue does not name, settled while it was built.
   pack can still make a landed ship too heavy.
 - **D16. Aboard,** `Take`, `Drop`, `UseAnomaly` and `ConsultNarrator` are refused, as the Issue
   decides (a place high above a market counts as at it), and so are a throw and `TakeOff`. A live
-  step flies the ship (D19). `Teleport`
+  step flies the ship (D19 and D22). `Teleport`
   moves ship and player; `Wait`, `Sleep` and `Use` are as on foot. An item thrown before the
   take-off flies on and lands as [ADR 0022](0022-life-wildlife-and-combat.md), T2, says, and until
   then what T3 refuses of it is refused as that. The tests in `crates/core/tests/core_api.rs` are
@@ -163,16 +163,15 @@ marked "implementer" was settled while it was built.
     speed that is no number (`a_flight_step_without_ground_or_to_no_place_changes_nothing` and
     `a_flight_step_that_an_item_refuses_leaves_the_ship` there, and
     `a_flight_step_to_no_velocity_changes_nothing` in `crates/core/src/command.rs`).
-  - A step aboard makes the terrain of the body, as one on foot does. In a release build on the
-    development host it took 2.0 microseconds on the demo's planet and 7.4 to 7.7 on a generated
-    moon, against 1.7 to 1.8 and 7.5 to 7.9 on foot (run, 100,000 steps each).
+  - A step that flies the ship makes the terrain of the body, as one on foot does. In a release
+    build on the development host it took 2.0 microseconds on the demo's planet and 7.4 to 7.7 on a
+    generated moon, against 1.7 to 1.8 and 7.5 to 7.9 on foot (run, 100,000 steps each).
 - **D20. What is live.** `Core::set_flight_input` takes the input of D4. It is transient, as that of
   walking is (ADR 0008, D2). The velocity, the attitude and the input, the assistance with it, are
   in no save: after a load the ship is at rest and level, with no thrust, no turn and assistance on
   (`a_save_made_in_flight_loads_with_the_ship_there_and_at_rest` in `crates/core/tests/saves.rs`).
-  A teleport and a take-off leave it at rest and level too.
-  - Implementer: the input stays until the next call, also across a teleport, a take-off and a
-    landing.
+  - Implementer: a teleport and a take-off leave it at rest and level too, and the input stays until
+    the next call, also across a teleport, a take-off and a landing.
   - Implementer: level is with the top of the ship straight up, by the shortest turn from the axes of
     the body, or below the plane of their first two axes by half a turn about the first one and then
     the shortest (`level` in `crates/core/src/flight.rs`). So where the nose points follows from the
@@ -182,14 +181,15 @@ marked "implementer" was settled while it was built.
     input is still there after a teleport.
 - **D21. Queries.** `Core::flight` gives the velocity, the attitude, the height above the ground,
   the body and whether assistance is on, and nothing on foot. Implementer: it has no height where
-  the world has no ground that `f64` has a number for. `Core::gravity` gives `gm / r^2` at the
-  ship's height while aboard (`there_is_no_flight_on_foot` and
+  the world has no ground there, or where `f64` has no number for the height. `Core::gravity` gives
+  `gm / r^2` at the ship's height while aboard (`there_is_no_flight_on_foot` and
   `the_gravity_aboard_is_that_at_the_height_of_the_ship` there).
 - **D22. A ship that cannot fly holds still.** Implementer: the Issue does not say what a step does
-  with a ship that a changed pack leaves over a body that no pack has now or that has no `gm`, or
-  without thrust. A ship without mass has no thrust either, since each module weighs. The step is
-  not refused: the ship stays and the clock moves, as before the ship was flown
-  (`a_ship_that_cannot_fly_after_a_pack_change_holds_still` in `crates/core/tests/saves.rs`).
+  with a ship that a changed pack or generator leaves over a body that is gone, or has no regions or
+  no `gm`, or without thrust. A ship without mass has no thrust either, since each module that a
+  pack has weighs something. The step is not refused: the ship stays and the clock moves, as before
+  the ship was flown (`a_ship_that_cannot_fly_after_a_pack_change_holds_still` and the two
+  `each_call_has_an_answer_..` tests of W6 in `crates/core/tests/saves.rs`).
 - **D23. What the acceptance test of B7 relies on**
   (`crates/core/tests/acceptance/b7_flight.rs`): the setting
   `crates/core/tests/fixtures/saves/v1-ship` with seed 7; its ship, which holds its place with
@@ -218,8 +218,8 @@ marked "implementer" was settled while it was built.
 
 ## Not verified
 
-- Flight on x86_64 beyond the scripted flight of `crates/core/tests/determinism.rs`
-  (`a_scripted_flight_ends_in_the_recorded_state`), which the gate runs there too, under qemu. The
-  property tests of the flight step run on aarch64 alone, in a debug build.
+- Flight on x86_64 beyond that of the tests that the gate runs there, under qemu, the scripted
+  flight of `crates/core/tests/determinism.rs` (`a_scripted_flight_ends_in_the_recorded_state`)
+  among them. The property tests of the flight step run on aarch64 alone, in a debug build.
 - How the numbers feel: the owner judges that when the ship can be flown.
 - That the ceiling of a body stays clear of its moons, for bodies that a pack makes.

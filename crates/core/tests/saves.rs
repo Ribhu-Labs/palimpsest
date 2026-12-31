@@ -4684,7 +4684,7 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
 
 // -- flight (ADR 0020, "Flight in live steps") --------------------------------------
 
-/// Full thrust and turn on every axis, without assistance: it moves any ship that can fly.
+/// Thrust and turn on every axis, without assistance.
 const AWAY: Input = Input {
     thrust: [1.0, 1.0, 1.0],
     turn: [1.0, 1.0, 1.0],
@@ -4820,7 +4820,7 @@ fn a_ship_that_cannot_fly_after_a_pack_change_holds_still() {
             "{name}"
         );
     }
-    // The same input moves the ship in the setting that it was saved in.
+    // The same input moves the ship where the pack lacks nothing.
     let mut core = load_ship(&over_the_moon).unwrap();
     let place = core.player().position.clone();
     core.set_flight_input(AWAY);

@@ -53,7 +53,8 @@ pub struct FlightState {
     /// As [`Motion::attitude`](crate::flight::Motion::attitude).
     pub attitude: [f64; 4],
     /// In metres from the ground straight under the ship, less than 0 below it. `None` where the
-    /// world has no ground there, as for a body that no pack has now.
+    /// world has no ground there, as for a body that no pack has now, or where `f64` has no number
+    /// for the height.
     pub height: Option<f64>,
     /// Whether the flight computer is on, as the last input has it.
     pub assistance: bool,
@@ -219,7 +220,7 @@ impl Core {
     fn can_lift(&self, id: &PathId, ship: &StoredShip, body: &PathId) -> Result<(), CommandError> {
         let gravity = live::gravity(self.world().bodies(), body)?;
         let flight::Ship { mass, thrust } = self.mass_and_thrust(id, ship);
-        // Not by `<`: without a module or a hull this is no number, which is refused.
+        // Not by `<`: without a module and a hull this is no number, which is refused.
         let lifts = flight::off_the_nose(thrust / mass) >= LIFT * gravity;
         if lifts {
             Ok(())

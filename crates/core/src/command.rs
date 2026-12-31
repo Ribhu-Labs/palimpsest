@@ -1,4 +1,4 @@
-//! The core: one game, which changes only by commands, live steps and answers of the narrator, and
+//! The core: one game, which changes by commands, live steps and answers of the narrator, and
 //! is read by queries (`docs/adr/0005-core-api-facts-and-state.md`; taking, dropping and saves:
 //! `docs/adr/0006-save-format.md`; live steps: `docs/adr/0008-live-level-and-gravity.md`; the
 //! narrator: `docs/adr/0011-narrator-interface.md`; throwing:
@@ -102,8 +102,8 @@ pub enum Command {
     /// `NoSuchPlace` where the ground or that height is more than any number, `EndOfTime` or
     /// `Lookup`.
     ///
-    /// The ship is then at rest and level. While the player is aboard, a live step flies it
-    /// ([`Core::set_flight_input`]) and moves the clock, and
+    /// The ship is then at rest and level. While the player is aboard, a live step flies it, as
+    /// [`Core::step`] says, and moves the clock, and
     /// [`Command::Take`], [`Command::Drop`], [`Command::ConsultNarrator`],
     /// [`Command::UseAnomaly`] and [`Core::throw`] are refused with `Aboard`. An item that was
     /// thrown before flies on, and until it lands it is refused as `InTheAir`.
@@ -166,7 +166,8 @@ pub enum CommandError {
     NoSuchBody(PathId),
     /// The coordinates are the centre of the body, or not all finite. They can be those of the
     /// ground at the far side of an anomaly, or of where a take-off would bring the ship or of
-    /// the ground under it there.
+    /// the ground under it there. Or a step aboard would give the ship a velocity that is no
+    /// number.
     NoSuchPlace,
     /// The clock cannot count so far.
     EndOfTime,
@@ -789,14 +790,15 @@ impl Core {
     /// Takes one live step, a sixtieth of a second of the player's motion, in which the game
     /// clock moves 24 time units, and says what happened in it, or changes nothing. Aboard the
     /// ship it flies the ship, and the player with it, by the input of
-    /// [`Core::set_flight_input`]; the ship holds still over a body that no pack has now or that
-    /// has no `gm`, and without thrust (ADR 0020). It is refused with `EndOfTime` at the end of
-    /// time, with `Lacks` for a player on foot on a body without `gm`, with `NoSuchBody` for one
-    /// on a body that the game has not, with `Lookup` where the ground cannot be told, and with
-    /// `NoSuchPlace` where it leads to no place. The next command, a save, a [`Core::pump`] with
-    /// an outcome, or a step that reaches a whole game hour or the end of the time for an answer,
-    /// or in which a thrown item lands, makes facts of all the steps before it. Such a step then
-    /// runs what is due, and then writes where each item lies.
+    /// [`Core::set_flight_input`]; the ship holds still over a body that is gone, or has no
+    /// regions or no `gm`, and without thrust (ADR 0020). It is refused with `EndOfTime` at the
+    /// end of time, with `Lacks` for a player on foot on a body without `gm`, with `NoSuchBody`
+    /// for one on foot on a body that is gone or has no regions, with `Lookup` where the ground
+    /// cannot be told, and with `NoSuchPlace` where it leads to no place or, aboard, to a
+    /// velocity that is no number. The next command, a save, a [`Core::pump`] with an outcome,
+    /// or a step that reaches a whole game hour or the end of the time for an answer, or in which
+    /// a thrown item lands, makes facts of all the steps before it. Such a step then runs what is
+    /// due, and then writes where each item lies.
     pub fn step(&mut self) -> Result<Vec<Event>, CommandError> {
         let now = self.time();
         let aboard = self.state.ship().filter(|_| self.state.aboard());
@@ -900,11 +902,12 @@ impl Core {
         Ok(self.world().on_ground(position)?)
     }
 
-    /// The gravity under the player, in metres per second squared, as the next live step uses it.
-    /// It points at the centre of the body. On foot it is the same at every height, that at the
-    /// radius; aboard it is that at the height of the ship. Where a step on foot is refused for
-    /// want of it, this gives the same error, and so it does aboard, where the ship then holds
-    /// still. A pack can give a `gm` and a radius with which it is infinite or 0.
+    /// The gravity under the player, in metres per second squared, as the next live step uses it
+    /// if it moves the player or the ship. It points at the centre of the body. On foot it is the
+    /// same at every height, that at the radius; aboard it is that at the height of the ship.
+    /// Where a step on foot is refused for want of it, this gives the same error, and so it does
+    /// aboard, where the ship then holds still. A pack can give a `gm` and a radius with which it
+    /// is infinite or 0.
     pub fn gravity(&self) -> Result<f64, CommandError> {
         let world = self.world();
         let bodies = world.bodies();
@@ -1184,7 +1187,7 @@ mod tests {
     }
 
     /// A flight step can end at a place and still have no velocity: the ceiling takes away a speed
-    /// that is more than any number. The test sets the speed itself: no flight gets so fast.
+    /// that is more than any number. The test sets the speed itself.
     #[test]
     fn a_flight_step_to_no_velocity_changes_nothing() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

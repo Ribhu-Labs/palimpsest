@@ -202,7 +202,7 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
 
 ## Not verified
 
-- Steps on x86_64 beyond the scripted walk and the scripted flight of
-  `crates/core/tests/determinism.rs`, which the gate runs there too, under qemu.
+- Steps on x86_64 beyond those of the tests that the gate runs there, under qemu. The scripted walk
+  and the scripted flight of `crates/core/tests/determinism.rs` are among them.
 - How the speeds, the time scale and the jump feel to a player (A15).
 - How long a save takes after a step in a game with a very long log.

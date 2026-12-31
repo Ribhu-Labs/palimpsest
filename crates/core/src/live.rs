@@ -67,7 +67,7 @@ pub(crate) fn walk_speed(bodies: Bodies, body: &PathId) -> f64 {
 }
 
 /// What the steps since the last commit made, and what the next one does. None of it is stored
-/// before [`Live::commit`] makes facts of it.
+/// before [`Live::commit`].
 pub(crate) struct Live {
     /// Since the last commit.
     steps: u64,
@@ -295,7 +295,8 @@ impl Live {
 
     /// Takes one step at the time `now`, or changes nothing. Says whether the player landed,
     /// and gives the facts of the items that did, in the order of their IDs. For a player aboard,
-    /// `aboard` is the ship, and the step flies it in place of the motion on foot.
+    /// `aboard` is the ship, and in place of the motion on foot the step does what
+    /// [`Live::flown`] makes of it.
     pub fn step(
         &mut self,
         world: &World,
@@ -346,8 +347,9 @@ impl Live {
     }
 
     /// What the next step makes of the motion of the ship (ADR 0020). `None` where it holds
-    /// still, as a changed pack can leave it: its body is gone or has no `gm`, or the ship has no
-    /// thrust. A ship without mass has none, since each module weighs, and so it has no module.
+    /// still, as a changed pack or generator can leave it: its body is gone, or has no regions or
+    /// no `gm`, or the ship has no thrust. A ship without mass has none: each module that a pack
+    /// has weighs something.
     fn flown(&self, world: &World, ship: flight::Ship) -> Result<Option<Motion>, CommandError> {
         let position = &self.player.position;
         let body = &position.body;

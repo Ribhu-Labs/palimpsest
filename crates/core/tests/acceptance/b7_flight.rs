@@ -85,8 +85,8 @@ fn flying(body: &str) -> Core {
     core
 }
 
-/// The ship has assistance on and is at rest, and for 10 s of steps it stays as high as it is,
-/// where it is, and turned as it is.
+/// The ship has assistance on and is at rest, and 10 s of steps later it is as high as it was,
+/// where it was, and turned as it was.
 fn assert_at_rest_and_holds(core: &mut Core, when: &str) {
     assert!(flight(core).assistance, "{when}");
     let speed = length(flight(core).velocity);

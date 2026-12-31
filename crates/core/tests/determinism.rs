@@ -497,9 +497,8 @@ fn a_game_on_generated_bodies_has_the_recorded_facts() {
     assert_eq!(core.state_hash(), "8c25175b4d248549");
 }
 
-/// A2 of issue 291: a scripted flight, in the setting of the sample save with a ship. The ship
-/// flies with and without assistance, turns about each of its axes past a right angle, meets the
-/// floor and the ceiling, and starts over a pole of the other moon.
+/// A2 of issue 291: a scripted flight on both moons of the setting of the sample save with a ship,
+/// with and without assistance.
 #[test]
 fn a_scripted_flight_ends_in_the_recorded_state() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
@@ -529,7 +528,6 @@ fn a_scripted_flight_ends_in_the_recorded_state() {
     };
     fly(&mut core, [0.0, 0.5, 0.7], [0.0; 3], true, 200);
     fly(&mut core, [0.8, 0.0, 0.0], [0.9, 0.3, -0.4], true, 300);
-    // Falls to the floor, turning, and slides along it.
     fly(&mut core, [0.0; 3], [-0.2, 1.0, 0.1], false, 1_200);
     fly(&mut core, [0.5, -0.3, -0.2], [0.0; 3], false, 300);
     fly(&mut core, [0.0; 3], [0.0; 3], true, 300);
@@ -550,7 +548,7 @@ fn a_scripted_flight_ends_in_the_recorded_state() {
     assert_eq!(core.state_hash(), "dd3dced0ff312c01");
 }
 
-/// A2 of issue 291: a scripted walk, with jumps, over the ground of the same moon and from a pole.
+/// A2 of issue 291: a scripted walk on `pebble`, with jumps, from each of its poles.
 #[test]
 fn a_scripted_walk_ends_in_the_recorded_state() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");

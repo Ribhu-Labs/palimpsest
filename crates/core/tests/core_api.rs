@@ -4518,8 +4518,7 @@ fn what_the_player_may_do_aboard() {
     take_off(&mut core);
     let up = core.player().position.clone();
 
-    // With assistance and no flight input a live step holds the ship, whatever the input of
-    // walking, and moves the clock.
+    // With assistance and no flight input a live step holds the ship and moves the clock.
     core.set_move_input([1.0, 1.0], 1.0);
     core.jump();
     let time = core.time();
@@ -4692,7 +4691,7 @@ fn a_ship_lifts_off_and_lands_only_with_one_and_a_half_times_the_gravity() {
                 };
                 teleport(&mut core, &at(MOONS[1], [0.0, 0.0, 2_000.0]));
                 refused_unchanged(&mut core, land, lacks(MOONS[1]));
-                // A step aboard over a body without `gm` holds the ship, and is not refused.
+                // A step aboard over a body without `gm` is not refused.
                 assert_eq!(core.step(), Ok(vec![]));
             }
         }
@@ -4831,8 +4830,9 @@ thrust = 6_000.0
     setting_of(name, &records)
 }
 
-/// A small moon with rough ground has ground above its arrival radius, 1.1 radii (issue 385). A
-/// take-off from there ends at the floor of a flown ship, 2 percent of the radius above the ground.
+/// A small moon with rough ground can have ground above its arrival radius, 1.1 radii (issue 385).
+/// A take-off from there ends at the floor of a flown ship, 2 percent of the radius above the
+/// ground.
 #[test]
 fn a_take_off_from_ground_above_the_arrival_radius_ends_at_the_floor() {
     let rough =
@@ -5911,7 +5911,7 @@ fn assert_level(core: &Core) {
     );
 }
 
-/// A part of an input: mostly one that a device gives, and now and then any number.
+/// A part of an input: mostly a small one, and now and then any number.
 fn part() -> impl Strategy<Value = f64> {
     prop_oneof![
         8 => -1.5..1.5_f64,
@@ -5929,7 +5929,7 @@ fn any_input() -> impl Strategy<Value = Input> {
     })
 }
 
-/// Below the ground, between the floor and the ceiling of a moon of [`SMALL`], or above it.
+/// A distance from the centre of a moon of [`SMALL`], from near it to far above the ceiling.
 fn any_distance() -> impl Strategy<Value = f64> {
     prop_oneof![
         1.0..1_200.0_f64,
@@ -5973,8 +5973,8 @@ fn there_is_no_flight_on_foot() {
 }
 
 proptest! {
-    /// After a take-off, a teleport to any place and another take-off the ship is at rest, level,
-    /// and the query says how high it is. A teleport and a take-off keep the input.
+    /// After a take-off, and after a teleport to either moon, the ship is at rest and level.
+    /// After the teleport the query says how high the ship is, and the input is still there.
     #[test]
     fn a_teleport_and_a_take_off_leave_the_ship_level_and_at_rest(
         on_second: bool,
@@ -6091,8 +6091,7 @@ proptest! {
         }
     }
 
-    /// Aboard, the gravity is that at the height of the ship, as the step takes it. On foot it is
-    /// that at the radius.
+    /// Aboard, the gravity is that at the height of the ship.
     #[test]
     fn the_gravity_aboard_is_that_at_the_height_of_the_ship(
         on_second: bool,
@@ -6124,7 +6123,7 @@ proptest! {
             let mut core = aboard(&FLIGHT_AND_HOLD);
             let body = MOONS[usize::from(on_second)];
             teleport(&mut core, &at(body, unit(direction).map(|x| x * far)));
-            // A whole hour falls in the flight, 10 steps in.
+            // A whole hour is 10 steps away.
             let before_the_hour = HOUR - core.time().0 - 10 * STEP;
             wait(&mut core, before_the_hour);
             for &(input, steps, commit) in &flown {
@@ -6152,8 +6151,8 @@ proptest! {
     }
 }
 
-/// Issue 291, R3: on the floor and at the ceiling the ship loses its speed through it, and nothing
-/// else happens.
+/// Issue 291, R3: on the floor and at the ceiling the ship loses its speed through it, and no step
+/// reports anything.
 #[test]
 fn a_ship_at_the_floor_or_the_ceiling_loses_its_speed_through_it() {
     let mut core = aboard(&FLIGHT);
@@ -6274,5 +6273,5 @@ fn a_flight_step_that_an_item_refuses_leaves_the_ship() {
             return;
         }
     }
-    panic!("the item never came down");
+    panic!("no step was refused");
 }
