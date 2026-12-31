@@ -16,8 +16,8 @@ D8 but for saving and loading came with #159, and D9 with #40. For each of these
 with #206, where "read" is the research team's. [Pieces from a pack](#pieces-from-a-pack) came with
 #190, and says there whose "run" is meant. [The rest of milestone 1](#the-rest-of-milestone-1), M1 to
 M8, came with #41, with the number of differences in D9 and the new keys of D8. The table of the
-controls by mode in D8 and its rules are the research team's decision in #279. D10 is its
-decision in #296, but for the points marked "implementer" there.
+controls by mode in D8 and its rules are the research team's decision in #279. D10 is the
+research team's decision in #296, but for the points marked "implementer" there.
 
 ## Decisions
 
@@ -25,8 +25,8 @@ decision in #296, but for the points marked "implementer" there.
   to, loads or saves if one of these keys was pressed, turns the view, gives the commands of the
   other keys, gives the core the move input, and asks for one live step
   ([ADR 0008](0008-live-level-and-gravity.md)). A load that works ends the frame (D9). Godot's
-  physics moves nothing. After the player's death the frame ends before the other keys (D10). The
-  scene is read on every drawn frame, as before. Before the step the
+  physics moves nothing. After the player's death a frame of play ends after the load and the save
+  (D10). The scene is read on every drawn frame, as before. Before the step the
   client asks once for an answer of the narrator (M3), and while the panel is open the frame
   has no key of play (M4).
   - Nothing measures how long a frame took. When one is late, Godot runs at most 8 physics
@@ -306,7 +306,7 @@ decision in #296, but for the points marked "implementer" there.
 - **D10. The condition of the player** (#296) is on a small panel in the lower right
   (`godot/vitals.gd`), dressed like the overlay. Every value on it is what the core gives in the
   frame ([ADR 0022](0022-life-wildlife-and-combat.md)): the client keeps no timer and no value of
-  its own (AGENTS.md, rule 2). `godot/tests/session_health.gd` holds the points below, in the
+  the game (AGENTS.md, rule 2). `godot/tests/session_health.gd` holds the points below, in the
   setting `godot/tests/fixtures/health/`.
   - Health, oxygen, temperature, fatigue, hunger and thirst always have a line, and radiation and
     toxins only while they take something. The research team named injuries too: the core has
@@ -315,8 +315,7 @@ decision in #296, but for the points marked "implementer" there.
   - **What is in hand** is which carried item the next use takes. It is input, as the heading of
     the camera is, and no game truth: a load resets it. Implementer: it is an item and not a row,
     so a take that sorts before it leaves it in hand; where it is no longer carried, the first one
-    is. Left and right stop at the ends, as the mark of a page does. The last line of the panel
-    has it.
+    is. Left and right stop at the ends, as the mark of a page does. The panel has a line for it.
   - **Sleeping** is the line of the last page of the panel (`godot/sleep.gd`). Implementer: it
     asks for 8 hours, and the core says whether that can be.
   - **After a death** the panel says so, and names the key and the button that load. Implementer:

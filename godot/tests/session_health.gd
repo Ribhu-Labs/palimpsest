@@ -24,6 +24,8 @@ const HOUR := 3600 * 60
 const HARMS: Dictionary[String, int] = {"oxygen": 24, "temperature": 400, "radiation": 30, "toxins": 20}
 
 var _pad := false
+## The place that the player walks from into the shed, from the origin.
+var _out: Vector3
 
 
 func _initialize() -> void:
@@ -113,8 +115,9 @@ func _take_and_choose() -> void:
 	await _check_panel("the next one, by the pad", "water-flask (3 of 3)")
 	await _tap("item_previous")
 	await _check_panel("back on the rations", "ration-pack (2 of 3)")
-	# Alive, so this game can be loaded after a death.
+	# Alive, so this game can be loaded after a death. Twice, so that there is an earlier save too.
 	_pad = false
+	await _tap("save")
 	await _tap("save")
 	_expect("the save is written", _readout("Refused"), "")
 
@@ -163,7 +166,7 @@ func _use_what_is_in_hand() -> void:
 	_expect("no use of what is no path ID", _scene.core.use_item("nothing") in ["ok", ""], false)
 
 
-## The last page of the panel sleeps. The core refuses a short sleep and a negative one.
+## The last page of the panel sleeps. A short sleep and a negative one are refused.
 func _sleep_in_the_building() -> void:
 	_expect("the reason of a short sleep", _scene.core.sleep(HOUR), "a sleep is at least 6 standard hours")
 	_expect("the reason of a negative sleep", _scene.core.sleep(-1), "a sleep cannot be negative")
@@ -200,14 +203,14 @@ func _die_in_a_wait() -> void:
 	_expect("no reason beside the message of the death", _readout("Step"), "")
 
 
-## Every key of play and its control on a pad change nothing, and no command reaches the core.
+## The keys of play and their controls on a pad change nothing, and no command reaches the core.
 func _play_no_more() -> void:
 	_expect("the dead game is saved beside", _scene.core.save(ProjectSettings.globalize_path("user://dead")), "ok")
 	var view := [_scene.heading, _scene.pitch]
 	var time := _scene.core.time()
 	for pad: bool in [false, true]:
 		_pad = pad
-		for action: String in ["move_forward", "look_right", "look_up", "jump", "take", "drop", "wait", "consult", "use_anomaly", "item_previous", "use_item"]:
+		for action: String in ["move_forward", "look_right", "look_up", "jump", "take", "drop", "wait", "consult", "use_anomaly", "item_previous", "item_next", "use_item"]:
 			if not pad or PAD.has(action):
 				await _tap(action)
 				_expect("no command is refused for " + action, _readout("Refused"), "")
@@ -232,7 +235,8 @@ func _play_no_more() -> void:
 	await _fits("dead")
 
 
-## A load, by the pad and by the key, gives the game again, and nothing is in hand but the first.
+## A load, by the pad, by the key and from the panel, gives the game again, and the first item is in
+## hand.
 func _load_the_game_again() -> void:
 	_pad = true
 	var core := _scene.core
@@ -251,6 +255,14 @@ func _load_the_game_again() -> void:
 	await _tap("load")
 	_expect("the key loads too", _scene.core != core, true)
 	_expect("in which the player lives again", _scene.core.condition()["dead"], false)
+	await _tap("wait")
+	core = _scene.core
+	await _tap("panel")
+	await _tap("page_right")
+	_expect("the page of the saves opens for the dead", _marked_line(), "Load the earlier save")
+	await _tap("ui_accept")
+	_expect("it loads the earlier save", _scene.core != core, true)
+	_expect("in which the player lives too", _scene.core.condition()["dead"], false)
 
 
 ## With the panel open `main.gd` takes a step of its own, which the core refuses after a death.
@@ -269,10 +281,6 @@ func _die_in_a_sleep() -> void:
 	await _fits("at the end")
 	for i: int in 5:
 		await process_frame
-
-
-## The place that the player walked from into the shed.
-var _out: Vector3
 
 
 func _open_the_sleep_page() -> void:
