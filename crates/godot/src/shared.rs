@@ -342,12 +342,16 @@ mod tests {
 
     #[test]
     fn whatever_was_asked_first_every_radius_is_answered_as_by_the_core() {
-        let mut game = game();
-        for first in RADII {
-            // Changes nothing that is near.
-            game.jump();
-            _ = game.nearby(first);
-            assert_answers_as_the_core(&game, &format!("after {first}"));
+        for (place, mut game) in [
+            ("at the start", game()),
+            ("in a settlement", game_in_a_settlement()),
+        ] {
+            for first in RADII {
+                // Changes nothing that is near.
+                game.jump();
+                _ = game.nearby(first);
+                assert_answers_as_the_core(&game, &format!("{place}, after {first}"));
+            }
         }
     }
 
