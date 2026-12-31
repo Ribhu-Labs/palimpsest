@@ -15,6 +15,7 @@ pub mod environment;
 pub mod fact;
 pub mod flight;
 pub mod frame;
+pub mod galaxy_map;
 pub mod generators;
 pub mod jump;
 mod kinds;

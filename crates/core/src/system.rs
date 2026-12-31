@@ -9,9 +9,8 @@ use crate::{
     celestial::{Orbit, Rotation},
     command::Core,
     environment::Environment,
-    generators::{
-        self, BodyKind, Cell, Content, GenerateError, GeneratorSet, Params, SystemBody,
-    },
+    galaxy_map::designation,
+    generators::{self, BodyKind, Cell, Content, GenerateError, GeneratorSet, Params, SystemBody},
     lookup::{LookupError, World},
     path_id::{InvalidPathId, Layer, PathId},
     record::RecordType,
@@ -24,6 +23,8 @@ use crate::{
 #[non_exhaustive]
 pub struct Body {
     pub id: PathId,
+    /// That of its record, or the catalogue designation of a generated one.
+    pub name: String,
     pub kind: BodyKind,
     /// The reference radius.
     pub radius: Option<f64>,
@@ -213,10 +214,13 @@ impl<'a> Bodies<'a> {
     }
 
     fn of_record(self, id: PathId, record: &Record) -> Body {
-        let kind = record.get("kind").and_then(Value::as_str);
+        let text = |field| record.get(field).and_then(Value::as_str);
         Body {
             id,
-            kind: kind
+            name: text("name")
+                .expect("checked when the setting loaded")
+                .to_owned(),
+            kind: text("kind")
                 .and_then(BodyKind::from_name)
                 .expect("checked when the setting loaded"),
             radius: record.float("radius"),
@@ -312,6 +316,7 @@ fn of_made(bodies: &[SystemBody], body: &SystemBody) -> Body {
     let (parent, orbit) = course(bodies, body);
     Body {
         id: body.id.clone(),
+        name: designation(&body.id),
         kind: body.kind,
         radius: Some(body.radius),
         region_grid: body.region_grid,
