@@ -429,6 +429,10 @@ fn arrange(core: &mut Core, case: &Case) -> Option<PathId> {
     teleport(core, player);
     core.set_flight_input(case.input);
     for _ in 0..case.steps {
+        // A hostile body can kill the player on the way, and then no step goes on.
+        if core.condition().dead {
+            break;
+        }
         core.step().unwrap();
     }
     thing.map(|thing| thing.id)
