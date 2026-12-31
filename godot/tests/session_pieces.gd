@@ -465,6 +465,7 @@ func _check_the_kinds() -> void:
 	_expect("the kinds of the yard", kinds, [
 		"site/settlement", "site/ruin", "site/cave", "site/wild", "site/anomaly", "building/house",
 		"building/workshop", "building/store", "building/ruin", "building/shelter", "container", "item/lamp", "resident",
+		"vehicle/tram", "vehicle/train", "vehicle/bus",
 	])
 	for entity: Dictionary in _scene.core.nearby(200.0, _scene.origin):
 		var kind: String = entity["kind"]

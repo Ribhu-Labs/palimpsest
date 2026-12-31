@@ -1146,3 +1146,152 @@ fn a_generated_site_is_one_to_go_to_until_a_pack_replaces_it() {
     assert_eq!(core.trip(&generated), refused);
     assert!(core.trip(&id(&path)).is_ok());
 }
+
+// -- generated lines -----------------------------------------------------------
+
+/// A second body like the ball.
+const OTHER: &str = "auth:/corrowan/dassery/other";
+
+fn body_like_the_ball(at: &str) -> String {
+    format!(
+        "[[body]]\nid = '{at}'\nname = 'Ball'\nkind = 'moon'\nradius = {RADIUS:?}\n\
+         region_grid = 1\n"
+    )
+}
+
+/// The stops that the generated lines of a body name: two for each port but the lowest.
+fn generated_stops(core: &Core, body: &str) -> usize {
+    let ports = core.ports(&id(body)).unwrap().len();
+    assert!(ports > 1, "{body} has no line");
+    2 * (ports - 1)
+}
+
+/// Two authored settlements on a body like the ball, so that it has two ports or more where its
+/// slots draw both. Each has a house, so that the lines between them have seats.
+fn camps(body: &str) -> String {
+    let camp = |slot: &str| {
+        format!(
+            "[[site]]\nid = '{body}/{slot}'\nname = 'Camp'\nkind = 'settlement'\n\
+             position = [0.5, 0.5]\n\
+             [[building]]\nid = '{body}/{slot}/hut'\nkind = 'house'\nposition = [0.0, 30.0]\n\
+             footprint = [1.0, 1.0]\n"
+        )
+    };
+    ["r0-0-0/camp", "r1-0-0/yard"].map(camp).concat()
+}
+
+/// A line from a site of the ball to one of another body.
+fn ferry(slot: &str, from: &PathId, to: &PathId) -> String {
+    format!(
+        "[[line]]\nid = '{SYSTEM}/{slot}'\nname = 'Ferry'\nkind = 'ferry'\n\
+         stops = ['{from}', '{to}']\nminutes = 10\nvehicles = 1\ncapacity = 1\nfare = 1\n"
+    )
+}
+
+fn wild_site(body: &str, slot: &str) -> (PathId, String) {
+    let at = id(&format!("{body}/r0-0-0/{slot}"));
+    let record =
+        format!("[[site]]\nid = '{at}'\nname = 'Stop'\nkind = 'wild'\nposition = [0.5, 0.5]\n");
+    (at, record)
+}
+
+/// Whether a trip from `a` to `b` on the ball is planned with these records, after checking that
+/// a refusal is that of the most stops.
+fn is_planned(records: &str) -> bool {
+    match game_at(records, "a").trip(&stop("b")) {
+        Ok(_) => true,
+        Err(error) => {
+            assert_eq!(error, TripError::TooManyStops);
+            false
+        }
+    }
+}
+
+/// The generated lines of the body that the player is on count, and those of the bodies of the
+/// demo do not, which no line takes the player to.
+#[test]
+fn generated_lines_count_toward_the_most_stops() {
+    let ends = [site("a", 0.0, 0.0), site("b", 10_000.0, 0.0), camps(BALL)].concat();
+    let generated = generated_stops(&game_at(&ends, "a"), BALL);
+    // Two stops each, up to the most with the generated ones.
+    let authored = (MOST_STOPS - generated) / 2;
+    assert!(is_planned(&[ends.clone(), many_lines(authored)].concat()));
+    assert!(!is_planned(&[ends, many_lines(authored + 1)].concat()));
+}
+
+/// A body counts where a line can take the player, which is over a line with seats from another
+/// body. A line that stays on a body takes nobody there.
+#[test]
+fn generated_lines_count_on_each_body_that_a_line_can_take_the_player_to() {
+    let [x, y] = ["x", "y"].map(|slot| wild_site(OTHER, slot));
+    let ends = [
+        site("a", 0.0, 0.0),
+        site("b", 10_000.0, 0.0),
+        camps(BALL),
+        body_like_the_ball(OTHER),
+        camps(OTHER),
+        x.1,
+        y.1,
+    ]
+    .concat();
+    let core = game_at(&ends, "a");
+    let [here, there] = [BALL, OTHER].map(|body| generated_stops(&core, body));
+    let within = format!(
+        "[[line]]\nid = '{OTHER}/within'\nname = 'Within'\nkind = 'bus'\n\
+         stops = ['{}', '{}']\nminutes = 1\nvehicles = 1\ncapacity = 1\nfare = 1\n",
+        x.0, y.0
+    );
+    // The two stops of `within` count wherever the player is, as those of any line of a pack.
+    let most = |others: usize| (MOST_STOPS - others) / 2;
+    let apart = [ends.clone(), within.clone()].concat();
+    assert!(is_planned(
+        &[apart.clone(), many_lines(most(here + 2))].concat()
+    ));
+    assert!(!is_planned(
+        &[apart.clone(), many_lines(most(here + 2) + 1)].concat()
+    ));
+
+    let joined = [apart, ferry("over", &stop("a"), &x.0)].concat();
+    let others = here + there + 4;
+    assert!(is_planned(
+        &[joined.clone(), many_lines(most(others))].concat()
+    ));
+    assert!(!is_planned(
+        &[joined, many_lines(most(others) + 1)].concat()
+    ));
+
+    // The body that the trip goes to counts too.
+    let goal = [ends, many_lines(most(here + there))].concat();
+    let refused = game_at(&goal, "a").trip(&x.0);
+    assert_eq!(refused, Err(TripError::NoWay(x.0.clone())));
+    let goal = [goal, many_lines(1).replace("/l000", "/one-more")].concat();
+    assert_eq!(game_at(&goal, "a").trip(&x.0), Err(TripError::TooManyStops));
+}
+
+/// A system of many settled bodies, each with four port slots and joined to the next by a line:
+/// the plan is refused, and says why. With one such body it is planned.
+#[test]
+fn a_system_of_many_settled_bodies_in_a_row_is_refused_with_the_reason() {
+    let row = |bodies: usize| {
+        let mut records = [site("a", 0.0, 0.0), site("b", 10_000.0, 0.0), camps(BALL)].concat();
+        let mut last = stop("a");
+        for n in 0..bodies {
+            let body = format!("{SYSTEM}/row-{n:02}");
+            let (at, record) = wild_site(&body, "x");
+            records += &body_like_the_ball(&body);
+            records += &camps(&body);
+            records += &record;
+            records += &ferry(&format!("f{n:02}"), &last, &at);
+            last = at;
+        }
+        records
+    };
+    assert!(is_planned(&row(1)));
+    let core = game_at(&row(30), "a");
+    let refused = core.trip(&stop("b")).unwrap_err();
+    assert_eq!(refused, TripError::TooManyStops);
+    assert_eq!(
+        refused.to_string(),
+        "the lines of the system name more than 128 stops"
+    );
+}

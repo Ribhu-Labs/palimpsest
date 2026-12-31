@@ -1,20 +1,26 @@
 //! The lines of the transport network through the public API: the timetable, where the vehicles
-//! are, what leaves a stop, and the vehicles near the player. And the ports of a body
-//! (`docs/adr/0021-transport-network-and-fast-travel.md`).
+//! are, what leaves a stop, and the vehicles near the player. And the ports of a body and the
+//! generated lines between them (`docs/adr/0021-transport-network-and-fast-travel.md`).
 
-use std::{collections::BTreeSet, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 use palimpsest_core::{
     clock::GameTime,
     command::{Command, Core},
     determinism::{Rng, child_seed},
     fact::Position,
-    generators::{Body, Content, GeneratorSet, MOST_PORTS, Params, PortParams, PortSlot, SiteKind},
+    generators::{
+        Body, Content, GeneratorSet, LineParams, LinePort, MOST_PORTS, Params, PortParams,
+        PortSlot, SiteKind,
+    },
     lookup::{Entity, EntityKind},
     path_id::PathId,
     region::Region,
     setting::Setting,
-    transport::{Departure, LineKind, Port, VehiclePlace},
+    transport::{Departure, Line, LineKind, Port, VehiclePlace},
 };
 use proptest::prelude::*;
 
@@ -803,6 +809,18 @@ const KNOT: &str = "auth:/corrowan/dassery/knot";
 /// generated settlement in a site slot, these authored settlements, each as `<region>/<slot>` of
 /// that body, and this many port slots. The other three kinds of site are never generated.
 fn knot(grid: u32, chance: f64, settlements: &[&str], ports: u32) -> Core {
+    let setting = knot_setting(grid, chance, settlements, ports, "");
+    Core::new_game(setting, SEED).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// The setting of [`knot`], with these records too.
+fn knot_setting(
+    grid: u32,
+    chance: f64,
+    settlements: &[&str],
+    ports: u32,
+    records: &str,
+) -> Setting {
     let mut text = format!(
         "[[body]]\nid = '{KNOT}'\nname = 'Knot'\nkind = 'moon'\nradius = 500_000.0\n\
          region_grid = {grid}\n\
@@ -820,9 +838,9 @@ fn knot(grid: u32, chance: f64, settlements: &[&str], ports: u32) -> Core {
     // demo's other parameters are then the defaults.
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let path = root.join("settings/demo/setting.toml");
+    text += records;
     let setting = Setting::load_with_text(&path, "demo", "records/generators.toml", &text);
-    let setting = setting.unwrap_or_else(|e| panic!("{e}"));
-    Core::new_game(setting, SEED).unwrap_or_else(|e| panic!("{e}"))
+    setting.unwrap_or_else(|e| panic!("{e}"))
 }
 
 /// The ports of [`KNOT`], as the slot of each and its site below the body.
@@ -1049,4 +1067,356 @@ fn asking_for_the_ports_of_a_body_writes_no_fact_and_does_not_grow_the_save() {
     }
     assert_eq!(core.facts().len(), facts);
     assert_eq!(core.save().unwrap(), save);
+}
+
+// -- generated lines -------------------------------------------------------------
+
+const BODY_ID: &str = "gen:/a/b/c";
+
+/// What the generator `line` makes of these ports.
+fn made_lines(radius: f64, ports: &[LinePort], params: LineParams) -> Vec<Line> {
+    let params = Params::Line {
+        radius,
+        ports: ports.to_vec(),
+        params,
+    };
+    let made = GeneratorSet::standard().generate(SEED, &id(BODY_ID), &params);
+    let Content::Line(lines) = made.unwrap() else {
+        panic!("not lines");
+    };
+    lines
+}
+
+fn line_port(slot: u32, direction: [f64; 3], buildings: u32) -> LinePort {
+    LinePort {
+        slot,
+        site: id(&format!("{BODY_ID}/r0-0-{slot}/site-0")),
+        direction,
+        buildings,
+    }
+}
+
+fn any_direction() -> impl Strategy<Value = [f64; 3]> {
+    let part = prop_oneof![Just(0.0), Just(1.0), Just(-1.0), -1.0..1.0_f64];
+    [part.clone(), part.clone(), part]
+        .prop_filter("no direction", |v| {
+            v.iter().map(|x| x * x).sum::<f64>() > 1e-6
+        })
+        .prop_map(unit)
+}
+
+/// The place and size of the port of a slot.
+type Slots = BTreeMap<u32, ([f64; 3], u32)>;
+
+fn any_slots() -> impl Strategy<Value = Slots> {
+    let buildings = prop_oneof![0..30_u32, any::<u32>()];
+    proptest::collection::btree_map(1..=MOST_PORTS, (any_direction(), buildings), 0..6)
+}
+
+fn ports_of(slots: &Slots) -> Vec<LinePort> {
+    let port = |(&slot, &(direction, buildings))| line_port(slot, direction, buildings);
+    slots.iter().map(port).collect()
+}
+
+proptest! {
+    /// Whatever the order of the ports, the slot numbers and the sizes. A line has a slot name of
+    /// its own, which is that of no port, no species and no region.
+    #[test]
+    fn each_port_is_joined_to_the_lowest_port_that_the_body_has(
+        slots in any_slots(),
+        turn in 0..6_usize,
+        radius in 1.0..1e8_f64,
+        seats: u32,
+        fare: u32,
+    ) {
+        let mut ports = ports_of(&slots);
+        let turn = turn % ports.len().max(1);
+        ports.rotate_left(turn);
+        let lines = made_lines(radius, &ports, LineParams { seats, fare });
+        let mut numbers = slots.keys();
+        let hub = numbers.next();
+        prop_assert_eq!(lines.len(), slots.len().saturating_sub(1));
+        for (line, number) in lines.iter().zip(numbers) {
+            let slot = format!("line-{number}");
+            prop_assert_eq!(&line.id, &id(BODY_ID).child(&slot).unwrap());
+            prop_assert!(Region::from_slot(line.id.slot(), u32::MAX.try_into().unwrap()).is_none());
+            let site = |n: u32| id(&format!("{BODY_ID}/r0-0-{n}/site-0"));
+            prop_assert_eq!(&line.stops, &[site(*hub.unwrap()), site(*number)]);
+            prop_assert!((1..=100).contains(&line.vehicles));
+            prop_assert!(line.minutes >= 1);
+        }
+    }
+
+    /// A3 of #295: a line depends on its own two ports, one of them the lowest, and on no other.
+    #[test]
+    fn a_line_does_not_depend_on_any_other_port_than_its_own_and_the_lowest(
+        mut slots in any_slots(),
+        others in any_slots(),
+        which in 0..6_usize,
+        radius in 1.0..1e8_f64,
+    ) {
+        prop_assume!(slots.len() >= 2);
+        let hub = *slots.keys().next().unwrap();
+        let own = *slots.keys().nth(1 + which % (slots.len() - 1)).unwrap();
+        let line = |slots: &Slots| {
+            let lines = made_lines(radius, &ports_of(slots), LineParams::default());
+            let slot = format!("line-{own}");
+            lines.into_iter().find(|line| line.id.slot() == slot).unwrap()
+        };
+        let before = line(&slots);
+        // Other ports come, go and change, none below the lowest.
+        slots.retain(|&slot, _| slot == hub || slot == own);
+        for (slot, port) in others {
+            if slot > hub && slot != own {
+                slots.insert(slot, port);
+            }
+        }
+        prop_assert_eq!(line(&slots), before);
+    }
+}
+
+/// The kind, the minutes, the vehicles, the seats and the fare of the line between two ports this
+/// many metres apart along the ground of a body of this radius, with these buildings.
+fn numbers(radius: f64, metres: f64, buildings: [u32; 2], params: LineParams) -> Line {
+    let angle = metres / radius;
+    let ports = [
+        line_port(1, [1.0, 0.0, 0.0], buildings[0]),
+        line_port(2, [angle.cos(), angle.sin(), 0.0], buildings[1]),
+    ];
+    let mut lines = made_lines(radius, &ports, params);
+    assert_eq!(lines.len(), 1);
+    lines.remove(0)
+}
+
+#[test]
+fn the_kind_times_vehicles_seats_and_fare_of_a_line_follow_from_the_sizes_and_the_distance() {
+    use LineKind::{Bus, Train, Tram};
+    const R: f64 = 1_000_000.0;
+    let half_way = std::f64::consts::PI * R;
+    let usual = LineParams::default();
+    assert_eq!((usual.seats, usual.fare), (4, 10));
+    let most = LineParams {
+        seats: u32::MAX,
+        fare: u32::MAX,
+    };
+    let other = LineParams { seats: 3, fare: 7 };
+    // Radius, metres, buildings, parameters, then kind, minutes, vehicles, seats and fare.
+    let cases = [
+        // Short and 16 buildings: a tram, at 15 m/s. 90 minutes between departures.
+        (R, 15_000.0, [8, 8], &usual, (Tram, 17, 1, 64, 10)),
+        // One building fewer: a bus, at 25 m/s.
+        (R, 15_000.0, [8, 7], &usual, (Bus, 10, 1, 60, 10)),
+        (R, 49_999.0, [1, 1], &usual, (Bus, 34, 1, 8, 10)),
+        // From 50 km on a train, at 100 m/s, whatever the sizes.
+        (R, 50_001.0, [1, 1], &usual, (Train, 9, 1, 8, 10)),
+        (R, 50_001.0, [30, 30], &usual, (Train, 9, 1, 240, 10)),
+        // A round trip of 334 minutes, 120 between departures.
+        (R, 999_000.0, [6, 6], &usual, (Train, 167, 3, 48, 100)),
+        (R, 999_000.0, [6, 6], &other, (Train, 167, 3, 36, 70)),
+        // No way at all still takes a minute and a fare.
+        (R, 0.0, [8, 8], &usual, (Tram, 1, 1, 64, 10)),
+        // Half a turn, with no building at all: one departure a day is enough.
+        (R, half_way, [0, 0], &usual, (Train, 524, 1, 0, 320)),
+        // Never fewer than 30 minutes between departures.
+        (R, half_way, [50, 50], &usual, (Train, 524, 35, 400, 320)),
+        // At most 100 vehicles, and the seats and the fare stop at the largest number.
+        (
+            8e6,
+            8e6 * std::f64::consts::PI,
+            [u32::MAX, 1],
+            &most,
+            (Train, 4_189, 100, u32::MAX, u32::MAX),
+        ),
+    ];
+    for (radius, metres, buildings, params, expected) in cases {
+        let line = numbers(radius, metres, buildings, params.clone());
+        let found = (
+            line.kind,
+            line.minutes,
+            line.vehicles,
+            line.capacity,
+            line.fare,
+        );
+        assert_eq!(found, expected, "{metres} m, {buildings:?}, {params:?}");
+    }
+}
+
+/// So a pack can give the vehicle of a generated line a piece (ADR 0018, D7).
+#[test]
+fn every_kind_of_a_generated_line_is_a_kind_of_the_setting() {
+    let listed = knot_setting(1, 0.0, &[], 4, "").entity_kinds();
+    let usual = LineParams::default();
+    for (metres, buildings) in [(1_000.0, 20), (1_000.0, 1), (100_000.0, 1)] {
+        let line = numbers(1e6, metres, [buildings; 2], usual.clone());
+        let vehicle = EntityKind::Vehicle(line.kind);
+        assert!(
+            listed.contains(&vehicle),
+            "{vehicle:?} is not in {listed:?}"
+        );
+    }
+}
+
+/// The records of authored settlements of [`KNOT`], each with this many buildings.
+fn camps(settlements: &[(&str, u32)]) -> String {
+    let mut records = String::new();
+    for (site, buildings) in settlements {
+        for n in 0..*buildings {
+            records += &format!(
+                "[[building]]\nid = '{KNOT}/{site}/hut-{n}'\nkind = 'house'\n\
+                 position = [{n}.0, 30.0]\nfootprint = [1.0, 1.0]\n"
+            );
+        }
+    }
+    records
+}
+
+/// A game on a knot with one region on each face, these settlements, and 31 port slots.
+fn camp_game(settlements: &[(&str, u32)], seed: u64) -> Core {
+    let sites: Vec<_> = settlements.iter().map(|(site, _)| *site).collect();
+    let setting = knot_setting(1, 0.0, &sites, 31, &camps(settlements));
+    Core::new_game(setting, seed).unwrap_or_else(|e| panic!("{e}"))
+}
+
+const CAMPS: [(&str, u32); 3] = [("r0-0-0/camp", 3), ("r1-0-0/yard", 20), ("r2-0-0/dock", 5)];
+
+/// The lines of [`KNOT`] in the order of their port slots, by the public query of one line.
+fn knot_lines(core: &Core) -> Vec<Line> {
+    let slot = |k| id(KNOT).child(&format!("line-{k}")).unwrap();
+    (1..=MOST_PORTS)
+        .filter_map(|k| core.line(&slot(k)))
+        .collect()
+}
+
+/// The place of the centre of a site.
+fn centre_of(core: &Core, site: &PathId) -> Position {
+    entity(core, site)
+        .unwrap_or_else(|| panic!("no {site}"))
+        .position
+}
+
+/// The lines join the ports that the core gives, with the buildings that each settlement has.
+#[test]
+fn the_lines_of_a_body_join_its_ports_with_the_sizes_of_their_settlements() {
+    let core = camp_game(&CAMPS, SEED);
+    let ports = core.ports(&id(KNOT)).unwrap();
+    assert_eq!(ports.len(), 3);
+    let lines = knot_lines(&core);
+    assert_eq!(lines.len(), 2);
+    let buildings = |site: &PathId| {
+        let (_, count) = CAMPS
+            .iter()
+            .find(|(c, _)| site.as_str().ends_with(c))
+            .unwrap();
+        *count
+    };
+    for (line, port) in lines.iter().zip(&ports[1..]) {
+        let number = port.id.slot().strip_prefix("port-").unwrap();
+        assert_eq!(line.id.slot(), format!("line-{number}"));
+        assert_eq!(line.stops, [ports[0].site.clone(), port.site.clone()]);
+        // Four seats a building.
+        let size = buildings(&ports[0].site) + buildings(&port.site);
+        assert_eq!(line.capacity, 4 * size, "{}", line.id);
+    }
+}
+
+/// R2 of #295: every query of a line gives a generated one.
+#[test]
+fn every_query_of_a_line_gives_a_generated_one() {
+    let mut core = camp_game(&CAMPS, SEED);
+    let lines = knot_lines(&core);
+    let hub = lines[0].stops[0].clone();
+
+    let departures = core.departures(&hub, 1_000);
+    let seen: BTreeSet<_> = departures.iter().map(|d| (&d.line, &d.to)).collect();
+    let expected: BTreeSet<_> = lines.iter().map(|l| (&l.id, &l.stops[1])).collect();
+    assert_eq!(seen, expected);
+    for line in &lines {
+        let back = core.departures(&line.stops[1], 1);
+        assert_eq!((&back[0].line, &back[0].to), (&line.id, &hub));
+    }
+
+    // Vehicle 0 is at the first stop at the epoch.
+    let line = &lines[0];
+    let place = core.vehicle(&line.id, 0, GameTime(0)).unwrap().unwrap();
+    assert_eq!(
+        (&place.from, &place.to, place.part),
+        (&hub, &line.stops[1], 0.0)
+    );
+    let there = centre_of(&core, &hub);
+    let at = place.position.unwrap();
+    assert!(distance(at.coordinates, there.coordinates) < 0.01);
+    assert_eq!(
+        core.vehicle(&line.id, line.vehicles, GameTime(0)).unwrap(),
+        None
+    );
+
+    core.command(Command::Teleport { to: there }).unwrap();
+    let vehicle = line.id.child("vehicle-0").unwrap();
+    let near = core.nearby(100.0).unwrap();
+    let found = near.iter().find(|it| it.id == vehicle);
+    let found = found.unwrap_or_else(|| panic!("no vehicle in {near:?}"));
+    assert_eq!(found.kind, EntityKind::Vehicle(line.kind));
+    assert_eq!(found.parent, line.id);
+    assert_eq!(entity(&core, &vehicle), Some(found.clone()));
+    let held = core.contents(&line.id).unwrap();
+    assert_eq!(held.len(), line.vehicles as usize);
+    assert!(held.contains(found));
+
+    let trip = core.trip(&line.stops[1]).unwrap();
+    assert_eq!(trip.legs.len(), 1);
+    assert_eq!(trip.legs[0].line.as_ref(), Some(&line.id));
+}
+
+#[test]
+fn a_body_with_one_port_or_none_has_no_line() {
+    for settlements in [&[("r0-0-0/camp", 3)][..], &[]] {
+        let core = camp_game(settlements, SEED);
+        assert_eq!(core.ports(&id(KNOT)).unwrap().len(), settlements.len());
+        assert_eq!(knot_lines(&core), []);
+        if let Some((camp, _)) = settlements.first() {
+            assert_eq!(core.departures(&id(&format!("{KNOT}/{camp}")), 10), []);
+        }
+    }
+}
+
+#[test]
+fn a_body_without_port_1_joins_its_ports_to_the_lowest_one() {
+    let has_no_port_1 = |core: &Core| {
+        let ports = core.ports(&id(KNOT)).unwrap();
+        ports.len() > 1 && ports[0].id.slot() != "port-1"
+    };
+    // Two regions of 54 have a settlement, so many slots miss both.
+    let sites = ["r0-1-1/camp", "r1-1-1/yard"];
+    let setting = knot_setting(3, 0.0, &sites, 31, "");
+    let core = (0..1_000)
+        .map(|seed| Core::new_game(setting.clone(), seed).unwrap())
+        .find(has_no_port_1)
+        .expect("a seed with no port-1");
+    let ports = core.ports(&id(KNOT)).unwrap();
+    let [line] = &knot_lines(&core)[..] else {
+        panic!("not one line");
+    };
+    assert_eq!(line.stops, [ports[0].site.clone(), ports[1].site.clone()]);
+}
+
+#[test]
+fn a_generated_body_has_lines_between_its_ports() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let path = root.join("tests/fixtures/saves/v1-generated/setting.toml");
+    let setting = Setting::load(&path).unwrap_or_else(|e| panic!("{e}"));
+    let core = Core::new_game(setting, SEED).unwrap();
+    let mut lines = 0;
+    for body in core.system(&id("gen:/rim/s0-1")) {
+        for port in core.ports(&body.id).unwrap().iter().skip(1) {
+            let number = port.id.slot().strip_prefix("port-").unwrap();
+            let line = body.id.child(&format!("line-{number}")).unwrap();
+            let line = core.line(&line).unwrap_or_else(|| panic!("no {line}"));
+            assert_eq!(line.stops[1], port.site);
+            let vehicle = line.id.child("vehicle-0").unwrap();
+            let found = entity(&core, &vehicle).unwrap_or_else(|| panic!("no {vehicle}"));
+            assert_eq!(found.position.body, body.id);
+            lines += 1;
+        }
+    }
+    assert!(lines > 0);
 }

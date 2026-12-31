@@ -23,8 +23,9 @@ use palimpsest_core::{
     environment::Environment,
     fact::{Cause, Fact},
     generators::{
-        Body, Cell, Content, GalaxyParams, GeneratorSet, Params, PortParams, RegionParams,
-        ResidentParams, SiteKind, SiteParams, SpeciesParams, SystemParams, TerrainParams,
+        Body, Cell, Content, GalaxyParams, GeneratorSet, LineParams, Params, PortParams,
+        RegionParams, ResidentParams, SiteKind, SiteParams, SpeciesParams, SystemParams,
+        TerrainParams,
     },
     lookup::EntityKind,
     narrator::FakeProvider,
@@ -1987,6 +1988,42 @@ fn a_preview_shows_what_the_core_makes_of_the_values_of_the_setting() {
         // The table has no ports.
         let note = "it does not look up which of these regions has a settlement";
         assert!(html.contains(note), "{html}");
+
+        let params = Params::Line {
+            radius: body.radius,
+            ports: setting
+                .line_ports(&GeneratorSet::standard(), seed, &PLANET.parse().unwrap())
+                .unwrap(),
+            params: ours.line.clone(),
+        };
+        let (content, hash) = made(seed, PLANET, params);
+        let html = show("line", &[("parent", PLANET)]);
+        assert_hash(&html, &hash);
+        let Content::Line(lines) = content else {
+            panic!("{content:?}")
+        };
+        // Those of the game.
+        let game = Core::new_game(setting.clone(), seed).unwrap();
+        let below = |id: &PathId| {
+            let below = id.path().strip_prefix("corrowan/dassery/tannerow/");
+            below.unwrap().to_owned()
+        };
+        let rows = lines.iter().map(|line| {
+            assert_eq!(game.line(&line.id).as_ref(), Some(line));
+            vec![
+                below(&line.id),
+                line.name.clone(),
+                line.kind.name().to_owned(),
+                below(&line.stops[0]),
+                below(&line.stops[1]),
+                line.minutes.to_string(),
+                line.vehicles.to_string(),
+                line.capacity.to_string(),
+                line.fare.to_string(),
+            ]
+        });
+        assert!(!lines.is_empty());
+        assert_eq!(cells(&html), rows.collect::<Vec<_>>());
     }
 }
 
@@ -2234,6 +2271,18 @@ fn what_is_typed_into_the_form_reaches_the_generator() {
             },
         ),
         (
+            "line",
+            PLANET,
+            &[("params.seats", "7"), ("params.fare", "3")],
+            Params::Line {
+                radius: body.radius,
+                ports: setting
+                    .line_ports(&GeneratorSet::standard(), 11, &PLANET.parse().unwrap())
+                    .unwrap(),
+                params: LineParams { seats: 7, fare: 3 },
+            },
+        ),
+        (
             "region",
             "gen:/corrowan/dassery/tannerow/r0-3-4",
             &[
@@ -2353,6 +2402,20 @@ fn what_a_generator_cannot_take_is_refused_with_its_reason() {
             "params.ports",
             "32",
             "at most 31 port slots, not 32",
+        ),
+        ("line", "parent", "nowhere", "the path ID of a body"),
+        ("line", "parent", outer, "a body with regions"),
+        (
+            "line",
+            "params.seats",
+            "many",
+            "a whole number from 0 to 4294967295",
+        ),
+        (
+            "line",
+            "params.fare",
+            "-1",
+            "a whole number from 0 to 4294967295",
         ),
         ("region", "parent", PLANET, "a body with regions"),
         (

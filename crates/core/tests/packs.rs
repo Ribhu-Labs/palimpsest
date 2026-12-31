@@ -308,7 +308,7 @@ fn each_mistake_in_a_pack_is_reported_with_its_place() {
             "unknown-generator.toml",
             r#"generator_params "weather""#,
             "id",
-            "must be one of galaxy, port, region, resident, site, species, system, terrain",
+            "must be one of galaxy, line, port, region, resident, site, species, system, terrain",
         ],
         [
             "unknown-parameter.toml",
@@ -1098,6 +1098,11 @@ fn every_field_takes_its_values_and_refuses_others() {
         ("generator_params", "port", vec![count("ports")]),
         (
             "generator_params",
+            "line",
+            vec![count("seats"), count("fare")],
+        ),
+        (
+            "generator_params",
             "region",
             ["settlement", "ruin", "cave", "wild"].map(finite).to_vec(),
         ),
@@ -1230,6 +1235,7 @@ fn the_field_paths_are_the_fields_that_the_loader_takes() {
     let params = RecordType::GeneratorParams;
     assert_eq!(params.field_paths("species"), ["params.species"]);
     assert_eq!(params.field_paths("port"), ["params.ports"]);
+    assert_eq!(params.field_paths("line"), ["params.seats", "params.fare"]);
     assert_eq!(params.field_paths("terrain"), terrain);
     assert!(params.field_paths("weather").is_empty());
     let item_kind = ["name", "feeds", "waters", "heals", "protects"];
@@ -4000,5 +4006,87 @@ proptest! {
             text += &Table::from_iter([(record_type.to_owned(), list)]).to_string();
         }
         _ = checked(&dir, "pack", "records/a.toml", &text);
+    }
+}
+
+// -- generated lines --------------------------------------------------------------
+
+/// A body with one region on each face.
+const KNOT: &str = "auth:/corrowan/dassery/knot";
+
+/// A game of the demo with [`KNOT`], three authored settlements on it, 31 port slots, no
+/// generated site, and these records.
+fn knot(records: &str) -> Core {
+    let mut text = format!(
+        "[[body]]\nid = '{KNOT}'\nname = 'Knot'\nkind = 'moon'\nradius = 500_000.0\n\
+         region_grid = 1\n\
+         [[generator_params]]\nid = 'region'\nparams.settlement = 0.0\nparams.ruin = 0.0\n\
+         params.cave = 0.0\nparams.wild = 0.0\n\
+         [[generator_params]]\nid = 'port'\nparams.ports = 31\n"
+    );
+    for site in ["r0-0-0/camp", "r1-0-0/yard", "r2-0-0/dock"] {
+        text += &format!(
+            "[[site]]\nid = '{KNOT}/{site}'\nname = 'Camp'\nkind = 'settlement'\n\
+             position = [0.5, 0.5]\n"
+        );
+    }
+    text += records;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let path = root.join("settings/demo/setting.toml");
+    let setting = Setting::load_with_text(&path, "demo", "records/generators.toml", &text);
+    Core::new_game(setting.unwrap_or_else(|e| panic!("{e}")), 7).unwrap()
+}
+
+/// The path of each generated line of [`KNOT`], in the order of the port slots.
+fn knot_lines(core: &Core) -> Vec<PathId> {
+    let slot = |k| id(KNOT).child(&format!("line-{k}")).unwrap();
+    let lines = (1..=31).map(slot);
+    lines.filter(|line| core.line(line).is_some()).collect()
+}
+
+/// A4 of #295. The ports of the game are the three settlements, so it has two generated lines.
+#[test]
+fn an_authored_line_replaces_the_generated_one_at_its_path() {
+    let before = knot("");
+    let generated = knot_lines(&before);
+    let [replaced, other] = &generated[..] else {
+        panic!("{generated:?}");
+    };
+    let at = format!("auth:/{}", replaced.path());
+    let stops = before.line(replaced).unwrap().stops;
+    let core = knot(&format!(
+        "[[line]]\nid = '{at}'\nname = 'Ours'\nkind = 'ferry'\nstops = ['{}', '{}']\n\
+         minutes = 1\nvehicles = 1\ncapacity = 1\nfare = 1\n",
+        stops[0], stops[1]
+    ));
+
+    assert_eq!(core.line(replaced), None);
+    assert_eq!(core.line(&id(&at)).unwrap().name, "Ours");
+    assert_eq!(core.line(other), before.line(other));
+
+    let lines_at = |core: &Core| -> BTreeSet<PathId> {
+        let departures = core.departures(&stops[0], 1_000);
+        departures.into_iter().map(|d| d.line).collect()
+    };
+    assert_eq!(
+        lines_at(&before),
+        BTreeSet::from([replaced.clone(), other.clone()])
+    );
+    assert_eq!(lines_at(&core), BTreeSet::from([id(&at), other.clone()]));
+
+    // Its vehicle is the one at the path.
+    let vehicle = replaced.child("vehicle-0").unwrap();
+    assert_eq!(core.entity(&vehicle).unwrap().unwrap().parent, id(&at));
+    assert_eq!(core.contents(replaced).unwrap(), []);
+}
+
+#[test]
+fn the_packs_set_the_seats_and_the_fare_of_generated_lines() {
+    let core = knot("[[generator_params]]\nid = 'line'\nparams.seats = 0\nparams.fare = 0\n");
+    let generated = knot_lines(&core);
+    assert_eq!(generated.len(), 2);
+    for line in generated {
+        let line = core.line(&line).unwrap();
+        assert_eq!((line.capacity, line.fare), (0, 0), "{}", line.id);
     }
 }

@@ -1,19 +1,19 @@
 //! A trip over the transport network, as a plan: the route, the times and the cost
 //! (`docs/adr/0021-transport-network-and-fast-travel.md`).
 
-use std::{collections::BTreeMap, fmt};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt,
+};
 
 use crate::{
     clock::GameTime,
     command::{Core, MOST_WAIT},
-    generators::{Content, Params},
     live::{STEP, walk_speed},
-    lookup::{LookupError, World, dot, is_step, unit},
-    path_id::{Layer, PathId},
-    record::RecordType,
-    region::Region,
+    lookup::{LookupError, dot, is_step, unit},
+    path_id::PathId,
     system::{Bodies, system_of},
-    transport::{Line, Timetable, seats_taken},
+    transport::{Line, Timetable, body_path, seats_taken},
 };
 
 /// The most stops that the lines of one system name for a plan, each as often as a line names it.
@@ -207,8 +207,9 @@ impl Core {
         let world = self.world();
         let bodies = world.bodies();
         let no_site = || TripError::NoSuchSite(to.clone());
-        let (body, direction) = self.site_at(&world, to)?.ok_or_else(no_site)?;
-        let goal = place(bodies, &body, direction)?.ok_or_else(no_site)?;
+        let site_at = |id| world.site_with_id(id).map_err(LookupError::from);
+        let (goal_body, goal_site) = site_at(to)?.ok_or_else(no_site)?;
+        let goal = place(bodies, &goal_body, goal_site.direction)?.ok_or_else(no_site)?;
         // How high the player is does not matter: they set out from the place below.
         let player = &self.player().position;
         let start = place(bodies, &player.body, unit(player.coordinates))?;
@@ -216,13 +217,31 @@ impl Core {
 
         let system = system_of(&player.body);
         let under = |id: &str| system.as_ref().is_some_and(|s| is_step(s.as_str(), id));
-        let lines = self.setting().records(RecordType::Line);
-        let lines: Vec<Line> = lines
-            .filter(|(id, _)| under(id))
-            .filter_map(|(id, _)| self.setting().line(id))
-            // A line without a seat takes nobody, and every departure of it would be asked.
-            .filter(|line| line.capacity > 0)
+        // A line without a seat takes nobody, and every departure of it would be asked.
+        let seats = |line: &Line| line.capacity > 0;
+        let lines = world.lines_of_packs();
+        let mut lines: Vec<Line> = lines
+            .filter(|line| under(line.id.as_str()) && seats(line))
             .collect();
+        // The bodies whose generated lines can be of use: where the player is, where they go,
+        // and where a line of a pack can take them from another body.
+        let mut reached = BTreeSet::from([player.body.path().to_owned()]);
+        reached.insert(goal_body.path().to_owned());
+        for line in &lines {
+            let on: BTreeSet<_> = line.stops.iter().map(body_path).collect();
+            if on.len() > 1 {
+                reached.extend(on.into_iter().map(str::to_owned));
+            }
+        }
+        for body in reached {
+            let body = bodies.id_at(&body).ok().filter(|id| under(id.as_str()));
+            if let Some(body) = body {
+                let generated = world.generated_lines(&body).map_err(LookupError::from)?;
+                lines.extend(generated.into_iter().filter(|line| seats(line)));
+            }
+        }
+        // The search takes a line with a lower number for one whose ID comes first (`Way`).
+        lines.sort_by(|a, b| a.id.cmp(&b.id));
         if lines.iter().map(|line| line.stops.len()).sum::<usize>() > MOST_STOPS {
             return Err(TripError::TooManyStops);
         }
@@ -231,8 +250,8 @@ impl Core {
         let mut places = BTreeMap::new();
         for stop in lines.iter().flat_map(|line| &line.stops) {
             // The loader refuses a line with a stop that is no site, and a site without a place.
-            if let Some((body, direction)) = self.site_at(&world, stop)?
-                && let Some(place) = place(bodies, &body, direction)?
+            if let Some((body, site)) = site_at(stop)?
+                && let Some(place) = place(bodies, &body, site.direction)?
             {
                 places.insert(stop.clone(), place);
             }
@@ -353,53 +372,6 @@ impl Core {
             }
         }
         Err(TripError::NoWay(to.clone()))
-    }
-
-    /// The body of the site with this ID, and the direction of the site from its centre. `None`
-    /// if the world has no such site. Not through `Core::entity`, which takes far longer for a
-    /// site the more sites a pack has in its region.
-    fn site_at(
-        &self,
-        world: &World,
-        id: &PathId,
-    ) -> Result<Option<(PathId, [f64; 3])>, LookupError> {
-        let body = id.as_str().rsplitn(3, '/').nth(2);
-        let Some(Ok(body)) = body.map(str::parse::<PathId>) else {
-            return Ok(None);
-        };
-        if let Some(site) = self.setting().site(id.as_str()) {
-            return Ok(Some((body, site.direction)));
-        }
-        // A generated one, unless a pack puts its own at the path (`Setting::sites`).
-        let authored = PathId::new(Layer::Auth, id.path());
-        if authored.is_ok_and(|id| self.setting().site(id.as_str()).is_some()) {
-            return Ok(None);
-        }
-        // The body of a pack, if a pack has one at the path, or else a generated one.
-        let bodies = world.bodies();
-        let Ok(body) = bodies.id_at(body.path()) else {
-            return Ok(None);
-        };
-        let region = id.as_str().rsplit('/').nth(1).unwrap_or_default();
-        let Some(surface) = bodies.try_shape(&body)? else {
-            return Ok(None);
-        };
-        let Some(region) = Region::from_slot(region, surface.region_grid) else {
-            return Ok(None);
-        };
-        let Ok(parent) = body.child(&region.slot()) else {
-            return Ok(None);
-        };
-        let params = Params::Region {
-            body: surface,
-            params: self.setting().generator_params().region.clone(),
-        };
-        let Content::Region(sites) = world.generators.generate(world.seed, &parent, &params)?
-        else {
-            unreachable!("the region generator makes sites");
-        };
-        let site = sites.into_iter().find(|site| site.id == *id);
-        Ok(site.map(|site| (body, site.direction)))
     }
 }
 
