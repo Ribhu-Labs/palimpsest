@@ -52,5 +52,10 @@ writes to the files in `packs/`. To look into your saves too:
 
 ## Whose it is
 
-`COPYRIGHT` has the project's copyright. The package also contains third-party software, and
-`licenses/` has licence texts and notices for it. Nobody has shown that these are complete.
+`COPYRIGHT` has the project's copyright. The project's own files are under the GNU Affero General
+Public License, version 3 or, at your option, any later version, without warranty; `LICENSE` has its
+text. `source.tar.gz` has their source. `Cargo.lock` in it names each third-party crate that cargo
+lists, whose source is on crates.io.
+
+The package also contains third-party software, and `licenses/` has licence texts and notices for it.
+Nobody has shown that these are complete.
