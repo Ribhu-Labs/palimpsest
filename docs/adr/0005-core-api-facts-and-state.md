@@ -24,7 +24,9 @@ they are. #33 brought the opening, D1, D3, D4, D5, D10 and D13 in line with the 
 fallback on 2026-12-24 and 2026-12-25; [ADR 0011](0011-narrator-interface.md) says what they are.
 #275 pointed D12 at the resolver of bodies and added the queries `Core::sky`, `Core::body` and
 `Core::system` to [What a query gives](#what-a-query-gives) on 2026-12-29. #290 brought D12 and
-that section in line with the generated systems in the world on 2026-12-30.
+that section in line with the generated systems in the world on 2026-12-30. #291 added
+`Core::flight` there, brought the point on `Core::gravity` in line with the flight of the ship and
+added `FlightState` to D2 on 2026-12-30.
 
 ## Decisions
 
@@ -43,8 +45,9 @@ that section in line with the generated systems in the world on 2026-12-30.
   It changes in no other call. Reads are `&self` methods. The core does no file I/O apart from the
   loader reading packs.
 - **D2. The API only grows.** `Command`, `Event`, the kinds of fact, the causes and the
-  error types are `#[non_exhaustive]`, and so are `Player`, `Entity`, `EntityKind` and
-  `ShipState`. A later Issue adds a variant, a field or a method. It changes and removes none.
+  error types are `#[non_exhaustive]`, and so are `Player`, `Entity`, `EntityKind`,
+  `ShipState` and `FlightState`. A later Issue adds a variant, a field or a method. It changes and
+  removes none.
 - **D3. Game time** is `GameTime`, a `u64` count of time units, for a time and for a
   duration. 60 units are one game second, and a standard day has 86,400 game seconds. Only a
   wait and the commit of live steps move the stored clock
@@ -291,11 +294,15 @@ that section in line with the generated systems in the world on 2026-12-30.
   the game does not have or that has no regions. Implementer: also where the ground is so
   far from the centre that `f64` has no number for it (D6).
 - **`Core::gravity` gives the gravity under the player** in m/s^2 (#152). It is the number that
-  a live step on foot uses, from the same function ([ADR 0008](0008-live-level-and-gravity.md), D3).
-  Where a step is refused for want of it, the query gives the same error: `NoSuchBody` or
-  `Lacks`. A pack can give a `gm` and a `radius` with which the number is infinite or 0 (run),
+  a live step on foot uses, from the same function ([ADR 0008](0008-live-level-and-gravity.md), D3),
+  and aboard the ship that at the ship's height ([ADR 0020](0020-ships-flight-and-the-drive.md),
+  D21). Where a step on foot is refused for want of it, the query gives the same error: `NoSuchBody`
+  or `Lacks`. A pack can give a `gm` and a `radius` with which the number is infinite or 0 (run),
   since the loader takes each from the smallest normal `f64`, about 2.2e-308, to the largest.
   A step takes it as it is, so the query refuses none (read).
+
+- **`Core::flight` gives the flight of the ship** while the player is aboard, and `None` on foot
+  ([ADR 0020](0020-ships-flight-and-the-drive.md), D21).
 
 ## Considered options
 

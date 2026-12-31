@@ -5,9 +5,9 @@ use crate::{
     clock::GameTime,
     command::{CommandError, Core, check_place},
     fact::{Place, Position, ShipPlace, StoredItem, StoredShip},
-    flight::arrival_radius,
+    flight::{self, arrival_radius},
     live,
-    lookup::{Entity, LookupError, unit, within},
+    lookup::{Entity, LookupError, dot, unit, within},
     path_id::PathId,
     record::RecordType,
 };
@@ -38,6 +38,26 @@ pub struct ShipState {
     pub modules: Vec<String>,
     /// In units of fuel.
     pub fuel: u32,
+}
+
+/// The flight of the ship as a query gives it, while the player is aboard (ADR 0020). The
+/// velocity, the attitude and the assistance are live state: no save has them, and after a load
+/// the ship is at rest, level, with assistance on.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct FlightState {
+    /// The body that the ship flies at.
+    pub body: PathId,
+    /// In metres per second, along the axes of that body.
+    pub velocity: [f64; 3],
+    /// As [`Motion::attitude`](crate::flight::Motion::attitude).
+    pub attitude: [f64; 4],
+    /// In metres from the ground straight under the ship, less than 0 below it. `None` where the
+    /// world has no ground there, as for a body that no pack has now, or where `f64` has no number
+    /// for the height.
+    pub height: Option<f64>,
+    /// Whether the flight computer is on, as the last input has it.
+    pub assistance: bool,
 }
 
 impl ShipState {
@@ -151,9 +171,15 @@ impl Core {
         let bodies = world.bodies();
         let shape = bodies.shape(&body).expect("the ship has a gravity there");
         let gm = bodies.gm(&body).expect("the ship has a gravity there");
-        let height = arrival_radius(gm, shape.radius);
+        let up = unit(position.coordinates);
+        // On a small body with rough ground the ground can be above the arrival radius.
+        let ground = world.on_ground(position).map_err(LookupError::from)?;
+        let ground = ground.ok_or(CommandError::NoSuchPlace)?;
+        let floor = flight::floor(dot(ground.coordinates, up), shape.radius);
+        let arrival = arrival_radius(gm, shape.radius);
+        let height = if floor > arrival { floor } else { arrival };
         let to = Position {
-            coordinates: unit(position.coordinates).map(|x| x * height),
+            coordinates: up.map(|x| x * height),
             body,
         };
         // A body can be so large that this is more than any number, which no save holds.
@@ -177,11 +203,9 @@ impl Core {
         Ok((position, ship.fuel))
     }
 
-    /// Refuses a body that the ship could not take off from. Upwards it has half of its thrust
-    /// (ADR 0020, D5). A module that no pack has now weighs and pushes nothing, and the hull
-    /// weighs nothing where no pack has the ship's record now.
-    fn can_lift(&self, id: &PathId, ship: &StoredShip, body: &PathId) -> Result<(), CommandError> {
-        let gravity = live::gravity(self.world().bodies(), body)?;
+    /// What the ship is to its motion. A module that no pack has now weighs and pushes nothing,
+    /// and the hull weighs nothing where no pack has the ship's record now.
+    pub(crate) fn mass_and_thrust(&self, id: &PathId, ship: &StoredShip) -> flight::Ship {
         let hull = self.setting().record(RecordType::Ship, id.as_str());
         let hull = hull.and_then(|record| record.float("mass")).unwrap_or(0.0);
         let modules = ship.modules.iter();
@@ -189,8 +213,15 @@ impl Core {
         let (mass, thrust) = modules.fold((hull, 0.0), |(mass, thrust), module| {
             (mass + module.mass, thrust + module.thrust.unwrap_or(0.0))
         });
-        // Not by `<`: without a module or a hull this is no number, which is refused.
-        let lifts = thrust / 2.0 / mass >= LIFT * gravity;
+        flight::Ship { mass, thrust }
+    }
+
+    /// Refuses a body that the ship could not take off from, by what it has upwards.
+    fn can_lift(&self, id: &PathId, ship: &StoredShip, body: &PathId) -> Result<(), CommandError> {
+        let gravity = live::gravity(self.world().bodies(), body)?;
+        let flight::Ship { mass, thrust } = self.mass_and_thrust(id, ship);
+        // Not by `<`: without a module and a hull this is no number, which is refused.
+        let lifts = flight::off_the_nose(thrust / mass) >= LIFT * gravity;
         if lifts {
             Ok(())
         } else {

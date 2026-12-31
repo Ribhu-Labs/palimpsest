@@ -36,7 +36,9 @@ the records of the demo named with it, and no run.
   assistance the velocity that is missing is measured along them too. The step already moves the ship
   by its new velocity and not by its old one (D2); with the new attitude in the same place, the
   attitude that a step ends with is the one that it thrust along. The research team decided this under
-  AGENTS.md rule 12 in #341, and the test `a_step_turns_the_ship_and_then_thrusts` holds it.
+  AGENTS.md rule 12 in #341, and the test `a_step_turns_the_ship_and_then_thrusts` holds it. That
+  the weight of the ship is carried along those axes too is held by
+  `assistance_carries_the_weight_along_the_axes_after_the_turn` (#291).
 - **D4. The input** is `thrust` and `turn`, three numbers each along and about the ship's axes
   right, forward and up, and assistance on or off. `turn` follows the right-hand rule, and what each
   sign does is in the doc comment of `Input` and in the test `a_ship_turns_by_the_right_hand_rule`.
@@ -56,8 +58,14 @@ the records of the demo named with it, and no run.
   of 10 radii and the arrival radius. The speed through either is taken away, and no other. The step
   is given the ground under the place where it starts: if the ground rises within a step, the next one
   corrects that.
-- **D8. The arrival radius** is where a ship arrives at a body: where gravity is 5 m/s^2, but not
-  below 1.1 radii. It is a public function, because the ceiling is not its only use.
+- **D8. The arrival radius** is where gravity is 5 m/s^2, but not below 1.1 radii. It is a public
+  function, because the ceiling is not its only use. A ship arrives at it, or at the floor of D7
+  there where that is higher: the ground of a small body with rough ground can be above 1.1 radii,
+  and a place under the floor is one where the flight step never leaves a ship. Only the ground
+  where the ship arrives counts, not the highest that the body could have, and pack validation
+  refuses no such body. The research team decided this on the owner's behalf in #385; the test
+  `a_take_off_from_ground_above_the_arrival_radius_ends_at_the_floor` in
+  `crates/core/tests/core_api.rs` holds it.
 - **D9. First values:** a hull of 8 t, a typical ship of 20 t, a main thrust of 600 kN, a turn rate of
   1 rad/s and a top speed of 1,000 m/s. The masses and the thrust are in no constant of the core:
   they are the ship's.
@@ -97,15 +105,17 @@ also says what the Issue does not name, settled while it was built.
   (`a_promoted_ship_is_kept_in_a_changed_world` in `crates/core/tests/saves.rs`). The hull weighs
   nothing where no pack has the ship's record now
   (`a_ship_whose_record_is_gone_has_a_hull_that_weighs_nothing` there).
-- **D13. The places.** `TakeOff` needs the player within 15 m of the ship and puts it straight up at
-  the arrival radius (D8). Implementer: where that is more than any number, on a body whose radius
-  is near the largest `f64`, it is refused with `NoSuchPlace`, as a teleport there would be
-  (`a_take_off_to_no_place_changes_nothing` in `crates/core/tests/core_api.rs`). `Land` takes any
-  site of the body that the ship is at and puts ship and player on the ground 50 m from its centre,
-  along the second axis of its plane: along that one the lots of a generated site end 34 m out,
-  along the first 46 m (`building_slots` in `crates/core/src/generators.rs`). The loader does not
-  check that an authored site is clear there; those of the demo are checked by a test. The fact
-  stores the place and the fuel, as that of a drop stores its place. Landing is at sites only.
+- **D13. The places.** `TakeOff` needs the player within 15 m of the ship and puts it straight up
+  where D8 has a ship arrive. Implementer: where that height or the ground under the ship is more
+  than any number, on a body whose radius is near the largest `f64`, it is refused with
+  `NoSuchPlace`, as a teleport there would be (`a_take_off_to_no_place_changes_nothing` and
+  `a_take_off_without_ground_under_the_ship_changes_nothing` in `crates/core/tests/core_api.rs`).
+  `Land` takes any site of the body that the ship is at and puts ship and player on the ground 50 m
+  from its centre, along the second axis of its plane: along that one the lots of a generated site
+  end 34 m out, along the first 46 m (`building_slots` in `crates/core/src/generators.rs`). The
+  loader does not check that an authored site is clear there; those of the demo are checked by a
+  test. The fact stores the place and the fuel, as that of a drop stores its place. Landing is at
+  sites only.
 - **D14. Time.** Each takes 30 game minutes: a wait, with the macro ticks and the fallback that it
   reaches, then the fact. The clock still moves only by a wait.
 - **D15. Lifting.** Both are refused where the ship could not push upwards with 1.5 times the gravity
@@ -113,7 +123,7 @@ also says what the Issue does not name, settled while it was built.
   pack can still make a landed ship too heavy.
 - **D16. Aboard,** `Take`, `Drop`, `UseAnomaly` and `ConsultNarrator` are refused, as the Issue
   decides (a place high above a market counts as at it), and so are a throw and `TakeOff`. A live
-  step holds the ship still and moves the clock, whatever the input, until the ship is flown in live steps. `Teleport`
+  step flies the ship (D19 and D22). `Teleport`
   moves ship and player; `Wait`, `Sleep` and `Use` are as on foot. An item thrown before the
   take-off flies on and lands as [ADR 0022](0022-life-wildlife-and-combat.md), T2, says, and until
   then what T3 refuses of it is refused as that. The tests in `crates/core/tests/core_api.rs` are
@@ -134,6 +144,61 @@ also says what the Issue does not name, settled while it was built.
   as an entity in that site. It does not ask where the steps aboard leave the ship, but `Land` has to
   take the yard from there.
 
+## Flight in live steps
+
+Decided in #291. What the body of the Issue and its comments decide is the research team's; what is
+marked "implementer" was settled while it was built.
+
+- **D19. The step aboard** is the step of D2 with the length of a live step (`SECONDS` in
+  `crates/core/src/live.rs`), the input of D4, the mass and the thrust of the ship, the `radius` and
+  the `gm` of its body, and the ground straight under the place where it starts (D7). The player's
+  place is the ship's, so a commit writes the same two facts as on foot, and the log does not depend
+  on where the commits fell. Reaching the floor or the ceiling takes away the speed through it and
+  does nothing else in milestone 2: no damage, and no event. The tests in
+  `crates/core/tests/core_api.rs` are `a_live_step_aboard_is_the_flight_step`,
+  `the_log_of_a_flight_does_not_depend_on_where_the_commits_fell` and
+  `a_ship_at_the_floor_or_the_ceiling_loses_its_speed_through_it`.
+  - Implementer: a step that is refused keeps the ship where it is, with its speed. It is refused
+    where the ground cannot be told, and with `NoSuchPlace` where it leads to no place or to a
+    speed that is no number (`a_flight_step_without_ground_or_to_no_place_changes_nothing` and
+    `a_flight_step_that_an_item_refuses_leaves_the_ship` there, and
+    `a_flight_step_to_no_velocity_changes_nothing` in `crates/core/src/command.rs`).
+  - A step that flies the ship makes the terrain of the body, as one on foot does. In a release
+    build on the development host it took 2.0 to 2.1 microseconds on the demo's planet and 7.4 to
+    7.7 on a generated moon, against 1.7 to 1.8 and 7.5 to 7.9 on foot (run, 100,000 steps each).
+- **D20. What is live.** `Core::set_flight_input` takes the input of D4. It is transient, as that of
+  walking is (ADR 0008, D2). The velocity, the attitude and the input, the assistance with it, are
+  in no save: after a load the ship is at rest and level, with no thrust, no turn and assistance on
+  (`a_save_made_in_flight_loads_with_the_ship_there_and_at_rest` in `crates/core/tests/saves.rs`).
+  - Implementer: a teleport and a take-off leave it at rest and level too, and the input stays until
+    the next call, also across a teleport, a take-off and a landing.
+  - Implementer: level is with the top of the ship straight up, by the shortest turn from the axes of
+    the body, or below the plane of their first two axes by half a turn about the first one and then
+    the shortest (`level` in `crates/core/src/flight.rs`). So where the nose points follows from the
+    place alone, and not from north.
+  - `a_teleport_and_a_take_off_leave_the_ship_level_and_at_rest` in `crates/core/tests/core_api.rs`
+    holds that the ship is then at rest and level, also straight up and straight down, and that the
+    input is still there after a teleport.
+- **D21. Queries.** `Core::flight` gives the velocity, the attitude, the height above the ground,
+  the body and whether assistance is on, and nothing on foot. Implementer: it has no height where
+  the world has no ground there, or where `f64` has no number for the height. `Core::gravity` gives
+  `gm / r^2` at the ship's height while aboard (`there_is_no_flight_on_foot` and
+  `the_gravity_aboard_is_that_at_the_height_of_the_ship` there).
+- **D22. A ship that cannot fly holds still.** Implementer: the Issue does not say what a step does
+  with a ship that a changed pack or generator leaves over a body that is gone, or has no regions or
+  no `gm`, or without thrust. A ship without mass has no thrust either, since each module that a
+  pack has weighs something. The step is not refused: the ship stays and the clock moves, as before
+  the ship was flown (`a_ship_that_cannot_fly_after_a_pack_change_holds_still` and the two
+  `each_call_has_an_answer_..` tests of W6 in `crates/core/tests/saves.rs`).
+- **D23. What the acceptance test of B7 relies on**
+  (`crates/core/tests/acceptance/b7_flight.rs`): the setting
+  `crates/core/tests/fixtures/saves/v1-ship` with seed 7; its ship, which holds its place with
+  assistance on `auth:/rim/lode/pebble` and `pebble-2` and reaches more than 10 m/s in 2 s of the
+  test's thrust; the `gm` that the pack gives the two moons, of which the gravity at the ship's place
+  is `gm / r^2`; a take-off from where the ship stands and teleports aboard; a step of 1/60 s (ADR
+  0008, D1) that changes the velocity first and moves the ship by the new one (D2); a ship that does
+  not turn without a turn input; and that no step in flight there is refused.
+
 ## Considered options
 
 - **A second clock while flying (rejected).** Motion and game time would then go at another rate in a
@@ -153,9 +218,8 @@ also says what the Issue does not name, settled while it was built.
 
 ## Not verified
 
-- Steps on x86_64. They use only what [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md),
-  D6, allows (the gate checks the bans), but the gate runs these tests on aarch64 alone, in a debug
-  build. The Issue that flies the ship in live steps brings that run.
+- Flight on x86_64 beyond that of the tests that the gate runs there, under qemu, the scripted
+  flight of `crates/core/tests/determinism.rs` (`a_scripted_flight_ends_in_the_recorded_state`)
+  among them. The property tests of the flight step run on aarch64 alone, in a debug build.
 - How the numbers feel: the owner judges that when the ship can be flown.
-- What a step costs.
 - That the ceiling of a body stays clear of its moons, for bodies that a pack makes.

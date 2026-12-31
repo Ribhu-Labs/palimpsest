@@ -1,6 +1,7 @@
-//! The live level: the motion of the player and of what they throw, in steps of a fixed length,
-//! and what of it is stored (`docs/adr/0008-live-level-and-gravity.md`; a throw:
-//! `docs/adr/0022-life-wildlife-and-combat.md`).
+//! The live level: the motion of the player, of the ship that they fly and of what they throw, in
+//! steps of a fixed length, and what of it is stored (`docs/adr/0008-live-level-and-gravity.md`; a
+//! throw: `docs/adr/0022-life-wildlife-and-combat.md`; flight:
+//! `docs/adr/0020-ships-flight-and-the-drive.md`).
 
 use std::collections::BTreeMap;
 
@@ -8,6 +9,7 @@ use crate::{
     clock::GameTime,
     command::CommandError,
     fact::{Player, PlayerFact, Position, State},
+    flight::{self, Attractor, Input, Motion},
     frame::Frame,
     lookup::{Ground, LookupError, World, dot, unit},
     path_id::PathId,
@@ -64,8 +66,9 @@ pub(crate) fn walk_speed(bodies: Bodies, body: &PathId) -> f64 {
     }
 }
 
-/// What the steps since the last commit made, and what the next one does. None of it is stored
-/// before [`Live::commit`] makes facts of it.
+/// What the steps since the last commit made, and what the next one does. The state of the game
+/// has none of it before [`Live::commit`]. A save has the facts of the steps
+/// ([`Live::committed`]), but no speed, input, velocity or attitude, and not how an item flies.
 pub(crate) struct Live {
     /// Since the last commit.
     steps: u64,
@@ -76,6 +79,12 @@ pub(crate) struct Live {
     /// The way to walk, along east and north of the player's region, at most 1 long.
     walk: [f64; 2],
     jump: bool,
+    /// What the pilot asks for. It stays until the next call.
+    pub input: Input,
+    /// Of the ship that the player is aboard, in metres per second along the axes of its body.
+    pub velocity: [f64; 3],
+    /// Of that ship, as [`Motion::attitude`]. `None` is level where the ship is.
+    attitude: Option<[f64; 4]>,
     /// The items in the air. The stored state has each as carried until it lands.
     thrown: BTreeMap<PathId, Flight>,
 }
@@ -158,6 +167,13 @@ impl Live {
             speed: 0.0,
             walk: [0.0; 2],
             jump: false,
+            input: Input {
+                thrust: [0.0; 3],
+                turn: [0.0; 3],
+                assistance: true,
+            },
+            velocity: [0.0; 3],
+            attitude: None,
             thrown: BTreeMap::new(),
         }
     }
@@ -228,9 +244,17 @@ impl Live {
         self.jump = true;
     }
 
-    /// The player is somewhere else, at rest.
+    /// The player is somewhere else, at rest, and a ship with them is level. The inputs stay.
     pub fn stop(&mut self) {
         self.speed = 0.0;
+        self.velocity = [0.0; 3];
+        self.attitude = None;
+    }
+
+    /// How the ship that the player is aboard is turned.
+    pub fn attitude(&self) -> [f64; 4] {
+        let level = || flight::level(unit(self.player.position.coordinates));
+        self.attitude.unwrap_or_else(level)
     }
 
     /// The time after the steps since the last commit, which was at `stored`.
@@ -271,22 +295,30 @@ impl Live {
     }
 
     /// Takes one step at the time `now`, or changes nothing. Says whether the player landed,
-    /// and gives the facts of the items that did, in the order of their IDs. A player `aboard`
-    /// the ship is held still.
+    /// and gives the facts of the items that did, in the order of their IDs. For a player aboard,
+    /// `aboard` is the ship, and in place of the motion on foot the step does what
+    /// [`Live::flown`] makes of it.
     pub fn step(
         &mut self,
         world: &World,
         now: GameTime,
-        aboard: bool,
+        aboard: Option<flight::Ship>,
     ) -> Result<(bool, Vec<PlayerFact>), CommandError> {
         if now.0.checked_add(STEP).is_none() {
             return Err(CommandError::EndOfTime);
         }
         // All of the step is worked out before any of it is kept.
-        let (to, speed, lands) = if aboard {
-            (self.player.position.clone(), 0.0, false)
-        } else {
-            self.motion(world)?
+        let mut flown = None;
+        let (to, speed, lands) = match aboard {
+            Some(ship) => {
+                flown = self.flown(world, ship)?;
+                let mut to = self.player.position.clone();
+                if let Some(motion) = &flown {
+                    to.coordinates = motion.place;
+                }
+                (to, 0.0, false)
+            }
+            None => self.motion(world)?,
         };
         let mut thrown = BTreeMap::new();
         let mut threw = Vec::new();
@@ -308,7 +340,48 @@ impl Live {
         self.player.position = to;
         self.speed = speed;
         self.jump = false;
+        if let Some(motion) = flown {
+            self.velocity = motion.velocity;
+            self.attitude = Some(motion.attitude);
+        }
         Ok((lands, threw))
+    }
+
+    /// What the next step makes of the motion of the ship (ADR 0020). `None` where it holds
+    /// still, as a changed pack or generator can leave it: its body is gone, or has no regions or
+    /// no `gm`, or the ship has no thrust. A ship without mass has none: each module that a pack
+    /// has weighs something.
+    fn flown(&self, world: &World, ship: flight::Ship) -> Result<Option<Motion>, CommandError> {
+        let position = &self.player.position;
+        let body = &position.body;
+        let bodies = world.bodies();
+        let shape = bodies.try_shape(body).map_err(LookupError::from)?;
+        let (Some(shape), Some(gm)) = (shape, bodies.gm(body)) else {
+            return Ok(None);
+        };
+        if ship.thrust <= 0.0 {
+            return Ok(None);
+        }
+        let from = Motion {
+            place: position.coordinates,
+            velocity: self.velocity,
+            attitude: self.attitude(),
+        };
+        let attractor = Attractor {
+            gm,
+            radius: shape.radius,
+            ground: ground(world, body)?.radius_at(unit(position.coordinates)),
+        };
+        let to = flight::step(from, ship, attractor, self.input, SECONDS);
+        let place = Position {
+            body: body.clone(),
+            coordinates: to.place,
+        };
+        // A pack takes nearly any radius, `gm`, ground and thrust.
+        if world.region(&place).is_none() || !to.velocity.iter().all(|x| x.is_finite()) {
+            return Err(CommandError::NoSuchPlace);
+        }
+        Ok(Some(to))
     }
 
     /// Where the next step puts the player, their vertical speed there, and whether they land.

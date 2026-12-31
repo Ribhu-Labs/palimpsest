@@ -8,14 +8,17 @@ use std::{
     path::Path,
     process,
     rc::Rc,
-    sync::LazyLock,
+    sync::{
+        LazyLock,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use palimpsest_core::{
     clock::GameTime,
     command::{Command, CommandError, Core, Event, MOST_WAIT, NewGameError, ReplayError},
     fact::{Cause, ChangedMarket, Fact, FactKind, MacroFact, PlayerFact, Position},
-    flight::arrival_radius,
+    flight::{self, Attractor, Input, Motion, arrival_radius},
     frame::Frame,
     generators::{
         Building, BuildingKind, Cell as SystemCell, Content, GenerateError, Generator,
@@ -28,7 +31,7 @@ use palimpsest_core::{
     region::Region,
     save::{Difference, LoadError},
     setting::Setting,
-    ship::ShipState,
+    ship::{FlightState, ShipState},
     sky::{self, SkyError, sky},
     transport::LineKind,
 };
@@ -4322,13 +4325,14 @@ fn refused_unchanged(core: &mut Core, command: Command, error: CommandError) {
     assert_eq!(core.player().carried, carried, "{command:?}");
 }
 
-/// The place straight up from `position`, at the arrival radius of its body.
+/// The place straight up from `position` where a take-off ends: at the arrival radius of its body,
+/// or 2 percent of the radius above the ground there if that is higher (ADR 0020, D8).
 fn arrival(setting: &Setting, core: &Core, position: &Position) -> Position {
     let body = core.body(&position.body).unwrap();
-    let height = arrival_radius(
-        body.gm.unwrap(),
-        setting.body(body.id.as_str()).unwrap().radius,
-    );
+    let radius = setting.body(body.id.as_str()).unwrap().radius;
+    let height = arrival_radius(body.gm.unwrap(), radius);
+    let floor = from_centre(&core.ground(position).unwrap().unwrap()) + 0.02 * radius;
+    let height = if floor > height { floor } else { height };
     let coordinates = unit(position.coordinates).map(|x| x * height);
     Position {
         body: body.id,
@@ -4514,7 +4518,7 @@ fn what_the_player_may_do_aboard() {
     take_off(&mut core);
     let up = core.player().position.clone();
 
-    // A live step holds the ship still, whatever the input, and moves the clock.
+    // With assistance and no flight input a live step holds the ship and moves the clock.
     core.set_move_input([1.0, 1.0], 1.0);
     core.jump();
     let time = core.time();
@@ -4621,13 +4625,18 @@ fn a_take_off_needs_the_player_within_15_m_of_the_ship() {
 /// [`SMALL`] with a ship at its camp: a hull of 1,000 kg, an engine of 1,000 kg with this thrust,
 /// and these `gm` for its two moons, if any.
 fn with_ship(name: &str, thrust: f64, gm: [Option<f64>; 2]) -> Setting {
+    setting_of(name, &ship_records(thrust, gm))
+}
+
+/// The records of [`with_ship`].
+fn ship_records(thrust: f64, gm: [Option<f64>; 2]) -> String {
     let mut records = SMALL.to_owned();
     for (moon, gm) in ["Pebble", "Pebble 2"].into_iter().zip(gm) {
         let Some(gm) = gm else { continue };
         let named = format!("name = '{moon}'\n");
         records = records.replacen(&named, &format!("{named}gm = {gm:?}\n"), 1);
     }
-    let records = format!(
+    format!(
         "{records}[[ship]]
 id = 'auth:/rim/tern'
 name = 'Tern'
@@ -4646,8 +4655,7 @@ size = [1, 1, 1]
 joins = ['front']
 thrust = {thrust:?}
 "
-    );
-    setting_of(name, &records)
+    )
 }
 
 const MOONS: [&str; 2] = ["auth:/rim/lode/pebble", "auth:/rim/lode/pebble-2"];
@@ -4683,7 +4691,7 @@ fn a_ship_lifts_off_and_lands_only_with_one_and_a_half_times_the_gravity() {
                 };
                 teleport(&mut core, &at(MOONS[1], [0.0, 0.0, 2_000.0]));
                 refused_unchanged(&mut core, land, lacks(MOONS[1]));
-                // A step aboard asks for no gravity.
+                // A step aboard over a body without `gm` is not refused.
                 assert_eq!(core.step(), Ok(vec![]));
             }
         }
@@ -4820,6 +4828,60 @@ thrust = 6_000.0
 "
     );
     setting_of(name, &records)
+}
+
+/// A small moon with rough ground can have ground above its arrival radius, 1.1 radii (issue 385).
+/// A take-off from there ends at the floor of a flown ship, 2 percent of the radius above the
+/// ground.
+#[test]
+fn a_take_off_from_ground_above_the_arrival_radius_ends_at_the_floor() {
+    let rough =
+        ship_records(6_000.0, [Some(G1), None]).replace("amplitude = 200.0", "amplitude = 700.0");
+    let setting = setting_of("rough", &rough);
+    let (seed, mut core) = (0..200)
+        .map(|seed| (seed, new_game(&setting, seed)))
+        .find(|(_, core)| from_centre(&wren(core).position) > 1.1 * 1_500.0)
+        .expect("a seed with high ground under the ship");
+    let stands = wren(&core).position;
+    take_off(&mut core);
+    let found = wren(&core).position;
+    let expected = above(&stands, 0.02 * 1_500.0);
+    assert!(
+        distance(found.coordinates, expected.coordinates) < 1.0e-9,
+        "{found:?} {expected:?}"
+    );
+    let replayed = replay(&setting, seed, core.facts()).unwrap();
+    assert_eq!(replayed.state_hash(), core.state_hash());
+}
+
+/// A take-off needs the ground under the ship: where the terrain cannot be made, or where a changed
+/// pack puts it farther than any number, it changes nothing.
+#[test]
+fn a_take_off_without_ground_under_the_ship_changes_nothing() {
+    let setting = with_ship("no-ground", 6_000.0, [Some(G1), None]);
+    let landed = |seed| {
+        let mut core = new_game(&setting, seed);
+        take_off(&mut core);
+        land(&mut core, CAMP);
+        core
+    };
+    let failed = || GenerateError::from("".parse::<PathId>().unwrap_err());
+    let mut broken = with_other(&landed(7), "terrain", |_, _, _| {
+        Err("".parse::<PathId>().unwrap_err().into())
+    });
+    let error = CommandError::Lookup(LookupError::Generate(failed()));
+    refused_unchanged(&mut broken, Command::TakeOff, error);
+
+    let huge = huge_ship("no-ground-huge", "1.2e308", "1.2e308");
+    let mut there = (0..100)
+        .find_map(|seed| {
+            let save = landed(seed).save().unwrap();
+            let (core, _) = Core::load(huge.clone(), &save).unwrap_or_else(|e| panic!("{e}"));
+            let ship = wren(&core).position;
+            core.ground(&ship).unwrap().is_none().then_some(core)
+        })
+        .expect("a seed with no ground under the ship");
+    refused_unchanged(&mut there, Command::TakeOff, CommandError::NoSuchPlace);
 }
 
 /// The arrival radius of a body this large is more than any number.
@@ -5804,4 +5866,411 @@ fn a_ship_does_not_land_on_a_heavy_generated_planet_or_at_a_missing_site() {
         let missing = CommandError::NoSuchSite(site.clone());
         refused_unchanged(&mut core, Command::Land { site }, missing);
     }
+}
+
+// -- flight in live steps (ADR 0020, "Flight in live steps") -------------------------------
+
+/// The `gm` of the second moon of [`FLIGHT`]: 2 m/s^2 at its radius.
+const G2: f64 = 4.5e6;
+
+/// [`SMALL`] with a ship of 2 t with 100 kN and a gravity on both moons.
+static FLIGHT: LazyLock<Setting> =
+    LazyLock::new(|| with_ship("flight", 1.0e5, [Some(G1), Some(G2)]));
+
+/// The same, but the second moon has no `gm`: a ship holds still there.
+static FLIGHT_AND_HOLD: LazyLock<Setting> =
+    LazyLock::new(|| with_ship("flight-and-hold", 1.0e5, [Some(G1), None]));
+
+/// A game of `setting` with seed 7 and the ship in the air.
+fn aboard(setting: &Setting) -> Core {
+    let mut core = new_game(setting, 7);
+    take_off(&mut core);
+    core
+}
+
+fn flying(core: &Core) -> FlightState {
+    core.flight().unwrap().expect("the player is aboard")
+}
+
+/// The top of a ship with this attitude, along the axes of its body.
+fn top([x, y, z, w]: [f64; 4]) -> [f64; 3] {
+    [
+        2.0 * (x * z + w * y),
+        2.0 * (y * z - w * x),
+        1.0 - 2.0 * (x * x + y * y),
+    ]
+}
+
+fn assert_level(core: &Core) {
+    let up = unit(core.player().position.coordinates);
+    let found = flying(core);
+    assert!(distance(top(found.attitude), up) < 1.0e-9, "{found:?}");
+    let [x, y, z, w] = found.attitude;
+    assert!(
+        (x * x + y * y + z * z + w * w - 1.0).abs() < 1.0e-9,
+        "{found:?}"
+    );
+}
+
+/// A part of an input: mostly a small one, and now and then any number.
+fn part() -> impl Strategy<Value = f64> {
+    prop_oneof![
+        8 => -1.5..1.5_f64,
+        1 => any::<f64>(),
+        1 => prop_oneof![Just(f64::NAN), Just(f64::INFINITY), Just(f64::MAX), Just(0.0)],
+    ]
+}
+
+fn any_input() -> impl Strategy<Value = Input> {
+    let triple = || [part(), part(), part()];
+    (triple(), triple(), any::<bool>()).prop_map(|(thrust, turn, assistance)| Input {
+        thrust,
+        turn,
+        assistance,
+    })
+}
+
+/// A distance from the centre of a moon of [`SMALL`], from near it to far above the ceiling.
+fn any_distance() -> impl Strategy<Value = f64> {
+    prop_oneof![
+        1.0..1_200.0_f64,
+        1_200.0..3_000.0_f64,
+        1_200.0..40_000.0_f64
+    ]
+}
+
+/// Lands, and takes off again.
+fn land_and_take_off(core: &mut Core) {
+    let site = core
+        .landing_sites()
+        .unwrap()
+        .first()
+        .expect("a site")
+        .id
+        .clone();
+    land(core, site.as_str());
+    core.command(Command::TakeOff).unwrap();
+}
+
+#[test]
+fn there_is_no_flight_on_foot() {
+    let mut core = new_game(&FLIGHT, 7);
+    assert_eq!(core.flight(), Ok(None));
+    let input = Input {
+        thrust: [1.0; 3],
+        turn: [1.0; 3],
+        assistance: false,
+    };
+    core.set_flight_input(input);
+    // Nor does the input move a player on foot.
+    let stands = core.player().position.clone();
+    assert_eq!(core.step(), Ok(vec![]));
+    assert_eq!(core.player().position, stands);
+    assert_eq!(core.flight(), Ok(None));
+    take_off(&mut core);
+    assert!(!flying(&core).assistance);
+    land(&mut core, CAMP);
+    assert_eq!(core.flight(), Ok(None));
+}
+
+proptest! {
+    /// After a take-off, and after a teleport to either moon, the ship is at rest and level.
+    /// After the teleport the query says how high the ship is, and the input is still there.
+    #[test]
+    fn a_teleport_and_a_take_off_leave_the_ship_level_and_at_rest(
+        on_second: bool,
+        direction in any_direction(),
+        far in 1_700.0..20_000.0_f64,
+        input in any_input(),
+    ) {
+        let mut core = aboard(&FLIGHT);
+        let fresh = flying(&core);
+        prop_assert_eq!(&fresh.body, &id(MOONS[0]));
+        prop_assert_eq!(fresh.velocity, [0.0; 3]);
+        prop_assert!(fresh.assistance);
+        assert_level(&core);
+
+        core.set_flight_input(input);
+        for _ in 0..30 {
+            prop_assert_eq!(core.step(), Ok(vec![]));
+        }
+        let body = MOONS[usize::from(on_second)];
+        let place = at(body, unit(direction).map(|x| x * far));
+        teleport(&mut core, &place);
+        let there = flying(&core);
+        prop_assert_eq!(&there.body, &id(body));
+        prop_assert_eq!(there.velocity, [0.0; 3]);
+        prop_assert_eq!(there.assistance, input.assistance);
+        assert_level(&core);
+        let ground = core.ground(&place).unwrap().unwrap();
+        prop_assert!((there.height.unwrap() - (far - from_centre(&ground))).abs() < 1.0e-6);
+
+        // The input is still there: the next step is that of the flight step with it.
+        let expected = next_step(&FLIGHT, &core, input);
+        prop_assert_eq!(core.step(), Ok(vec![]));
+        assert_flown(&core, &expected);
+
+        prop_assert_eq!(core.step(), Ok(vec![]));
+        land_and_take_off(&mut core);
+        prop_assert_eq!(flying(&core).velocity, [0.0; 3]);
+        prop_assert_eq!(flying(&core).assistance, input.assistance);
+        assert_level(&core);
+    }
+}
+
+/// Where the flight step brings the ship of a game on a moon of [`SMALL`]: the step length is
+/// that of a live one, the ground is that under the ship, and 2 t and 100 kN are those of the
+/// hull and the engine. `None` on a moon without `gm`.
+fn next_step(setting: &Setting, core: &Core, input: Input) -> Option<Motion> {
+    let position = core.player().position.clone();
+    let body = core.body(&position.body).unwrap();
+    let found = flying(core);
+    let from = Motion {
+        place: position.coordinates,
+        velocity: found.velocity,
+        attitude: found.attitude,
+    };
+    let ship = flight::Ship {
+        mass: 2_000.0,
+        thrust: 1.0e5,
+    };
+    let attractor = Attractor {
+        gm: body.gm?,
+        radius: setting.body(body.id.as_str()).unwrap().radius,
+        ground: from_centre(&core.ground(&position).unwrap().unwrap()),
+    };
+    Some(flight::step(from, ship, attractor, input, 1.0 / 60.0))
+}
+
+fn assert_flown(core: &Core, expected: &Option<Motion>) {
+    let Some(expected) = expected else {
+        return;
+    };
+    let (place, found) = (core.player().position.coordinates, flying(core));
+    assert!(
+        distance(place, expected.place) < 1.0e-9,
+        "{place:?} {expected:?}"
+    );
+    assert!(
+        distance(found.velocity, expected.velocity) < 1.0e-9,
+        "{found:?} {expected:?}"
+    );
+    assert_eq!(found.attitude, expected.attitude);
+}
+
+proptest! {
+    /// A step aboard is the flight step of ADR 0020 from where the ship is, for any input, also
+    /// below the floor and above the ceiling. Over a moon without `gm` the ship holds still.
+    #[test]
+    fn a_live_step_aboard_is_the_flight_step(
+        on_second: bool,
+        direction in any_direction(),
+        far in any_distance(),
+        inputs in vec((any_input(), 1..30_u32), 1..4),
+    ) {
+        let mut core = aboard(&FLIGHT_AND_HOLD);
+        let body = MOONS[usize::from(on_second)];
+        teleport(&mut core, &at(body, unit(direction).map(|x| x * far)));
+        for (input, steps) in inputs {
+            core.set_flight_input(input);
+            for _ in 0..steps {
+                let held = (core.player().position.clone(), flying(&core));
+                let expected = next_step(&FLIGHT_AND_HOLD, &core, input);
+                let time = core.time();
+                prop_assert_eq!(core.step(), Ok(vec![]));
+                prop_assert_eq!(core.time(), GameTime(time.0 + STEP));
+                assert_flown(&core, &expected);
+                if expected.is_none() {
+                    prop_assert_eq!(&core.player().position, &held.0);
+                    prop_assert_eq!(flying(&core).velocity, [0.0; 3]);
+                    prop_assert_eq!(flying(&core).attitude, held.1.attitude);
+                }
+                prop_assert_eq!(&wren(&core).position, &core.player().position);
+            }
+        }
+    }
+
+    /// Aboard, the gravity is that at the height of the ship.
+    #[test]
+    fn the_gravity_aboard_is_that_at_the_height_of_the_ship(
+        on_second: bool,
+        direction in any_direction(),
+        far in any_distance(),
+    ) {
+        let mut core = aboard(&FLIGHT_AND_HOLD);
+        let body = MOONS[usize::from(on_second)];
+        teleport(&mut core, &at(body, unit(direction).map(|x| x * far)));
+        if on_second {
+            let lacks = CommandError::Lacks { body: id(body), field: "gm" };
+            prop_assert_eq!(core.gravity(), Err(lacks));
+        } else {
+            let found = core.gravity().unwrap();
+            let expected = G1 / (far * far);
+            prop_assert!((found / expected - 1.0).abs() < 1.0e-12, "{} {}", found, expected);
+        }
+    }
+
+    /// Issue 291, A4: a flight leaves the same log and the same state wherever the commits fell.
+    #[test]
+    fn the_log_of_a_flight_does_not_depend_on_where_the_commits_fell(
+        on_second: bool,
+        direction in any_direction(),
+        far in any_distance(),
+        flown in vec((any_input(), 0..30_u32, any::<bool>()), 0..6),
+    ) {
+        let run = |commits: bool| {
+            let mut core = aboard(&FLIGHT_AND_HOLD);
+            let body = MOONS[usize::from(on_second)];
+            teleport(&mut core, &at(body, unit(direction).map(|x| x * far)));
+            // A whole hour is 10 steps away.
+            let before_the_hour = HOUR - core.time().0 - 10 * STEP;
+            wait(&mut core, before_the_hour);
+            for &(input, steps, commit) in &flown {
+                core.set_flight_input(input);
+                for _ in 0..steps {
+                    assert_eq!(core.step(), Ok(vec![]));
+                }
+                if commit && commits {
+                    // A command that is refused still logs the steps before it.
+                    assert_eq!(core.command(Command::TakeOff), Err(CommandError::Aboard));
+                    core.save().unwrap();
+                }
+            }
+            assert_eq!(core.command(Command::TakeOff), Err(CommandError::Aboard));
+            core
+        };
+        let (whole, cut) = (run(false), run(true));
+        prop_assert_eq!(cut.facts(), whole.facts());
+        prop_assert_eq!(cut.state_hash(), whole.state_hash());
+        prop_assert_eq!(cut.save().unwrap(), whole.save().unwrap());
+        prop_assert_eq!(cut.player(), whole.player());
+        prop_assert_eq!(flying(&cut), flying(&whole));
+        let replayed = replay(&FLIGHT_AND_HOLD, 7, whole.facts()).unwrap();
+        prop_assert_eq!(replayed.state_hash(), whole.state_hash());
+    }
+}
+
+/// Issue 291, R3: on the floor and at the ceiling the ship loses its speed through it, and no step
+/// reports anything.
+#[test]
+fn a_ship_at_the_floor_or_the_ceiling_loses_its_speed_through_it() {
+    let mut core = aboard(&FLIGHT);
+    let down = Input {
+        thrust: [0.0, 0.0, -1.0],
+        turn: [0.0; 3],
+        assistance: false,
+    };
+    let up = Input {
+        thrust: [0.0, 0.0, 1.0],
+        ..down
+    };
+    let way = unit([1.0, 2.0, 2.0]);
+    // The ceiling of a moon of [`SMALL`] is 10 radii up.
+    for (start, input) in [(1_900.0, down), (14_990.0, up)] {
+        teleport(&mut core, &at(MOONS[0], way.map(|x| x * start)));
+        core.set_flight_input(input);
+        let climb = |core: &Core| {
+            let up = unit(core.player().position.coordinates);
+            let velocity = flying(core).velocity;
+            (0..3).map(|k| up[k] * velocity[k]).sum::<f64>()
+        };
+        let mut most = 0.0_f64;
+        for _ in 0..1_200 {
+            assert_eq!(core.step(), Ok(vec![]));
+            most = most.max(climb(&core).abs());
+        }
+        assert!(most > 10.0, "{most}");
+        assert!(climb(&core).abs() < 1.0e-9);
+        let ground = from_centre(&core.ground(&core.player().position).unwrap().unwrap());
+        let bound = if start < 2_000.0 {
+            ground + 30.0
+        } else {
+            15_000.0
+        };
+        assert!((from_centre(&core.player().position) - bound).abs() < 1.0e-6);
+    }
+}
+
+/// A flight step that is refused changes nothing: the ground cannot be made, or the step leads to
+/// no place.
+#[test]
+fn a_flight_step_without_ground_or_to_no_place_changes_nothing() {
+    let failed = || GenerateError::from("".parse::<PathId>().unwrap_err());
+    let thrust = Input {
+        thrust: [0.0, 1.0, 0.0],
+        turn: [0.0; 3],
+        assistance: true,
+    };
+    let refused = |core: &mut Core, error: CommandError| {
+        core.set_flight_input(thrust);
+        let before = (all(core), core.time(), core.flight());
+        assert_eq!(core.step(), Err(error));
+        assert_eq!((all(core), core.time(), core.flight()), before);
+    };
+
+    let core = aboard(&FLIGHT);
+    let mut broken = with_other(&core, "terrain", |_, _, _| {
+        Err("".parse::<PathId>().unwrap_err().into())
+    });
+    let error = LookupError::Generate(failed());
+    assert_eq!(broken.flight(), Err(error.clone()));
+    refused(&mut broken, CommandError::Lookup(error));
+
+    // On a moon this large the floor is farther than any number.
+    let save = core.save().unwrap();
+    let huge = huge_ship("no-place-ahead", "1.78e308", "200.0");
+    let (mut there, _) = Core::load(huge, &save).unwrap_or_else(|e| panic!("{e}"));
+    refused(&mut there, CommandError::NoSuchPlace);
+
+    // Where even the ground is, the query has no height.
+    let huge = huge_ship("no-height", "1.2e308", "1.2e308");
+    let there = (0..100)
+        .find_map(|seed| {
+            let mut core = new_game(&FLIGHT, seed);
+            take_off(&mut core);
+            let save = core.save().unwrap();
+            let (core, _) = Core::load(huge.clone(), &save).unwrap_or_else(|e| panic!("{e}"));
+            let ship = core.player().position.clone();
+            core.ground(&ship).unwrap().is_none().then_some(core)
+        })
+        .expect("a seed with no ground under the ship");
+    assert_eq!(flying(&there).height, None);
+}
+
+/// The `region` generator fails from when this is set.
+static NO_REGIONS: AtomicBool = AtomicBool::new(false);
+
+/// All of a step is worked out before any of it is kept: where an item that was thrown cannot
+/// land, the ship stays too, with its speed.
+#[test]
+fn a_flight_step_that_an_item_refuses_leaves_the_ship() {
+    let core = new_game(&QUIET, 7);
+    let mut core = with_other(&core, "region", |seed, parent, params| {
+        if NO_REGIONS.load(Ordering::Relaxed) {
+            return Err("".parse::<PathId>().unwrap_err().into());
+        }
+        GeneratorSet::standard().generate(seed, parent, params)
+    });
+    let item = take_one(&mut core);
+    let to = wren(&core).position;
+    teleport(&mut core, &to);
+    throw(&mut core, &item, 1.0, 0.8);
+    core.command(Command::TakeOff).unwrap();
+    core.set_flight_input(Input {
+        thrust: [1.0, 0.0, 0.0],
+        turn: [0.0; 3],
+        assistance: true,
+    });
+    NO_REGIONS.store(true, Ordering::Relaxed);
+    for _ in 0..2_000 {
+        let before = (core.player().position.clone(), core.flight(), core.time());
+        if core.step().is_err() {
+            assert_eq!(
+                (core.player().position.clone(), core.flight(), core.time()),
+                before
+            );
+            return;
+        }
+    }
+    panic!("no step was refused");
 }

@@ -8,6 +8,7 @@ use palimpsest_core::{
     command::{Command, Core},
     determinism::{ContentHasher, Rng, SplitMix64, child_seed, siphash24},
     fact::Position,
+    flight::Input,
     generators::GeneratorSet,
     path_id::PathId,
     record::RecordType,
@@ -494,4 +495,93 @@ fn a_game_on_generated_bodies_has_the_recorded_facts() {
     assert!(landed);
     assert_eq!(hash_of_facts(&core), (12, "451bd53aeb2bad5c".to_owned()));
     assert_eq!(core.state_hash(), "8c25175b4d248549");
+}
+
+/// A2 of issue 291: a scripted flight on both moons of the setting of the sample save with a ship,
+/// with and without assistance.
+#[test]
+fn a_scripted_flight_ends_in_the_recorded_state() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-ship/setting.toml"));
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let to = core.ship().unwrap().unwrap().position;
+    core.command(Command::Teleport { to }).unwrap();
+    core.command(Command::TakeOff).unwrap();
+    let mut hasher = ContentHasher::default();
+    let mut fly = |core: &mut Core, thrust, turn, assistance, steps| {
+        core.set_flight_input(Input {
+            thrust,
+            turn,
+            assistance,
+        });
+        for _ in 0..steps {
+            core.step().unwrap();
+            let flight = core.flight().unwrap().unwrap();
+            let place = core.player().position.coordinates;
+            let height = flight.height.unwrap();
+            let numbers = place.iter().chain(&flight.velocity).chain(&flight.attitude);
+            for x in numbers.chain([&height]) {
+                hasher.f64(*x).unwrap();
+            }
+        }
+    };
+    fly(&mut core, [0.0, 0.5, 0.7], [0.0; 3], true, 200);
+    fly(&mut core, [0.8, 0.0, 0.0], [0.9, 0.3, -0.4], true, 300);
+    fly(&mut core, [0.0; 3], [-0.2, 1.0, 0.1], false, 1_200);
+    fly(&mut core, [0.5, -0.3, -0.2], [0.0; 3], false, 300);
+    fly(&mut core, [0.0; 3], [0.0; 3], true, 300);
+    for (body, coordinates) in [
+        ("pebble", [3_000.0, 9_000.0, 11_700.0]),
+        ("pebble-2", [0.0, 0.0, -1_000.0]),
+    ] {
+        let to = Position {
+            body: format!("auth:/rim/lode/{body}").parse().unwrap(),
+            coordinates,
+        };
+        core.command(Command::Teleport { to }).unwrap();
+        fly(&mut core, [0.0, 1.0, 1.0], [0.1, 0.0, 0.0], false, 400);
+        fly(&mut core, [-0.6, 0.0, 0.8], [0.0, -0.5, 0.7], true, 400);
+    }
+    assert_eq!(hasher.finish(), "b5ef8dfbf8d3f83f");
+    assert_eq!(hash_of_facts(&core), (5, "2b7f8dd44b8cc58b".to_owned()));
+    assert_eq!(core.state_hash(), "dd3dced0ff312c01");
+}
+
+/// A2 of issue 291: a scripted walk on `pebble`, with jumps, from each of its poles.
+#[test]
+fn a_scripted_walk_ends_in_the_recorded_state() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-ship/setting.toml"));
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let mut hasher = ContentHasher::default();
+    let pole = Position {
+        body: "auth:/rim/lode/pebble".parse().unwrap(),
+        coordinates: [0.0, 0.0, 1_700.0],
+    };
+    for start in [None, Some(pole)] {
+        if let Some(to) = start {
+            core.command(Command::Teleport { to }).unwrap();
+        }
+        for (direction, heading) in [
+            ([0.0, 1.0], 0.0),
+            ([0.7, 0.2], 1.9),
+            ([-0.3, -0.9], 4.4),
+            ([0.0, 0.0], 0.0),
+            ([3.0, 4.0], -2.5),
+        ] {
+            core.set_move_input(direction, heading);
+            core.jump();
+            for _ in 0..300 {
+                core.step().unwrap();
+                for x in core.player().position.coordinates {
+                    hasher.f64(x).unwrap();
+                }
+            }
+        }
+    }
+    assert_eq!(hasher.finish(), "e864857be71b863c");
+    assert_eq!(hash_of_facts(&core), (2, "7715e78c2ec17801".to_owned()));
+    assert_eq!(core.state_hash(), "b35a4673a1dbd3e5");
 }

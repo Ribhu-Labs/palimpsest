@@ -119,8 +119,9 @@ exception, which D8 here names: `LoadError::Differs` lost a field.
     the log of a game from `Core::new_game`, with the same setting, seed and generators.
   - Since #29 a game can have live steps that are no facts yet. `Core::save` writes them as
     the two facts of a commit, so its fact lines can differ from `Core::facts` of the running
-    game, and a load starts with the player at rest
-    ([ADR 0008](0008-live-level-and-gravity.md), D10 and Consequences).
+    game, and a load starts with the player at rest, and a ship that is flown at rest, level, with
+    assistance on ([ADR 0008](0008-live-level-and-gravity.md), D10 and Consequences;
+    [ADR 0020](0020-ships-flight-and-the-drive.md), D20).
 - **D9. The sample save,** `golden/saves/v1.jsonl`, comes from a session in
   `crates/core/tests/saves.rs`: a new game, a teleport into a generated building, two takes from
   one container, a teleport within the building, a drop, a wait of 30 standard days, and a
@@ -412,8 +413,9 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `Take` | asks reach only: `NoSuchItem` for an item whose body the world lacks, else as anywhere |
   | `Drop` | `NoSuchBody` for what is carried |
   | `throw` | `NoSuchBody` for what is carried |
-  | `set_move_input`, `jump` | set the input, ask nothing |
-  | `step` | `NoSuchBody`, changes nothing, keeps the jump; aboard the ship it works |
+  | `set_move_input`, `set_flight_input`, `jump` | set the input, ask nothing |
+  | `step` | `NoSuchBody`, changes nothing, keeps the jump; aboard the ship it works, and the ship holds still |
+  | `flight` | `None` on foot; aboard the ship's flight, with no height |
   | `TakeOff` | `NoSuchBody` at a ship that stands there, else as anywhere |
   | `Land` | `NotAboard` on foot; aboard `NoSuchSite` for every site |
   | `ship` | gives the ship |

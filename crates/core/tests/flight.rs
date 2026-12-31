@@ -511,6 +511,19 @@ fn a_step_turns_the_ship_and_then_thrusts() {
     }
 }
 
+/// Assistance carries the weight along the axes that the turn leaves too (D3). A pitch moves the
+/// line of gravity within the ship, so along the axes that the step starts with a part of the weight
+/// would be left, about 1.5e-3 m/s after the one step.
+#[test]
+fn assistance_carries_the_weight_along_the_axes_after_the_turn() {
+    let pitch = Input {
+        turn: [1.0, 0.0, 0.0],
+        ..NO_INPUT
+    };
+    let to = step(over_the_planet(NO_INPUT, 0), TYPICAL, PLANET, pitch, DT);
+    assert!(length(to.velocity) < 1.0e-9, "{:?}", to.velocity);
+}
+
 /// The length of a step is the argument (D2 of the ADR): here ten times that of a live one.
 #[test]
 fn a_step_uses_the_length_that_it_is_given() {

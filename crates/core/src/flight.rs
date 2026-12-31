@@ -79,6 +79,31 @@ pub fn arrival_radius(gm: f64, radius: f64) -> f64 {
     }
 }
 
+/// What a ship has upwards, and every way but forwards, of what it has forwards (ADR 0020, D5).
+pub(crate) fn off_the_nose(forwards: f64) -> f64 {
+    forwards / 2.0
+}
+
+/// The attitude of a ship that is level where the unit vector `up` points away from the body: its
+/// top is along `up`, by the shortest turn from the axes of the body, or for `up` below the plane
+/// of the first two axes by half a turn about the first one and then the shortest.
+pub(crate) fn level([x, y, z]: [f64; 3]) -> [f64; 4] {
+    // Each has a length of 1 or more before it is made 1, also straight up and straight down.
+    let turned = if z >= 0.0 {
+        [-y, x, 0.0, 1.0 + z]
+    } else {
+        [1.0 - z, 0.0, x, -y]
+    };
+    let length = turned.iter().fold(0.0, |sum, x| sum + x * x).sqrt();
+    turned.map(|x| x / length)
+}
+
+/// How far from the centre of a body the floor of a flown ship is, where the ground is `ground`
+/// from it (ADR 0020, D7).
+pub(crate) fn floor(ground: f64, radius: f64) -> f64 {
+    ground + radius * CLEARANCE
+}
+
 /// The motion of a ship `seconds` later, by semi-implicit Euler: the velocity changes first, and
 /// the new one moves the ship.
 ///
@@ -105,7 +130,7 @@ pub fn step(from: Motion, ship: Ship, body: Attractor, input: Input, seconds: f6
             if k == 1 && sign > 0.0 {
                 most
             } else {
-                most / 2.0
+                off_the_nose(most)
             }
         };
         if !input.assistance {
@@ -140,7 +165,7 @@ fn between_the_bounds(
     velocity: [f64; 3],
     body: Attractor,
 ) -> ([f64; 3], [f64; 3]) {
-    let floor = body.ground + body.radius * CLEARANCE;
+    let floor = floor(body.ground, body.radius);
     let (far, arrival) = (body.radius * CEILING, arrival_radius(body.gm, body.radius));
     let ceiling = if arrival > far { arrival } else { far };
 
