@@ -275,7 +275,7 @@ fn nothing_but_the_ship_has_a_direction() {
     core.command(Command::Drop { item: item.clone() }).unwrap();
     // Far enough for a generated settlement, which has lockers and residents.
     let near = core.nearby(10_000.0).unwrap();
-    // A dropped item comes from what is stored, and the others from the lookup.
+    // The dropped item and the ship come from what is stored, and the rest from the lookup.
     assert!(near.iter().any(|it| it.id == item));
     let mut kinds = Vec::new();
     for found in near {

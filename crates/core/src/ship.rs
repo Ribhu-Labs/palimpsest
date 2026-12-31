@@ -154,7 +154,7 @@ impl Core {
 
     /// How the landed ship, given as [`Core::ship_thing`] gives it, is turned: level on the plane
     /// of its site, or where it stands if the world has no such site. Its nose follows the rule
-    /// for where it stands, which after a take-off makes it level, so that a take-off does not
+    /// that levels it after a take-off, the one for where it stands, so that a take-off does not
     /// swing it round at the equator, where the rule changes.
     pub(crate) fn landed_attitude(&self, ship: &StoredItem) -> Result<[f64; 4], LookupError> {
         let Place::In { parent, position } = &ship.place else {
