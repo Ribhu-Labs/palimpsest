@@ -276,7 +276,7 @@ mod tests {
             prop_assert!(off(up, to_place) < 1e-14);
             prop_assert!(off(origin.map(|x| x / radius), to_place) < 1e-14);
             prop_assert!(east[2].abs() < 1e-14 && north[2] > -1e-14);
-            prop_assert!(off(east, [0.0; 3]) - 1.0 < 1e-14);
+            prop_assert!((off(east, [0.0; 3]) - 1.0).abs() < 1e-14);
             let to_the_left = [
                 up[1] * east[2] - up[2] * east[1],
                 up[2] * east[0] - up[0] * east[2],
