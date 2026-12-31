@@ -1,5 +1,5 @@
 //! The lines of the transport network through the public API: the timetable, where the vehicles
-//! are, what leaves a stop, and the vehicles near the player
+//! are, what leaves a stop, and the vehicles near the player. And the ports of a body
 //! (`docs/adr/0021-transport-network-and-fast-travel.md`).
 
 use std::{collections::BTreeSet, path::Path};
@@ -7,12 +7,14 @@ use std::{collections::BTreeSet, path::Path};
 use palimpsest_core::{
     clock::GameTime,
     command::{Command, Core},
+    determinism::{Rng, child_seed},
     fact::Position,
-    generators::{Content, GeneratorSet, Params},
+    generators::{Body, Content, GeneratorSet, MOST_PORTS, Params, PortParams, PortSlot, SiteKind},
     lookup::{Entity, EntityKind},
     path_id::PathId,
+    region::Region,
     setting::Setting,
-    transport::{Departure, LineKind, VehiclePlace},
+    transport::{Departure, LineKind, Port, VehiclePlace},
 };
 use proptest::prelude::*;
 
@@ -743,4 +745,270 @@ fn a_vehicle_of_another_body_is_not_near() {
     };
     core.command(Command::Teleport { to: up }).unwrap();
     assert_eq!(near(&core), 0);
+}
+
+// -- ports ---------------------------------------------------------------------
+
+/// What the generator `port` makes of a body with these regions.
+fn port_slots(seed: u64, body: &str, shape: Body, ports: u32) -> Vec<PortSlot> {
+    let params = Params::Port {
+        body: shape,
+        params: PortParams { ports },
+    };
+    let made = GeneratorSet::standard().generate(seed, &id(body), &params);
+    let Content::Port(slots) = made.unwrap() else {
+        panic!("not port slots");
+    };
+    slots
+}
+
+proptest! {
+    /// A2 of #289. The reference knows the seed, the body, the grid and the one slot, and nothing
+    /// of any other slot.
+    #[test]
+    fn the_candidates_of_a_port_slot_come_from_its_own_child_seed(
+        seed: u64,
+        body in "(auth|gen):/[a-z]{1,8}/[a-z]{1,8}/[a-z]{1,8}",
+        radius in 1.0..1e9_f64,
+        grid in 1..=u32::MAX,
+        ports in 0..=MOST_PORTS,
+    ) {
+        let shape = Body {
+            radius,
+            region_grid: grid.try_into().unwrap(),
+        };
+        let made = port_slots(seed, &body, shape, ports);
+        prop_assert_eq!(made.len(), ports as usize);
+        for (k, slot) in (1..).zip(&made) {
+            let name = format!("port-{k}");
+            prop_assert_eq!(&slot.id, &id(&body).child(&name).unwrap());
+            let mut rng = Rng::from_seed(child_seed(seed, &body, "port", &name));
+            let own: Vec<_> = (0..32)
+                .map(|_| Region {
+                    face: rng.below(6) as u8,
+                    i: rng.below(grid.into()) as u32,
+                    j: rng.below(grid.into()) as u32,
+                })
+                .collect();
+            prop_assert_eq!(&slot.regions, &own);
+        }
+    }
+}
+
+const MOON: &str = "auth:/corrowan/dassery/pellerby";
+/// A body that the tests give few regions.
+const KNOT: &str = "auth:/corrowan/dassery/knot";
+
+/// A game of the demo with a body of `grid` regions along each side of a face, this chance of a
+/// generated settlement in a site slot, these authored settlements, each as `<region>/<slot>` of
+/// that body, and this many port slots. The other three kinds of site are never generated.
+fn knot(grid: u32, chance: f64, settlements: &[&str], ports: u32) -> Core {
+    let mut text = format!(
+        "[[body]]\nid = '{KNOT}'\nname = 'Knot'\nkind = 'moon'\nradius = 500_000.0\n\
+         region_grid = {grid}\n\
+         [[generator_params]]\nid = 'region'\nparams.settlement = {chance:?}\n\
+         params.ruin = 0.0\nparams.cave = 0.0\nparams.wild = 0.0\n\
+         [[generator_params]]\nid = 'port'\nparams.ports = {ports}\n"
+    );
+    for site in settlements {
+        text += &format!(
+            "[[site]]\nid = '{KNOT}/{site}'\nname = 'Camp'\nkind = 'settlement'\n\
+             position = [0.5, 0.5]\n"
+        );
+    }
+    // The demo sets the chances of `region` in this file, so these records take its place. The
+    // demo's other parameters are then the defaults.
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let path = root.join("settings/demo/setting.toml");
+    let setting = Setting::load_with_text(&path, "demo", "records/generators.toml", &text);
+    let setting = setting.unwrap_or_else(|e| panic!("{e}"));
+    Core::new_game(setting, SEED).unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// The ports of [`KNOT`], as the slot of each and its site below the body.
+fn knot_ports(core: &Core) -> Vec<(String, String)> {
+    let below = |id: &PathId| {
+        let below = id.path().strip_prefix("corrowan/dassery/knot/");
+        below.unwrap_or_else(|| panic!("{id}")).to_owned()
+    };
+    let ports = core.ports(&id(KNOT)).unwrap();
+    ports
+        .iter()
+        .map(|p| (below(&p.id), below(&p.site)))
+        .collect()
+}
+
+/// The ID and the site of each port of a body of a pack, worked out through the public API: for
+/// each slot the first settlement of the first candidate region that has one, and no site twice.
+fn expected_ports(core: &Core, seed: u64, body: &str) -> Vec<(PathId, PathId)> {
+    let setting = core.setting();
+    let shape = setting.body(body).unwrap();
+    let set = GeneratorSet::standard();
+    let mut ports: Vec<(PathId, PathId)> = Vec::new();
+    for slot in port_slots(seed, body, shape, setting.generator_params().port.ports) {
+        let settlement = slot.regions.iter().find_map(|&region| {
+            let sites = setting.sites(&set, seed, &id(body), region).unwrap();
+            let mut sites = sites.unwrap().into_iter();
+            sites.find(|site| site.kind == SiteKind::Settlement)
+        });
+        if let Some(site) = settlement
+            && ports.iter().all(|(_, taken)| *taken != site.id)
+        {
+            ports.push((slot.id, site.id));
+        }
+    }
+    ports
+}
+
+fn pairs(ports: Vec<Port>) -> Vec<(PathId, PathId)> {
+    ports.into_iter().map(|p| (p.id, p.site)).collect()
+}
+
+/// A3 of #289.
+#[test]
+fn every_port_of_the_demo_planet_is_a_settlement_that_entity_gives() {
+    let core = game("");
+    let ports = core.ports(&id(PLANET)).unwrap();
+    let slots: Vec<_> = ports.iter().map(|port| port.id.slot()).collect();
+    assert_eq!(slots, ["port-1", "port-2", "port-3", "port-4"]);
+    for port in &ports {
+        assert_eq!(port.id, id(PLANET).child(port.id.slot()).unwrap());
+        let site = entity(&core, &port.site).unwrap_or_else(|| panic!("no {}", port.site));
+        assert_eq!(site.kind, EntityKind::Site(SiteKind::Settlement));
+        assert_eq!(site.position.body, id(PLANET));
+    }
+}
+
+#[test]
+fn a_port_is_in_the_first_candidate_region_of_its_slot_that_has_a_settlement() {
+    let setting = demo_with("");
+    for seed in 0..8 {
+        let core = Core::new_game(setting.clone(), seed).unwrap();
+        for body in [PLANET, MOON] {
+            let ports = pairs(core.ports(&id(body)).unwrap());
+            assert_eq!(ports, expected_ports(&core, seed, body), "{seed} {body}");
+            assert!(!ports.is_empty(), "{seed} {body}");
+        }
+    }
+}
+
+#[test]
+fn of_two_slots_with_one_settlement_the_lower_keeps_it_and_the_higher_has_no_port() {
+    // Six regions and two settlements, for 31 slots.
+    let core = knot(1, 0.0, &["r0-0-0/camp", "r1-0-0/yard"], 31);
+    let ports = knot_ports(&core);
+    let mut sites: Vec<_> = ports.iter().map(|(_, site)| site.as_str()).collect();
+    sites.sort_unstable();
+    assert_eq!(sites, ["r0-0-0/camp", "r1-0-0/yard"]);
+    // Slot 1 takes what it comes to first, and the other goes to the first slot that comes to it.
+    let shape = core.setting().body(KNOT).unwrap();
+    let first: Vec<_> = port_slots(SEED, KNOT, shape, 31)
+        .iter()
+        .map(|slot| {
+            slot.regions
+                .iter()
+                .find(|r| r.i == 0 && r.j == 0 && r.face < 2)
+        })
+        .map(|region| region.map(|region| region.face))
+        .collect();
+    let other = first.iter().position(|face| *face != first[0]).unwrap();
+    let slots: Vec<_> = ports.iter().map(|(slot, _)| slot.as_str()).collect();
+    assert_eq!(slots, ["port-1", &format!("port-{}", other + 1)]);
+}
+
+/// And a later slot keeps its number.
+#[test]
+fn a_slot_whose_candidates_have_no_settlement_has_no_port() {
+    // 54 regions and one settlement, which some slots draw and some do not.
+    let core = knot(3, 0.0, &["r0-1-1/camp"], 4);
+    let shape = core.setting().body(KNOT).unwrap();
+    let there = Region {
+        face: 0,
+        i: 1,
+        j: 1,
+    };
+    let drawn: Vec<_> = port_slots(SEED, KNOT, shape, 4)
+        .iter()
+        .map(|slot| slot.regions.contains(&there))
+        .collect();
+    // With this seed the first slot misses it.
+    assert!(!drawn[0] && drawn.contains(&true), "{drawn:?}");
+    let first = drawn.iter().position(|&drawn| drawn).unwrap();
+    let expected = (format!("port-{}", first + 1), "r0-1-1/camp".to_owned());
+    assert_eq!(knot_ports(&core), [expected]);
+
+    // With no settlement on the body there is no port.
+    assert_eq!(knot_ports(&knot(3, 0.0, &[], 4)), []);
+}
+
+#[test]
+fn of_several_settlements_in_a_region_a_port_takes_the_first_by_slot() {
+    // Every generated site is a settlement, and one region has an authored one too, whose slot
+    // comes before `site-0`.
+    let core = knot(1, 1.0, &["r0-0-0/harbor"], 31);
+    let mut sites: Vec<_> = knot_ports(&core).into_iter().map(|(_, s)| s).collect();
+    sites.sort();
+    let expected = [
+        "r0-0-0/harbor",
+        "r1-0-0/site-0",
+        "r2-0-0/site-0",
+        "r3-0-0/site-0",
+        "r4-0-0/site-0",
+        "r5-0-0/site-0",
+    ];
+    assert_eq!(sites, expected);
+}
+
+#[test]
+fn a_body_has_no_more_ports_than_the_slots_that_the_packs_set() {
+    assert_eq!(knot_ports(&knot(1, 1.0, &[], 0)), []);
+    let one = knot_ports(&knot(1, 1.0, &[], 1));
+    assert_eq!(one.len(), 1);
+    assert_eq!(one[0].0, "port-1");
+}
+
+#[test]
+fn a_generated_body_has_ports() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let path = root.join("tests/fixtures/saves/v1-generated/setting.toml");
+    let setting = Setting::load(&path).unwrap_or_else(|e| panic!("{e}"));
+    let core = Core::new_game(setting, SEED).unwrap();
+    let body = id("gen:/rim/s0-1/planet-1");
+    let ports = core.ports(&body).unwrap();
+    assert!(!ports.is_empty());
+    for port in ports {
+        assert_eq!(port.id, body.child(port.id.slot()).unwrap());
+        let site = entity(&core, &port.site).unwrap_or_else(|| panic!("no {}", port.site));
+        assert_eq!(site.kind, EntityKind::Site(SiteKind::Settlement));
+        assert_eq!(site.position.body, body);
+    }
+}
+
+#[test]
+fn what_is_no_body_with_regions_has_no_ports() {
+    let core = game("");
+    for none in [
+        SYSTEM,
+        HOME,
+        "auth:/corrowan",
+        // The planet's ID is in the layer auth.
+        "gen:/corrowan/dassery/tannerow",
+        "auth:/corrowan/dassery/outer-planet",
+        "auth:/corrowan/dassery/gone",
+    ] {
+        assert_eq!(core.ports(&id(none)).unwrap(), [], "{none}");
+    }
+}
+
+/// A4 of #289.
+#[test]
+fn asking_for_the_ports_of_a_body_writes_no_fact_and_does_not_grow_the_save() {
+    let core = game("");
+    let save = core.save().unwrap();
+    let facts = core.facts().len();
+    for body in [PLANET, MOON] {
+        assert!(!core.ports(&id(body)).unwrap().is_empty(), "{body}");
+    }
+    assert_eq!(core.facts().len(), facts);
+    assert_eq!(core.save().unwrap(), save);
 }

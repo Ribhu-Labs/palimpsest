@@ -88,7 +88,7 @@ impl RecordType {
             Self::ItemKind | Self::ModuleKind => Kind::PlainName,
             Self::GeneratorParams => Kind::OneOf(|| {
                 vec![
-                    "galaxy", "region", "resident", "site", "species", "system", "terrain",
+                    "galaxy", "port", "region", "resident", "site", "species", "system", "terrain",
                 ]
             }),
             Self::NarratorPrompt => Kind::OneOf(|| vec![PROMPT]),
@@ -260,6 +260,7 @@ impl RecordType {
             // generator's default, and the generator says which values it takes.
             Self::GeneratorParams => match id {
                 "galaxy" => const { &[optional("params.cell_size", Kind::Float(FINITE))] },
+                "port" => const { &[optional("params.ports", Kind::Integer(0))] },
                 "region" => {
                     const {
                         &[

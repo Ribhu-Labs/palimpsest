@@ -424,7 +424,11 @@ impl World<'_> {
     }
 
     /// The sites that are in the world in a region of the body's grid.
-    fn sites(&self, ground: &Ground, region: Region) -> Result<Vec<Site>, GenerateError> {
+    pub(crate) fn sites(
+        &self,
+        ground: &Ground,
+        region: Region,
+    ) -> Result<Vec<Site>, GenerateError> {
         let shape = generators::Body {
             radius: ground.radius,
             region_grid: ground.region_grid,

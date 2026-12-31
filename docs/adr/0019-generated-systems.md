@@ -137,6 +137,7 @@ bodies ([ADR 0005](0005-core-api-facts-and-state.md), D12).
     in the form.
   - Implementer (#379): so can a generated body be the parent of `species`, which takes its
     environment from the seed in the form too (the same test).
+  - Implementer (#289): so can a generated body be the parent of `port` (the same test).
 
 A save from before one of these generators gets a line in its load report and needs no
 migration ([ADR 0006](0006-save-format.md), W1; `added_generators` in
