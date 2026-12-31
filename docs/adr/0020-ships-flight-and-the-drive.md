@@ -122,9 +122,9 @@ also says what the Issue does not name, settled while it was built.
   at the surface, `thrust / 2 / mass` (D5), so nobody lands where they could not leave. A changed
   pack can still make a landed ship too heavy.
 - **D16. Aboard,** `Take`, `Drop`, `UseAnomaly` and `ConsultNarrator` are refused, as the Issue
-  decides (a place high above a market counts as at it), and so are a throw, `TakeOff` and
-  `BuyTicket` ([ADR 0021](0021-transport-network-and-fast-travel.md), D29). A live step flies the
-  ship (D19 and D22). `Teleport`
+  decides (a place high above a market counts as at it), and so are a throw, `TakeOff`,
+  `BuyTicket` ([ADR 0021](0021-transport-network-and-fast-travel.md), D29) and `Board` (there,
+  D34). A live step flies the ship (D19 and D22). `Teleport`
   moves ship and player; `Wait`, `Sleep` and `Use` are as on foot. An item thrown before the
   take-off flies on and lands as [ADR 0022](0022-life-wildlife-and-combat.md), T2, says, and until
   then what T3 refuses of it is refused as that. The tests in `crates/core/tests/core_api.rs` are
