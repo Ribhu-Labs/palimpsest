@@ -134,8 +134,8 @@ also says what the Issue does not name, settled while it was built.
 - **D17. A changed world.** The load report has no line for a landed ship whose site the world no
   longer has (`a_landed_ship_whose_site_is_gone_is_in_its_region` in `crates/core/tests/saves.rs`).
   What a load refuses is in ADR 0006, D13. Implementer: where a changed pack gives the
-  ID that the saved player has to a ship that has not flown, the game has no ship, so that it
-  writes no save with two such lines (`a_ship_with_the_id_of_the_saved_player_is_none` in
+  ID that the saved player has to a ship that has neither flown nor been refitted, the game has no
+  ship, so that it writes no save with two such lines (`a_ship_with_the_id_of_the_saved_player_is_none` in
   `crates/core/tests/saves.rs`).
 - **D18. What the acceptance test of B6 relies on**
   (`crates/core/tests/acceptance/b6_take_off_and_landing.rs`): the setting
