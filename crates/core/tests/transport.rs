@@ -1710,6 +1710,22 @@ fn a_vehicle_of_a_generated_line_of_an_authored_body_is_on_the_ground() {
     assert!(place.position.is_some(), "{place:?}");
 }
 
+/// D8 of ADR 0021, on the same line.
+#[test]
+fn a_vehicle_of_a_generated_line_of_an_authored_body_is_near_a_player_at_its_stop() {
+    let mut core = shop(None, "");
+    let line = generated_line(&core, &id(PLANET)).unwrap();
+    // Vehicle 0 leaves the first stop at the start.
+    let first = core.line(&line).unwrap().stops[0].clone();
+    stand_at(&mut core, first.as_str());
+    let vehicle = line.child("vehicle-0").unwrap();
+    let near = core.nearby(1.0).unwrap();
+    let found = near.iter().find(|it| it.id == vehicle);
+    let found = found.unwrap_or_else(|| panic!("no {vehicle} in {near:?}"));
+    assert_eq!(entity(&core, &vehicle).as_ref(), Some(found));
+    assert!(core.contents(&line).unwrap().contains(found));
+}
+
 #[test]
 fn a_ticket_for_a_generated_line_of_an_authored_body_costs_its_fare() {
     let mut core = shop(Some(1_000_000), "");

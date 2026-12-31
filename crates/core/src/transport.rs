@@ -225,6 +225,12 @@ impl Core {
     }
 }
 
+/// Whether the stop is on the body of this ground. By their paths: a generated site of a body of
+/// a pack has another layer than the body.
+fn is_on(ground: &Ground, stop: &PathId) -> bool {
+    is_step(ground.body.path(), stop.path())
+}
+
 /// The path of the body that a stop is on.
 pub(crate) fn body_path(stop: &PathId) -> &str {
     let mut steps = stop.path().rsplitn(3, '/');
@@ -470,8 +476,7 @@ impl World<'_> {
 
     /// The stop on this ground with this ID. `None` if it is on another body.
     fn stop_on(&self, ground: &Ground, stop: &PathId) -> Result<Option<Site>, GenerateError> {
-        // By their paths: a generated site of a body of a pack has another layer than the body.
-        if !is_step(ground.body.path(), stop.path()) {
+        if !is_on(ground, stop) {
             return Ok(None);
         }
         Ok(self.site_with_id(stop)?.map(|(_, site)| site))
@@ -528,8 +533,8 @@ impl World<'_> {
         ground: &Ground,
         line: &Line,
     ) -> Result<Option<Vec<Option<Site>>>, GenerateError> {
-        let here = |stop: &PathId| is_step(ground.body.as_str(), stop.as_str());
-        if !line.stops.windows(2).any(|leg| leg.iter().all(here)) {
+        let here = |leg: &[PathId]| leg.iter().all(|stop| is_on(ground, stop));
+        if !line.stops.windows(2).any(here) {
             return Ok(None);
         }
         let stops = line.stops.iter().map(|stop| self.stop_on(ground, stop));
