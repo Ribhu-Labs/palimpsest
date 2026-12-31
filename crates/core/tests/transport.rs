@@ -1559,7 +1559,8 @@ fn a_ticket_is_sold_within_5_m_of_the_centre_of_a_stop_and_not_farther() {
     assert_eq!(core.money(), 13);
 }
 
-/// R2 of #285, and the refusals that ADR 0021 adds. Each changes nothing.
+/// R2 of #285, and three refusals more: no such line, the player's own stop and no seats. Each
+/// changes nothing.
 #[test]
 fn what_cannot_be_bought_is_refused_and_changes_nothing() {
     let records = sold("tram", &STOPS[..2], 7, 4)
@@ -1646,7 +1647,7 @@ fn of_two_stops_within_reach_neither_is_a_destination() {
     buy(&mut core, &line, STOPS[1]).unwrap();
 }
 
-/// Aboard means flying (`CONTEXT.md`), and no stop is boarded from the air.
+/// Aboard, the ship is in the air, and ADR 0021 (D29) sells no ticket there.
 #[test]
 fn no_ticket_is_sold_aboard_the_ship() {
     let mut core = shop(Some(20), &sold("tram", &STOPS[..2], 7, 4));
@@ -1771,7 +1772,7 @@ const SHOP_LINES: [[usize; 2]; 3] = [[0, 1], [1, 2], [2, 0]];
 
 proptest! {
     /// A1 of #285: the start balance is the balance plus what the facts say was spent. And each
-    /// refusal is the one that ADR 0021 gives.
+    /// purchase is made or refused as this test's own reading of the rules says.
     #[test]
     fn a_trade_conserves_money(
         (money, fares) in any_prices(),

@@ -5425,9 +5425,10 @@ fn the_session_makes_the_sample_save_with_a_ticket() {
     assert_eq!(text(&replayed), written_now(TICKET_GOLDEN));
 }
 
-/// A load asks no record what the fare or the money at the start were. It takes the sum of the
-/// fare and of what was left if a record can give it, then what the fare leaves of that, and one
-/// ticket. Aboard the ship and of a dead player it takes no purchase.
+/// A load asks no record what the fare or the money at the start were. At the first purchase it
+/// takes a price and a balance whose sum a record can give, and at a later one a balance that the
+/// price leaves of the last, but no second ticket. Aboard the ship and of a dead player it takes
+/// no purchase.
 #[test]
 fn a_load_refuses_a_purchase_that_cannot_be() {
     let save = text(&ship_game());
@@ -5590,6 +5591,9 @@ fn a_changed_world_changes_no_money_that_the_save_has() {
 
     let untouched = text(&Core::new_game(WITH_TICKET.clone(), 7).unwrap());
     assert_eq!(load_in("poor-before", &poor, &untouched).money(), 1);
+    // The setting's player is another one than the save's.
+    let other = untouched.replace(PLAYER, "auth:/rim/other");
+    assert_eq!(load_in("another-player", &poor, &other).money(), 1);
 
     for (name, records) in [("poor-after", poor.as_str()), ("no-line", no_line)] {
         let mut core = load_in(name, records, &text(&ticket_session()));
@@ -5605,6 +5609,31 @@ fn a_changed_world_changes_no_money_that_the_save_has() {
             error,
         );
     }
+}
+
+/// The fare leaves the balance as it was, and the ticket is in the save all the same.
+#[test]
+fn a_ticket_for_nothing_is_saved() {
+    let free = TICKET_PACK.replace("fare = 12", "fare = 0");
+    let setting = setting_of_packs(
+        "free",
+        &[
+            (MANIFEST, &[("world.toml", PACK)]),
+            (TICKET_MANIFEST, &[("ticket.toml", &free)]),
+        ],
+    );
+    let mut core = Core::new_game(setting.clone(), 7).unwrap();
+    let camp = entity(&core, &id(CAMP)).position;
+    go(&mut core, &camp);
+    buy(&mut core, LOOP, HALT).unwrap();
+    let saved = text(&core);
+    assert!(
+        saved.contains(r#""kind":"purse","state":{"balance":500,"ticket""#),
+        "{saved}"
+    );
+    let again = load_changed(&setting, GeneratorSet::standard(), &saved).0;
+    assert_eq!((again.money(), held(&again)), (500, held(&core)));
+    assert_eq!(text(&again), saved);
 }
 
 #[test]
@@ -5680,7 +5709,8 @@ proptest! {
         }
     }
 
-    /// Any change to the sample save with a ticket gives an error or a game, whose save loads.
+    /// The sample save with a ticket, with up to three bytes changed, gives an error or a game,
+    /// whose save loads.
     #[test]
     fn a_broken_save_with_a_ticket_is_an_error_or_a_game(
         edits in vec((any::<prop::sample::Index>(), 0..4u8, any::<u8>()), 1..=3),
