@@ -1,0 +1,4 @@
+# The demo with a harmful planet and two things at the player's feet, for
+# godot/tests/session_health.gd. No narrator.toml is to be beside this file (ADR 0016, M6).
+id = "demo"
+packs = ["../../../../packs/demo", "../../../../packs/demo-addon", "pack"]

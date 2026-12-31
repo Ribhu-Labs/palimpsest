@@ -1,11 +1,10 @@
 ## Checks the controls of the client (docs/adr/0016-client-rendering-and-floating-origin.md, D8):
 ## which actions each mode has, that within one mode no control belongs to two of them, that an action
-## of another mode does not count, the rules of a change of mode, and that a readout panel fits in the
-## window. Its last frames show the panel and such a readout panel.
+## of another mode does not count, the rules of a change of mode, and that the panel of the player's
+## condition fits in the window. Its last frames show the two panels.
 extends "res://tests/client_session.gd"
 
 const Controls := preload("res://controls.gd")
-const Overlay := preload("res://overlay.gd")
 
 ## The demo with no `narrator.toml` beside it: a key that breaks then reaches no narrator (ADR 0016,
 ## M6).
@@ -236,25 +235,16 @@ func _press_two_at_once() -> void:
 	_expect("and the wait beside it passes no hour", core.time() - time, 4 * STEP)
 
 
-## A feature that needs a readout puts a small panel in the lower right, dressed like the overlay
-## (ADR 0016, D8). No feature of the client has one yet, so this one is the session's.
+## A readout is a small panel in the lower right (ADR 0016, D8): that of the player's condition.
 func _show_the_panels() -> void:
 	await _tap(KEY_M)
-	var readout := PanelContainer.new()
-	Overlay.dress(readout)
-	var text := Label.new()
-	text.text = "\n".join(["READOUT   the first of six rows", "the second", "the third", "the fourth", "the fifth", "the sixth"])
-	text.add_theme_color_override("font_color", Color.WHITE)
-	text.custom_minimum_size.x = 376
-	readout.add_child(text)
-	_scene.get_node("Screen").add_child(readout)
-	readout.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 24)
-	readout.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	readout.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	for i: int in 5:
 		await process_frame
 	var window := _window()
+	var readout: PanelContainer = _scene.get_node("Features/Vitals/Panel")
+	_expect("the readout panel shows", readout.is_visible_in_tree(), true)
 	# A headless window is 64 by 64, so the places are worked out from the sizes.
+	_expect("the readout panel is anchored in the lower right", readout.get_global_rect().end, root.get_visible_rect().end - Vector2(24, 24))
 	var lower := Rect2(window.end - readout.size - Vector2(24, 24), readout.size)
 	var panel := _scene.panel
 	var upper := Rect2(window.size.x + panel.offset_left, panel.offset_top, panel.size.x, panel.size.y)
