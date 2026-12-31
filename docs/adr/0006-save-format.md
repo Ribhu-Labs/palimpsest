@@ -452,6 +452,8 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `flight` | `None` on foot; aboard the ship's flight, with no height |
   | `TakeOff` | `NoSuchBody` at a ship that stands there, else as anywhere |
   | `Land` | `NotAboard` on foot; aboard `NoSuchSite` for every site |
+  | `JumpTo` | `NotAboard` on foot; aboard it refuses as `jump_plan` does, and else leaves, also from a body of a pack that is gone |
+  | `jump_plan` | asks for the goal and for where the ship is, not for the player on foot: `NoSuchBody` for a goal that the world lacks, `AlreadyThere` for the ship's own, `NotInSystem` for one of another system, else a plan |
   | `ship` | gives the ship |
   | `landing_sites` | none while the ship is at such a body |
   | `region` | `None` |
@@ -461,8 +463,9 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `entity`, `contents` | do not ask the player's place, but for what is carried and a flown ship, which is where the player is. A ship is given only where the world has its body |
   | `market`, `line`, `departures`, `vehicle` | ask the packs and the game, not the player's place |
   | `environment`, `body`, `system` | ask the world, which has nothing of a body that it lacks |
-  | `species`, `biome` | none for such a body |
+  | `species`, `biome`, `ports` | none for such a body |
   | `trip` | `NoSuchSite` for a site that the world lacks, else `NoSuchBody` |
+  | `systems_near` | asks for the player's system, not the body: `NotOnMap` for a generated system that the world no longer has, else as anywhere |
   | `ConsultNarrator` | `NoSuchMarket` or `NoPrompt` if the packs lack those, else `NotAtMarket` |
   | `UseAnomaly` | `NoAnomaly` |
   | `pump`, `set_provider`, `system_position` | do not ask the player's place |
