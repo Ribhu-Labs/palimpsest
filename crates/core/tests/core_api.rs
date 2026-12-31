@@ -5641,8 +5641,11 @@ fn a_generated_system_is_where_the_galaxy_generator_puts_it_under_its_realm() {
             assert_eq!(core.system_position(&id(other)), Ok(None), "{other}");
         }
     }
+    // The demo's first realm has generated systems, and its second has none.
     let demo = new_game(&DEMO, 7);
-    assert_eq!(demo.system_position(&id("gen:/corrowan/s0-0")), Ok(None));
+    let first = demo.system_position(&id("gen:/corrowan/s0-0"));
+    assert!(matches!(first, Ok(Some(_))), "{first:?}");
+    assert_eq!(demo.system_position(&id("gen:/ullendry/s0-0")), Ok(None));
 }
 
 /// A generator of another version that only fails, by the name of one that it replaces.

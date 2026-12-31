@@ -32,6 +32,45 @@ fn new_game(setting: &Setting, seed: u64) -> Core {
     Core::new_game(setting.clone(), seed).unwrap_or_else(|e| panic!("{e}"))
 }
 
+/// A2 of #297.
+#[test]
+fn the_home_system_of_the_demo_is_in_reach_at_the_place_of_its_record() {
+    let core = new_game(&DEMO, 7);
+    let record = DEMO
+        .record(RecordType::System, "auth:/corrowan/dassery")
+        .unwrap();
+    let said = record
+        .get("position")
+        .and_then(|at| at.as_array())
+        .expect("a position");
+    let said: Vec<_> = said.iter().filter_map(|x| x.as_float()).collect();
+
+    let found = core.systems_near(0.0).unwrap();
+    let [home] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert_eq!(home.id, id("auth:/corrowan/dassery"));
+    assert_eq!(home.name, "Dassery");
+    assert_eq!(home.position.to_vec(), said);
+    assert_eq!(home.distance, 0.0);
+
+    // The demo starts inside its lattice, with generated systems around it.
+    let near = core.systems_near(20.0).unwrap();
+    assert_eq!(near[0], *home);
+    let generated = |near: &NearSystem| near.id.path().starts_with("corrowan/s");
+    assert!(
+        near.len() > 1 && near[1..].iter().all(generated),
+        "{near:?}"
+    );
+}
+
+/// R3: the second realm gets no galaxy.
+#[test]
+fn the_second_realm_of_the_demo_has_no_generated_systems() {
+    assert!(DEMO.system_grid("auth:/corrowan").is_some());
+    assert!(DEMO.system_grid("auth:/ullendry").is_none());
+}
+
 /// R2: each body of a system, of a pack or generated, has what a player chooses by.
 #[test]
 fn the_bodies_of_a_system_have_a_name_a_kind_and_whether_they_have_regions() {
