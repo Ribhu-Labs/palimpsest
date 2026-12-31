@@ -128,7 +128,7 @@ impl Core {
         let mut ports: Vec<Port> = Vec::new();
         for slot in slots {
             for region in slot.regions {
-                // They are in the order of their paths, so by slot.
+                // The sites are in the order of their paths, so the first settlement is fixed.
                 let mut sites = world.sites(&ground, region)?.into_iter();
                 if let Some(site) = sites.find(|site| site.kind == SiteKind::Settlement) {
                     if ports.iter().all(|port| port.site != site.id) {

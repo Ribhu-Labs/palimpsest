@@ -171,8 +171,8 @@ for D12 to D16.
   (`a_count_of_port_slots_that_the_generator_refuses_does_not_load` in
   `crates/core/tests/packs.rs`).
   - 31 times 32 is 992 regions, the most slots whose candidates stay within what one query reads.
-  - The default is small because of D16: lines that join each port of a body to one of them name
-    6 stops with 4 ports, of the 128 that a plan takes for a whole system.
+  - The default is small because of D16: lines with seats that join each port of a body to one
+    of them name 6 stops with 4 ports, of the 128 that they may name in a whole system.
 
 ## The demo
 
