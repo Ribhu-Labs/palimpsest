@@ -12,7 +12,8 @@ impl Core {
     /// The species of the body with this ID, in the order of their paths: the generated ones
     /// and the authored ones, an authored one in place of the generated one at its path. Empty
     /// for an ID that is no body of the setting, and for a body without an environment or
-    /// without regions.
+    /// without regions. A generated body is none of the setting here, so this is empty for one
+    /// too (#379).
     pub fn species(&self, body: &PathId) -> Result<Vec<Species>, GenerateError> {
         let world = self.world();
         let Some(environment) = world.setting.habitat(body.as_str()) else {
@@ -36,8 +37,8 @@ impl Core {
     }
 
     /// The biome of the body where the body-fixed `direction`, of any length, meets its ground.
-    /// `None` where [`Core::species`] has no body with wildlife, and for a direction that is
-    /// zero or not finite.
+    /// `None` where [`Core::species`] has no body with wildlife, which is so of every generated
+    /// body (#379), and for a direction that is zero or not finite.
     pub fn biome(
         &self,
         body: &PathId,

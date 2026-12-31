@@ -89,7 +89,7 @@ pub(crate) fn position_of(
 }
 
 /// The axes of the frame of a body at `time`, as unit vectors of its system. The last one is
-/// its north pole.
+/// its north pole. Of the bodies of packs alone, as [`position`].
 pub fn orientation(
     setting: &Setting,
     body: &PathId,
@@ -115,6 +115,9 @@ pub(crate) fn orientation_of(
 ///
 /// A body that the player is inside of has an angular radius of pi, and one at whose very
 /// centre the player is has a direction of zeros.
+///
+/// It knows the bodies of packs alone, as [`position`]: a game has
+/// [`Core::sky`](crate::command::Core::sky) for its generated ones too.
 pub fn sky(setting: &Setting, here: &Position, time: GameTime) -> Result<Vec<InSky>, SkyError> {
     sky_of(Bodies::authored(setting), here, time)
 }

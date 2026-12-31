@@ -141,8 +141,11 @@ migration ([ADR 0006](0006-save-format.md), W1; `added_generators` in
 `crates/core/tests/core_api.rs` has the tests that are named here without a file.
 
 - **D16. Generated systems and bodies never become records** (#290, decided by the research
-  team). The resolver of bodies computes them when it is asked, and keeps one system for the
-  length of one call (`a_query_makes_a_generated_system_once_and_keeps_it_for_no_other`).
+  team). The resolver of bodies computes them when it is asked. Each view of the world that the
+  core builds keeps one system for as long as it is there
+  (`a_view_of_the_world_makes_a_generated_system_once_and_keeps_it_for_no_other`). One call can
+  build more than one view and then makes a system more than once: where something was stored on
+  a body of it, `nearby` made it two or three times, and `contents` and a take-off twice (run).
   - **An authored system is whole:** only its authored bodies exist. It takes the place of the
     generated system at its path, and at another path it is beside the generated ones
     (`crates/core/tests/acceptance/b3_authored_and_generated.rs`). A pack cannot author one body
@@ -154,9 +157,9 @@ migration ([ADR 0006](0006-save-format.md), W1; `added_generators` in
     `a_save_on_a_generated_body_that_is_gone_loads_with_a_report`). An error of a generator is
     not a body that is gone (`a_failing_system_generator_is_an_error_and_no_missing_body`).
   - `Core::species`, `Core::biome` and `Core::trip` still read the record of a body (#379). On
-    a generated body the first two find nothing and give no error. A trip to a generated site is
-    refused with `NoSuchSite`, and one from a generated body to a site of a pack with
-    `NoSuchBody` (run, not held by a test).
+    a generated body the first two find nothing and give no error. A trip to a site on a
+    generated body is refused with `NoSuchSite`, and one from a generated body to a site that
+    the world has on a pack's body with `NoSuchBody` (run, not held by a test).
   - The Godot binding reads the shape of the player's body and the sky from the records
     (`crates/godot/src/shared.rs` and `sky.rs`), so the client cannot show a generated body.
     Its list of places has none.
@@ -173,15 +176,19 @@ decision (AGENTS.md, rule 10):
 - `b3_authored_and_generated` and `b4_persistence_across_systems` use the files of the packs in
   `crates/core/tests/fixtures/saves/v1`, `v1-ship` and `v1-generated`: the realm `auth:/rim`
   with `system_grid`, the player, and the lamp
-  `auth:/rim/lode/pebble/r0-3-3/site-1/lamp`.
-- `Core::system`, `body`, `system_position`, `nearby`, `entity`, `contents` and `sky` answer
-  for generated systems, and `Teleport` to a body that is not there gives `NoSuchBody`. `Body`
-  has the fields `parent`, `radius`, `region_grid`, `gm`, `rotation` and `orbit`, and a
-  planet's `parent` is the slot `star` (D9).
-- At seed 7, B3 expects more than one body in `s3-4`, and something within 3 km of the point
-  [radius, 0, 0] on the first body with regions of the systems `s0-1`, `s3-3` and `s4-4`. B4
-  expects a building near the equator of a planet of `s0-1`, and more than 100 entities in all
-  near one point on each of the first 100 systems.
+  `auth:/rim/lode/pebble/r0-3-3/site-1/lamp`. B3 expects the system `auth:/rim/lode` to have
+  `pebble` and `pebble-2` alone, with radius 1500, `region_grid` 5, `gm` 2.25e6 and 4.5e6, and
+  no parent, rotation, orbit or environment.
+- `Core::system`, `body`, `system_position`, `environment`, `nearby`, `entity`, `contents` and
+  `sky` answer for generated systems, and `Teleport` to a body that is not there gives
+  `NoSuchBody`. `Body` has the fields `parent`, `radius`, `region_grid`, `gm`, `rotation` and
+  `orbit`, and a planet's `parent` is the slot `star` (D9). What the player took has the
+  player as its `Entity::parent`.
+- At seed 7, B3 expects more than one body in `s3-4`, something within 3 km of the point
+  [radius, 0, 0] on `pebble`, the lamp among it, and something of its own within 3 km of that point on the first
+  body with regions of more than ten generated systems. B4 expects a building with an item
+  directly in it near the equator of a planet of `s0-1`, and more than 100 entities in all near
+  one point on each of the first 100 systems.
 - An authored system at a slot takes the generated one's place without a `position`.
 - `b5_old_saves` loads `golden/saves/v1.jsonl`, `v1-market.jsonl` and `v1-narrator.jsonl`, each
   in the fixture setting of its name, takes `Difference::Generator` with no `saved` as the only

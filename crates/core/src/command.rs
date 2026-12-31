@@ -856,7 +856,8 @@ impl Core {
     }
 
     /// The setting that the game was made with or loaded into. With it a caller asks the other
-    /// functions of the core, such as [`sky`](crate::sky::sky), about this game.
+    /// functions of the core about this game. [`sky`](crate::sky::sky) is one, which knows the
+    /// bodies of the packs alone: [`Core::sky`] has the generated ones too.
     pub fn setting(&self) -> &Setting {
         &self.setting
     }

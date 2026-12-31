@@ -4421,6 +4421,261 @@ fn the_session_makes_the_sample_save_on_a_generated_body() {
     assert_eq!(text(&replayed), written_now(GENERATED_GOLDEN));
 }
 
+/// A `system` generator of another version, whose bodies have no regions.
+struct NoRegions;
+
+impl Generator for NoRegions {
+    fn name(&self) -> &'static str {
+        "system"
+    }
+
+    fn version(&self) -> u32 {
+        2
+    }
+
+    fn generate(
+        &self,
+        world_seed: u64,
+        parent: &PathId,
+        params: &Params,
+    ) -> Result<Content, GenerateError> {
+        let made = GeneratorSet::standard().generate(world_seed, parent, params)?;
+        let Content::System(mut bodies) = made else {
+            panic!("{made:?}");
+        };
+        for body in &mut bodies {
+            body.region_grid = None;
+        }
+        Ok(Content::System(bodies))
+    }
+}
+
+/// Issue 290: ADR 0006, W6, for a generated body that the player is on, which is gone or has no
+/// regions now. Left out are `species`, `biome` and `trip`, which still read the record of a body
+/// (#379).
+#[test]
+fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
+    let pack = around_the_ship();
+    let galaxy = include_str!("fixtures/saves/v1-generated/pack/records/galaxy.toml");
+    let whole = setting_of_packs(
+        "generated-whole",
+        &[
+            (MANIFEST, &[("world.toml", PACK)]),
+            (SHIP_MANIFEST, &[("ship.toml", &pack)]),
+            (
+                include_str!("fixtures/saves/v1-generated/pack/pack.toml"),
+                &[("galaxy.toml", galaxy)],
+            ),
+        ],
+    );
+    let without_grid = changed_ship("generated-without-grid", PACK, &pack);
+
+    let [lamp, coil] = [id(LAMP), id(COIL)];
+    let start = || {
+        let mut core = Core::new_game(whole.clone(), 7).unwrap();
+        fetch(&mut core, &lamp);
+        fetch(&mut core, &coil);
+        core
+    };
+    let mut core = start();
+    let house = entity(&core, &id(PLANET_HOUSE)).position;
+    go(&mut core, &house);
+    put(&mut core, &coil).unwrap();
+    let away = text(&core);
+    let mut core = start();
+    take_off(&mut core);
+    let over = Position {
+        body: id(GEN_MOON),
+        coordinates: [0.0, 0.0, 438_000.0],
+    };
+    go(&mut core, &over);
+    land(&mut core, MOON_SITE).unwrap();
+    let ship = core.player().position.clone();
+    put(&mut core, &coil).unwrap();
+    let at_ship = text(&core);
+    core.command(Command::TakeOff).unwrap();
+    // The coil is in reach.
+    go(&mut core, &ship);
+    let flown = text(&core);
+
+    for (setting, has_body) in [(&without_grid, false), (&whole, true)] {
+        let generators = || {
+            let mut set = GeneratorSet::standard();
+            if has_body {
+                set.insert(Box::new(NoRegions));
+            }
+            set
+        };
+        for (save, at_the_ship, aboard) in [
+            (&away, false, false),
+            (&at_ship, true, false),
+            (&flown, true, true),
+        ] {
+            let whole = load_changed(&whole, GeneratorSet::standard(), save).0;
+            let (mut core, report) = load_changed(setting, generators(), save);
+            let here = core.player().position.clone();
+            let body = here.body.clone();
+            assert!(report.contains(&Difference::PlayerBody { body: body.clone() }));
+            let no_body = || CommandError::NoSuchBody(body.clone());
+
+            // As in the whole world.
+            assert_eq!(core.player(), whole.player());
+            assert_eq!((core.time(), core.facts()), (whole.time(), whole.facts()));
+            assert_eq!(core.state_hash(), whole.state_hash());
+            assert_eq!(core.condition(), whole.condition());
+            assert_eq!(core.setting(), setting);
+            let counted = [
+                core.schedule_evaluations(),
+                core.macro_ticks(),
+                core.market_visits(),
+            ];
+            assert_eq!(counted, [0; 3]);
+            assert!(core.market(&id(MARKET)).is_some());
+            assert_eq!(core.market(&id(MARKET)), whole.market(&id(MARKET)));
+            assert_eq!(core.line(&id(LOOP)), whole.line(&id(LOOP)));
+            let departures = core.departures(&id(CAMP), 2);
+            assert_eq!(departures, whole.departures(&id(CAMP), 2));
+            let vehicle = core.vehicle(&id(LOOP), 0, core.time());
+            assert_eq!(vehicle, whole.vehicle(&id(LOOP), 0, whole.time()));
+            assert_eq!(core.entity(&id(HUT)), whole.entity(&id(HUT)));
+            assert_eq!(core.contents(&id(PLAYER)), whole.contents(&id(PLAYER)));
+
+            // What asks for the body, the ground there or the sky.
+            assert_eq!(core.environment(&body).is_some(), has_body);
+            assert_eq!(core.body(&body).is_some(), has_body);
+            let bodies = core.system(&id("gen:/rim/s0-1"));
+            assert_eq!(bodies.iter().any(|found| found.id == body), has_body);
+            assert_eq!(bodies.is_empty(), !has_body);
+            assert_eq!(core.region(&here), None);
+            assert_eq!(core.ground(&here), Ok(None));
+            assert_eq!(core.gravity(), Err(no_body()));
+            let gone = SkyError::NoSuchBody(body.clone());
+            let error = if has_body {
+                SkyError::Lacks {
+                    body: body.clone(),
+                    field: "region_grid",
+                }
+            } else {
+                gone.clone()
+            };
+            assert_eq!(core.sky(), Err(error));
+            assert_eq!(sky(core.setting(), &here, core.time()), Err(gone));
+
+            // The ship.
+            let ship = core.ship().unwrap().unwrap();
+            assert_eq!(Ok(Some(&ship)), whole.ship().as_ref().map(Option::as_ref));
+            assert_eq!(ship.aboard(), aboard);
+            let sites = core.landing_sites().unwrap();
+            let in_the_whole = whole.landing_sites().unwrap();
+            assert_eq!(sites, if at_the_ship { vec![] } else { in_the_whole });
+            let found = core.entity(&id(SHIP)).unwrap();
+            let expected = if at_the_ship {
+                has_body.then(|| (body.clone(), ship.position.clone()))
+            } else {
+                Some((id(CAMP), ship.position.clone()))
+            };
+            assert_eq!(found.map(|e| (e.parent, e.position)), expected);
+            let mut expected = vec![];
+            if has_body {
+                expected.push(coil.clone());
+                expected.extend(at_the_ship.then(|| id(SHIP)));
+            }
+            let near = core.nearby(10_000.0).unwrap();
+            let near: Vec<_> = near.into_iter().map(|e| e.id).collect();
+            assert_eq!(near, expected);
+            let there = core.contents(&body).unwrap();
+            let there: Vec<_> = there.into_iter().map(|e| e.id).collect();
+            assert_eq!(there, expected);
+
+            // A provider has nothing for a game that was loaded.
+            let before = text(&core);
+            let fake = FakeProvider::from_transcript(TRANSCRIPT).unwrap();
+            core.set_provider(Some(Box::new(fake)));
+            assert_eq!(core.pump(), []);
+            assert_eq!(text(&core), before);
+
+            // What is refused.
+            let aboard_or = |on_foot| {
+                if aboard {
+                    CommandError::Aboard
+                } else {
+                    on_foot
+                }
+            };
+            let take_off = aboard_or(if at_the_ship {
+                no_body()
+            } else {
+                CommandError::TooFarFromShip
+            });
+            let land_at = |site| {
+                if aboard {
+                    CommandError::NoSuchSite(id(site))
+                } else {
+                    CommandError::NotAboard
+                }
+            };
+            let item = || lamp.clone();
+            let consult = |market| Command::ConsultNarrator { market: id(market) };
+            let to = here.clone();
+            let mut refused = vec![
+                (Command::Teleport { to }, no_body()),
+                (Command::Drop { item: item() }, aboard_or(no_body())),
+                (Command::UseAnomaly, aboard_or(CommandError::NoAnomaly)),
+                (
+                    consult(MARKET),
+                    aboard_or(CommandError::NotAtMarket(id(MARKET))),
+                ),
+                (consult(HUT), aboard_or(CommandError::NoSuchMarket(id(HUT)))),
+                (Command::TakeOff, take_off),
+                (
+                    Command::Land {
+                        site: id(MOON_SITE),
+                    },
+                    land_at(MOON_SITE),
+                ),
+                (Command::Land { site: id(CAMP) }, land_at(CAMP)),
+            ];
+            if aboard || !has_body {
+                let error = aboard_or(CommandError::NoSuchItem(coil.clone()));
+                refused.push((Command::Take { item: coil.clone() }, error));
+            }
+            for (command, error) in refused {
+                assert_unchanged(&mut core, command, error);
+            }
+            assert_eq!(core.throw(item(), 0.0, 1.0), Err(aboard_or(no_body())));
+            assert_eq!(text(&core), before);
+
+            // What works.
+            core.set_move_input([0.0, 1.0], 0.0);
+            core.jump();
+            if aboard {
+                assert_eq!(core.step(), Ok(vec![]));
+            } else {
+                assert_eq!(core.step(), Err(no_body()));
+                assert_eq!(text(&core), before);
+                if has_body {
+                    let taken = Event::ItemTaken { item: coil.clone() };
+                    assert_eq!(take(&mut core, &coil), Ok(vec![taken]));
+                }
+            }
+            wait(&mut core, 5);
+            let duration = LEAST_SLEEP;
+            core.command(Command::Sleep { duration }).unwrap();
+            let used = Event::ItemUsed { item: item() };
+            let eaten = core.command(Command::Use { item: item() });
+            assert_eq!(eaten, Ok(vec![used]));
+            load_changed(setting, generators(), &text(&core));
+            // A teleport to a body with regions leads away, with the ship if aboard.
+            let start = Position {
+                body: id(MOON),
+                coordinates: [900.0, 900.0, 900.0],
+            };
+            go(&mut core, &start);
+            assert_eq!(core.ship().unwrap().unwrap().aboard(), aboard);
+        }
+    }
+}
+
 // -- flight (ADR 0020, "Flight in live steps") --------------------------------------
 
 /// Full thrust and turn on every axis, without assistance: it moves any ship that can fly.

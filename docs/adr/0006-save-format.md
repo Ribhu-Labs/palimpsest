@@ -396,9 +396,12 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   that the world does not have, of a pack or generated, or that has no regions now: they stay
   there. Both are lines of the report.
   A drop on foot on such a body is refused with `NoSuchBody`, as a step is, and changes nothing
-  (run). The table is what each command and each method of the loaded game does there (run:
-  `each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard` in
-  `crates/core/tests/saves.rs`). Aboard the ship, `Take`, `Drop`, `UseAnomaly`,
+  (run). The table is what each command and each method of the loaded game does there (run, in
+  `crates/core/tests/saves.rs`:
+  `each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard` for a pack's body,
+  and `each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions` for a generated
+  one, where `species`, `biome` and `trip` were run and no test holds them, #379). Aboard the
+  ship, `Take`, `Drop`, `UseAnomaly`,
   `ConsultNarrator`, `TakeOff` and `throw` are refused with `Aboard` before the world is asked.
   Each other call does aboard what it does on foot, but where its row says otherwise.
 
@@ -424,7 +427,7 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `market`, `line`, `departures`, `vehicle` | ask the packs and the game, not the player's place |
   | `environment`, `body`, `system` | ask the world, which has nothing of a body that it lacks |
   | `species`, `biome` | none for such a body |
-  | `trip` | `NoSuchSite` for a site that the world lacks, and for a generated one (#379), else `NoSuchBody` |
+  | `trip` | `NoSuchSite` for a site that the world lacks, and for one on a generated body (#379), else `NoSuchBody` |
   | `ConsultNarrator` | `NoSuchMarket` or `NoPrompt` if the packs lack those, else `NotAtMarket` |
   | `UseAnomaly` | `NoAnomaly` |
   | `pump`, `set_provider` | do not ask the player's place |
