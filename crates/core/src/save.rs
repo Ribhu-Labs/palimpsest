@@ -13,7 +13,7 @@ use crate::{
     command::{CommandError, in_reach},
     fact::{
         Cause, ChangedMarket, Fact, FactKind, MacroFact, Place, PlayerFact, Position, ShipPlace,
-        State, StoredDemand, StoredItem, StoredMarket, StoredShip, UsedItem,
+        State, StoredDemand, StoredItem, StoredMarket, StoredPurse, StoredShip, UsedItem,
     },
     generators::{GenerateError, GeneratorSet},
     jump,
@@ -214,6 +214,7 @@ const DEMAND: &str = "demand";
 const ITEM: &str = "item";
 const MARKET: &str = "market";
 const PLAYER: &str = "player";
+const PURSE: &str = "purse";
 const SHIP: &str = "ship";
 const USED: &str = "used";
 
@@ -234,6 +235,7 @@ enum AnyState<'a> {
     Used(&'a UsedItem),
     Ship(&'a StoredShip),
     Player(PlayerState),
+    Purse(&'a StoredPurse),
 }
 
 #[derive(Serialize, Deserialize)]
@@ -300,6 +302,8 @@ pub(crate) fn write(
     entities.extend(used.map(|(id, used)| (id, USED, AnyState::Used(used))));
     let ship = state.ship().into_iter();
     entities.extend(ship.map(|(id, ship)| (id, SHIP, AnyState::Ship(ship))));
+    let purse = state.purse().into_iter();
+    entities.extend(purse.map(|purse| (&player.id, PURSE, AnyState::Purse(purse))));
     entities.sort_by_key(|(id, kind, _)| (*id, *kind));
     for (id, kind, state) in entities {
         let (id, kind) = (id.clone(), kind.to_owned());
@@ -381,6 +385,7 @@ pub(crate) fn read(
     let mut demand = BTreeMap::new();
     let mut used = BTreeMap::new();
     let mut ship: Option<(PathId, StoredShip)> = None;
+    let mut purse = None;
     // A tick of a rule can come next for the whole hours after the first of these and up to the
     // second.
     let mut hours: Option<(GameTime, GameTime)> = None;
@@ -399,8 +404,12 @@ pub(crate) fn read(
                     return Err(wrong(line, "an entity comes after a fact"));
                 }
                 // An item can be where a market was before the packs changed, and a market has a
-                // line for its shift too. The line of the player shares its ID with none.
-                let two = |last: &str| last < kind.as_str() && kind != PLAYER && last != PLAYER;
+                // line for its shift too. The line of the player shares its ID with that of the
+                // purse alone, and the line of the purse with none behind it.
+                let two = |last: &str| {
+                    let alone = kind != PLAYER && last != PLAYER && last != PURSE;
+                    last < kind.as_str() && (alone || (last == PLAYER && kind == PURSE))
+                };
                 let in_order = |(last_id, last_kind): &(PathId, String)| {
                     *last_id < id || *last_id == id && two(last_kind)
                 };
@@ -424,6 +433,15 @@ pub(crate) fn read(
                         }
                         let state = State::new(seed, id.clone(), position.clone());
                         start = Some((position, state));
+                    }
+                    PURSE => {
+                        let stored: StoredPurse = state_of(line, text)?;
+                        // It is the player's, so it comes behind their line.
+                        if !matches!(&start, Some((_, state)) if state.player().id == id) {
+                            let message = format!("there is no line of the player {id} before it");
+                            return Err(wrong(line, message));
+                        }
+                        purse = Some(stored);
                     }
                     ITEM => {
                         let item: StoredItem = state_of(line, text)?;
@@ -581,6 +599,7 @@ pub(crate) fn read(
         ("demand", *state.demand() == demand),
         ("used items", *state.used() == used),
         ("ship", state.ship() == ship.as_ref()),
+        ("purse", state.purse() == purse.as_ref()),
     ] {
         if !same {
             return Err(LoadError::Facts { what });
@@ -719,7 +738,10 @@ fn follow(
     if state.aboard()
         && matches!(
             kind,
-            PlayerFact::Took { .. } | PlayerFact::Dropped { .. } | PlayerFact::Consulted { .. }
+            PlayerFact::Took { .. }
+                | PlayerFact::Dropped { .. }
+                | PlayerFact::Consulted { .. }
+                | PlayerFact::Bought { .. }
         )
     {
         return Err(CommandError::Aboard.to_string());
@@ -792,6 +814,20 @@ fn follow(
                 return Err(CANNOT_FOLLOW.into());
             }
             to
+        }
+        // Only the world says what the fare was. The price and the balance add up to what the
+        // facts before left, or, at the first purchase, to no more than a record can give.
+        PlayerFact::Bought { price, balance, .. } => {
+            let had = balance.checked_add(u64::from(*price));
+            let follows = match state.purse() {
+                Some(purse) => had == Some(purse.balance),
+                None => had.is_some_and(|had| had <= u64::from(u32::MAX)),
+            };
+            return if follows {
+                Ok(())
+            } else {
+                Err(CANNOT_FOLLOW.into())
+            };
         }
         PlayerFact::SetDown { site, position, .. } => {
             if !state.aboard() {

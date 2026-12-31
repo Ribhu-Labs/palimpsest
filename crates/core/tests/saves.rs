@@ -4127,7 +4127,7 @@ fn a_ship_can_be_where_the_world_has_no_body() {
 }
 
 /// What the calls of the W6 table need besides the ship: a lamp that feeds, a market with its
-/// prompt, a line at the camp and an environment on the other moon.
+/// prompt, a line at the camp, money and an environment on the other moon.
 fn around_the_ship() -> String {
     let environment = "gm = 4.5e6\nenvironment = { pressure = 6.0e4, oxygen = 0.2, \
                        temperature = 280.0, radiation = 0.0, toxicity = 0.0 }\n";
@@ -4140,6 +4140,10 @@ fn around_the_ship() -> String {
 [[item_kind]]
 id = "hand-lamp"
 feeds = true
+
+[[player]]
+id = "{PLAYER}"
+money = 5
 
 [[site]]
 id = "auth:/rim/lode/pebble/r0-3-3/halt"
@@ -4198,6 +4202,9 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
 
     let [lamp, coil] = [id(LAMP), id(COIL)];
     let mut core = Core::new_game(whole.clone(), 7).unwrap();
+    let camp = entity(&core, &id(CAMP)).position;
+    go(&mut core, &camp);
+    buy(&mut core, LOOP, HALT).unwrap();
     fetch(&mut core, &lamp);
     fetch(&mut core, &coil);
     let ship = core.ship().unwrap().unwrap().position;
@@ -4251,6 +4258,9 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
             assert_eq!(market, whole.market(&id(MARKET)));
             assert!(core.line(&id(LOOP)).is_some());
             assert_eq!(core.line(&id(LOOP)), whole.line(&id(LOOP)));
+            assert_eq!(core.money(), 4);
+            assert!(core.ticket().is_some());
+            assert_eq!(core.ticket(), whole.ticket());
             let departures = core.departures(&id(CAMP), 2);
             assert_eq!(departures.len(), 2);
             assert_eq!(departures, whole.departures(&id(CAMP), 2));
@@ -4369,6 +4379,13 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
                 (Command::TakeOff, take_off),
                 (Command::Land { site: id(YARD) }, land_at(YARD)),
                 (Command::Land { site: id(CAMP) }, land_at(CAMP)),
+                (
+                    Command::BuyTicket {
+                        line: id(LOOP),
+                        to: id(HALT),
+                    },
+                    aboard_or(CommandError::TicketHeld(id(LOOP))),
+                ),
             ];
             if aboard || !has_body {
                 let error = aboard_or(CommandError::NoSuchItem(coil.clone()));
@@ -4669,6 +4686,14 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
             assert!(core.market(&id(MARKET)).is_some());
             assert_eq!(core.market(&id(MARKET)), whole.market(&id(MARKET)));
             assert_eq!(core.line(&id(LOOP)), whole.line(&id(LOOP)));
+            assert_eq!((core.money(), whole.money()), (5, 5));
+            assert_eq!((core.ticket(), whole.ticket()), (None, None));
+            // A generated line of the body, which the whole world has and this one has not.
+            let ports = whole.ports(&body).unwrap();
+            let number = ports[1].id.slot().strip_prefix("port-").unwrap();
+            let generated = body.child(&format!("line-{number}")).unwrap();
+            assert!(whole.line(&generated).is_some());
+            assert_eq!(core.line(&generated), None);
             let departures = core.departures(&id(CAMP), 2);
             assert_eq!(departures, whole.departures(&id(CAMP), 2));
             let vehicle = core.vehicle(&id(LOOP), 0, core.time());
@@ -4794,6 +4819,20 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
                     land_at(MOON_SITE),
                 ),
                 (Command::Land { site: id(CAMP) }, land_at(CAMP)),
+                (
+                    Command::BuyTicket {
+                        line: id(LOOP),
+                        to: id(HALT),
+                    },
+                    aboard_or(CommandError::NotAtStop(id(LOOP))),
+                ),
+                (
+                    Command::BuyTicket {
+                        line: generated.clone(),
+                        to: id(HALT),
+                    },
+                    aboard_or(CommandError::NoSuchLine(generated.clone())),
+                ),
             ];
             if aboard || !has_body {
                 let error = aboard_or(CommandError::NoSuchItem(coil.clone()));
@@ -5312,4 +5351,443 @@ fn the_session_makes_the_sample_save_with_a_jump() {
     assert_eq!(text(&core), written_now(JUMP_GOLDEN));
     let replayed = Core::replay(WITH_JUMP.clone(), 7, core.facts()).unwrap();
     assert_eq!(text(&replayed), written_now(JUMP_GOLDEN));
+}
+
+/// The sample save of format 1 with a ticket that was bought.
+const TICKET_GOLDEN: &str = include_str!("../../../golden/saves/v1-ticket.jsonl");
+
+/// [`SAMPLE`] with money for the player and a line.
+static WITH_TICKET: LazyLock<Setting> = LazyLock::new(|| {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-ticket/setting.toml"));
+    setting.unwrap_or_else(|e| panic!("{e}"))
+});
+
+/// The files of the pack of [`WITH_TICKET`] that [`SAMPLE`] has not.
+const TICKET_MANIFEST: &str = include_str!("fixtures/saves/v1-ticket/pack/pack.toml");
+const TICKET_PACK: &str = include_str!("fixtures/saves/v1-ticket/pack/records/ticket.toml");
+const HALT: &str = "auth:/rim/lode/pebble/r0-3-3/halt";
+
+fn buy(core: &mut Core, line: &str, to: &str) -> Result<Vec<Event>, CommandError> {
+    let (line, to) = (id(line), id(to));
+    core.command(Command::BuyTicket { line, to })
+}
+
+/// The line and the destination of the ticket that the player holds.
+fn held(core: &Core) -> Option<(PathId, PathId)> {
+    core.ticket().map(|ticket| (ticket.line, ticket.to))
+}
+
+/// Saves, loads and saves again, and replays, in [`WITH_TICKET`].
+fn assert_purse_saved(core: &Core) {
+    let saved = text(core);
+    let (again, report) = Core::load(WITH_TICKET.clone(), saved.as_bytes())
+        .unwrap_or_else(|e| panic!("{e}: {saved}"));
+    assert_eq!(report.differences, []);
+    assert_eq!(text(&again), saved);
+    let replayed = Core::replay(WITH_TICKET.clone(), 7, again.facts());
+    let replayed = replayed.unwrap_or_else(|e| panic!("{e}: {saved}"));
+    for other in [again, replayed] {
+        assert_eq!(other.state_hash(), core.state_hash(), "{saved}");
+        assert_eq!(other.money(), core.money(), "{saved}");
+        assert_eq!(other.ticket(), core.ticket(), "{saved}");
+    }
+}
+
+/// The session that made `golden/saves/v1-ticket.jsonl`: a new game, at the camp a ticket to the
+/// halt, and a wait.
+fn ticket_session() -> Core {
+    let mut core = Core::new_game(WITH_TICKET.clone(), 7).unwrap();
+    let camp = entity(&core, &id(CAMP)).position;
+    go(&mut core, &camp);
+    buy(&mut core, LOOP, HALT).unwrap();
+    wait(&mut core, 100);
+    core
+}
+
+/// AGENTS.md, rule 7, for the line of the purse and the fact of a purchase.
+#[test]
+fn the_sample_save_with_a_ticket_loads_and_is_written_back() {
+    let load = Core::load(WITH_TICKET.clone(), TICKET_GOLDEN.as_bytes());
+    let (core, report) = load.unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(report.differences, with_added(TICKET_GOLDEN, vec![]));
+    assert_eq!(text(&core), written_now(TICKET_GOLDEN));
+    assert_eq!(core.money(), 488);
+    assert_eq!(held(&core), Some((id(LOOP), id(HALT))));
+}
+
+/// As `the_session_makes_the_sample_save`.
+#[test]
+fn the_session_makes_the_sample_save_with_a_ticket() {
+    let core = ticket_session();
+    assert_eq!(text(&core), written_now(TICKET_GOLDEN));
+    let replayed = Core::replay(WITH_TICKET.clone(), 7, core.facts()).unwrap();
+    assert_eq!(text(&replayed), written_now(TICKET_GOLDEN));
+}
+
+/// A load asks no record what the fare or the money at the start were. At the first purchase it
+/// takes a price and a balance whose sum a record can give, and at a later one a balance that the
+/// price leaves of the last, but no second ticket. Aboard the ship and of a dead player it takes
+/// no purchase.
+#[test]
+fn a_load_refuses_a_purchase_that_cannot_be() {
+    let save = text(&ship_game());
+    let bought = |price, balance| PlayerFact::Bought {
+        line: id(LOOP),
+        to: id(HALT),
+        price,
+        balance,
+    };
+    let most = u64::from(u32::MAX);
+    for (price, balance) in [(12, 488), (0, 0), (u32::MAX, 0), (0, most), (1, most - 1)] {
+        assert_follows(&save, &[bought(price, balance)]);
+    }
+    for (price, balance) in [
+        (u32::MAX, 1),
+        (0, most + 1),
+        (1, most),
+        (0, u64::MAX),
+        (1, u64::MAX),
+        (u32::MAX, u64::MAX),
+    ] {
+        assert_refused(&save, &[bought(price, balance)], CANNOT);
+    }
+
+    let held = CommandError::TicketHeld(id(LOOP)).to_string();
+    assert_refused(&save, &[bought(12, 488), bought(8, 480)], &held);
+    for balance in [479, 481, u64::MAX] {
+        assert_refused(&save, &[bought(12, 488), bought(8, balance)], CANNOT);
+    }
+
+    // Of a player whom a harm that the log says has killed by the end of the wait.
+    let dying = PlayerFact::Endured {
+        health: 1,
+        oxygen: 120,
+        temperature: 0,
+        radiation: 0,
+        toxins: 0,
+    };
+    let dead = CommandError::Dead.to_string();
+    let long = waited(GameTime(2 * HOUR));
+    assert_refused(&save, &[dying, long, bought(12, 488)], &dead);
+
+    let mut core = ship_game();
+    take_off(&mut core);
+    let aboard = CommandError::Aboard.to_string();
+    assert_refused(&text(&core), &[bought(12, 488)], &aboard);
+}
+
+/// E5 of ADR 0022. The log is that of a game, but for an `endured` before the wait, which leaves so
+/// little health that the wait kills.
+#[test]
+fn a_replay_refuses_the_purchase_of_a_dead_player() {
+    let mut core = Core::new_game(WITH_TICKET.clone(), 7).unwrap();
+    let camp = entity(&core, &id(CAMP)).position;
+    go(&mut core, &camp);
+    wait(&mut core, 2 * HOUR);
+    buy(&mut core, LOOP, HALT).unwrap();
+    // So nothing but the death can refuse the purchase.
+    let alive = Core::replay(WITH_TICKET.clone(), 7, core.facts()).unwrap();
+    assert_eq!(held(&alive), Some((id(LOOP), id(HALT))));
+
+    let mut kinds: Vec<_> = core
+        .facts()
+        .iter()
+        .map(|fact| match fact.kind() {
+            FactKind::Player(kind) => (fact.time(), kind.clone()),
+            _ => panic!("{fact:?}"),
+        })
+        .collect();
+    let waited = kinds
+        .iter()
+        .position(|(_, kind)| matches!(kind, PlayerFact::Waited { .. }))
+        .unwrap();
+    let dying = PlayerFact::Endured {
+        health: 1,
+        oxygen: 120,
+        temperature: 0,
+        radiation: 0,
+        toxins: 0,
+    };
+    kinds.insert(waited, (kinds[waited].0, dying));
+    let facts: Vec<_> = (0..)
+        .zip(kinds)
+        .map(|(seq, (time, kind))| Fact::by_player(seq, time, kind))
+        .collect();
+    let (bought, before) = facts.split_last().unwrap();
+    assert!(matches!(
+        bought.kind(),
+        FactKind::Player(PlayerFact::Bought { .. })
+    ));
+    let dead = Core::replay(WITH_TICKET.clone(), 7, before).unwrap();
+    assert!(dead.condition().dead);
+    // A replay gives no reason, only the fact that it refuses.
+    let error = Core::replay(WITH_TICKET.clone(), 7, &facts).err();
+    let seq = bought.seq();
+    assert_eq!(error, Some(ReplayError::Fact { seq }));
+}
+
+#[test]
+fn a_load_refuses_a_purse_line_that_the_facts_do_not_give() {
+    let load = |save: &str| {
+        let loaded = Core::load(WITH_TICKET.clone(), save.as_bytes());
+        loaded.map(drop)
+    };
+    let lines: Vec<&str> = TICKET_GOLDEN.lines().collect();
+    let purse = lines
+        .iter()
+        .position(|line| line.contains(r#""kind":"purse""#));
+    let purse = purse.expect("a line of the purse");
+    let (player, line) = (lines[purse - 1], lines[purse]);
+    assert!(player.contains(r#""kind":"player""#), "{player}");
+
+    let facts_say_otherwise = |save: &str| match load(save) {
+        Err(LoadError::Facts { what: "purse" }) => {}
+        other => panic!("{other:?}: {save}"),
+    };
+    facts_say_otherwise(&TICKET_GOLDEN.replacen(&format!("{line}\n"), "", 1));
+    for (from, to) in [
+        (r#""balance":488"#, r#""balance":489"#),
+        (
+            r#""to":"auth:/rim/lode/pebble/r0-3-3/halt""#,
+            r#""to":"auth:/rim/lode/pebble/x""#,
+        ),
+        (
+            r#""line":"auth:/rim/lode/pebble/loop""#,
+            r#""line":"auth:/rim/lode/pebble/x""#,
+        ),
+        (
+            concat!(
+                r#","ticket":{"line":"auth:/rim/lode/pebble/loop","#,
+                r#""to":"auth:/rim/lode/pebble/r0-3-3/halt"}"#
+            ),
+            "",
+        ),
+    ] {
+        assert!(line.contains(from), "{from}: {line}");
+        facts_say_otherwise(&TICKET_GOLDEN.replacen(line, &line.replacen(from, to, 1), 1));
+    }
+    // A purse, and no fact of one.
+    let untouched = text(&Core::new_game(WITH_TICKET.clone(), 7).unwrap());
+    let own = untouched.lines().nth(1).unwrap();
+    facts_say_otherwise(&untouched.replacen(own, &format!("{own}\n{line}"), 1));
+
+    let refused = |save: String, at: usize, message: &str| match load(&save) {
+        Err(LoadError::Line {
+            line,
+            message: found,
+        }) => assert!(
+            line == at && found.contains(message),
+            "{line}: {found}: {save}"
+        ),
+        other => panic!("{other:?}: {save}"),
+    };
+    // The lines of a save are counted from 1.
+    let (at, behind) = (purse + 1, purse + 2);
+    let order = "the entities are not in the order of their IDs";
+    let with = |lines_there: &[&str]| with_line(TICKET_GOLDEN, at, lines_there);
+    refused(with(&[line, line]), behind, order);
+    let other = line.replacen(PLAYER, "auth:/rim/zed", 1);
+    refused(
+        with(&[&other]),
+        at,
+        "there is no line of the player auth:/rim/zed before it",
+    );
+    let before = with_line(TICKET_GOLDEN, purse, &[line, player]);
+    let before = with_line(&before, purse + 2, &[]);
+    refused(before, purse, "there is no line of the player");
+    let item =
+        format!(r#"{{"entity":{{"id":"{PLAYER}","kind":"used","state":{{"item_kind":"wire"}}}}}}"#);
+    refused(with(&[line, &item]), behind, order);
+    let ship = format!(
+        concat!(
+            r#"{{"entity":{{"id":"{}","kind":"ship","state":"#,
+            r#"{{"place":"flown","modules":[],"fuel":0,"hull":1}}}}}}"#
+        ),
+        PLAYER
+    );
+    refused(with(&[line, &ship]), behind, order);
+    for (from, to) in [
+        (r#"{"balance""#, r#"{"debt":1,"balance""#),
+        (r#"{"line""#, r#"{"seat":1,"line""#),
+        (r#""balance":488"#, r#""balance":-1"#),
+    ] {
+        assert!(line.contains(from), "{from}: {line}");
+        let message = match from {
+            r#""balance":488"# => "invalid value",
+            _ => "unknown field",
+        };
+        refused(with(&[&line.replacen(from, to, 1)]), at, message);
+    }
+}
+
+/// Only the save says what the player has from the first purchase on. Until then the record does,
+/// and a ticket stays held when the packs no longer have its line.
+#[test]
+fn a_changed_world_changes_no_money_that_the_save_has() {
+    let load_in = |name: &str, records: &str, save: &str| {
+        let setting = setting_of_packs(
+            name,
+            &[
+                (MANIFEST, &[("world.toml", PACK)]),
+                (TICKET_MANIFEST, &[("ticket.toml", records)]),
+            ],
+        );
+        let (core, _) = load_changed(&setting, GeneratorSet::standard(), save);
+        core
+    };
+    let poor = TICKET_PACK.replace("money = 500", "money = 1");
+    let no_line = poor.split_once("[[line]]").unwrap().0;
+
+    let untouched = text(&Core::new_game(WITH_TICKET.clone(), 7).unwrap());
+    assert_eq!(load_in("poor-before", &poor, &untouched).money(), 1);
+    // The setting's player is another one than the save's.
+    let other = untouched.replace(PLAYER, "auth:/rim/other");
+    assert_eq!(load_in("another-player", &poor, &other).money(), 1);
+
+    for (name, records) in [("poor-after", poor.as_str()), ("no-line", no_line)] {
+        let mut core = load_in(name, records, &text(&ticket_session()));
+        assert_eq!(core.money(), 488);
+        assert_eq!(held(&core), Some((id(LOOP), id(HALT))));
+        let error = CommandError::TicketHeld(id(LOOP));
+        assert_unchanged(
+            &mut core,
+            Command::BuyTicket {
+                line: id(LOOP),
+                to: id(HALT),
+            },
+            error,
+        );
+    }
+}
+
+/// The fare leaves the balance as it was, and the ticket is in the save all the same.
+#[test]
+fn a_ticket_for_nothing_is_saved() {
+    let free = TICKET_PACK.replace("fare = 12", "fare = 0");
+    let setting = setting_of_packs(
+        "free",
+        &[
+            (MANIFEST, &[("world.toml", PACK)]),
+            (TICKET_MANIFEST, &[("ticket.toml", &free)]),
+        ],
+    );
+    let mut core = Core::new_game(setting.clone(), 7).unwrap();
+    let camp = entity(&core, &id(CAMP)).position;
+    go(&mut core, &camp);
+    buy(&mut core, LOOP, HALT).unwrap();
+    let saved = text(&core);
+    assert!(
+        saved.contains(r#""kind":"purse","state":{"balance":500,"ticket""#),
+        "{saved}"
+    );
+    let again = load_changed(&setting, GeneratorSet::standard(), &saved).0;
+    assert_eq!((again.money(), held(&again)), (500, held(&core)));
+    assert_eq!(text(&again), saved);
+}
+
+#[test]
+fn the_state_hash_covers_the_purse() {
+    // The same moves and no purchase, and then one of these.
+    let after = |to: Option<&str>, money: u32, fare: u32| {
+        let records = TICKET_PACK
+            .replace("money = 500", &format!("money = {money}"))
+            .replace("fare = 12", &format!("fare = {fare}"))
+            .replace(
+                r#"r0-3-3/halt"]"#,
+                r#"r0-3-3/halt", "auth:/rim/lode/pebble/r0-3-3/end"]"#,
+            )
+            + "[[site]]\nid = 'auth:/rim/lode/pebble/r0-3-3/end'\nname = 'End'\n\
+               kind = 'wild'\nposition = [0.8, 0.8]\n";
+        let name = format!(
+            "hash-{}-{money}-{fare}",
+            to.map_or("none", |to| &to[to.len() - 3..])
+        );
+        let setting = setting_of_packs(
+            &name,
+            &[
+                (MANIFEST, &[("world.toml", PACK)]),
+                (TICKET_MANIFEST, &[("ticket.toml", &records)]),
+            ],
+        );
+        let mut core = Core::new_game(setting, 7).unwrap();
+        let camp = entity(&core, &id(CAMP)).position;
+        go(&mut core, &camp);
+        if let Some(to) = to {
+            buy(&mut core, LOOP, to).unwrap();
+        }
+        core.state_hash()
+    };
+    let end = "auth:/rim/lode/pebble/r0-3-3/end";
+    let hashes = [
+        after(None, 500, 12),
+        after(Some(HALT), 500, 12),
+        after(Some(end), 500, 12),
+        after(Some(HALT), 600, 12),
+        // Nothing paid, and a ticket.
+        after(Some(HALT), 500, 0),
+    ];
+    let distinct: BTreeSet<_> = hashes.iter().collect();
+    assert_eq!(distinct.len(), hashes.len(), "{hashes:?}");
+    // What the record says is in no hash until a fact says it.
+    assert_eq!(after(None, 500, 12), after(None, 600, 12));
+}
+
+proptest! {
+    /// A4 of issue 285: a game in which tickets are bought and refused.
+    #[test]
+    fn a_game_with_a_ticket_saves_loads_and_replays_the_same(acts in vec(0..6_u8, 0..12)) {
+        let mut core = Core::new_game(WITH_TICKET.clone(), 7).unwrap();
+        for act in acts {
+            // A refusal changes nothing, and most acts can be refused.
+            match act {
+                0 => {
+                    let camp = entity(&core, &id(CAMP)).position;
+                    go(&mut core, &camp);
+                }
+                1 => {
+                    let halt = entity(&core, &id(HALT)).position;
+                    go(&mut core, &halt);
+                }
+                2 => _ = buy(&mut core, LOOP, HALT),
+                3 => _ = buy(&mut core, LOOP, CAMP),
+                4 => wait(&mut core, 100),
+                // There is no live step on a body without `gm`.
+                _ => _ = core.step(),
+            }
+            assert_purse_saved(&core);
+        }
+    }
+
+    /// The sample save with a ticket, with up to three bytes changed, gives an error or a game,
+    /// whose save loads.
+    #[test]
+    fn a_broken_save_with_a_ticket_is_an_error_or_a_game(
+        edits in vec((any::<prop::sample::Index>(), 0..4u8, any::<u8>()), 1..=3),
+    ) {
+        let load = |save: &[u8]| Core::load(WITH_TICKET.clone(), save).map(|(core, _)| core);
+        let mut bytes = TICKET_GOLDEN.as_bytes().to_vec();
+        for (at, edit, by) in edits {
+            let at = at.index(bytes.len());
+            let digit = b'0' + by % 10;
+            match edit {
+                0 => bytes[at] = by,
+                1 => bytes[at] = digit,
+                2 => _ = bytes.remove(at),
+                _ => bytes.insert(at, digit),
+            }
+        }
+        if let Ok(mut core) = load(&bytes) {
+            let before = save(&core);
+            let again = load(&before).unwrap_or_else(|error| panic!("{error}"));
+            prop_assert_eq!(save(&again), before);
+            // Buying on never adds to what the player has.
+            let money = core.money();
+            _ = buy(&mut core, LOOP, HALT);
+            prop_assert!(core.money() <= money);
+            wait(&mut core, HOUR);
+            let again = load(&save(&core)).unwrap_or_else(|error| panic!("{error}"));
+            prop_assert_eq!(again.state_hash(), core.state_hash());
+        }
+    }
 }

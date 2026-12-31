@@ -259,6 +259,8 @@ impl RecordType {
                     &[
                         required("body", Kind::AuthoredId),
                         required("position", Kind::Triple(FINITE)),
+                        // At the start of a game, in the smallest unit of money.
+                        optional("money", Kind::Integer(0)),
                     ]
                 }
             }
