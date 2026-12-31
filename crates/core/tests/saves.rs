@@ -6329,6 +6329,10 @@ fn each_call_has_an_answer_on_a_ride_in_a_changed_world() {
             "{name}"
         );
         assert_eq!(found.position, core.player().position);
+        // Without its way the player is where they boarded.
+        if ["no-line", "one-vehicle"].contains(&name) {
+            assert_eq!(found.position, entity(&ride, &id(CAMP)).position, "{name}");
+        }
         assert_eq!(core.boarding(), Err(CommandError::Riding), "{name}");
         assert_unchanged(&mut core, Command::Board, CommandError::Riding);
         assert_eq!(core.step(), Ok(vec![]), "{name}");
@@ -6371,4 +6375,25 @@ proptest! {
             prop_assert_eq!(again.state_hash(), core.state_hash());
         }
     }
+}
+
+/// ADR 0006, W6: `Board` and the query of a ride on a body that has lost its regions.
+#[test]
+fn boarding_is_refused_where_the_world_has_no_regions() {
+    let pack = around_the_ship();
+    let whole = changed_ship("ride-whole", PACK, &pack);
+    // A site has to be in a region, so the yard goes too.
+    let kept: Vec<_> = pack.split("\n[[").filter(|r| !r.contains(YARD)).collect();
+    let world = without_regions(OTHER_MOON);
+    let bare = changed_ship("ride-bare", &world, &kept.join("\n[["));
+    let mut core = Core::new_game(whole, 7).unwrap();
+    let camp = entity(&core, &id(CAMP)).position;
+    go(&mut core, &camp);
+    buy(&mut core, LOOP, HALT).unwrap();
+    go(&mut core, &above_other_moon());
+    let (mut core, _) = load_changed(&bare, GeneratorSet::standard(), &text(&core));
+    let error = CommandError::NotAtStop(id(LOOP));
+    assert_eq!(core.boarding(), Err(error.clone()));
+    assert_unchanged(&mut core, Command::Board, error);
+    assert_eq!(core.ride(), None);
 }

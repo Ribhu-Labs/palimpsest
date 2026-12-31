@@ -2826,6 +2826,41 @@ impl Provider for Silent {
     }
 }
 
+/// Answers each request with an error.
+struct Broken(Option<u64>);
+
+impl Provider for Broken {
+    fn submit(&mut self, request: Request) -> Result<(), String> {
+        self.0 = Some(request.consult);
+        Ok(())
+    }
+
+    fn poll(&mut self) -> Option<Answer> {
+        let result = Err("no".to_owned());
+        self.0.take().map(|consult| Answer { consult, result })
+    }
+}
+
+#[test]
+fn a_consult_gets_its_answer_on_a_ride() {
+    let line = line_text(PLANET, "short", &[HOME, STOPS[0]], [40, 1, 1_000]);
+    let mut core = shop(Some(1_000), &line);
+    core.set_provider(Some(Box::new(Broken(None))));
+    stand_at(&mut core, HOME);
+    let market = id(&format!("{HOME}/market"));
+    core.command(Command::ConsultNarrator { market }).unwrap();
+    buy(&mut core, &on_planet("short"), STOPS[0]).unwrap();
+    core.command(Command::Board).unwrap();
+    steps(&mut core, 10);
+    let events = core.pump();
+    assert!(
+        matches!(events[..], [Event::DemandShifted { .. }]),
+        "{events:?}"
+    );
+    assert!(core.ride().is_some());
+    assert_saved(&core);
+}
+
 /// A consult is open when the player boards, and its deadline falls in the wait that arrives:
 /// after the arrival of a ride of 5 minutes, at that of 10, and before that of 40.
 #[test]

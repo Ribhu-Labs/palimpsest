@@ -323,7 +323,8 @@ of `crates/core/src/generators/`. A test named here without a file is in
   facts and no line of the ride, and the state hash has the ride only while there is one, as with
   an open consult ([ADR 0006](0006-save-format.md), D5).
 - **D34. What `Board` refuses, and each refusal changes nothing**
-  (`what_cannot_be_boarded_is_refused_and_changes_nothing`): a dead player; one who rides
+  (`what_cannot_be_boarded_is_refused_and_changes_nothing`, and for a dead player
+  `a_death_on_the_way_makes_no_arrival`): a dead player; one who rides
   already or is aboard the ship; no ticket; no stop of the line within `STOP_REACH`; the
   destination within it; no departure with a free seat at most `MOST_WAIT` away
   (`a_departure_is_taken_within_the_longest_wait_and_not_later`); a ride with a leg between two
@@ -340,16 +341,17 @@ of `crates/core/src/generators/`. A test named here without a file is in
   | --- | --- | --- |
   | `Teleport`, `UseAnomaly` | refused | it would leave the vehicle and the ride behind |
   | `Take`, `Drop`, a throw | refused | there is no state for a thing on a moving vehicle |
-  | `ConsultNarrator`, `BuyTicket` | refused | the player is at no market and no stop |
+  | `ConsultNarrator`, `BuyTicket` | refused | the player is on their way, and deals with no market or stop |
   | `Sleep` | refused | a sleep over the arrival would be two waits with `arrived` between, and a load asks for one wait before a sleep |
-  | `TakeOff` | refused | the ship is where it stands |
+  | `TakeOff` | refused | the ship is not on the vehicle |
   | `Board` | refused | they ride already |
   | `JumpTo`, `Land` | `NotAboard` | they are for the player aboard, and a ride is on foot |
   | `Wait` | works | it is how the ride is skipped |
   | `Use` | works | the item is with the player |
 
   Walking, hopping and the flight input move nobody on a ride, and `Core::pump` gives an open
-  consult its answer as anywhere. An item that was thrown before the boarding flies on and lands
+  consult its answer as anywhere (`a_consult_gets_its_answer_on_a_ride`). An item that was thrown
+  before the boarding flies on and lands
   (`a_rider_uses_what_they_carry_and_what_they_threw_before_comes_down`). The core has no combat.
   A command that a later Issue adds says here what a ride does to it.
 - **D36. A ride moves nobody in the log.** A live step on it only passes time, so its commit is a
@@ -418,8 +420,8 @@ settlement or ship of a pack. It relies on:
 `crates/core/tests/acceptance/b12_ride.rs` changes only by the owner's decision once it is on
 `main`. Its setting is that of the sample save with a ride
 (`crates/core/tests/fixtures/saves/v1-ride/`), whose files do not change
-([ADR 0006](0006-save-format.md), D15): a moon that harms nobody, and a line of three stops with
-no market that supplies it, no risk of a breakdown and no ship. It relies on:
+([ADR 0006](0006-save-format.md), D15): a moon that harms nobody, a line of three stops, and no
+market and no ship. It relies on:
 
 - the fields of a line, site, body and player record;
 - `Core::line`, `Core::departures`, `Core::entity` of a site, `Core::money`, `Core::ticket`,

@@ -500,7 +500,7 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `Land` | `NotAboard` on foot; aboard `NoSuchSite` for every site |
   | `BuyTicket` | `TicketHeld` with a ticket; else `NoSuchLine` for a line that the game has not, as a generated one of such a body, `NoSuchStop` for a stop that the line has not, and else `NotAtStop` |
   | `ship` | gives the ship |
-  | `Board`, `boarding` | `NoTicket` without one; else `NoSuchLine`, `NoSuchStop`, `NoSeats` or `NotAtStop`, as for a purchase |
+  | `Board`, `boarding` | `Riding` on a ride; else `NoTicket` without one; else `NoSuchLine`, `NoSuchStop` or `NotAtStop`, as for a purchase (`boarding_is_refused_where_the_world_has_no_regions`) |
   | `landing_sites` | none while the ship is at such a body |
   | `region` | `None` |
   | `ground` | `Ok(None)` |

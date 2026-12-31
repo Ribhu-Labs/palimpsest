@@ -47,8 +47,8 @@ pub struct Core {
     /// As the last commit left it.
     state: State,
     live: Live,
-    /// The way of the vehicle that the player is on, made when the ride starts. `None` on foot,
-    /// and on a ride for which the world no longer has one.
+    /// The way of the vehicle that the player is on, made when the ride starts. `None` without a
+    /// ride, and on one for which the world no longer has a way.
     track: Option<Track>,
     /// How many schedules were evaluated. In no save, as the two below.
     evaluations: Cell<u64>,
