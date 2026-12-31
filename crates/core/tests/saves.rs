@@ -4306,6 +4306,7 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
 
             // What works.
             core.set_move_input([0.0, 1.0], 0.0);
+            core.set_flight_input(AWAY);
             core.jump();
             if aboard {
                 assert_eq!(core.step(), Ok(vec![]));
@@ -4549,6 +4550,8 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
             assert_eq!(core.region(&here), None);
             assert_eq!(core.ground(&here), Ok(None));
             assert_eq!(core.gravity(), Err(no_body()));
+            let height = core.flight().unwrap().map(|flight| flight.height);
+            assert_eq!(height, aboard.then_some(None));
             let gone = SkyError::NoSuchBody(body.clone());
             let error = if has_body {
                 SkyError::Lacks {
@@ -4647,9 +4650,12 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
 
             // What works.
             core.set_move_input([0.0, 1.0], 0.0);
+            core.set_flight_input(AWAY);
             core.jump();
             if aboard {
                 assert_eq!(core.step(), Ok(vec![]));
+                // The ship holds still.
+                assert_eq!(core.player().position, here);
             } else {
                 assert_eq!(core.step(), Err(no_body()));
                 assert_eq!(text(&core), before);
