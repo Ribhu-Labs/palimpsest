@@ -354,8 +354,9 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
 
 - A new command, fact, cause, event or kind of entity is a new variant. A `match` outside the
   core needs an arm for the ones to come.
-- Every state field that a later Issue adds goes into `State::hash`. Nothing but a test and
-  review sees one that is missing.
+- Every state field that a later Issue adds goes into `State::hash`, except one that follows from
+  the facts: [ADR 0006](0006-save-format.md), "Consequences", names those. Nothing but a test and
+  review sees that a field of `State` is missing from the hash.
 - `nearby` reads every authored site of the player's body, whatever the radius, because a pack
   can put a thing any distance from the centre of its site. With thousands of authored sites
   that needs an index.
