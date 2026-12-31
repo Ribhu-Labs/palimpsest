@@ -1,5 +1,5 @@
-//! The condition of the player, the use of items and sleep, through the core's public API. The
-//! rules are in `docs/adr/0022-life-wildlife-and-combat.md`.
+//! The condition of the player, the use of items, sleep, exposure to the environment and death,
+//! through the core's public API. The rules are in `docs/adr/0022-life-wildlife-and-combat.md`.
 
 use std::{fs, path::Path, process, sync::LazyLock};
 
@@ -8,6 +8,7 @@ use palimpsest_core::{
     command::{Command, CommandError, Core, Event, MOST_WAIT, ReplayError},
     determinism::ContentHasher,
     fact::{Cause, Fact, FactKind, PlayerFact, Position},
+    flight::Input,
     life::LEAST_SLEEP,
     narrator::FakeProvider,
     path_id::PathId,
@@ -45,34 +46,35 @@ fn fixture(name: &str) -> Setting {
 /// The setting of the sample save `golden/saves/v1-use.jsonl`.
 static SETTING: LazyLock<Setting> = LazyLock::new(|| fixture("v1-use"));
 
-/// That setting with one pack more, with these records.
-fn with_records(name: &str, records: &str) -> Setting {
+/// The setting of these fixtures' packs, in their order, and of one more with these records.
+fn packs_and(name: &str, packs: &[&str], records: &str) -> Setting {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("life-{name}-{}", process::id()));
     fs::create_dir_all(dir.join("pack/records")).unwrap();
     let manifest = "id = 'more'\nversion = '1.0.0'";
     fs::write(dir.join("pack/pack.toml"), manifest).unwrap();
     fs::write(dir.join("pack/records/more.toml"), records).unwrap();
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/saves");
-    let base = fixtures.join("v1/pack");
-    let used = fixtures.join("v1-use/pack");
-    // Relative to the setting's file, as a setting has its packs.
-    for (from, to) in [(base, "base"), (used, "use")] {
-        fs::create_dir_all(dir.join(to).join("records")).unwrap();
-        fs::copy(from.join("pack.toml"), dir.join(to).join("pack.toml")).unwrap();
+    // Copies: a setting has its packs relative to its file.
+    for from in packs {
+        let (from, to) = (fixtures.join(from).join("pack"), dir.join(from));
+        fs::create_dir_all(to.join("records")).unwrap();
+        fs::copy(from.join("pack.toml"), to.join("pack.toml")).unwrap();
         for file in fs::read_dir(from.join("records")).unwrap() {
             let file = file.unwrap();
-            fs::copy(
-                file.path(),
-                dir.join(to).join("records").join(file.file_name()),
-            )
-            .unwrap();
+            fs::copy(file.path(), to.join("records").join(file.file_name())).unwrap();
         }
     }
-    let text = "id = 'sample'\npacks = ['base', 'use', 'pack']";
+    let list: Vec<_> = packs.iter().chain(&["pack"]).collect();
+    let text = format!("id = 'sample'\npacks = {list:?}");
     fs::write(dir.join("setting.toml"), text).unwrap();
     let setting = Setting::load(&dir.join("setting.toml"));
     fs::remove_dir_all(&dir).unwrap();
     setting.unwrap_or_else(|e| panic!("{e}"))
+}
+
+/// The setting of `v1-use` with one pack more, with these records.
+fn with_records(name: &str, records: &str) -> Setting {
+    packs_and(name, &["v1", "v1-use"], records)
 }
 
 fn id(text: &str) -> PathId {
@@ -1015,4 +1017,1116 @@ fn a_used_line_with_the_id_of_the_player_does_not_load() {
     let (line, message) = wrong(&(lines.join("\n") + "\n"));
     assert_eq!(line, 3);
     assert!(message.contains("not in the order"), "{message}");
+}
+
+// -- exposure, protection and death -----------------------------------------------------
+
+/// The setting of the sample save `golden/saves/v1-endured.jsonl`: both moons harm.
+static ENDURED: LazyLock<Setting> = LazyLock::new(|| fixture("v1-endured"));
+
+const PEBBLE: &str = "auth:/rim/lode/pebble";
+const SUIT: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/hut/suit";
+const MASK: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/hut/mask";
+
+/// What each harm takes on `pebble`, in points per hour, and on `pebble-2`.
+const ON_PEBBLE: [u32; 4] = [60, 30, 2, 25];
+const ON_PEBBLE_2: [u32; 4] = [120, 30, 0, 0];
+const NONE: [u32; 4] = [0; 4];
+
+/// How long a player lives who starts on `pebble` and stays there unprotected: 100 points at
+/// 117 per hour, long before a need lowers the ceiling to what is left.
+const LIFE: u64 = (100 * HOUR).div_ceil(117);
+
+/// [`ENDURED`] with one pack more.
+fn endured_with(name: &str, records: &str) -> Setting {
+    packs_and(name, &["v1", "v1-ship", "v1-endured"], records)
+}
+
+/// The records of an environment of this body.
+fn environment(
+    body: &str,
+    [pressure, oxygen, temperature, radiation, toxicity]: [f64; 5],
+) -> String {
+    format!(
+        "[[body]]\nid = '{body}'\nenvironment.pressure = {pressure:?}\n\
+         environment.oxygen = {oxygen:?}\nenvironment.temperature = {temperature:?}\n\
+         environment.radiation = {radiation:?}\nenvironment.toxicity = {toxicity:?}\n"
+    )
+}
+
+fn new_game(setting: &Setting) -> Core {
+    Core::new_game(setting.clone(), 7).unwrap()
+}
+
+/// What each harm takes now.
+fn harms(core: &Core) -> [u32; 4] {
+    let c = core.condition();
+    [c.oxygen, c.temperature, c.radiation, c.toxins]
+}
+
+fn health(core: &Core) -> u32 {
+    core.condition().health
+}
+
+/// Where the lamp lies: outside the hut.
+fn outside(core: &Core) -> Position {
+    place_of(core, &id(LAMP))
+}
+
+/// Where the coil lies: in the hut.
+fn inside(core: &Core) -> Position {
+    place_of(core, &id(COIL))
+}
+
+fn go_outside(core: &mut Core) {
+    let to = outside(core);
+    go(core, to);
+}
+
+fn go_inside(core: &mut Core) {
+    let to = inside(core);
+    go(core, to);
+}
+
+/// Goes to where the item lies and takes it.
+fn fetch(core: &mut Core, item: &str) {
+    let to = place_of(core, &id(item));
+    go(core, to);
+    take(core, &id(item));
+}
+
+fn drop_of(core: &mut Core, item: &str) {
+    core.command(Command::Drop { item: id(item) }).unwrap();
+}
+
+fn kinds(core: &Core) -> Vec<PlayerFact> {
+    let kind = |fact: &Fact| match fact.kind() {
+        FactKind::Player(kind) => Some(kind.clone()),
+        _ => None,
+    };
+    core.facts().iter().filter_map(kind).collect()
+}
+
+fn endured(health: u64, [oxygen, temperature, radiation, toxins]: [u32; 4]) -> PlayerFact {
+    PlayerFact::Endured {
+        health,
+        oxygen,
+        temperature,
+        radiation,
+        toxins,
+    }
+}
+
+fn loaded_in(setting: &Setting, save: &[u8]) -> Core {
+    let loaded = Core::load(setting.clone(), save);
+    loaded.unwrap_or_else(|e| panic!("{e}")).0
+}
+
+/// A provider that gives no answer, so that a consult stays open.
+fn silent() -> Box<FakeProvider> {
+    let transcript = r#"[{"reply": "never"}]"#;
+    Box::new(FakeProvider::from_transcript(transcript).unwrap())
+}
+
+/// E1 of ADR 0022: the table of thresholds and rates.
+#[test]
+fn each_harm_starts_past_its_threshold_and_not_at_it() {
+    // 20,000 Pa of a half is 10,000 Pa of oxygen.
+    let safe = [20_000.0, 0.5, 230.0, 1.0e-5, 0.5];
+    let with = |k: usize, value: f64| {
+        let mut environment = safe;
+        environment[k] = value;
+        environment
+    };
+    let cases = [
+        (safe, NONE),
+        (with(2, 320.0), NONE),
+        (with(1, 0.5f64.next_down()), [1, 0, 0, 0]),
+        (with(2, 230.0f64.next_down()), [0, 1, 0, 0]),
+        (with(2, 320.0f64.next_up()), [0, 1, 0, 0]),
+        (with(3, 1.0e-5f64.next_up()), [0, 0, 1, 0]),
+        (with(4, 0.5f64.next_up()), [0, 0, 0, 1]),
+        (with(1, 0.0), [120, 0, 0, 0]),
+        (with(1, 0.25), [60, 0, 0, 0]),
+        (with(2, 200.0), [0, 30, 0, 0]),
+        (with(2, 441.5), [0, 122, 0, 0]),
+        (with(3, 3.0e-5), [0, 0, 2, 0]),
+        (with(3, 1.05e-4), [0, 0, 10, 0]),
+        (with(4, 0.625), [0, 0, 0, 25]),
+        (with(4, 1.0), [0, 0, 0, 100]),
+        // The most that each range of an environment gives. Such a game saves and loads.
+        (
+            [0.0, 0.0, 1.0e5, 1.0e3, 1.0],
+            [120, 99_680, 99_999_999, 100],
+        ),
+        ([0.0, 0.0, 0.0, 0.0, 0.0], [120, 230, 0, 0]),
+    ];
+    for (k, (values, expected)) in cases.into_iter().enumerate() {
+        let setting = endured_with(&format!("case-{k}"), &environment(PEBBLE, values));
+        let core = new_game(&setting);
+        assert_eq!(harms(&core), expected, "{values:?}");
+        let again = loaded_in(&setting, &core.save().unwrap());
+        assert_eq!(harms(&again), expected, "{values:?}");
+        assert_eq!(
+            core.facts().len(),
+            usize::from(expected != NONE),
+            "{values:?}"
+        );
+    }
+}
+
+/// E1: a body without an environment, and one within the thresholds.
+#[test]
+fn a_visit_to_a_body_that_harms_nobody_writes_no_fact() {
+    let mild = environment(PEBBLE, [101_325.0, 0.21, 288.0, 0.0, 0.0]);
+    for setting in [fixture("v1-ship"), endured_with("mild", &mild)] {
+        let mut core = new_game(&setting);
+        go_outside(&mut core);
+        wait(&mut core, 30 * DAY);
+        for _ in 0..10 {
+            core.step().unwrap();
+        }
+        core.save().unwrap();
+        let seen = kinds(&core);
+        assert!(
+            !seen
+                .iter()
+                .any(|kind| matches!(kind, PlayerFact::Endured { .. })),
+            "{seen:?}"
+        );
+        assert_eq!(harms(&core), NONE);
+        assert!(!core.condition().dead);
+    }
+}
+
+/// E3: a game that starts in a harm says so in its first fact.
+#[test]
+fn a_new_game_on_a_harmful_body_starts_in_the_harm() {
+    let core = new_game(&ENDURED);
+    let expected = Fact::by_player(0, GameTime(0), endured(100 * HOUR, ON_PEBBLE));
+    assert_eq!(core.facts(), [expected]);
+    let c = core.condition();
+    assert_eq!((c.health, harms(&core), c.dead), (100, ON_PEBBLE, false));
+}
+
+/// E2: each of the four alone.
+#[test]
+fn an_item_protects_against_what_its_kind_names_and_nothing_else() {
+    let names = ["oxygen", "temperature", "radiation", "toxins"];
+    let records = names.map(|name| {
+        format!(
+            "[[item_kind]]\nid = 'no-{name}'\nname = 'x'\nprotects = ['{name}']\n\
+             [[item]]\nid = '{CAMP}/no-{name}'\nkind = 'no-{name}'\nposition = [1.0, 1.0]\n"
+        )
+    });
+    let setting = endured_with("singles", &records.concat());
+    for (k, name) in names.into_iter().enumerate() {
+        let mut core = new_game(&setting);
+        fetch(&mut core, &format!("{CAMP}/no-{name}"));
+        let mut expected = ON_PEBBLE;
+        expected[k] = 0;
+        assert_eq!(harms(&core), expected, "{name}");
+    }
+
+    let mut core = new_game(&ENDURED);
+    fetch(&mut core, MASK);
+    go_outside(&mut core);
+    assert_eq!(harms(&core), [0, 30, 2, 25]);
+    // Two items add up: with all four named, nothing harms, however long.
+    fetch(&mut core, SUIT);
+    go_outside(&mut core);
+    assert_eq!(harms(&core), NONE);
+    wait(&mut core, HOUR);
+    assert_eq!(health(&core), core.condition().ceiling);
+}
+
+/// E2: nothing is worn, so an item protects while the player carries it, and not while it is in
+/// the air.
+#[test]
+fn a_suit_protects_only_while_it_is_with_the_player() {
+    let mut core = new_game(&ENDURED);
+    fetch(&mut core, SUIT);
+    go_outside(&mut core);
+    assert_eq!(harms(&core), NONE);
+    drop_of(&mut core, SUIT);
+    assert_eq!(harms(&core), ON_PEBBLE);
+    take(&mut core, &id(SUIT));
+    assert_eq!(harms(&core), NONE);
+
+    // In the air from the throw on: the next step writes the harm.
+    core.throw(id(SUIT), 1.0, 1.0).unwrap();
+    assert_eq!(core.step(), Ok(vec![]));
+    assert_eq!(harms(&core), ON_PEBBLE);
+    let save = core.save().unwrap();
+    // The save has it carried, and the harm: the first command or step after a load puts the
+    // protection back.
+    let mut again = loaded_in(&ENDURED, &save);
+    assert_eq!(harms(&again), ON_PEBBLE);
+    again.step().unwrap();
+    assert_eq!(harms(&again), NONE);
+}
+
+/// E2: a wait right after a throw has no step before it, and is unprotected all the same. A
+/// refused command and a wait past the end of time write nothing.
+#[test]
+fn a_wait_writes_a_changed_harm_first() {
+    let mut core = new_game(&ENDURED);
+    fetch(&mut core, SUIT);
+    go_outside(&mut core);
+    wait(&mut core, 1);
+    core.throw(id(SUIT), 1.0, 1.0).unwrap();
+    let facts = core.facts().to_vec();
+    let take_it = Command::Take { item: id(SUIT) };
+    assert_eq!(core.command(take_it), Err(CommandError::InTheAir(id(SUIT))));
+    let end = core.command(duration(u64::MAX));
+    assert_eq!(end, Err(CommandError::EndOfTime));
+    assert_eq!(core.facts(), facts);
+    wait(&mut core, HOUR / 10);
+    // 100 - 11.7, rounded up.
+    assert_eq!((health(&core), harms(&core)), (89, ON_PEBBLE));
+}
+
+/// E2: in a building is over or under its footprint.
+#[test]
+fn a_building_protects_over_and_under_its_footprint() {
+    let mut core = new_game(&ENDURED);
+    go_inside(&mut core);
+    assert_eq!(harms(&core), NONE);
+    for factor in [0.99, 1.01, 3.0] {
+        let at = inside(&core);
+        let coordinates = at.coordinates.map(|x| x * factor);
+        go(&mut core, Position { coordinates, ..at });
+        assert_eq!(harms(&core), NONE, "{factor}");
+    }
+    go_outside(&mut core);
+    assert_eq!(harms(&core), ON_PEBBLE);
+}
+
+/// E2: where a site reaches more regions than a query reads, the lookup cannot tell which
+/// building a place is in, and the player is in none.
+#[test]
+fn where_the_lookup_cannot_tell_the_player_is_in_no_building() {
+    let fine = "auth:/rim/lode/fine";
+    let body = format!(
+        "[[body]]\nid = '{fine}'\nname = 'Fine'\nkind = 'moon'\nradius = 1_500.0\n\
+         region_grid = 5_000\ngm = 2.25e6\nenvironment.pressure = 0.0\nenvironment.oxygen = 0.0\n\
+         environment.temperature = 250.0\nenvironment.radiation = 0.0\n\
+         environment.toxicity = 0.0\n"
+    );
+    let mut core = new_game(&endured_with("fine", &body));
+    let at = Position {
+        body: id(fine),
+        coordinates: [0.0, 0.0, 1_500.0],
+    };
+    go(&mut core, at);
+    assert_eq!(harms(&core), [120, 0, 0, 0]);
+}
+
+/// E8 and E9: the owner's two decisions about the ship.
+#[test]
+fn beside_the_ship_and_during_a_take_off_the_ship_does_not_protect() {
+    let mut core = new_game(&ENDURED);
+    let ship = core.ship().unwrap().unwrap().position;
+    go(&mut core, ship);
+    assert_eq!(harms(&core), ON_PEBBLE);
+    core.command(Command::TakeOff).unwrap();
+    // Half an hour at 117 points per hour, unprotected, and nothing more aboard.
+    assert_eq!((health(&core), harms(&core)), (42, NONE));
+    wait(&mut core, DAY / 4);
+    assert_eq!(health(&core), 42);
+
+    let to = Position {
+        body: id("auth:/rim/lode/pebble-2"),
+        coordinates: [0.0, 0.0, 2_000.0],
+    };
+    go(&mut core, to);
+    let site = id("auth:/rim/lode/pebble-2/r0-3-3/yard");
+    core.command(Command::Land { site }).unwrap();
+    // The landing took no health; beside the ship the vacuum harms.
+    assert_eq!((health(&core), harms(&core)), (42, ON_PEBBLE_2));
+}
+
+/// E8: a suit protects during a take-off as before it.
+#[test]
+fn a_suit_protects_during_a_take_off() {
+    let mut core = new_game(&ENDURED);
+    fetch(&mut core, SUIT);
+    let ship = core.ship().unwrap().unwrap().position;
+    go(&mut core, ship);
+    let before = health(&core);
+    core.command(Command::TakeOff).unwrap();
+    assert_eq!(health(&core), before);
+}
+
+/// E3: a live step that changes the harm writes it behind the steps so far.
+#[test]
+fn a_live_step_that_changes_the_harm_writes_it() {
+    let mut core = new_game(&ENDURED);
+    go_inside(&mut core);
+    let start = core.time();
+    core.set_move_input([0.0, 1.0], 0.0);
+    let steps = (0..600).take_while(|_| {
+        core.step().unwrap();
+        harms(&core) == NONE
+    });
+    let steps = steps.count() as u64 + 1;
+    assert!(steps < 600, "the walk leaves the hut");
+    assert_eq!(harms(&core), ON_PEBBLE);
+    let [.., waited, moved, last] = core.facts() else {
+        panic!("{:?}", core.facts());
+    };
+    let walked = PlayerFact::Waited {
+        duration: GameTime(steps * 24),
+    };
+    assert_eq!(*waited.kind(), FactKind::Player(walked));
+    let to = core.player().position.clone();
+    assert_eq!(*moved.kind(), FactKind::Player(PlayerFact::Moved { to }));
+    let FactKind::Player(PlayerFact::Endured { .. }) = last.kind() else {
+        panic!("{last:?}");
+    };
+    assert_eq!(last.time(), GameTime(start.0 + steps * 24));
+    // And back in.
+    core.set_move_input([0.0, -1.0], 0.0);
+    for _ in 0..steps {
+        core.step().unwrap();
+    }
+    assert_eq!(harms(&core), NONE);
+}
+
+/// A3 of Issue 286.
+#[test]
+fn however_often_the_player_crosses_the_tail_holds_one_endured() {
+    let crossed = |times| {
+        let mut core = new_game(&ENDURED);
+        for _ in 0..times {
+            go_inside(&mut core);
+            go_outside(&mut core);
+        }
+        core
+    };
+    assert_eq!(crossed(100).save().unwrap(), crossed(1).save().unwrap());
+
+    // With time between the crossings the waits stay apart by one `endured` at most.
+    let mut core = new_game(&ENDURED);
+    for _ in 0..100 {
+        go_inside(&mut core);
+        wait(&mut core, 1);
+        go_outside(&mut core);
+        wait(&mut core, 1);
+    }
+    assert!(core.facts().len() <= 5, "{:?}", core.facts());
+    let endured = |kind: &&PlayerFact| matches!(kind, PlayerFact::Endured { .. });
+    assert_eq!(kinds(&core).iter().filter(endured).count(), 1);
+
+    // And by live steps.
+    let mut core = new_game(&ENDURED);
+    go_inside(&mut core);
+    for _ in 0..10 {
+        for forward in [1.0, -1.0] {
+            core.set_move_input([0.0, forward], 0.0);
+            for _ in 0..240 {
+                core.step().unwrap();
+            }
+        }
+    }
+    core.command(duration(0)).unwrap();
+    assert!(core.facts().len() <= 5, "{:?}", core.facts());
+    assert_eq!(kinds(&core).iter().filter(endured).count(), 1);
+}
+
+/// E4: needs that lower the ceiling and a harm that takes from the health.
+#[test]
+fn harm_takes_from_health_that_the_needs_hold_down() {
+    let mut core = new_game(&ENDURED);
+    go_inside(&mut core);
+    wait(&mut core, DAY);
+    assert_eq!((health(&core), core.condition().ceiling), (55, 55));
+    go_outside(&mut core);
+    wait(&mut core, HOUR / 10);
+    // 55 - 11.7, rounded up.
+    assert_eq!(health(&core), 44);
+}
+
+/// D8 and E4: what is mended above the ceiling is lost, and takes no harm in its place.
+#[test]
+fn health_mended_above_the_ceiling_is_not_kept_from_the_harm() {
+    let kit = format!(
+        "[[item_kind]]\nid = 'kit'\nname = 'x'\nheals = 30\n\
+         [[item]]\nid = '{CAMP}/hut/kit'\nkind = 'kit'\nposition = [3.0, -1.0]\n"
+    );
+    let setting = endured_with("mended", &kit);
+    let mut core = new_game(&setting);
+    fetch(&mut core, &format!("{CAMP}/hut/kit"));
+    core.command(Command::Use {
+        item: item("hut/kit"),
+    })
+    .unwrap();
+    go_outside(&mut core);
+    wait(&mut core, HOUR / 10);
+    assert_eq!(health(&core), 89);
+}
+
+/// E5: a wait ends at the unit in which the health is gone.
+#[test]
+fn a_wait_is_cut_where_the_player_dies() {
+    let mut core = new_game(&ENDURED);
+    wait(&mut core, 0);
+    wait(&mut core, LIFE - 1);
+    let c = core.condition();
+    assert_eq!(
+        (c.health, c.dead, core.time()),
+        (1, false, GameTime(LIFE - 1))
+    );
+    wait(&mut core, 1);
+    let c = core.condition();
+    assert_eq!((c.health, c.dead, core.time()), (0, true, GameTime(LIFE)));
+
+    for longer in [LIFE, LIFE + 1, MOST_WAIT.0] {
+        let mut core = new_game(&ENDURED);
+        let now = GameTime(LIFE);
+        assert_eq!(
+            core.command(duration(longer)),
+            Ok(vec![Event::TimePassed { now }])
+        );
+        assert!(core.condition().dead);
+        let waited = PlayerFact::Waited {
+            duration: GameTime(LIFE),
+        };
+        assert_eq!(kinds(&core)[1], waited);
+    }
+    // Longer than the longest wait is refused as before.
+    let mut core = new_game(&ENDURED);
+    let refused = core.command(duration(MOST_WAIT.0 + 1));
+    assert_eq!(refused, Err(CommandError::WaitTooLong));
+}
+
+/// E5.
+#[test]
+fn a_dead_player_can_only_load() {
+    let mut core = new_game(&ENDURED);
+    fetch(&mut core, MASK);
+    go_outside(&mut core);
+    let before = core.save().unwrap();
+    wait(&mut core, DAY);
+    assert!(core.condition().dead);
+    let dead = core.save().unwrap();
+
+    let site = id("auth:/rim/lode/pebble-2/r0-3-3/yard");
+    let market = id(&format!("{CAMP}/market"));
+    let commands = [
+        Command::Teleport { to: inside(&core) },
+        duration(0),
+        sleep(LEAST_SLEEP.0),
+        Command::Take { item: id(LAMP) },
+        Command::Drop { item: id(MASK) },
+        Command::Use { item: id(MASK) },
+        Command::ConsultNarrator { market },
+        Command::UseAnomaly,
+        Command::TakeOff,
+        Command::Land { site },
+    ];
+    for command in commands {
+        assert_eq!(
+            core.command(command.clone()),
+            Err(CommandError::Dead),
+            "{command:?}"
+        );
+    }
+    assert_eq!(core.throw(id(MASK), 0.0, 0.0), Err(CommandError::Dead));
+    core.set_move_input([0.0, 1.0], 0.0);
+    core.jump();
+    core.set_flight_input(Input {
+        thrust: [1.0; 3],
+        turn: [0.0; 3],
+        assistance: true,
+    });
+    assert_eq!(core.step(), Err(CommandError::Dead));
+    assert_eq!(core.save().unwrap(), dead);
+    assert_eq!(CommandError::Dead.to_string(), "the player is dead");
+
+    // A load of the dead game is dead, and of the save before it is not.
+    let mut again = loaded_in(&ENDURED, &dead);
+    assert!(again.condition().dead);
+    assert_eq!(again.step(), Err(CommandError::Dead));
+    let mut earlier = loaded_in(&ENDURED, &before);
+    assert!(!earlier.condition().dead);
+    wait(&mut earlier, 1);
+}
+
+/// E5: what comes behind the wait of a sleep or of a take-off does not come.
+#[test]
+fn a_sleep_and_a_take_off_that_death_cuts_write_no_more() {
+    let mut core = new_game(&ENDURED);
+    let events = core.command(sleep(LEAST_SLEEP.0));
+    assert_eq!(
+        events,
+        Ok(vec![Event::TimePassed {
+            now: GameTime(LIFE)
+        }])
+    );
+    assert_eq!(kinds(&core).len(), 2, "{:?}", kinds(&core));
+
+    // Half a day of hunger and thirst, and then too little health left to take off.
+    let mut core = new_game(&ENDURED);
+    let ship = core.ship().unwrap().unwrap().position;
+    go(&mut core, ship);
+    wait(&mut core, LIFE - HOUR / 4);
+    let events = core.command(Command::TakeOff);
+    assert_eq!(
+        events,
+        Ok(vec![Event::TimePassed {
+            now: GameTime(LIFE)
+        }])
+    );
+    assert!(core.condition().dead);
+    let took_off = |kind: &PlayerFact| matches!(kind, PlayerFact::TookOff { .. });
+    assert!(!kinds(&core).iter().any(took_off));
+    assert!(core.ship().unwrap().unwrap().site.is_some());
+    loaded_in(&ENDURED, &core.save().unwrap());
+}
+
+/// E5: death in a live step.
+#[test]
+fn the_step_in_which_the_player_dies_is_in_the_log() {
+    let mut core = new_game(&ENDURED);
+    wait(&mut core, LIFE - 100);
+    let steps = 100u64.div_ceil(24);
+    for _ in 0..steps {
+        assert_eq!(core.step(), Ok(vec![]));
+    }
+    assert!(core.condition().dead);
+    assert_eq!(core.step(), Err(CommandError::Dead));
+    let [.., waited, moved] = core.facts() else {
+        panic!("{:?}", core.facts());
+    };
+    let whole = PlayerFact::Waited {
+        duration: GameTime(LIFE - 100 + steps * 24),
+    };
+    assert_eq!(*waited.kind(), FactKind::Player(whole));
+    assert!(matches!(
+        moved.kind(),
+        FactKind::Player(PlayerFact::Moved { .. })
+    ));
+    let again = loaded_in(&ENDURED, &core.save().unwrap());
+    assert!(again.condition().dead);
+}
+
+/// E5: an item in the air when the player dies stays there, and one that lands in that step
+/// lands.
+#[test]
+fn a_throw_at_the_moment_of_death() {
+    // How many steps the lamp flies.
+    let thrown = |wait_for: u64| {
+        let mut core = new_game(&ENDURED);
+        go_outside(&mut core);
+        take(&mut core, &id(LAMP));
+        wait(&mut core, wait_for);
+        core.throw(id(LAMP), 1.0, 0.7).unwrap();
+        core
+    };
+    let mut probe = thrown(0);
+    let flight = (1..1_000u64).find(|_| !probe.step().unwrap().is_empty());
+    let flight = flight.expect("it lands");
+
+    // It lands in the step in which the player dies.
+    let mut core = thrown(LIFE - 24 * flight);
+    for _ in 1..flight {
+        assert_eq!(core.step(), Ok(vec![]));
+    }
+    assert!(!core.condition().dead);
+    assert_eq!(core.step(), Ok(vec![Event::ItemLanded { item: id(LAMP) }]));
+    assert!(core.condition().dead);
+    let again = loaded_in(&ENDURED, &core.save().unwrap());
+    assert!(!again.player().carried.contains(&id(LAMP)));
+    let replayed = Core::replay(ENDURED.clone(), 7, core.facts()).unwrap();
+    assert_eq!(replayed.state_hash(), core.state_hash());
+
+    // It is still in the air: no step takes it further, and the save has it carried.
+    let mut core = thrown(LIFE - 24);
+    assert_eq!(core.step(), Ok(vec![]));
+    assert_eq!(core.step(), Err(CommandError::Dead));
+    let again = loaded_in(&ENDURED, &core.save().unwrap());
+    assert!(again.condition().dead);
+    assert!(again.player().carried.contains(&id(LAMP)));
+}
+
+/// E5: a consult that is open at the death changes a market, and a new one is refused. An
+/// anomaly leads into a harm, and no dead player uses it.
+#[test]
+fn a_consult_and_an_anomaly_at_the_moment_of_death() {
+    let gates = ["pebble", "pebble-2"].map(|body| format!("auth:/rim/lode/{body}/r0-1-1/gate"));
+    let [here, there] = &gates;
+    let records = [(here, there), (there, here)].map(|(from, to)| {
+        format!(
+            "[[site]]\nid = '{from}'\nname = 'Gate'\nkind = 'anomaly'\nposition = [0.5, 0.5]\n\
+             leads_to = '{to}'\n"
+        )
+    });
+    let setting = packs_and(
+        "consult",
+        &["v1", "v1-narrator", "v1-ship", "v1-endured"],
+        &records.concat(),
+    );
+    let mut core = new_game(&setting);
+    let gate = place_of(&core, &id(here));
+    go(&mut core, gate);
+    core.command(Command::UseAnomaly).unwrap();
+    assert_eq!(harms(&core), ON_PEBBLE_2);
+    core.command(Command::UseAnomaly).unwrap();
+    assert_eq!(harms(&core), ON_PEBBLE);
+
+    let market = id(&format!("{CAMP}/market"));
+    go_outside(&mut core);
+    core.set_provider(Some(silent()));
+    let consult = Command::ConsultNarrator {
+        market: market.clone(),
+    };
+    core.command(consult.clone()).unwrap();
+    wait(&mut core, DAY);
+    assert!(core.condition().dead);
+    assert_eq!(core.command(consult), Err(CommandError::Dead));
+    assert_eq!(core.command(Command::UseAnomaly), Err(CommandError::Dead));
+    loaded_in(&setting, &core.save().unwrap());
+}
+
+/// The save and the facts of this game, in which the `endured` with this number, from 0, leaves
+/// one part of health and every harm of `pebble`: so any time after it kills.
+fn doomed(core: &Core, nth: usize) -> (String, Vec<Fact>) {
+    let is_endured = |kind: &str| kind.starts_with(r#"{"endured""#);
+    let [oxygen, temperature, radiation, toxins] = ON_PEBBLE;
+    let kind = format!(
+        r#"{{"endured":{{"health":1,"oxygen":{oxygen},"temperature":{temperature},"radiation":{radiation},"toxins":{toxins}}}}}"#
+    );
+    let save = text(core);
+    let mut facts = facts_of(&save);
+    let found = facts
+        .iter_mut()
+        .filter(|(_, kind)| is_endured(kind))
+        .nth(nth);
+    found.expect("that many").1 = kind;
+    let save = forged(&save, core.time().0, &facts);
+    let mut seen = 0;
+    let facts = core.facts().iter().map(|fact| {
+        if let FactKind::Player(PlayerFact::Endured { .. }) = fact.kind() {
+            seen += 1;
+            if seen == nth + 1 {
+                return Fact::by_player(fact.seq(), fact.time(), endured(1, ON_PEBBLE));
+            }
+        }
+        fact.clone()
+    });
+    (save, facts.collect())
+}
+
+/// E5: what a load and a replay refuse of a dead player. Each game is as played, but for the
+/// `endured` before the action, which leaves so little health that the time until the action
+/// kills.
+#[test]
+fn a_load_and_a_replay_refuse_what_a_dead_player_does() {
+    let extra = format!(
+        "[[item_kind]]\nid = 'ration'\nname = 'x'\nfeeds = true\n\
+         [[item]]\nid = '{CAMP}/ration'\nkind = 'ration'\nposition = [1.0, 1.0]\n"
+    );
+    // The ship's pack last of the two, for its gravity, which the ship can lift off from.
+    let packs = ["v1", "v1-narrator", "v1-ship", "v1-endured"];
+    let setting = packs_and("refused", &packs, &extra);
+    let ration = format!("{CAMP}/ration");
+    let market = id(&format!("{CAMP}/market"));
+    // Outside, with these items, and a unit of time later than the last `endured`.
+    let start = |first: &[&str]| {
+        let mut core = new_game(&setting);
+        go_outside(&mut core);
+        for item in first {
+            fetch(&mut core, item);
+        }
+        wait(&mut core, 1);
+        core
+    };
+    // Without a market, whose ticks an hour of waits would put into the log.
+    let aboard = || {
+        let mut core = new_game(&ENDURED);
+        let ship = core.ship().unwrap().unwrap().position;
+        go(&mut core, ship);
+        core.command(Command::TakeOff).unwrap();
+        core
+    };
+
+    let mut taken = start(&[]);
+    take(&mut taken, &id(LAMP));
+    let mut dropped = start(&[LAMP]);
+    drop_of(&mut dropped, LAMP);
+    let mut consulted = start(&[]);
+    consulted.set_provider(Some(silent()));
+    let consult = Command::ConsultNarrator {
+        market: market.clone(),
+    };
+    consulted.command(consult).unwrap();
+    let mut used = start(&[&ration]);
+    used.command(Command::Use { item: id(&ration) }).unwrap();
+    // Asleep in the hut, where nothing harms.
+    let mut slept = new_game(&ENDURED);
+    go_inside(&mut slept);
+    slept.command(sleep(LEAST_SLEEP.0)).unwrap();
+    let mut took_off = start(&[]);
+    let ship = took_off.ship().unwrap().unwrap().position;
+    go(&mut took_off, ship);
+    took_off.command(Command::TakeOff).unwrap();
+    let mut set_down = aboard();
+    let site = id("auth:/rim/lode/pebble/r0-3-3/site-1");
+    set_down.command(Command::Land { site }).unwrap();
+
+    for (name, setting, core, nth) in [
+        ("take", &setting, taken, 0),
+        ("drop", &setting, dropped, 0),
+        ("consult", &setting, consulted, 0),
+        ("use", &setting, used, 0),
+        // Its one `endured` before the sleep is that of the way into the hut, which took the
+        // place of the first.
+        ("sleep", &*ENDURED, slept, 0),
+        ("take-off", &setting, took_off, 0),
+        ("landing", &*ENDURED, set_down, 1),
+    ] {
+        let (save, facts) = doomed(&core, nth);
+        let error = Core::load(setting.clone(), save.as_bytes()).err();
+        let dead = CommandError::Dead.to_string();
+        assert!(
+            matches!(&error, Some(LoadError::Line { message, .. }) if *message == dead),
+            "{name}: {error:?}"
+        );
+        let error = Core::replay(setting.clone(), 7, &facts).err();
+        assert!(
+            matches!(error, Some(ReplayError::Fact { .. })),
+            "{name}: {error:?}"
+        );
+    }
+}
+
+/// E3: a load and a replay check what an `endured` says.
+#[test]
+fn a_load_and_a_replay_refuse_a_harm_that_no_world_has() {
+    let save = text(&new_game(&ENDURED));
+    let kind = |health: u64, [oxygen, temperature, radiation, toxins]: [u32; 4]| {
+        format!(
+            r#"{{"endured":{{"health":{health},"oxygen":{oxygen},"temperature":{temperature},"radiation":{radiation},"toxins":{toxins}}}}}"#
+        )
+    };
+    let load = |time: u64, facts: &[(u64, String)]| {
+        Core::load(ENDURED.clone(), forged(&save, time, facts).as_bytes()).map(drop)
+    };
+    let most = [120, 99_680, 99_999_999, 100];
+    let full = 100 * HOUR;
+    assert_eq!(load(0, &[(0, kind(1, most))]), Ok(()));
+    assert_eq!(load(0, &[(0, kind(full, NONE))]), Ok(()));
+
+    let mut refused = vec![(0, kind(0, NONE), 0), (0, kind(full + 1, NONE), 0)];
+    for k in 0..4 {
+        let mut harm = most;
+        harm[k] += 1;
+        refused.push((0, kind(1, harm), 0));
+    }
+    // More than the needs leave after a day.
+    refused.push((DAY, kind(56 * HOUR, NONE), 1));
+    for (time, kind, seq) in refused {
+        let mut facts = vec![(time, kind.clone())];
+        if seq == 1 {
+            facts.insert(0, (0, r#"{"waited":{"duration":5184000}}"#.to_owned()));
+        }
+        let message = CommandError::BadCondition.to_string();
+        let found = load(time, &facts);
+        assert!(
+            matches!(&found, Err(LoadError::Line { message: found, .. }) if *found == message),
+            "{kind}: {found:?}"
+        );
+    }
+    let at_most = [
+        (0, r#"{"waited":{"duration":5184000}}"#.to_owned()),
+        (DAY, kind(55 * HOUR, NONE)),
+    ];
+    assert_eq!(load(DAY, &at_most), Ok(()));
+
+    let replayed = |health, harm| {
+        let fact = Fact::by_player(0, GameTime(0), endured(health, harm));
+        Core::replay(ENDURED.clone(), 7, &[fact]).map(drop)
+    };
+    assert_eq!(replayed(1, most), Ok(()));
+    assert_eq!(replayed(0, NONE), Err(ReplayError::Fact { seq: 0 }));
+    assert_eq!(
+        CommandError::BadCondition.to_string(),
+        "no game has a condition like this"
+    );
+}
+
+/// E3: the values of an `endured` are taken from the log, not from the world of today.
+#[test]
+fn a_replay_takes_the_harm_from_the_log() {
+    let mut core = new_game(&ENDURED);
+    wait(&mut core, HOUR / 10);
+    let setting = endured_with("milder", &environment(PEBBLE, [0.0, 0.0, 250.0, 0.0, 0.0]));
+    let (mut again, _) = Core::load(setting.clone(), &core.save().unwrap()).unwrap();
+    let replayed = Core::replay(setting, 7, core.facts()).unwrap();
+    for game in [&again, &replayed] {
+        assert_eq!(harms(game), ON_PEBBLE);
+        assert_eq!(health(game), 89);
+        assert_eq!(game.facts(), core.facts());
+    }
+    // The first wait in that setting writes its harm before the time passes.
+    wait(&mut again, HOUR / 10);
+    assert_eq!((harms(&again), health(&again)), ([120, 0, 0, 0], 77));
+}
+
+/// E5: a load and a replay take a move and a wait of a dead player, as the log before the last
+/// `endured` need not have the harm that there was.
+#[test]
+fn a_load_takes_the_waits_before_the_last_endured_as_they_are() {
+    let mut core = new_game(&ENDURED);
+    go_inside(&mut core);
+    wait(&mut core, DAY);
+    go_outside(&mut core);
+    // In the log the day passes before the one `endured`, which is that of the way out.
+    let again = loaded_in(&ENDURED, &core.save().unwrap());
+    assert_eq!((health(&again), harms(&again)), (55, ON_PEBBLE));
+    let replayed = Core::replay(ENDURED.clone(), 7, core.facts()).unwrap();
+    assert_eq!(replayed.facts(), core.facts());
+}
+
+/// E3: a save from before there were harms has no `endured`. The harm starts with the first step
+/// or wait.
+#[test]
+fn a_save_without_an_endured_starts_in_the_harm_at_the_first_step_or_wait() {
+    let save = text(&new_game(&ENDURED));
+    let old = forged(&save, 0, &[]);
+    let mut core = loaded_in(&ENDURED, old.as_bytes());
+    assert_eq!((harms(&core), health(&core)), (NONE, 100));
+    wait(&mut core, HOUR / 10);
+    assert_eq!((harms(&core), health(&core)), (ON_PEBBLE, 89));
+
+    let mut core = loaded_in(&ENDURED, old.as_bytes());
+    core.step().unwrap();
+    assert_eq!(harms(&core), ON_PEBBLE);
+}
+
+/// The numbers of E1 written out again, for an environment whose values are drawn: what each harm
+/// takes.
+fn table([pressure, oxygen, temperature, radiation, toxicity]: [f64; 5]) -> [u32; 4] {
+    let past = |x: f64| if x > 0.0 { x.ceil() as u32 } else { 0 };
+    [
+        past((10_000.0 - pressure * oxygen) * 120.0 / 10_000.0),
+        past(230.0 - temperature) + past(temperature - 320.0),
+        past(radiation * 1.0e5 - 1.0),
+        past((toxicity - 0.5) * 200.0),
+    ]
+}
+
+/// What a step of a history of exposure does.
+#[derive(Clone, Copy, Debug)]
+enum Exposed {
+    /// Seconds.
+    Wait(u64),
+    /// Seconds, of 6 hours or more.
+    Sleep(u64),
+    Outside,
+    Inside,
+    /// Takes the item with this number, or drops it if the player carries it.
+    Item(usize),
+    /// Uses it, if the player carries it.
+    Use(usize),
+}
+
+/// The things of a history: two that protect and two to use.
+const THINGS: [(&str, &str); 4] = [
+    (SUIT, "hut/suit"),
+    (MASK, "hut/mask"),
+    (
+        "auth:/rim/lode/pebble/r0-3-3/site-1/hut/ration",
+        "hut/ration",
+    ),
+    ("auth:/rim/lode/pebble/r0-3-3/site-1/hut/kit", "hut/kit"),
+];
+
+/// A test-only reference of E4 that steps through the time a second at a time: each second the
+/// harm takes from the health, which is then held under the ceiling of D6.
+struct Reference {
+    needs: Stepped,
+    /// In 216,000ths of a point.
+    left: u64,
+    /// What `pebble` takes outside, unprotected.
+    harm: [u32; 4],
+    inside: bool,
+    carried: [bool; 4],
+    used: [bool; 4],
+}
+
+impl Reference {
+    fn harms(&self) -> [u32; 4] {
+        if self.inside || self.carried[0] {
+            return NONE;
+        }
+        let mut harm = self.harm;
+        if self.carried[1] {
+            harm[0] = 0;
+        }
+        harm
+    }
+
+    /// Lets the seconds pass, or what of them the player lives.
+    fn pass(&mut self, seconds: u64) {
+        let rate: u64 = self.harms().iter().map(|&harm| u64::from(harm)).sum();
+        for _ in 0..seconds {
+            if self.left == 0 {
+                return;
+            }
+            self.needs.since = self.needs.since.map(|since| since + 60);
+            let ceiling = self.needs.ceiling() * HOUR;
+            self.left = self.left.saturating_sub(rate * 60).min(ceiling);
+        }
+    }
+
+    fn mend(&mut self, which: [bool; 3], points: u64) {
+        for k in 0..3 {
+            if which[k] {
+                self.needs.since[k] = 0;
+            }
+        }
+        self.left = (self.left + points * HOUR).min(self.needs.ceiling() * HOUR);
+    }
+
+    fn act(&mut self, core: &mut Core, action: Exposed) {
+        match action {
+            Exposed::Wait(seconds) => {
+                wait(core, seconds * 60);
+                self.pass(seconds);
+            }
+            Exposed::Sleep(seconds) => {
+                core.command(sleep(seconds * 60)).unwrap();
+                self.pass(seconds);
+                if self.left > 0 {
+                    self.mend([false, false, true], 25);
+                }
+            }
+            Exposed::Outside => {
+                go_outside(core);
+                self.inside = false;
+            }
+            Exposed::Inside => {
+                go_inside(core);
+                self.inside = true;
+            }
+            Exposed::Item(k) if !self.used[k] => {
+                let (thing, name) = THINGS[k];
+                if self.carried[k] {
+                    // Dropped in the hut, where the next take finds it.
+                    go_inside(core);
+                    drop_of(core, thing);
+                } else {
+                    fetch(core, thing);
+                }
+                let _ = name;
+                self.carried[k] = !self.carried[k];
+                self.inside = true;
+            }
+            Exposed::Use(k) if k >= 2 && self.carried[k] => {
+                let item = id(THINGS[k].0);
+                core.command(Command::Use { item }).unwrap();
+                let (feeds, heals) = if k == 2 { (true, 0) } else { (false, 30) };
+                self.mend([feeds, false, false], heals);
+                self.carried[k] = false;
+                self.used[k] = true;
+            }
+            Exposed::Item(_) | Exposed::Use(_) => {}
+        }
+    }
+}
+
+fn any_exposed() -> impl Strategy<Value = Exposed> {
+    prop_oneof![
+        // Short waits, waits of hours and waits of days.
+        3 => prop_oneof![0..=120u64, 0..=7_200u64, 0..=4 * 86_400u64].prop_map(Exposed::Wait),
+        1 => (21_600..=86_400u64).prop_map(Exposed::Sleep),
+        2 => Just(Exposed::Outside),
+        2 => Just(Exposed::Inside),
+        2 => (0..4usize).prop_map(Exposed::Item),
+        1 => (2..4usize).prop_map(Exposed::Use),
+    ]
+}
+
+/// Values of an environment of `pebble`: mild ones, harsh ones and any that there can be.
+fn any_environment() -> impl Strategy<Value = [f64; 5]> {
+    let mild = (
+        0.0..=2.0e5,
+        0.0..=1.0,
+        225.0..=325.0,
+        0.0..=4.0e-5,
+        0.45..=0.52,
+    );
+    let any = (0.0..=1.0e9, 0.0..=1.0, 0.0..=1.0e5, 0.0..=1.0e3, 0.0..=1.0);
+    prop_oneof![3 => mild, 1 => any].prop_map(|(a, b, c, d, e)| [a, b, c, d, e])
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(48))]
+
+    /// A2 of Issue 286.
+    #[test]
+    fn the_condition_equals_that_of_a_reference_that_steps(
+        values in any_environment(),
+        history in vec(any_exposed(), 0..24),
+    ) {
+        let things = format!(
+            "[[item_kind]]\nid = 'ration'\nname = 'x'\nfeeds = true\n\
+             [[item_kind]]\nid = 'kit'\nname = 'x'\nheals = 30\n\
+             [[item]]\nid = '{CAMP}/hut/ration'\nkind = 'ration'\nposition = [3.0, -1.0]\n\
+             [[item]]\nid = '{CAMP}/hut/kit'\nkind = 'kit'\nposition = [3.0, -3.0]\n"
+        );
+        let setting = endured_with("reference", &(environment(PEBBLE, values) + &things));
+        let mut core = new_game(&setting);
+        let mut reference = Reference {
+            needs: Stepped { since: [0; 3], health: 100 },
+            left: 100 * HOUR,
+            harm: table(values),
+            inside: false,
+            carried: [false; 4],
+            used: [false; 4],
+        };
+        for action in history {
+            if reference.left == 0 {
+                break;
+            }
+            reference.act(&mut core, action);
+            let c = core.condition();
+            prop_assert_eq!(u64::from(c.health), reference.left.div_ceil(HOUR), "{:?}", action);
+            prop_assert_eq!(c.dead, reference.left == 0, "{:?}", action);
+            let ceiling = reference.needs.ceiling();
+            prop_assert_eq!(u64::from(c.ceiling), ceiling, "{:?}", action);
+            prop_assert_eq!(harms(&core), reference.harms(), "{:?}", action);
+        }
+        // Whatever happened, the save and the log give the same game again.
+        let save = core.save().unwrap();
+        let again = loaded_in(&setting, &save);
+        prop_assert_eq!(again.condition(), core.condition());
+        prop_assert_eq!(again.save().unwrap(), save);
+        let replayed = Core::replay(setting, 7, core.facts()).unwrap();
+        prop_assert_eq!(replayed.condition(), core.condition());
+        prop_assert_eq!(replayed.facts(), core.facts());
+    }
+
+    /// One long wait and many short ones end the same, to the unit, and the log has one wait.
+    #[test]
+    fn many_waits_harm_as_much_as_one(
+        values in any_environment(),
+        waits in vec(prop_oneof![0..=60u64, 0..=HOUR, 0..=DAY], 1..12),
+    ) {
+        let setting = endured_with("split", &environment(PEBBLE, values));
+        let (mut split, mut whole) = (new_game(&setting), new_game(&setting));
+        let total: u64 = waits.iter().sum();
+        for units in waits {
+            if !split.condition().dead {
+                wait(&mut split, units);
+            }
+        }
+        wait(&mut whole, total);
+        prop_assert_eq!(split.condition(), whole.condition());
+        prop_assert_eq!(split.time(), whole.time());
+        prop_assert_eq!(split.facts(), whole.facts());
+        prop_assert!(whole.facts().len() <= 2);
+    }
 }

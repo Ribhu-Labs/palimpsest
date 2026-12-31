@@ -3684,9 +3684,13 @@ fn a_kind_that_protects_is_in_no_generated_site() {
         ("cape", "protects = []"),
         ("mask", "protects = ['oxygen']"),
         ("rope", ""),
-        ("suit", "protects = ['oxygen', 'temperature', 'radiation', 'toxins']"),
+        (
+            "suit",
+            "protects = ['oxygen', 'temperature', 'radiation', 'toxins']",
+        ),
     ];
-    let records = kinds.map(|(id, more)| format!("[[item_kind]]\nid = '{id}'\nname = 'x'\n{more}\n"));
+    let records =
+        kinds.map(|(id, more)| format!("[[item_kind]]\nid = '{id}'\nname = 'x'\n{more}\n"));
     let setting = load_records(&dir, &records.concat()).unwrap_or_else(|e| panic!("{e}"));
     let params = &setting.generator_params().site;
     assert_eq!(params.item_kinds, ["cape", "rope"]);

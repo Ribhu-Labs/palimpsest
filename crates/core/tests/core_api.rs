@@ -5700,7 +5700,9 @@ fn a_resident_of_a_generated_body_follows_the_hours_of_its_star() {
     let buildings = generated_buildings(&GENERATED, 7, &site.id, site.kind);
     let residents = generated_residents(&GENERATED, 7, &site.id, &buildings);
     let mut core = new_game(&GENERATED, 7);
-    teleport(&mut core, &over(&body, &site));
+    // In a building, where the planet does not harm: it would kill the player in the first wait.
+    let shelter = entity(&core, &buildings[0].id).unwrap().position;
+    teleport(&mut core, &shelter);
 
     let shape = shape_of(&body);
     let surface = Frame::surface(Region::at(site.direction, shape.region_grid), shape).unwrap();
@@ -5734,11 +5736,48 @@ fn a_resident_of_a_generated_body_follows_the_hours_of_its_star() {
     assert_eq!(checked, BTreeSet::from([false, true]));
 }
 
+/// [`GENERATED`] and a pressure suit in the hut of the camp where a game starts.
+fn suited() -> Setting {
+    let dir =
+        Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("core-api-suit-{}", process::id()));
+    if dir.exists() {
+        fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::create_dir_all(dir.join("pack/records")).unwrap();
+    // Copies, as a setting has its packs relative to its file.
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/saves");
+    for name in ["v1", "v1-ship", "v1-generated"] {
+        let (from, to) = (fixtures.join(name).join("pack"), dir.join(name));
+        fs::create_dir_all(to.join("records")).unwrap();
+        fs::copy(from.join("pack.toml"), to.join("pack.toml")).unwrap();
+        for file in fs::read_dir(from.join("records")).unwrap() {
+            let file = file.unwrap();
+            fs::copy(file.path(), to.join("records").join(file.file_name())).unwrap();
+        }
+    }
+    let setting = "id = 'scratch'\npacks = ['v1', 'v1-ship', 'v1-generated', 'pack']";
+    fs::write(dir.join("setting.toml"), setting).unwrap();
+    fs::write(dir.join("pack/pack.toml"), "id = 'suit'\nversion = '1.0.0'").unwrap();
+    let records = "[[item_kind]]\nid = 'suit'\nname = 'Suit'\n\
+                   protects = ['oxygen', 'temperature', 'radiation', 'toxins']\n\
+                   [[item]]\nid = 'auth:/rim/lode/pebble/r0-3-3/site-1/hut/suit'\n\
+                   kind = 'suit'\nposition = [2.0, -1.0]\n";
+    fs::write(dir.join("pack/records/a.toml"), records).unwrap();
+    let setting = Setting::load(&dir.join("setting.toml"));
+    fs::remove_dir_all(&dir).unwrap();
+    setting.unwrap_or_else(|e| panic!("{e}"))
+}
+
 /// Issue 290: the ship lands at a generated site of a generated body and takes off from it.
 #[test]
 fn a_ship_lands_on_a_generated_body_and_takes_off_from_it() {
     let moon = system_body(GEN_MOON);
-    let mut core = new_game(&GENERATED, 7);
+    // With a suit: a take-off from the moon, beside the ship, would kill the player without one.
+    let mut core = new_game(&suited(), 7);
+    let suit = id("auth:/rim/lode/pebble/r0-3-3/site-1/hut/suit");
+    let lies = entity(&core, &suit).unwrap().position;
+    teleport(&mut core, &lies);
+    core.command(Command::Take { item: suit }).unwrap();
     take_off(&mut core);
     teleport(&mut core, &at(GEN_MOON, [0.0, 0.0, moon.radius + 2_000.0]));
     let sites = core.landing_sites().unwrap();

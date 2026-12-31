@@ -276,7 +276,7 @@ impl RecordType {
                     }
                 }
                 "resident" => const { &[optional("params.residents", Kind::Integer(0))] },
-                // Its item kinds are the `item_kind` records.
+                // Its item kinds are those of the `item_kind` records that protect against nothing.
                 "site" => {
                     const {
                         &[
