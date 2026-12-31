@@ -284,7 +284,7 @@ func _refuse_a_save() -> void:
 	_expect("the link stays", saves.is_link(_file), true)
 	_expect("the earlier save stays beside it", FileAccess.get_file_as_bytes(_file + ".earlier") == earlier, true)
 	_expect("the link goes", saves.remove(_file), OK)
-	# A directory there opens and cannot be read, so it cannot be copied. It stays where it is.
+	# A directory there is no regular file, so it is refused before it is opened. It stays where it is.
 	_expect("a directory in its place", saves.make_dir(_file), OK)
 	_scene.check_answer("Refused", "ok")
 	await _hold("save", 10)
