@@ -275,6 +275,11 @@ setup "$passing"
 echo "$failing" > "$core/tests/determinism.rs"
 expect "only the determinism target of the core fails" tests 'determinism and acceptance tests of the core on x86_64' 'determinism and acceptance tests of the core, release'
 
+# The other test steps run on aarch64, so this shows up an x86_64 step that runs its tests there.
+setup "$passing
+#[cfg(target_arch = \"x86_64\")] #[test] fn u() { panic!() }"
+expect "tests that pass, with one that fails only on x86_64" 'determinism and acceptance tests of the core on x86_64'
+
 # From here on only the two steps of sessions can fail.
 setup "$passing"
 rm "$r/godot/tests/session_a.gd"

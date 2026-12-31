@@ -15,7 +15,8 @@ decided. #73 added D12 on 2026-12-23. #94 added D13 and changed D7 on
 2026-12-23. #110 changed D9 and D13 the same day, and added the point on building
 the docs under "Considered options". #119 added D14 on 2026-12-23. #139 added the
 last sentence of D11 on 2026-12-23. #85 changed D9, D14 and the consequences on
-2026-12-25 and 2026-12-26. #388 changed D7 and D10 on 2026-12-30.
+2026-12-25 and 2026-12-26. #388 changed D7 and D10 on 2026-12-30. #390 changed
+D10 on 2026-12-31.
 
 ## Decisions
 
@@ -146,7 +147,8 @@ last sentence of D11 on 2026-12-23. #85 changed D9, D14 and the consequences on
   core's test targets `determinism` and `acceptance`, the second since #388,
   because a criterion of the core in milestone 2 is met only when its test is
   green on x86_64 too (#331).
-  `scripts/test-gate-tests.sh` goes red if the step drops either.
+  `scripts/test-gate-tests.sh` goes red if the step drops either, or runs them
+  on aarch64.
 - **D11. Property tests.** The gate exports `PROPTEST_CASES=512` and
   `PROPTEST_RNG_SEED=20261222`. They override a count set in code (run), so a
   test cannot lower it. Regression files are committed, never ignored. One
