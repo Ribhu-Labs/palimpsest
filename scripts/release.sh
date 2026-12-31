@@ -35,6 +35,7 @@ rm -f "dist/$name.tar.gz" "dist/$name.tar.gz.sha256"
 
 # What needs no build comes before the gate, which takes minutes.
 cd "$src"
+[ -s LICENSE ] || fail "the commit has no LICENSE, or an empty one"
 # All worktrees of the user share the install, so each file has to be the one that this commit pins.
 # The install does not fetch again while its stamp is there.
 for file in linux_release.arm64 COPYRIGHT.txt; do
@@ -76,8 +77,9 @@ done
 changed="$(git status --porcelain --ignored --untracked-files=all -- . ':!target' ':!godot/.godot' | cut -c4-)"
 [ -z "$changed" ] || fail "files in the clone are no longer those of the commit: ${changed//$'\n'/, }"
 
-cp "target/$triple/release/palimpsest-editors" packaging/README.md packaging/COPYRIGHT docs/milestone-*-playtest.md "$package/"
+cp "target/$triple/release/palimpsest-editors" LICENSE packaging/README.md packaging/COPYRIGHT docs/milestone-*-playtest.md "$package/"
 cp -r packs settings "$package/"
+git archive --prefix="palimpsest-$version/" -o "$package/source.tar.gz" "$commit" || fail "git archive could not make source.tar.gz"
 printf '%s\n' "version: $version" "commit: $commit" "godot: $(godot --version)" "rustc: $(rustc --version)" "target: $triple" >"$package/BUILD"
 
 # Licence texts and notices, which nothing shows to be complete (ADR 0017, D8).
@@ -120,8 +122,9 @@ Those whose name starts with godot come from https://github.com/godot-rust/gdext
 the engine, which has other licences (GODOT_COPYRIGHT.txt), is at https://github.com/godotengine/godot/tree/4.8-stable
 TXT
 
-# It reads the bytes as they are, so not what is compressed, such as the scripts in the pck. grep
-# prints the names of such files. 1 is "none", and more is a search that could not run.
+# It reads the bytes as they are, so not what is compressed, such as the scripts in the pck and
+# source.tar.gz. grep prints the names of such files. 1 is "none", and more is a search that could
+# not run.
 rc=0
 grep -rlaF -e "$HOME" -e "$run" -e "$cargo_home" "$package" || rc=$?
 [ "$rc" -eq 1 ] || fail "the package holds a path of the builder, or could not be searched"
@@ -185,7 +188,8 @@ template and notices of Godot each have a SHA-256 that stands in scripts/ci-inst
 that the glibc number in README.md is the highest that the three binaries name.
 Searched: the bytes of each file of the package for the text of three paths of the builder: HOME,
 CARGO_HOME (HOME/.cargo if it is not set) and the temporary directory. None was found.
-Not searched: what is compressed, such as the scripts in palimpsest.pck; any other path or name.
+Not searched: what is compressed, such as the scripts in palimpsest.pck and source.tar.gz; any other
+path or name.
 Not checked: whether licenses/ is complete (docs/adr/0017-release-package.md, D8); a window on a
 real display and GPU; the game beside narrator.toml, and any consult; any other system.
 

@@ -1,4 +1,8 @@
 Copyright (c) 2026 Ashish Kansara
 
+The project's own files are under the GNU Affero General Public License, version 3 or, at your
+option, any later version, without warranty; LICENSE has its text. source.tar.gz has their source.
+Cargo.lock in it names each third-party crate that cargo lists, whose source is on crates.io.
+
 This package also contains third-party software. licenses/ has licence texts and notices for
 it, and nothing here limits the rights that those licences give.

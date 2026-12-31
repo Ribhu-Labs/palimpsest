@@ -106,7 +106,7 @@ pub struct Trip {
     /// The fuel that the trip burns. A walk and a ride burn none.
     pub fuel: u64,
     /// The chance that something stops the trip on the way, in parts per thousand. It is not
-    /// said what happens. Nothing stops a walk or a ride yet.
+    /// said what happens. It is 0 for a walk and a ride, also where the environment harms.
     pub risk: u32,
 }
 

@@ -463,7 +463,7 @@ fn the_sample_save_with_a_ship_has_the_recorded_state_hash() {
 
 /// Issue 290: a game on generated bodies. It lands the ship at a settlement of a generated moon
 /// and walks there, then takes an item on a generated planet and throws it there. The setting is
-/// that of a sample save.
+/// that of a sample save. Since issue 286 the log also says what harmed the player on the way.
 #[test]
 fn a_game_on_generated_bodies_has_the_recorded_facts() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
@@ -493,8 +493,46 @@ fn a_game_on_generated_bodies_has_the_recorded_facts() {
     core.throw(item, 1.0, 0.7).unwrap();
     let landed = (0..10_000).any(|_| !core.step().unwrap().is_empty());
     assert!(landed);
-    assert_eq!(hash_of_facts(&core), (12, "451bd53aeb2bad5c".to_owned()));
+    assert_eq!(hash_of_facts(&core), (15, "9d5f89c0c55bd7ad".to_owned()));
     assert_eq!(core.state_hash(), "8c25175b4d248549");
+}
+
+/// Issue 286: a harm of a generated moon. The ship lands there, and the player waits and walks
+/// beside it, unprotected. The setting is that of a sample save.
+#[test]
+fn a_harm_of_a_generated_body_leaves_the_recorded_health() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-generated/setting.toml"));
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let to = core.ship().unwrap().unwrap().position;
+    core.command(Command::Teleport { to }).unwrap();
+    core.command(Command::TakeOff).unwrap();
+    let to = Position {
+        body: "gen:/rim/s0-1/planet-1-moon-1".parse().unwrap(),
+        coordinates: [0.0, 0.0, 438_000.0],
+    };
+    core.command(Command::Teleport { to }).unwrap();
+    let site = core.landing_sites().unwrap().pop().expect("a site").id;
+    core.command(Command::Land { site }).unwrap();
+    let duration = GameTime(5 * GameTime::HOUR.0 / 60);
+    core.command(Command::Wait { duration }).unwrap();
+    core.set_move_input([0.6, -0.8], 0.4);
+    for _ in 0..600 {
+        core.step().unwrap();
+    }
+    let condition = core.condition();
+    let harms = [
+        condition.oxygen,
+        condition.temperature,
+        condition.radiation,
+        condition.toxins,
+    ];
+    // No oxygen, 441 K and radiation. The ceiling is 99 at the landing, and the harm takes 279
+    // points per hour for 9 minutes.
+    assert_eq!((condition.health, harms), (58, [120, 122, 37, 0]));
+    assert_eq!(hash_of_facts(&core), (9, "f87f6e2e61a78d8f".to_owned()));
+    assert_eq!(core.state_hash(), "2a7ee68b2d8b33fa");
 }
 
 /// A2 of issue 291: a scripted flight on both moons of the setting of the sample save with a ship,

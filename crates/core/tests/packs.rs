@@ -984,7 +984,18 @@ fn every_field_takes_its_values_and_refuses_others() {
         (
             "item_kind",
             "a",
-            vec![a_name, flag("feeds"), flag("waters"), count("heals")],
+            vec![
+                a_name,
+                flag("feeds"),
+                flag("waters"),
+                count("heals"),
+                (
+                    "protects",
+                    &["[]", "['oxygen', 'temperature', 'radiation', 'toxins']"],
+                    &["['pressure']", "'oxygen'", "[1]", "true"],
+                    "must be a list in brackets",
+                ),
+            ],
         ),
         (
             "line",
@@ -1221,7 +1232,7 @@ fn the_field_paths_are_the_fields_that_the_loader_takes() {
     assert_eq!(params.field_paths("port"), ["params.ports"]);
     assert_eq!(params.field_paths("terrain"), terrain);
     assert!(params.field_paths("weather").is_empty());
-    let item_kind = ["name", "feeds", "waters", "heals"];
+    let item_kind = ["name", "feeds", "waters", "heals", "protects"];
     assert_eq!(RecordType::ItemKind.field_paths("a"), item_kind);
     let market = [&["good"][..], &MARKET_NUMBERS].concat();
     assert_eq!(RecordType::Market.field_paths("auth:/a/b"), market);
@@ -1347,6 +1358,7 @@ name = 'Wire' # required
 feeds = true # optional
 waters = true # optional
 heals = 1 # optional
+protects = ['oxygen'] # optional
 [[generator_params]]
 id = 'galaxy'
 params.cell_size = 1.0e16 # optional
@@ -3688,8 +3700,28 @@ fn the_demo_setting_loads() {
     assert!(items.contains(&"seal-gauge".to_owned()), "{items:?}");
 }
 
+/// E7 of ADR 0022: `site` picks from the kinds that protect against nothing.
+#[test]
+fn a_kind_that_protects_is_in_no_generated_site() {
+    let dir = scratch("protects");
+    let kinds = [
+        ("cape", "protects = []"),
+        ("mask", "protects = ['oxygen']"),
+        ("rope", ""),
+        (
+            "suit",
+            "protects = ['oxygen', 'temperature', 'radiation', 'toxins']",
+        ),
+    ];
+    let records =
+        kinds.map(|(id, more)| format!("[[item_kind]]\nid = '{id}'\nname = 'x'\n{more}\n"));
+    let setting = load_records(&dir, &records.concat()).unwrap_or_else(|e| panic!("{e}"));
+    let params = &setting.generator_params().site;
+    assert_eq!(params.item_kinds, ["cape", "rope"]);
+}
+
 /// The ration pack feeds, the water flask waters and the patch kit heals, and the other kinds
-/// give nothing (ADR 0022). No kind is added for that: `site` picks from all of them.
+/// give nothing (ADR 0022). `site` picks from all of them but the pressure suit, which protects.
 #[test]
 fn the_items_of_the_demo_give_what_their_names_say() {
     let setting = demo();
@@ -3705,11 +3737,20 @@ fn the_items_of_the_demo_give_what_their_names_say() {
         ("cable-spool", None, None, None),
         ("hand-lamp", None, None, None),
         ("patch-kit", None, None, Some(Value::from(40))),
+        ("pressure-suit", None, None, None),
         ("ration-pack", yes.clone(), None, None),
         ("seal-gauge", None, None, None),
         ("water-flask", None, yes, None),
     ];
     assert_eq!(gives, expected);
+
+    let protects = |id| setting.record(RecordType::ItemKind, id)?.get("protects");
+    let all = Value::from(vec!["oxygen", "temperature", "radiation", "toxins"]);
+    assert_eq!(protects("pressure-suit"), Some(&all));
+    let picked = &setting.generator_params().site.item_kinds;
+    let others: Vec<_> = expected.iter().map(|kind| kind.0).collect();
+    let others: Vec<_> = others.iter().filter(|id| **id != "pressure-suit").collect();
+    assert!(picked.iter().eq(others), "{picked:?}");
 }
 
 /// D5 of ADR 0012: the poles are in the middle of the faces 4 and 5.
@@ -3864,10 +3905,17 @@ fn any_record() -> impl Strategy<Value = (&'static str, Table)> {
         field("feeds", any::<bool>()),
         field("waters", any::<bool>()),
         field("heals", 0..=u32::MAX),
+        field(
+            "protects",
+            vec(
+                select(vec!["oxygen", "temperature", "radiation", "toxins"]),
+                0..3,
+            ),
+        ),
     )
-        .prop_map(move |(id, a, b, c, d)| {
+        .prop_map(move |(id, a, b, c, d, e)| {
             let id = Some(("id".into(), id.into()));
-            ("item_kind", table(vec![id, a, b, c, d]))
+            ("item_kind", table(vec![id, a, b, c, d, e]))
         });
     let prompt = (
         field("system", any::<String>()),

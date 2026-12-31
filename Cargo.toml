@@ -4,6 +4,7 @@ members = ["crates/*"]
 
 [workspace.package]
 edition = "2024"
+license = "AGPL-3.0-or-later"
 publish = false
 
 # Every pin of milestone 1, declared once (ADR 0002). A crate takes one with

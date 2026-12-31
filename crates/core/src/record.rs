@@ -164,6 +164,11 @@ impl RecordType {
                         optional("waters", Kind::Bool),
                         // In points of health.
                         optional("heals", Kind::Integer(0)),
+                        // Against what a carried item of this kind protects.
+                        optional(
+                            "protects",
+                            Kind::List(&Kind::OneOf(|| crate::life::HARMS.to_vec())),
+                        ),
                     ]
                 }
             }
@@ -272,7 +277,7 @@ impl RecordType {
                     }
                 }
                 "resident" => const { &[optional("params.residents", Kind::Integer(0))] },
-                // Its item kinds are the `item_kind` records.
+                // Its item kinds are those of the `item_kind` records that protect against nothing.
                 "site" => {
                     const {
                         &[

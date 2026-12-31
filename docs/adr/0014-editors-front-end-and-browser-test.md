@@ -149,14 +149,14 @@ mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-install
     the name is said to ignore it without a word (#36; not tried), and then only the trial
     shows that the switch has no effect.
   - **The IPv6 probe.** In the research team's traces (#262) the tests that start the browser
-    made connects to `[2001:4860:4860::8888]:443`, each on a UDP socket and ended in
-    `ENETUNREACH`, with no send on a UDP socket. The team read in
+    made connects to `[2001:4860:4860::8888]:443`. All were on UDP sockets and ended in
+    `ENETUNREACH`, and the traces have no send on a UDP socket. The team read in
     `net/dns/host_resolver_manager.cc` of the pinned version that this is the browser's IPv6
     probe: it connects a UDP socket, reads the local address and writes nothing. `chromedriver`
-    probes too. So the team decided that this is no reach of the network by the gate (AGENTS.md,
-    rule 9). Not verified: a host with working IPv6, where that nothing is sent rests on the
-    source and on how a UDP connect works. A change of the pinned browser (D7) looks at this
-    again.
+    probes too. So the team decided that such a connect is not the gate reaching the network
+    (AGENTS.md, rule 9). Not verified: a host with working IPv6, where that nothing is sent rests
+    on the source and on how a UDP connect works. A change of the pinned browser (D7) looks at
+    this again.
 - **D10. Severity** medium, for the reasons in #36.
 
 ## What the pages show
@@ -354,7 +354,8 @@ and create none.
   - Implementer: the form starts at the first body of a pack with regions, by ID, and at the region
     and the site of it that come first, whether or not the game has a site there. If no body of a
     pack has regions, the parent is empty.
-  - Implementer: the kinds of items for `site` are those of the setting and are not in the form.
+  - Implementer: the kinds of items for `site` are those of the setting that protect against
+    nothing ([ADR 0022](0022-life-wildlife-and-combat.md), E7) and are not in the form.
     `resident` needs the buildings of its site. The preview takes them from `Setting::buildings`
     for a settlement, as the game does (#214;
     `a_preview_of_residents_has_the_homes_and_works_of_the_game` in `tests/http.rs`), and the
