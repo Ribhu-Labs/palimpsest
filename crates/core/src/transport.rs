@@ -342,6 +342,7 @@ impl World<'_> {
             kind: EntityKind::Vehicle(line.kind),
             parent: line.id.clone(),
             position,
+            direction: None,
         }))
     }
 
