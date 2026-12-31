@@ -21,6 +21,7 @@ use crate::{
     },
     market::{self, Market},
     narrator::{self, NoAnswer, Provider, Request, ShiftDemand, ShiftSource},
+    pack::shown,
     path_id::PathId,
     record::RecordType,
     save::{self, LoadError, LoadReport, SaveError},
@@ -153,6 +154,16 @@ pub enum Command {
     /// [`Command::BuyTicket`], this command and [`Core::throw`] are refused with `Riding`. The
     /// ride ends at its arrival, in the wait or the live step that reaches it.
     Board,
+    /// Changes the module in a bay of the landed ship, which the player is at most
+    /// [`SHIP_REACH`](crate::ship::SHIP_REACH) from, at a settlement: a fitted bay gets `module`
+    /// in place of what it has, the first empty one is filled with it, and with an empty `module`
+    /// the bay is emptied, and those behind it move forward. The bays count from 0, at the front.
+    /// The player pays the price of the new module and gets that of the old one, and the tanks
+    /// are then full. No time passes. [`Core::refit_plan`] says what it would give. Refused with
+    /// `Riding`, `Aboard`, `NoShip`, `TooFarFromShip`, `NotAtSettlement`, `NoSuchBay`,
+    /// `NoSuchModuleKind`, `AlreadyFitted`, `NoJoint`, `CannotPayFor`, `TooMuchMoney` or
+    /// `Lookup`.
+    Refit { bay: u32, module: String },
 }
 
 /// What a command, a live step or a [`Core::pump`] made happen.
@@ -207,6 +218,8 @@ pub enum Event {
     Arrived {
         to: PathId,
     },
+    /// The modules of the ship were changed.
+    Refitted,
     /// The outcome of a consult: what a market uses changed.
     DemandShifted {
         shift: ShiftDemand,
@@ -310,6 +323,22 @@ pub enum CommandError {
     BetweenBodies(PathId),
     /// No vehicle of the line with this ID has a free seat within [`MOST_WAIT`].
     NoDeparture(PathId),
+    /// The ship stands at a site that is no settlement, or that the world no longer has.
+    NotAtSettlement,
+    /// The ship has no module in this bay, counted from 0, and it is not the first empty one that
+    /// a module can be put in.
+    NoSuchBay(u32),
+    /// No pack has a module kind with this ID.
+    NoSuchModuleKind(String),
+    /// The bay has a module of this kind already.
+    AlreadyFitted(String),
+    /// A refit would put these two next to each other, the first in front, and they have no
+    /// joint there.
+    NoJoint { front: String, rear: String },
+    /// The player cannot pay for a module of this kind, also with what they get for the old one.
+    CannotPayFor(String),
+    /// The player would have more money than the game can count.
+    TooMuchMoney,
 }
 
 /// Why no game starts.
@@ -395,6 +424,15 @@ impl fmt::Display for CommandError {
                     "no vehicle of {id} has a free seat within {days} standard days"
                 )
             }
+            Self::NotAtSettlement => f.write_str("the ship is at no settlement"),
+            Self::NoSuchBay(bay) => write!(f, "the ship has no bay {bay} to change"),
+            Self::NoSuchModuleKind(id) => write!(f, "no module kind has the ID {}", shown(id)),
+            Self::AlreadyFitted(id) => write!(f, "the bay has a {id} already"),
+            Self::NoJoint { front, rear } => {
+                write!(f, "a {rear} cannot sit behind a {front}: they do not join")
+            }
+            Self::CannotPayFor(id) => write!(f, "the player cannot pay for a {id}"),
+            Self::TooMuchMoney => f.write_str("the player cannot hold that much money"),
         }
     }
 }
@@ -513,6 +551,12 @@ impl Core {
                         }
                         core.board(found)
                     }),
+                    // The fact does not have the bay and the module of the command.
+                    PlayerFact::Refitted { ref modules, .. } => {
+                        core.refit_to(modules).and_then(|(bay, module)| {
+                            core.apply(Command::Refit { bay, module }).map(drop)
+                        })
+                    }
                     // The replay makes this itself, as what is due: one found here is not.
                     PlayerFact::Arrived => Err(CommandError::NotRiding),
                     // Nor these: their wait is applied already, as that of a sleep. The
@@ -521,7 +565,8 @@ impl Core {
                         if !core.state.waited(ship::SEQUENCE) {
                             return Err(CommandError::NoShip);
                         }
-                        let done = core.state.take_off(to, Some(found));
+                        let fact = PlayerFact::TookOff { to };
+                        let done = core.state.act_on_ship(fact, Some(found));
                         core.live.follow(core.state.player());
                         done
                     }),
@@ -688,6 +733,7 @@ impl Core {
                 | Command::TakeOff
                 | Command::BuyTicket { .. }
                 | Command::Board
+                | Command::Refit { .. }
         ) {
             self.state.on_foot()?;
         }
@@ -699,6 +745,7 @@ impl Core {
                     | Command::Drop { .. }
                     | Command::UseAnomaly
                     | Command::BuyTicket { .. }
+                    | Command::Refit { .. }
             )
         {
             return Err(CommandError::Aboard);
@@ -782,7 +829,8 @@ impl Core {
                 if self.dead() {
                     return Ok(outcome.into_iter().chain([passed]).collect());
                 }
-                self.state.take_off(to, Some(found))?;
+                let fact = PlayerFact::TookOff { to };
+                self.state.act_on_ship(fact, Some(found))?;
                 self.live.stop();
                 self.live.follow(self.state.player());
                 let events = [passed, Event::TookOff];
@@ -830,6 +878,11 @@ impl Core {
                 };
                 self.state.act(fact, None)?;
                 Event::TicketBought { line, to }
+            }
+            Command::Refit { bay, module } => {
+                let found = self.refit(bay, &module)?;
+                self.state.act_on_ship(found.fact, Some(found.ship))?;
+                Event::Refitted
             }
             Command::Board => {
                 let found = self.boarding()?;
@@ -908,7 +961,7 @@ impl Core {
         done.expect("a living player, and a harm of an environment");
     }
 
-    fn dead(&self) -> bool {
+    pub(crate) fn dead(&self) -> bool {
         self.state.life().dead(self.time())
     }
 
@@ -1380,7 +1433,7 @@ impl Core {
         Market::of(record, self.state.markets().get(id))
     }
 
-    fn now(&self) -> Now<'_> {
+    pub(crate) fn now(&self) -> Now<'_> {
         Now {
             time: self.time(),
             evaluations: &self.evaluations,
@@ -1703,7 +1756,8 @@ mod tests {
         let to = core.ship().unwrap().unwrap().position;
         core.command(Command::Teleport { to }).unwrap();
         let (to, ship) = core.departure().unwrap();
-        core.state.take_off(to, Some(ship)).unwrap();
+        let fact = PlayerFact::TookOff { to };
+        core.state.act_on_ship(fact, Some(ship)).unwrap();
         let seq = core.facts().len();
 
         let body = "auth:/rim/lode/pebble-2".parse().unwrap();

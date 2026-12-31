@@ -6419,3 +6419,624 @@ fn boarding_is_refused_where_the_world_has_no_regions() {
     assert_unchanged(&mut core, Command::Board, error);
     assert_eq!(core.ride(), None);
 }
+
+// -- the ship: refit -----------------------------------------------------------------
+
+/// The sample save of format 1 with refits of the ship, one of them before its first take-off.
+const REFIT_GOLDEN: &str = include_str!("../../../golden/saves/v1-refit.jsonl");
+
+/// [`SAMPLE`] with money for the player, a ship with one empty bay, module kinds, a gravity on
+/// both moons and a settlement on each. The ship stands at the one on the first moon.
+static WITH_REFIT: LazyLock<Setting> = LazyLock::new(|| {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-refit/setting.toml"));
+    setting.unwrap_or_else(|e| panic!("{e}"))
+});
+
+const DOCK: &str = "auth:/rim/lode/pebble/r0-3-3/dock";
+
+fn refit(core: &mut Core, bay: u32, module: &str) -> Result<Vec<Event>, CommandError> {
+    let module = module.to_owned();
+    core.command(Command::Refit { bay, module })
+}
+
+/// Puts the player at the place of the ship, if it stands.
+fn beside(core: &mut Core) {
+    let ship = core.ship().unwrap().unwrap();
+    if !ship.aboard() {
+        go(core, &ship.position);
+    }
+}
+
+/// A game with the player beside the ship.
+fn at_the_ship() -> Core {
+    let mut core = Core::new_game(WITH_REFIT.clone(), 7).unwrap();
+    beside(&mut core);
+    core
+}
+
+/// From the ground at one of the two settlements to the ground at the other.
+fn fly_over(core: &mut Core) {
+    beside(core);
+    let there = core.ship().unwrap().unwrap().site == Some(id(DOCK));
+    core.command(Command::TakeOff).unwrap();
+    let (moon, site) = if there {
+        (OTHER_MOON, YARD)
+    } else {
+        (MOON, DOCK)
+    };
+    jump(core, moon).unwrap();
+    land(core, site).unwrap();
+}
+
+/// Checks that the save loads and is written back with the same bytes, and that the load and a
+/// replay of the log both give this game.
+fn assert_refit_saved(core: &Core) {
+    let saved = text(core);
+    let load = Core::load(WITH_REFIT.clone(), saved.as_bytes());
+    let (again, report) = load.unwrap_or_else(|e| panic!("{e}: {saved}"));
+    assert_eq!(report.differences, []);
+    assert_eq!(text(&again), saved);
+    let replayed = Core::replay(WITH_REFIT.clone(), 7, again.facts());
+    let replayed = replayed.unwrap_or_else(|e| panic!("{e}: {saved}"));
+    for other in [again, replayed] {
+        assert_eq!(other.state_hash(), core.state_hash(), "{saved}");
+        assert_eq!(other.ship(), core.ship(), "{saved}");
+        assert_eq!(other.money(), core.money(), "{saved}");
+        assert_eq!(other.ticket(), core.ticket(), "{saved}");
+        assert_eq!(other.player(), core.player(), "{saved}");
+    }
+}
+
+fn modules(core: &Core) -> Vec<String> {
+    core.ship().unwrap().unwrap().modules
+}
+
+/// R4 of Issue 299: the line of the ship has the fuel of the end, and the jump before the refit
+/// had another.
+#[test]
+fn a_save_after_a_flight_and_then_a_refit_without_the_tank_loads() {
+    let mut core = at_the_ship();
+    fly_over(&mut core);
+    assert_eq!(core.ship().unwrap().unwrap().fuel, 40);
+    beside(&mut core);
+    refit(&mut core, 1, "").unwrap();
+    assert_eq!(core.ship().unwrap().unwrap().fuel, 0);
+    assert_refit_saved(&core);
+}
+
+/// R4 of Issue 299: a refit is then the first fact of the ship and of money, and the line has
+/// the ship where it was before the flight, aboard, or at another site.
+#[test]
+fn a_save_with_a_refit_before_the_first_take_off_loads() {
+    let mut core = at_the_ship();
+    refit(&mut core, 1, "drive").unwrap();
+    assert_refit_saved(&core);
+    core.command(Command::TakeOff).unwrap();
+    assert_refit_saved(&core);
+    jump(&mut core, OTHER_MOON).unwrap();
+    assert_refit_saved(&core);
+    land(&mut core, YARD).unwrap();
+    assert_eq!(core.ship().unwrap().unwrap().site, Some(id(YARD)));
+    assert_refit_saved(&core);
+}
+
+/// R4 of Issue 299.
+#[test]
+fn a_save_with_a_ship_without_modules_loads() {
+    let mut core = at_the_ship();
+    for bay in [2, 1, 0] {
+        refit(&mut core, bay, "").unwrap();
+    }
+    assert!(modules(&core).is_empty());
+    assert_refit_saved(&core);
+    // And with a flight before, for which the modules had another list.
+    let mut core = at_the_ship();
+    fly_over(&mut core);
+    beside(&mut core);
+    for bay in [2, 1, 0] {
+        refit(&mut core, bay, "").unwrap();
+    }
+    assert_refit_saved(&core);
+}
+
+/// R4 of Issue 299: each flight is with the fuel that the refit before it left.
+#[test]
+fn a_save_with_refits_and_flights_between_them_loads() {
+    let mut core = at_the_ship();
+    for (bay, module) in [(1, "drive"), (1, ""), (1, "heavy-engine"), (0, "tank")] {
+        fly_over(&mut core);
+        beside(&mut core);
+        refit(&mut core, bay, module).unwrap();
+        assert_refit_saved(&core);
+    }
+    fly_over(&mut core);
+    assert_refit_saved(&core);
+}
+
+/// The ride setting with the ship, the settlements and the module kinds of the refit sample.
+static RIDE_AND_REFIT: LazyLock<Setting> = LazyLock::new(|| {
+    let packs: [(&str, &[(&str, &str)]); 3] = [
+        (MANIFEST, &[("world.toml", PACK)]),
+        (RIDE_MANIFEST, &[("ride.toml", RIDE_PACK)]),
+        (REFIT_MANIFEST, &[("refit.toml", REFIT_PACK)]),
+    ];
+    setting_of_packs("ride-and-refit", &packs)
+});
+
+#[test]
+fn a_ticket_stays_held_over_a_refit() {
+    let setting = &*RIDE_AND_REFIT;
+    let mut core = with_ticket(setting);
+    let held = core.ticket();
+    let money = core.money();
+    assert!(held.is_some());
+    beside(&mut core);
+    refit(&mut core, 1, "").unwrap();
+    assert_eq!((core.ticket(), core.money()), (held.clone(), money + 30));
+    let saved = text(&core);
+    let (again, _) = Core::load(setting.clone(), saved.as_bytes()).unwrap();
+    assert_eq!((again.ticket(), text(&again)), (held, saved));
+    let replayed = Core::replay(setting.clone(), 7, again.facts()).unwrap();
+    assert_eq!(replayed.state_hash(), core.state_hash());
+}
+
+/// What a player can do with the ship, and between: refits of any bay with any kind, flights in
+/// parts, waits, steps, and a save that the game goes on from.
+fn act(core: &mut Core, act: u8, bay: u32, module: &str) {
+    match act {
+        // A refusal changes nothing, and most acts can be refused.
+        0..=3 => {
+            beside(core);
+            _ = refit(core, bay, module);
+        }
+        4 => {
+            beside(core);
+            _ = core.command(Command::TakeOff);
+        }
+        5 => _ = jump(core, MOON).or_else(|_| jump(core, OTHER_MOON)),
+        6 => _ = land(core, DOCK).or_else(|_| land(core, YARD)),
+        7 => wait(core, u64::from(bay) * 100 + 1),
+        8 => {
+            for _ in 0..bay * 20 + 1 {
+                core.set_move_input([0.0, 1.0], 0.0);
+                core.set_flight_input(Input {
+                    thrust: [0.0, 1.0, 0.0],
+                    turn: [0.0, 0.0, 1.0],
+                    assistance: true,
+                });
+                _ = core.step().unwrap();
+            }
+        }
+        _ => {
+            let load = Core::load(WITH_REFIT.clone(), &save(core));
+            *core = load.unwrap_or_else(|e| panic!("{e}")).0;
+        }
+    }
+}
+
+/// Any module that a refit can name: each kind of the setting, none, and one that no pack has.
+fn any_module() -> impl Strategy<Value = &'static str> {
+    const NAMES: [&str; 7] = [
+        "",
+        "cockpit",
+        "tank",
+        "drive",
+        "engine",
+        "heavy-engine",
+        "nothing",
+    ];
+    proptest::sample::select(&NAMES[..])
+}
+
+proptest! {
+    /// A3 of Issue 299: save, load, save gives the same bytes after a refit, and a replay the
+    /// same state hash, whatever is done between.
+    #[test]
+    fn a_game_with_refits_saves_loads_and_replays_the_same(
+        acts in vec((0..10_u8, 0..5_u32, any_module()), 0..14),
+    ) {
+        let mut core = at_the_ship();
+        for (which, bay, module) in acts {
+            act(&mut core, which, bay, module);
+            assert_refit_saved(&core);
+        }
+    }
+}
+
+/// The session that made `golden/saves/v1-refit.jsonl`: a new game, at the ship the tank changed
+/// for a jump drive before the first take-off, a take-off, a jump to the other moon, a landing at
+/// the yard there, and there the drive changed for a tank and the engine for the heavy one.
+fn refit_session() -> Core {
+    let mut core = at_the_ship();
+    refit(&mut core, 1, "drive").unwrap();
+    core.command(Command::TakeOff).unwrap();
+    jump(&mut core, OTHER_MOON).unwrap();
+    land(&mut core, YARD).unwrap();
+    refit(&mut core, 1, "tank").unwrap();
+    refit(&mut core, 2, "heavy-engine").unwrap();
+    core
+}
+
+/// AGENTS.md, rule 7, for the fact of a refit, and R3 of Issue 299.
+#[test]
+fn the_sample_save_with_a_refit_loads_and_is_written_back() {
+    let load = Core::load(WITH_REFIT.clone(), REFIT_GOLDEN.as_bytes());
+    let (core, report) = load.unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(report.differences, with_added(REFIT_GOLDEN, vec![]));
+    assert_eq!(text(&core), written_now(REFIT_GOLDEN));
+    let ship = core.ship().unwrap().unwrap();
+    assert_eq!(ship.site, Some(id(YARD)));
+    assert_eq!(ship.modules, ["cockpit", "tank", "heavy-engine"]);
+    // 1,000, less 200 - 30 for the drive, more 200 - 30 back, less 300 - 100 for the engine.
+    assert_eq!((ship.fuel, core.money()), (40, 800));
+}
+
+/// As `the_session_makes_the_sample_save`.
+#[test]
+fn the_session_makes_the_sample_save_with_a_refit() {
+    let core = refit_session();
+    assert_eq!(text(&core), written_now(REFIT_GOLDEN));
+    let (loaded, _) = Core::load(WITH_REFIT.clone(), REFIT_GOLDEN.as_bytes()).unwrap();
+    let replayed = Core::replay(WITH_REFIT.clone(), 7, loaded.facts()).unwrap();
+    assert_eq!(text(&replayed), written_now(REFIT_GOLDEN));
+}
+
+/// The `refitted` of a refit at the place of the ship of `core`, with these modules, a tank of
+/// `fuel`, and `balance` left after `paid` and `returned`.
+fn refitted(core: &Core, modules: &[&str], fuel: u32, money: (u32, u32, u64)) -> PlayerFact {
+    let ship = core.ship().unwrap().unwrap();
+    let (paid, returned, balance) = money;
+    PlayerFact::Refitted {
+        site: ship.site.expect("a landed ship"),
+        position: ship.position,
+        modules: modules.iter().map(|name| (*name).to_owned()).collect(),
+        fuel,
+        paid,
+        returned,
+        balance,
+    }
+}
+
+/// Loads `save` of [`WITH_REFIT`] with these facts behind it.
+fn refit_load(save: &str, facts: &[PlayerFact]) -> (String, Option<LoadError>) {
+    let load = Core::load(WITH_REFIT.clone(), save.as_bytes());
+    let changed = with_facts_after(&load.unwrap().0, save, facts);
+    let found = Core::load(WITH_REFIT.clone(), changed.as_bytes()).err();
+    (changed, found)
+}
+
+/// Checks that the load refuses the last of these facts behind `save`, and says this.
+fn assert_refit_refused(save: &str, facts: &[PlayerFact], message: &str) {
+    let (changed, found) = refit_load(save, facts);
+    let line = changed.lines().count();
+    match found {
+        Some(LoadError::Line {
+            line: at,
+            message: found,
+        }) => assert!(at == line && found == message, "{facts:?}: {at}: {found}"),
+        other => panic!("{facts:?}: {other:?}"),
+    }
+}
+
+/// Checks that the load takes these facts behind `save` line by line, and only finds at the end
+/// that the entity lines or the header say something else.
+fn assert_refit_follows(save: &str, facts: &[PlayerFact]) {
+    let found = refit_load(save, facts).1;
+    assert!(
+        matches!(found, Some(LoadError::Facts { .. })),
+        "{facts:?}: {found:?}"
+    );
+}
+
+/// R5 of Issue 299, behind a game that has flown, refitted and stands at the yard with 800.
+#[test]
+fn a_load_refuses_a_refit_that_cannot_be() {
+    let core = refit_session();
+    let save = text(&core);
+    let modules = ["cockpit", "tank"];
+    let good = refitted(&core, &modules, 40, (0, 300, 1_100));
+    assert_refit_follows(&save, std::slice::from_ref(&good));
+
+    // The balance is that before, plus what came back, less what was paid.
+    for balance in [1_099, 1_101] {
+        let wrong = refitted(&core, &modules, 40, (0, 300, balance));
+        assert_refit_refused(&save, &[wrong], CANNOT);
+    }
+    let more_back = refitted(&core, &modules, 40, (0, 2_000, 1_100));
+    assert_refit_refused(&save, &[more_back], CANNOT);
+    // And not by wrapping round.
+    let huge = refitted(&core, &modules, 40, (u32::MAX, 0, u64::MAX));
+    assert_refit_refused(&save, &[huge], CANNOT);
+
+    // Where the ship stands, at its site and its place.
+    let PlayerFact::Refitted { site, position, .. } = good.clone() else {
+        unreachable!();
+    };
+    let with = |at: &str, to: Position| match good.clone() {
+        PlayerFact::Refitted {
+            modules,
+            fuel,
+            paid,
+            returned,
+            balance,
+            ..
+        } => PlayerFact::Refitted {
+            site: id(at),
+            position: to,
+            modules,
+            fuel,
+            paid,
+            returned,
+            balance,
+        },
+        _ => unreachable!(),
+    };
+    let beside = moved_by(&position, [1.0, 0.0, 0.0]);
+    assert_refit_refused(&save, &[with(YARD, beside)], CANNOT);
+    let other = "auth:/rim/lode/pebble-2/r0-3-3/barn";
+    assert_refit_refused(&save, &[with(other, position.clone())], CANNOT);
+    let dock = CommandError::NoSuchSite(id(DOCK)).to_string();
+    assert_refit_refused(&save, &[with(DOCK, position.clone())], &dock);
+    let centre = CommandError::NoSuchPlace.to_string();
+    let middle = higher(&position, 0.0);
+    assert_refit_refused(&save, &[with(site.as_str(), middle)], &centre);
+
+    // From farther than 15 m.
+    let moved = |to: Position| PlayerFact::Moved { to };
+    let near = moved(moved_by(&position, [14.9, 0.0, 0.0]));
+    assert_refit_follows(&save, &[near, good.clone()]);
+    let far = moved(moved_by(&position, [15.1, 0.0, 0.0]));
+    let message = CommandError::TooFarFromShip.to_string();
+    assert_refit_refused(&save, &[far, good.clone()], &message);
+
+    let bad = refitted(&core, &["a/b"], 40, (0, 0, 800));
+    let name = "\"a/b\" is no plain name of at most 64 bytes";
+    assert_refit_refused(&save, &[bad], name);
+
+    let dying = PlayerFact::Endured {
+        health: 1,
+        oxygen: 120,
+        temperature: 0,
+        radiation: 0,
+        toxins: 0,
+    };
+    let dead = CommandError::Dead.to_string();
+    let hour = waited(GameTime(HOUR));
+    assert_refit_refused(&save, &[dying, hour, good.clone()], &dead);
+
+    // Aboard.
+    let to = higher(&position, 1.5);
+    let took_off = [waited(SEQUENCE), PlayerFact::TookOff { to }];
+    let aboard = CommandError::Aboard.to_string();
+    let facts = [&took_off[..], std::slice::from_ref(&good)].concat();
+    assert_refit_refused(&save, &facts, &aboard);
+}
+
+/// A jump takes the fuel that the refit before it left, and no other.
+#[test]
+fn a_load_refuses_a_jump_with_another_fuel_than_a_refit_left() {
+    let core = refit_session();
+    let save = text(&core);
+    let at = core.player().position.clone();
+    let to = higher(&at, 1.5);
+    let jumped = |fuel| {
+        let there = Position {
+            body: id(MOON),
+            ..to.clone()
+        };
+        [
+            refitted(&core, &["cockpit"], 7, (0, 330, 1_130)),
+            waited(SEQUENCE),
+            PlayerFact::TookOff { to: to.clone() },
+            waited(GameTime(2 * HOUR)),
+            PlayerFact::Jumped { to: there, fuel },
+        ]
+    };
+    assert_refit_follows(&save, &jumped(7));
+    for fuel in [6, 8, 40] {
+        assert_refit_refused(&save, &jumped(fuel), CANNOT);
+    }
+}
+
+/// R4 of Issue 299: a jump before the first refit of a log is not held against the fuel of the
+/// ship's line, which the refit changed, and without a refit it is, at its own line.
+#[test]
+fn a_load_holds_a_jump_against_the_line_of_the_ship_only_without_a_refit() {
+    let mut core = at_the_ship();
+    core.command(Command::TakeOff).unwrap();
+    jump(&mut core, OTHER_MOON).unwrap();
+    let flown = text(&core);
+    let line = 1 + flown.lines().position(|l| l.contains("jumped")).unwrap();
+    let wrong = flown.replace(r#""fuel":40}}}}"#, r#""fuel":39}}}}"#);
+    assert_ne!(wrong, flown);
+    let load = Core::load(WITH_REFIT.clone(), wrong.as_bytes());
+    let message = CANNOT.to_owned();
+    assert_eq!(load.err(), Some(LoadError::Line { line, message }));
+}
+
+/// R4 of Issue 299: what the line of the ship has and no fact has said comes from the line, and
+/// what a refit has said has to be in it.
+#[test]
+fn a_load_holds_the_line_of_a_refitted_ship_against_the_last_refit() {
+    let save = text(&refit_session());
+    let ship = save
+        .lines()
+        .find(|l| l.contains(r#""kind":"ship""#))
+        .unwrap();
+    let changed = |from: &str, to: &str| {
+        assert!(ship.contains(from), "{ship}");
+        let save = save.replace(ship, &ship.replace(from, to));
+        Core::load(WITH_REFIT.clone(), save.as_bytes()).err()
+    };
+    let error = Some(LoadError::Facts { what: "ship" });
+    assert_eq!(changed(r#""fuel":40"#, r#""fuel":39"#), error);
+    assert_eq!(changed(r#""heavy-engine""#, r#""engine""#), error);
+    assert_eq!(changed(YARD, DOCK), error);
+}
+
+/// R5 of Issue 299, where the log never says where the player was: they started beside the
+/// ship, as the line of the player says.
+#[test]
+fn a_load_refuses_a_refit_far_from_where_the_player_started() {
+    let near = REFIT_PACK.replace("position = [-20.0, 0.0]", "position = [0.0, 0.0]");
+    let world = PACK.replace("position = [0.0, 0.0, -1.0]", "position = [1.0, 0.0, 0.0]");
+    let packs: [(&str, &[(&str, &str)]); 2] = [
+        (MANIFEST, &[("world.toml", &world)]),
+        (REFIT_MANIFEST, &[("refit.toml", &near)]),
+    ];
+    let setting = setting_of_packs("refit-at-start", &packs);
+    let core = Core::new_game(setting.clone(), 7).unwrap();
+    let dock = entity(&core, &id(DOCK)).position;
+    // The ship is at the centre of its settlement, and the player is to start there.
+    let at = dock.coordinates.map(|x| format!("{x:?}")).join(", ");
+    let world = PACK.replace("position = [0.0, 0.0, -1.0]", &format!("position = [{at}]"));
+    let packs: [(&str, &[(&str, &str)]); 2] = [
+        (MANIFEST, &[("world.toml", &world)]),
+        (REFIT_MANIFEST, &[("refit.toml", &near)]),
+    ];
+    let setting = setting_of_packs("refit-by-the-start", &packs);
+    let mut core = Core::new_game(setting.clone(), 7).unwrap();
+    refit(&mut core, 1, "").unwrap();
+    assert_eq!(core.facts().len(), 1, "no move before the refit");
+    let saved = text(&core);
+    let load = |save: &str| Core::load(setting.clone(), save.as_bytes()).err();
+    assert_eq!(load(&saved), None);
+    // The player's line, 20 m farther from the ship: no fact says that they were beside it.
+    let player = saved.lines().nth(1).unwrap();
+    let mut here = core.player().position.coordinates;
+    let was = serde_json::to_string(&here).unwrap();
+    here[2] += 20.0;
+    let moved = player.replace(&was, &serde_json::to_string(&here).unwrap());
+    assert_ne!(player, moved);
+    let what = "place of the player";
+    let far = saved.replace(player, &moved);
+    assert_eq!(load(&far), Some(LoadError::Facts { what }));
+}
+
+const REFIT_MANIFEST: &str = include_str!("fixtures/saves/v1-refit/pack/pack.toml");
+const REFIT_PACK: &str = include_str!("fixtures/saves/v1-refit/pack/records/refit.toml");
+
+/// R5 of Issue 299: a ride takes the player from the ship. So that the distance is not what
+/// refuses it, the ship stands at the stop, which this setting makes a settlement.
+#[test]
+fn a_load_refuses_a_refit_on_a_ride() {
+    let at_the_stop = REFIT_PACK
+        .replace(&format!("site = \"{DOCK}\""), &format!("site = \"{CAMP}\""))
+        .replace("position = [-20.0, 0.0]", "position = [0.0, 0.0]");
+    assert_ne!(at_the_stop, REFIT_PACK);
+    let camp_record = format!("\n[[site]]\nid = \"{CAMP}\"\nkind = \"settlement\"\n");
+    let records = format!("{at_the_stop}{camp_record}");
+    let packs: [(&str, &[(&str, &str)]); 3] = [
+        (MANIFEST, &[("world.toml", PACK)]),
+        (RIDE_MANIFEST, &[("ride.toml", RIDE_PACK)]),
+        (REFIT_MANIFEST, &[("refit.toml", &records)]),
+    ];
+    let setting = setting_of_packs("refit-on-a-ride", &packs);
+    let mut core = with_ticket(&setting);
+    refit(&mut core, 1, "").unwrap();
+    board(&mut core);
+    let save = text(&core);
+    let fact = refitted(&core, &["cockpit"], 0, (0, 0, core.money()));
+    let changed = with_facts_after(&core, &save, &[fact]);
+    let found = Core::load(setting, changed.as_bytes()).err();
+    let line = changed.lines().count();
+    let message = CommandError::Riding.to_string();
+    assert_eq!(found, Some(LoadError::Line { line, message }));
+}
+
+/// A replay applies `refitted` by the command that gives its modules, and refuses one that the
+/// command does not give.
+#[test]
+fn a_replay_refuses_a_refit_that_the_command_does_not_give() {
+    let core = refit_session();
+    let facts = core.facts().to_vec();
+    let at = facts.len() - 1;
+    let FactKind::Player(PlayerFact::Refitted {
+        site,
+        position,
+        modules,
+        fuel,
+        paid,
+        returned,
+        balance,
+    }) = facts[at].kind().clone()
+    else {
+        panic!("{:?}", facts[at]);
+    };
+    let replay =
+        |site: &PathId, position: &Position, modules: &[&str], numbers: (u32, u32, u32, u64)| {
+            let (fuel, paid, returned, balance) = numbers;
+            let kind = PlayerFact::Refitted {
+                site: site.clone(),
+                position: position.clone(),
+                modules: modules.iter().map(|name| (*name).to_owned()).collect(),
+                fuel,
+                paid,
+                returned,
+                balance,
+            };
+            let mut changed = facts.clone();
+            changed[at] = Fact::by_player(at as u64, facts[at].time(), kind);
+            Core::replay(WITH_REFIT.clone(), 7, &changed).map(drop)
+        };
+    let names: Vec<&str> = modules.iter().map(String::as_str).collect();
+    let numbers = (fuel, paid, returned, balance);
+    assert_eq!(replay(&site, &position, &names, numbers), Ok(()));
+    let wrong = Err(ReplayError::Fact { seq: at as u64 });
+    for numbers in [
+        (fuel + 1, paid, returned, balance),
+        (fuel, paid + 1, returned, balance),
+        (fuel, paid, returned + 1, balance),
+        (fuel, paid, returned, balance + 1),
+    ] {
+        assert_eq!(replay(&site, &position, &names, numbers), wrong);
+    }
+    let elsewhere = moved_by(&position, [1.0, 0.0, 0.0]);
+    assert_eq!(replay(&site, &elsewhere, &names, numbers), wrong);
+    assert_eq!(replay(&id(DOCK), &position, &names, numbers), wrong);
+    // What no single change makes of the list before, and what is as it was.
+    for modules in [
+        &["cockpit", "drive", "engine"][..],
+        &["cockpit", "tank", "engine"],
+        &["cockpit"],
+        &["cockpit", "tank", "nothing"],
+    ] {
+        assert_eq!(
+            replay(&site, &position, modules, numbers),
+            wrong,
+            "{modules:?}"
+        );
+    }
+}
+
+proptest! {
+    /// Any change of the bytes of a save with refits gives an error or a game that can be played
+    /// on and saved again.
+    #[test]
+    fn a_broken_save_with_a_refit_is_an_error_or_a_game(
+        edits in vec((any::<prop::sample::Index>(), 0..4_u8, any::<u8>()), 1..4),
+    ) {
+        let mut bytes = REFIT_GOLDEN.as_bytes().to_vec();
+        for (at, edit, by) in edits {
+            let at = at.index(bytes.len());
+            let digit = b'0' + by % 10;
+            match edit {
+                0 => bytes[at] = by,
+                1 => bytes[at] = digit,
+                2 => _ = bytes.remove(at),
+                _ => bytes.insert(at, digit),
+            }
+        }
+        if let Ok((mut core, _)) = Core::load(WITH_REFIT.clone(), &bytes) {
+            let load = |core: &Core| {
+                let load = Core::load(WITH_REFIT.clone(), &save(core));
+                load.unwrap_or_else(|error| panic!("{error}")).0
+            };
+            prop_assert_eq!(save(&load(&core)), save(&core));
+            _ = refit(&mut core, 1, "");
+            _ = core.step();
+            prop_assert_eq!(load(&core).state_hash(), core.state_hash());
+        }
+    }
+}

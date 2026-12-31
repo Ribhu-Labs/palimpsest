@@ -1,6 +1,6 @@
 //! Facts, and the state that they make. State has private fields, and outside this module
-//! only `State::act`, `State::take_off`, which applies the fact of a take-off, and `State::tick`
-//! change them: code there that sets one itself does not compile. What
+//! only `State::act`, `State::act_on_ship`, which applies the fact of a take-off or a refit, and
+//! `State::tick` change them: code there that sets one itself does not compile. What
 //! the types are known not to stop is listed in
 //! `docs/adr/0005-core-api-facts-and-state.md`, D5 (AGENTS.md, rule 8).
 
@@ -64,7 +64,7 @@ pub(crate) struct UsedItem {
     pub item_kind: String,
 }
 
-/// The full state of the ship from its first take-off on, as [`StoredItem`] is that of an item.
+/// The full state of the ship from its first take-off or refit on, as [`StoredItem`] is that of an item.
 /// A field more would be another save format, so `hull` is here before anything changes it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -261,6 +261,19 @@ pub enum PlayerFact {
     /// The ride is over: the player stands at the place of the `Boarded` before it since the time
     /// of the fact.
     Arrived,
+    /// The player changed a module of the ship, which stands at `position` at `site`. It has
+    /// `modules` since the time of the fact, front first, and `fuel`, what their tanks hold. The
+    /// player paid `paid`, got `returned`, and had `balance` left, all in the smallest unit of
+    /// money.
+    Refitted {
+        site: PathId,
+        position: Position,
+        modules: Vec<String>,
+        fuel: u32,
+        paid: u32,
+        returned: u32,
+        balance: u64,
+    },
 }
 
 /// What changes macro state only. A save has these as they are here, as it has those of the
@@ -387,7 +400,7 @@ pub(crate) struct State {
     items: BTreeMap<PathId, StoredItem>,
     /// The items that the player has used up. None of them is in `items`.
     used: BTreeMap<PathId, UsedItem>,
-    /// The ship, from its first take-off on.
+    /// The ship, from its first take-off or refit on.
     ship: Option<(PathId, StoredShip)>,
     /// The markets that a macro tick has changed.
     markets: BTreeMap<PathId, StoredMarket>,
@@ -447,7 +460,7 @@ impl State {
     ///
     /// Of a dead player it takes a move, a wait, an `endured` and the landing of a thrown item
     /// alone (ADR 0022, E5). Of a player on a ride it takes no move, take, drop, consult, sleep,
-    /// take-off, purchase or boarding.
+    /// take-off, purchase, boarding or refit.
     pub fn act(&mut self, kind: PlayerFact, item_kind: Option<&str>) -> Result<(), CommandError> {
         let time = self.time;
         let does = !matches!(
@@ -470,6 +483,7 @@ impl State {
                 | PlayerFact::TookOff { .. }
                 | PlayerFact::Bought { .. }
                 | PlayerFact::Boarded { .. }
+                | PlayerFact::Refitted { .. }
         ) {
             self.on_foot()?;
         }
@@ -640,23 +654,46 @@ impl State {
                 let ride = self.ride.take().ok_or(CommandError::NotRiding)?;
                 self.player.position = ride.place;
             }
+            // The place too: a ship that the load of a save promotes by this fact has that of
+            // its line, which a later fact can have changed.
+            PlayerFact::Refitted {
+                site,
+                position,
+                modules,
+                fuel,
+                balance,
+                ..
+            } => {
+                let (_, ship) = self.ship.as_mut().ok_or(CommandError::NoShip)?;
+                ship.place = ShipPlace::Landed {
+                    site: site.clone(),
+                    position: position.clone(),
+                };
+                ship.modules.clone_from(modules);
+                ship.fuel = *fuel;
+                let ticket = self.purse.take().and_then(|purse| purse.ticket);
+                self.purse = Some(StoredPurse {
+                    balance: *balance,
+                    ticket,
+                });
+            }
         }
         self.log(time, kind);
         Ok(())
     }
 
-    /// A take-off, to `to`. The first one promotes the ship: `found` is its ID and what it has
-    /// until then, for a command what the layers below say, and in a load what the entity line
-    /// of the ship says.
-    pub fn take_off(
+    /// A take-off or a refit. The first of these promotes the ship: `found` is its ID and what it
+    /// has until then, for a command what the layers below say, and in a load what the entity
+    /// line of the ship says.
+    pub fn act_on_ship(
         &mut self,
-        to: Position,
+        kind: PlayerFact,
         found: Option<(PathId, StoredShip)>,
     ) -> Result<(), CommandError> {
         if self.ship.is_none() {
             self.ship = Some(found.ok_or(CommandError::NoShip)?);
         }
-        self.act(PlayerFact::TookOff { to }, None)
+        self.act(kind, None)
     }
 
     /// Whether the last fact of the player is a wait of `duration` or more, as before a sleep, a
@@ -690,7 +727,7 @@ impl State {
         ride.is_some_and(|ride| ride.arrival <= self.time && !self.life.dead(ride.arrival))
     }
 
-    /// The ship, if it has ever taken off.
+    /// The ship, if it has ever taken off or been refitted.
     pub fn ship(&self) -> Option<&(PathId, StoredShip)> {
         self.ship.as_ref()
     }
