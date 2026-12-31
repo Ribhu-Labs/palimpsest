@@ -30,7 +30,8 @@ that section in line with the generated systems in the world on 2026-12-30. #291
 added `FlightState` to D2 on 2026-12-30. #286 brought the opening, D1, D3, D5, D10 and D13 in line
 with exposure and death on 2026-12-30, and D8 on 2026-12-31;
 [ADR 0022](0022-life-wildlife-and-combat.md#exposure-protection-and-death) says what they are. #303
-added the direction of an entity to that section on 2026-12-31.
+added the direction of an entity to that section on 2026-12-31. #285 added the purse to D10 on
+2026-12-31.
 
 ## Decisions
 
@@ -172,7 +173,9 @@ added the direction of an entity to that section on 2026-12-31.
   next commit, a replay of `Core::facts()` reaches the state of the last commit, which has
   another hash (run). Implementer:
   - The hash covers the seed, the time, the player's ID, body and coordinates, the ship from its
-    first take-off on ([ADR 0020](0020-ships-flight-and-the-drive.md), D12), and the ID,
+    first take-off on ([ADR 0020](0020-ships-flight-and-the-drive.md), D12), the player's money and
+    ticket from the first fact of them on
+    ([ADR 0021](0021-transport-network-and-fast-travel.md), D26), and the ID,
     item kind and place of each promoted item ([ADR 0006](0006-save-format.md)), of one that is used
     up the ID and item kind alone ([ADR 0022](0022-life-wildlife-and-combat.md), D8), the ID, stock
     and price of each stored market ([ADR 0010](0010-macro-tick-and-market.md), P12), and the

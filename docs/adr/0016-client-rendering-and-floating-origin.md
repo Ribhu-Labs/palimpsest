@@ -16,7 +16,9 @@ D8 but for saving and loading came with #159, and D9 with #40. For each of these
 with #206, where "read" is the research team's. [Pieces from a pack](#pieces-from-a-pack) came with
 #190, and says there whose "run" is meant. [The rest of milestone 1](#the-rest-of-milestone-1), M1 to
 M8, came with #41, with the number of differences in D9 and the new keys of D8. The table of the
-controls by mode in D8 and its rules are the research team's decision in #279.
+controls by mode in D8 and its rules are the research team's decision in #279. D10 is the
+research team's decision in #296, but for the points marked "implementer" there and its last one,
+which is #412's.
 
 ## Decisions
 
@@ -24,7 +26,8 @@ controls by mode in D8 and its rules are the research team's decision in #279.
   to, loads or saves if one of these keys was pressed, turns the view, gives the commands of the
   other keys, gives the core the move input, and asks for one live step
   ([ADR 0008](0008-live-level-and-gravity.md)). A load that works ends the frame (D9). Godot's
-  physics moves nothing. The scene is read on every drawn frame, as before. Before the step the
+  physics moves nothing. After the player's death a frame of play ends after the load and the save
+  (D10). The scene is read on every drawn frame, as before. Before the step the
   client asks once for an answer of the narrator (M3), and while the panel is open the frame
   has no key of play (M4).
   - Nothing measures how long a frame took. When one is late, Godot runs at most 8 physics
@@ -106,8 +109,8 @@ controls by mode in D8 and its rules are the research team's decision in #279.
     however near the origin that is. The origin itself is on the grid.
   - The binding asks the core for the whole patch in one call, `Core::grounds`, which makes a
     generated system and the terrain once (#302). On the demo's planet one patch takes about
-    150 ms in the debug build, which is the one that the client opens with today, and 3.6 ms in a
-    release build. With one call for each place it was about 250 ms and 9.0 ms (medians of 20
+    145 ms in the debug build, which is the one that the client opens with today, and 3.6 ms in a
+    release build. With one call for each place it was about 250 ms and 9.1 ms (medians of 20
     calls of `Core.ground`, run for #302 on the development host, pinned to one core). So a move of
     the origin still stops the debug client for more than a tenth of a second. The mesh is built on
     top of that: 3.3 ms in the debug build and 3.1 ms in a release build (run before #302, one
@@ -192,8 +195,8 @@ controls by mode in D8 and its rules are the research team's decision in #279.
   - The keys are actions in `godot/project.godot`, by physical key, but for those of Godot's own
     `ui_` actions. `godot/controls.gd` says which mode reads which action, and the scripts of the
     client read the input through it. All actions of the table are there, so that a later Issue
-    reads its own and leaves the input map alone. Nothing acts yet on those of flight, of combat, of
-    taking off or of what is in hand. There is no mouse look.
+    reads its own and leaves the input map alone. Nothing acts yet on those of flight, of combat or
+    of taking off. There is no mouse look.
   - Each action also has a control on a game controller, a pad (#191; "run" in the point on the
     sticks is by its implementer). `"device":-1` is every pad. Where this document says what a key
     does, the control of the same action does it too. Godot names the buttons by their place,
@@ -310,6 +313,32 @@ controls by mode in D8 and its rules are the research team's decision in #279.
     (D2), its ground is empty and its sky is that of `Core::sky`. The client's lines `Ground`,
     `Near`, `Sky` and `Step` are then empty (`_answer_at_a_star` in
     `godot/tests/session_ship_binding.gd`). What else it shows there is not verified.
+- **D10. The condition of the player** (#296) is on a small panel in the lower right
+  (`godot/vitals.gd`), dressed like the overlay. The condition and what is carried are what the
+  core gives in the frame ([ADR 0022](0022-life-wildlife-and-combat.md)): the client keeps no
+  timer and no value of the game (AGENTS.md, rule 2). `godot/tests/session_health.gd` holds the points below, in the
+  setting `godot/tests/fixtures/health/`.
+  - Health, oxygen, temperature, fatigue, hunger and thirst always have a line, and radiation and
+    toxins only while they take something. The research team named injuries too: the core has
+    none yet, so there is no line for them. Implementer: the line of a harm says what it takes in
+    an hour, or `ok`, and that of health has the ceiling beside it.
+  - **What is in hand** is which carried item the next use takes. It is input, as the heading of
+    the camera is, and no game truth: a load resets it. Implementer: it is an item and not a row,
+    so a take that sorts before it leaves it in hand; where it is no longer carried, the first one
+    is. Left and right stop at the ends, as the mark of a page does. The panel has a line for it.
+  - **Sleeping** is the line of the last page of the paged panel (`godot/sleep.gd`). Implementer: it
+    asks for 8 hours, and the core says whether that can be.
+  - **After a death** the panel says so, and names the key and the button that load. Implementer:
+    the node of `vitals.gd` is the first under `Features`, so its `act` ends the frame before any
+    key of play, and before the step. The paged panel still opens, for the earlier save (D9), and
+    the core refuses a sleep there. Its frames ask for a step all the same, which the core
+    refuses, so the line `Step` is taken away.
+  - **A dead game is not saved** (#412): two saves of one would take the place of the save and of
+    the one before it (D9). The binding refuses (`save` in `crates/godot/src/save.rs`), so that
+    every way to save in the client goes through it, and `_save_no_more` in `session_health.gd`
+    holds it.
+    `Core::save` still writes a dead game (`a_dead_player_can_only_load` in
+    `crates/core/tests/life.rs`).
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
@@ -318,9 +347,11 @@ controls by mode in D8 and its rules are the research team's decision in #279.
   the core takes it. It is the client's own number and no state that a save needs, and so is
   the pitch, which the core never gets. When the origin goes to another region of the body, the
   client adds `turn`, the angle between the north of the two, so that the view and the walk go
-  straight on. On another body it stays the same number. Where `turn` has no answer, in no region
-  or after a panic, the heading stays. The origin moves before the step, so its region is the
-  player's at every step. The arrow keys turn the view by a quarter turn a second, and the pitch
+  straight on. On another body it stays the same number. Where `turn` has no answer, on foot in no
+  region or after a panic, the heading stays. Aboard at a body without regions both places have the
+  ship's axes (D2), so `turn` gives 0 there, to within rounding, although those axes turn as the
+  ship moves (read). The origin moves before the step, so its region is the player's at every step.
+  The arrow keys turn the view by a quarter turn a second, and the pitch
   stops straight up and straight down.
 - **K2. A command is given only for the player's input.** Another one would log a fact that
   names the player as its cause (AGENTS.md rule 8).
@@ -399,8 +430,8 @@ What a person needs in the client to check A15. The research team decided M1 to 
     as long as it is there. That is far more than the rows hold, and a path
     can fill them by itself. The cut line is enough for milestone 1: for a mistake in the text of the
     file it says in which line to look.
-- **M7. The start stays as it was:** the main scene goes straight into the demo's game, every panel is
-  closed, and nothing pauses. The A12 session rests on that (ADR 0015, D8).
+- **M7. The start stays as it was:** the main scene goes straight into the demo's game, the paged
+  panel is closed, and nothing pauses. The A12 session rests on that (ADR 0015, D8).
 - **M8. The guide** for the check of A15 is [milestone-1-playtest.md](../milestone-1-playtest.md). It has
   no command of its own and points to `README.md`, so that each command stands in one place.
 
@@ -511,9 +542,10 @@ listed here: `crates/godot/src/ship.rs` documents them.
 | `news` | none | a `Dictionary`: `market`, `name` of its site, `source` and `text` (`String`), `open` (`bool`); empty if the player never asked |
 | `anomalies_in_reach` | none | a `PackedStringArray` of names |
 | `destinations` | none | an `Array[Dictionary]`: `name` and `body` (`String`), `position` (`PackedFloat64Array`) |
+| `condition` | none | a `Dictionary`: `health`, `ceiling`, `hunger`, `thirst`, `fatigue`, `oxygen`, `temperature`, `radiation` and `toxins` (`int`), `dead` (`bool`) |
 
-- Implementer: all but `region`, `pack_directories`, `entity_kinds`, `differences` and `news` are declared to give a
-  `Variant`, because they give a `String` with the reason where there is no answer. That is the form
+- Implementer: all but `region`, `pack_directories`, `entity_kinds`, `differences`, `news` and `condition` are
+  declared to give a `Variant`, because they give a `String` with the reason where there is no answer. That is the form
   of `Core.new_game`. The core says why for all of them but `player_place`; the binding does
   for an origin that is in no region of the player's body (but not aboard at a body without
   regions, D2), or too far away for a number. A script
@@ -551,6 +583,8 @@ listed here: `crates/godot/src/ship.rs` documents them.
 | `turn` | `from: PackedFloat64Array`, `to: PackedFloat64Array` | a `float`, in radians |
 | `consult` | `market: String` | a `String`: `ok`, or the reason |
 | `use_anomaly` | none | a `String`: `ok`, or the reason |
+| `use_item` | `item: String` | a `String`: `ok`, or the reason |
+| `sleep` | `units: int` | a `String`: `ok`, or the reason |
 | `pump` | none | a `String`: `ok` |
 | `read_narrator` | `setting: String` | a `String`: `ok`, also without a file, or the reason |
 | `set_recorded_narrator` | `transcript: String` | a `String`: `ok`, or the reason |
@@ -593,9 +627,8 @@ action against its tables, so an action without a control on a pad fails it. It 
 
 `godot/tests/session_controls.gd` holds the actions of each mode in D8, that within one mode no control
 belongs to two of them but for the one exception, that an action of another mode does not count, and
-the rules of a change of mode. No part of the
-client has a readout panel yet, so it builds one and checks that it fits in the window beside the
-panel and the overlay.
+the rules of a change of mode, and that the
+readout panel of D10 fits in the window beside the paged panel and the overlay.
 
 `godot/tests/session_pieces.gd` checks the pieces of every pack in `packs/` against
 [docs/pieces.md](../pieces.md), and proves the loader and its own rules with files that it makes itself:
@@ -674,6 +707,8 @@ beside them.
   (2026-12-24, the owner's report), which does not say what they show or what drew them.
 - How long a frame takes with something drawn, or with more entities near than the 85 of
   "Fewer calls of `nearby` and `sky`".
+- Whether the panel of D10 is easy to read: the owner's to judge on a display (#296).
+- The panel of D10 with a kind of item whose name is so long that its line wraps.
 - Whether the brightness of the lamp (D5) is pleasant: the owner's to judge on a display (#287).
   It was looked at only in frames of a software renderer.
 - That the main scene's own game has the HTTP provider beside a good `narrator.toml`: read, in

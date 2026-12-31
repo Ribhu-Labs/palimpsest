@@ -1183,8 +1183,24 @@ proptest! {
         let near = core.nearby(radius).unwrap();
         let near: Vec<_> = near.iter().map(|entity| &entity.id).collect();
         let within = all.iter().filter(|(_, (_, p))| distance(p.coordinates, here) <= radius);
-        let within: Vec<_> = within.map(|(id, _)| id).collect();
-        prop_assert_eq!(near, within);
+        let mut within: Vec<_> = within.map(|(id, _)| id.clone()).collect();
+        // The vehicles of the generated lines of the moon are not in `all`: they move.
+        let moon = id("auth:/rim/lode/pebble");
+        for port in core.ports(&moon).unwrap() {
+            let slot = port.id.slot().strip_prefix("port-").unwrap();
+            let line = moon.child(&format!("line-{slot}")).unwrap();
+            let Some(found) = core.line(&line) else {
+                continue;
+            };
+            for number in 0..found.vehicles {
+                let place = core.vehicle(&line, number, core.time()).unwrap().unwrap();
+                if place.position.is_some_and(|p| distance(p.coordinates, here) <= radius) {
+                    within.push(line.child(&format!("vehicle-{number}")).unwrap());
+                }
+            }
+        }
+        within.sort();
+        prop_assert_eq!(near, within.iter().collect::<Vec<_>>());
     }
 }
 
