@@ -17,7 +17,8 @@ with #206, where "read" is the research team's. [Pieces from a pack](#pieces-fro
 #190, and says there whose "run" is meant. [The rest of milestone 1](#the-rest-of-milestone-1), M1 to
 M8, came with #41, with the number of differences in D9 and the new keys of D8. The table of the
 controls by mode in D8 and its rules are the research team's decision in #279. D10 is the
-research team's decision in #296, but for the points marked "implementer" there.
+research team's decision in #296, but for the points marked "implementer" there and its last one,
+which is #412's.
 
 ## Decisions
 
@@ -322,8 +323,13 @@ research team's decision in #296, but for the points marked "implementer" there.
     the node of `vitals.gd` is the first under `Features`, so its `act` ends the frame before any
     key of play, and before the step. The paged panel still opens, for the earlier save (D9), and
     the core refuses a sleep there. Its frames ask for a step all the same, which the core
-    refuses, so the line `Step` is taken away. Save is no key of play and stays as it was (D9):
-    the core saves a dead game too.
+    refuses, so the line `Step` is taken away.
+  - **A dead game is not saved** (#412): two saves of one would take the place of the save and of
+    the one before it (D9). The binding refuses (`save` in `crates/godot/src/save.rs`), so that
+    every way to save in the client goes through it, and `_save_no_more` in `session_health.gd`
+    holds it.
+    `Core::save` still writes a dead game (`a_dead_player_can_only_load` in
+    `crates/core/tests/life.rs`).
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It

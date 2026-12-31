@@ -15,7 +15,8 @@ const PAD: Dictionary[String, JoyButton] = {
 	"jump": JOY_BUTTON_A, "take": JOY_BUTTON_X, "drop": JOY_BUTTON_B, "wait": JOY_BUTTON_Y,
 	"consult": JOY_BUTTON_LEFT_SHOULDER, "use_anomaly": JOY_BUTTON_RIGHT_STICK,
 	"use_item": JOY_BUTTON_DPAD_DOWN, "item_previous": JOY_BUTTON_DPAD_LEFT,
-	"item_next": JOY_BUTTON_DPAD_RIGHT, "load": JOY_BUTTON_BACK, "panel": JOY_BUTTON_RIGHT_SHOULDER,
+	"item_next": JOY_BUTTON_DPAD_RIGHT, "save": JOY_BUTTON_START, "load": JOY_BUTTON_BACK,
+	"panel": JOY_BUTTON_RIGHT_SHOULDER,
 	"page_right": JOY_BUTTON_DPAD_RIGHT, "ui_accept": JOY_BUTTON_A,
 }
 ## One game hour, in time units.
@@ -43,6 +44,7 @@ func _initialize() -> void:
 	await _sleep_in_the_building()
 	await _die_in_a_wait()
 	await _play_no_more()
+	await _save_no_more()
 	await _load_the_game_again()
 	await _die_in_a_sleep()
 	if _failed:
@@ -201,9 +203,9 @@ func _die_in_a_wait() -> void:
 
 ## The keys of play and their controls on a pad change nothing, and no command reaches the core.
 func _play_no_more() -> void:
-	_expect("the dead game is saved beside", _scene.core.save(ProjectSettings.globalize_path("user://dead")), "ok")
 	var view := [_scene.heading, _scene.pitch]
 	var time := _scene.core.time()
+	var state := _state()
 	for pad: bool in [false, true]:
 		_pad = pad
 		for action: String in ["move_forward", "look_right", "look_up", "jump", "take", "drop", "wait", "consult", "use_anomaly", "item_previous", "item_next", "use_item"]:
@@ -219,8 +221,7 @@ func _play_no_more() -> void:
 	_expect("no time passes", _scene.core.time(), time)
 	_expect("the view stays", [_scene.heading, _scene.pitch], view)
 	await _check_panel("dead, after every key of play", "water-flask (2 of 2)")
-	_expect("the game is saved beside again", _scene.core.save(ProjectSettings.globalize_path("user://dead-after")), "ok")
-	_expect("nothing has changed", FileAccess.get_file_as_bytes("user://dead-after") == FileAccess.get_file_as_bytes("user://dead"), true)
+	_expect("nothing has changed", _state(), state)
 	# The panel opens for the earlier save, and the core refuses the sleep.
 	_pad = false
 	await _open_the_sleep_page()
@@ -229,6 +230,33 @@ func _play_no_more() -> void:
 	await _tap("ui_accept")
 	_expect("the core refuses the sleep of the dead", _readout("Refused"), "the player is dead")
 	await _fits("dead")
+
+
+## What is compared of the game across the keys of play, beside the time.
+func _state() -> Array:
+	var core := _scene.core
+	return [core.condition(), core.carried(), core.player_body(), core.player_position(), core.nearby(100.0, _scene.origin), core.markets_near(100.0), core.news()]
+
+
+## The save key and the pad's button, twice each, are refused with the reason, and the save and the
+## one before it keep their bytes. `_load_the_game_again` then loads both.
+func _save_no_more() -> void:
+	var saves := _saves()
+	for pad: bool in [false, true]:
+		_pad = pad
+		for press: int in 2:
+			_scene.overlay.show_readout("Refused", "")
+			await _tap("save")
+			_expect("the reason of a save after a death", _readout("Refused"), "the player is dead")
+	_expect("both saves stay as they were", _saves(), saves)
+	# Where there is no save yet, not even the directory is made.
+	_expect("the reason of a save elsewhere", _scene.core.save(ProjectSettings.globalize_path("user://dead/save")), "the player is dead")
+	_expect("no directory is made", DirAccess.dir_exists_absolute("user://dead"), false)
+
+
+## The bytes of the save and of the one before it.
+func _saves() -> Array[PackedByteArray]:
+	return [FileAccess.get_file_as_bytes(_scene.save_file), FileAccess.get_file_as_bytes(_scene.save_file + ".earlier")]
 
 
 ## A load, by the pad, by the key and from the panel, gives the game again, and the first item is in
