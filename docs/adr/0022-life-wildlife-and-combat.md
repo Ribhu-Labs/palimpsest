@@ -177,7 +177,8 @@ AGENTS.md rule 12, and the owner decided E8 to E10 on 2026-12-30. E4 and the poi
     (`a_save_without_an_endured_starts_in_the_harm_at_the_first_step_or_wait`).
 - **E4. Harm takes from the health that the player has,** which is never above the ceiling of D6.
   So a player whom the needs hold down has less time in a harm
-  (`harm_takes_from_health_that_the_needs_hold_down`), and what a use or a sleep would mend above
+  (`harm_takes_from_health_that_the_needs_hold_down`,
+  `a_slow_harm_takes_from_what_the_needs_left`), and what a use or a sleep would mend above
   the ceiling takes no harm in its place (`health_mended_above_the_ceiling_is_not_kept_from_the_harm`).
   Needs alone still never kill (D7).
   - Rejected: health as the lower of the ceiling and of what the harm alone left. A hungry player
