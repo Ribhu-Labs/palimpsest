@@ -6009,13 +6009,11 @@ proptest! {
         prop_assert_eq!(core.step(), Ok(vec![]));
         assert_flown(&core, &expected);
 
-        if !core.landing_sites().unwrap().is_empty() {
-            prop_assert_eq!(core.step(), Ok(vec![]));
-            land_and_take_off(&mut core);
-            prop_assert_eq!(flying(&core).velocity, [0.0; 3]);
-            prop_assert_eq!(flying(&core).assistance, input.assistance);
-            assert_level(&core);
-        }
+        prop_assert_eq!(core.step(), Ok(vec![]));
+        land_and_take_off(&mut core);
+        prop_assert_eq!(flying(&core).velocity, [0.0; 3]);
+        prop_assert_eq!(flying(&core).assistance, input.assistance);
+        assert_level(&core);
     }
 }
 

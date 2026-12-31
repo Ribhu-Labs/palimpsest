@@ -66,8 +66,9 @@ pub(crate) fn walk_speed(bodies: Bodies, body: &PathId) -> f64 {
     }
 }
 
-/// What the steps since the last commit made, and what the next one does. None of it is stored
-/// before [`Live::commit`].
+/// What the steps since the last commit made, and what the next one does. The state of the game
+/// has none of it before [`Live::commit`]. A save has the facts of the steps
+/// ([`Live::committed`]), but no speed, input, velocity or attitude, and not how an item flies.
 pub(crate) struct Live {
     /// Since the last commit.
     steps: u64,
