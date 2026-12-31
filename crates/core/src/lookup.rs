@@ -394,13 +394,19 @@ impl World<'_> {
             let Some(here) = ground.on_plane(&site, direction) else {
                 continue;
             };
+            let reaches = here[0] * here[0] + here[1] * here[1] <= SITE_REACH * SITE_REACH;
+            // A generator puts nothing farther than that, so a live step that asks need not run
+            // it for a site that is.
+            if !reaches && site.id.layer() == Layer::Gen {
+                continue;
+            }
             for made in self.in_site(&site)? {
                 let covers = |k: usize| (here[k] - made.place[k]).abs() <= made.footprint[k] / 2.0;
                 if matches!(made.kind, EntityKind::Building(_)) && covers(0) && covers(1) {
                     buildings.push(made.id);
                 }
             }
-            if here[0] * here[0] + here[1] * here[1] <= SITE_REACH * SITE_REACH {
+            if reaches {
                 sites.push(site.id);
             }
         }

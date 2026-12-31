@@ -145,6 +145,11 @@ AGENTS.md rule 12, and the owner decided E8 to E10 on 2026-12-30. E4 and the poi
   - Implementer: where the lookup cannot tell which building a place is in, as on a body with
     regions so small that a site reaches more of them than a query reads, the player is in none
     (`where_the_lookup_cannot_tell_the_player_is_in_no_building`).
+  - Implementer: the lookup is asked last, only where the carried items leave a harm, and it then
+    costs each live step on foot. In a release build on the development host a step took 37
+    microseconds unprotected on a generated moon, against 7.6 before #286, and 4.4 against 1.0 on
+    an authored one; with a suit that keeps every harm off, 7.8 and 1.1 (run, 100,000 steps
+    each). No answer of the lookup is kept from one step to the next.
 - **E3. One fact of the player, `endured`,** holds what is left of their health and what each of
   the four takes, as whole numbers. It is written when what harms them changes: they come into or
   out of a harm or its protection. Between two such facts that does not change, so the condition is

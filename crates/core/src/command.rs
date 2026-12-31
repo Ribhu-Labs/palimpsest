@@ -664,9 +664,6 @@ impl Core {
         let player = self.player();
         let environment = world.bodies().environment(&player.position.body);
         let mut harm = environment.map_or_else(Harm::default, |e| life::harm_of(&e));
-        if harm == Harm::default() || world.in_building(&player.position) {
-            return Harm::default();
-        }
         // Not what is in the air: the live player does not carry it.
         for item in &player.carried {
             let Some(stored) = self.state.items().get(item) else {
@@ -678,6 +675,10 @@ impl Core {
                     *harm = 0;
                 }
             }
+        }
+        // Last, as it reads the sites about the player: a live step asks each time.
+        if harm != Harm::default() && world.in_building(&player.position) {
+            return Harm::default();
         }
         harm
     }
