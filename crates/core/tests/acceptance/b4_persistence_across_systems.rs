@@ -43,8 +43,8 @@ fn above(body: &Body, i: u32) -> Position {
 
 /// Stands in the first building with an item in it that a walk along the equators of the planets
 /// comes by, system after system, and gives the building's ID, the item and the star of that
-/// system. A planet goes round the star. No one system is named: which of them have settled
-/// planets is not part of the criterion.
+/// system. A planet goes round the star. No one system is named: which of them have such a
+/// building is not part of the criterion.
 fn enter_a_building(core: &mut Core) -> (PathId, Entity, PathId) {
     for system in systems() {
         let star: PathId = format!("{system}/star").parse().unwrap();
