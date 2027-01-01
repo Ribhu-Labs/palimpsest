@@ -332,7 +332,7 @@ impl Setting {
     }
 
     /// The generators' parameters. The kinds of item that `site` picks from are the
-    /// `item_kind` records that protect against nothing.
+    /// `item_kind` records that protect against nothing and have no `damage`.
     pub fn generator_params(&self) -> &GeneratorParams {
         &self.params
     }
@@ -1331,10 +1331,11 @@ fn generator_params(records: &BTreeMap<RecordKey, Record>) -> GeneratorParams {
     let w = get("species");
     let p = get("port");
     let l = get("line");
-    // No generated site has a kind that protects (ADR 0022, E7).
+    // No generated site has a kind that protects (ADR 0022, E7), nor a weapon (C2).
     let kinds = records.iter().filter(|((t, _), record)| {
         let protects = record.strings("protects");
-        *t == RecordType::ItemKind && protects.is_none_or(|list| list.is_empty())
+        let weapon = record.get("damage").is_some();
+        *t == RecordType::ItemKind && !weapon && protects.is_none_or(|list| list.is_empty())
     });
     GeneratorParams {
         galaxy: GalaxyParams {

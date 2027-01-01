@@ -999,6 +999,19 @@ fn every_field_takes_its_values_and_refuses_others() {
                     &["['pressure']", "'oxygen'", "[1]", "true"],
                     "must be a list in brackets",
                 ),
+                (
+                    "damage",
+                    &["1", "4294967295"],
+                    &["0", "-1", "4294967296", "1.0"],
+                    "must be an integer from 1 to 4294967295",
+                ),
+                (
+                    "reach",
+                    &["2.2250738585072014e-308", "300.0"],
+                    &["0.0", "-1.0", "300.00000000000006", "1", "inf", "nan"],
+                    "must be a float above 0 and at most 300.0",
+                ),
+                flag("ranged"),
             ],
         ),
         (
@@ -1244,7 +1257,9 @@ fn the_field_paths_are_the_fields_that_the_loader_takes() {
     assert_eq!(params.field_paths("line"), ["params.seats", "params.fare"]);
     assert_eq!(params.field_paths("terrain"), terrain);
     assert!(params.field_paths("weather").is_empty());
-    let item_kind = ["name", "feeds", "waters", "heals", "protects"];
+    let item_kind = [
+        "name", "feeds", "waters", "heals", "protects", "damage", "reach", "ranged",
+    ];
     assert_eq!(RecordType::ItemKind.field_paths("a"), item_kind);
     let market = [&["good"][..], &MARKET_NUMBERS].concat();
     assert_eq!(RecordType::Market.field_paths("auth:/a/b"), market);
@@ -3990,6 +4005,22 @@ fn a_kind_that_protects_is_in_no_generated_site() {
             "suit",
             "protects = ['oxygen', 'temperature', 'radiation', 'toxins']",
         ),
+    ];
+    let records =
+        kinds.map(|(id, more)| format!("[[item_kind]]\nid = '{id}'\nname = 'x'\n{more}\n"));
+    let setting = load_records(&dir, &records.concat()).unwrap_or_else(|e| panic!("{e}"));
+    let params = &setting.generator_params().site;
+    assert_eq!(params.item_kinds, ["cape", "rope"]);
+}
+
+/// C2 of ADR 0022: a kind with `damage` is a weapon, and `site` picks none.
+#[test]
+fn a_weapon_is_in_no_generated_site() {
+    let dir = scratch("weapons");
+    let kinds = [
+        ("cape", "reach = 2.0\nranged = true"),
+        ("club", "damage = 1"),
+        ("rope", ""),
     ];
     let records =
         kinds.map(|(id, more)| format!("[[item_kind]]\nid = '{id}'\nname = 'x'\n{more}\n"));
