@@ -1,4 +1,4 @@
-[gd_scene load_steps=18 format=3]
+[gd_scene load_steps=19 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1"]
 [ext_resource type="Script" path="res://terrain.gd" id="2"]
@@ -16,6 +16,7 @@
 [ext_resource type="Script" path="res://space.gd" id="15"]
 [ext_resource type="Script" path="res://flight.gd" id="16"]
 [ext_resource type="Script" path="res://take_off.gd" id="17"]
+[ext_resource type="Script" path="res://trips_page.gd" id="19"]
 
 [sub_resource type="Environment" id="5"]
 background_mode = 1
@@ -98,3 +99,6 @@ script = ExtResource("12")
 
 [node name="Sleep" type="ItemList" parent="Screen/Panel/Tabs"]
 script = ExtResource("14")
+
+[node name="Trips" type="ItemList" parent="Screen/Panel/Tabs"]
+script = ExtResource("19")

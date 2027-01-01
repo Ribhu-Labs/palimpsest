@@ -14,6 +14,7 @@ mod save;
 mod shared;
 mod ship;
 mod sky;
+mod transport;
 mod travel;
 mod view;
 mod vitals;

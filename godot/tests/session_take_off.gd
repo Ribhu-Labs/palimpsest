@@ -27,7 +27,7 @@ const CONTROLS: Dictionary[String, Array] = {
 	"close": [KEY_ESCAPE, JOY_BUTTON_B],
 	"forward": [KEY_W, [JOY_AXIS_LEFT_Y, -1.0]],
 }
-const PAGES: Array[String] = ["Travel", "Saves", "Sleep"]
+const PAGES: Array[String] = ["Travel", "Saves", "Sleep", "Trips"]
 
 
 ## Says when a frame is drawn: after every node of the scene has had its turn.
