@@ -506,18 +506,20 @@ notes in #306, each with the same mark for the points of that Issue's implemente
   demo, but for what is marked read.
   - **The page** is there on foot too, where it says that the player is not aboard. Aboard it has
     the fuel, each body of the player's system, and each other system in range that has a body with a
-    `gm`, nearest first, with its distance in light years. Beside each is the time and the fuel of
+    `gm`, nearest first, with its distance in light years. That the binding leaves out no generated
+    system of those is read. Beside each is the time and the fuel of
     `Core::jump_plan`, or the core's reason. The client computes none of it (read). Implementer: the
-    row of a system has what the jump to its first body with a `gm` takes; time and fuel go by the
-    distance of the systems, so they are those of each of its bodies (read).
+    row of a system has what the jump to a body of it with a `gm` takes; it is the first such body,
+    and time and fuel go by the distance of the systems, so they are those of each of its bodies
+    (both read).
   - **Farther.** A system up to 1.25 times the jump range away is listed too (`FARTHER` in
     `crates/godot/src/jump.rs`), so that a person sees what is just out of reach, with why.
     Implementer: where the map does not read so far, because that is more cells than it reads at
     once, the page lists the systems in range alone.
     With no system to list, the heading of the systems stands alone.
   - **No list.** Where the core gives no systems, as for a ship without a drive, its reason stands
-    in their place. The bodies of the player's system are still listed, and a jump to one needs
-    neither drive nor fuel.
+    in their place. The bodies of the player's system are still listed, and a jump to one takes no
+    fuel and needs no drive.
   - **Choosing** a system lists its bodies, after a row that goes back; choosing a body jumps to it.
     Implementer: no row is greyed (read). A system that the core refuses a jump to cannot be chosen:
     choosing it, as choosing a body that the core refuses, opens the page again on its first list
@@ -525,7 +527,8 @@ notes in #306, each with the same mark for the points of that Issue's implemente
   - **Too little fuel.** The core's reason says what the jump takes and what the tank has. Where the
     tank will have enough, the binding adds how long a wait brings it to what the jump needs, up
     to the next minute. Aboard
-    the client has no control for `wait` (D8); the page of sleeping passes time there too (read).
+    the client has no control for `wait` (D8); the page of sleeping passes time there too (both
+    read).
   - **A jump** that was done puts up the cover of D13, by the same code (read), and passes the
     game time that it takes.
   - Implementer: the page asks when the panel opens and for each choice on it, and not on a frame.
