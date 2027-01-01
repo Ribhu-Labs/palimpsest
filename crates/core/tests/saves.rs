@@ -3791,15 +3791,19 @@ fn with_facts(save: &str, facts: &[PlayerFact]) -> String {
     with_facts_after(&base, save, facts)
 }
 
+/// The line of a fact of the player in a save, without its end of line.
+fn fact_line(seq: usize, time: u64, kind: &PlayerFact) -> String {
+    let kind = serde_json::to_string(kind).unwrap();
+    format!("{{\"fact\":{{\"seq\":{seq},\"time\":{time},\"cause\":\"player\",\"kind\":{kind}}}}}")
+}
+
 /// [`with_facts`], where `base` is the game of `save`.
 fn with_facts_after(base: &Core, save: &str, facts: &[PlayerFact]) -> String {
     let (mut seq, mut time) = (base.facts().len(), base.time().0);
     let mut lines = String::new();
     for kind in facts {
-        let kind_text = serde_json::to_string(kind).unwrap();
-        lines += &format!(
-            "{{\"fact\":{{\"seq\":{seq},\"time\":{time},\"cause\":\"player\",\"kind\":{kind_text}}}}}\n"
-        );
+        lines += &fact_line(seq, time, kind);
+        lines += "\n";
         seq += 1;
         if let PlayerFact::Waited { duration } = kind {
             time += duration.0;
@@ -6113,18 +6117,39 @@ fn left(core: &Core) -> u64 {
 }
 
 /// The session that made `golden/saves/v1-ride.jsonl`: a new game, at the camp a ticket to the
-/// third stop, a boarding a little later, a third of the ride waited away and ten live steps.
-fn ride_session() -> Core {
+/// third stop, a boarding, the ride waited away, a wait of one unit, at the third stop a ticket
+/// back to the camp, a boarding, a third of that ride waited away and ten live steps.
+fn two_rides_session() -> Core {
     let mut core = with_ticket(&WITH_RIDE);
     wait(&mut core, 1);
     board(&mut core);
-    let third = left(&core) / 3;
-    wait(&mut core, third);
+    let left = left(&core);
+    wait(&mut core, left);
+    // So the log has a wait between the two rides.
+    wait(&mut core, 1);
+    buy(&mut core, LOOP, CAMP).unwrap();
+    ride_a_third(&mut core);
+    core
+}
+
+/// One ride that is not over: a new game, at the camp a ticket to the third stop, a boarding a
+/// little later, a third of the ride waited away and ten live steps.
+fn ride_session() -> Core {
+    let mut core = with_ticket(&WITH_RIDE);
+    wait(&mut core, 1);
+    ride_a_third(&mut core);
+    core
+}
+
+/// Boards, waits a third of the ride away and takes ten live steps.
+fn ride_a_third(core: &mut Core) {
+    board(core);
+    let third = left(core) / 3;
+    wait(core, third);
     core.set_move_input([0.0, 1.0], 0.0);
     for _ in 0..10 {
         core.step().unwrap();
     }
-    core
 }
 
 /// Checks that a load of the save and a replay of its log give this game.
@@ -6153,19 +6178,19 @@ fn the_sample_save_with_a_ride_loads_and_is_written_back() {
     assert_eq!(report.differences, with_added(RIDE_GOLDEN, vec![]));
     assert_eq!(text(&core), written_now(RIDE_GOLDEN));
     let ride = core.ride().expect("a save in the middle of a ride");
-    assert_eq!((ride.line, ride.to), (id(LOOP), id(END)));
+    assert_eq!((ride.line, ride.to), (id(LOOP), id(CAMP)));
     assert!(core.time() < ride.arrival);
-    assert_eq!((core.money(), core.ticket()), (488, None));
+    assert_eq!((core.money(), core.ticket()), (476, None));
     let left = left(&core);
     wait(&mut core, left);
     assert_eq!(core.ride(), None);
-    assert_at_the_end(&core, &entity(&core, &id(END)).position);
+    assert_at_the_end(&core, &entity(&core, &id(CAMP)).position);
 }
 
 /// As `the_session_makes_the_sample_save`.
 #[test]
 fn the_session_makes_the_sample_save_with_a_ride() {
-    let core = ride_session();
+    let core = two_rides_session();
     assert_eq!(text(&core), written_now(RIDE_GOLDEN));
     let (loaded, _) = Core::load(WITH_RIDE.clone(), RIDE_GOLDEN.as_bytes()).unwrap();
     let replayed = Core::replay(WITH_RIDE.clone(), 7, loaded.facts()).unwrap();
@@ -6577,12 +6602,251 @@ fn a_replay_refuses_a_ride_that_cannot_be() {
     duration.0 -= 1;
     before[arrival].0 -= 1;
     refused(&before, arrival);
+    // And one after its time, with a wait that passes the arrival.
+    let late = [1, 24, HOUR].map(|late| {
+        let mut after = facts[..=arrival].to_vec();
+        let PlayerFact::Waited { duration } = &mut after[arrival - 1].1 else {
+            panic!("{after:?}");
+        };
+        duration.0 += late;
+        after[arrival].0 += late;
+        replay(&after)
+    });
+    let seq = arrival as u64;
+    assert_eq!(late, [1, 24, HOUR].map(|_| Err(ReplayError::Fact { seq })));
     refused(&[(0, PlayerFact::Arrived)], 0);
     // A move on the way.
     let mut moved = facts[..=boarding].to_vec();
     let to = core.player().position.clone();
     moved.push((moved[boarding].0, PlayerFact::Moved { to }));
     refused(&moved, boarding + 1);
+}
+
+/// A part of one fact of a log.
+#[derive(Clone, Copy, Debug)]
+enum Part {
+    Time,
+    Duration,
+    Body,
+    Coordinate(usize),
+    Centre,
+    Line,
+    Stop,
+    Vehicle,
+    Arrival,
+    Price,
+    Balance,
+}
+
+fn parts(kind: &PlayerFact) -> Vec<Part> {
+    use Part::*;
+    let place = [Body, Coordinate(0), Coordinate(1), Coordinate(2), Centre];
+    let mut parts = vec![Time];
+    match kind {
+        PlayerFact::Moved { .. } => parts.extend(place),
+        PlayerFact::Waited { .. } => parts.push(Duration),
+        PlayerFact::Bought { .. } => parts.extend([Line, Stop, Price, Balance]),
+        PlayerFact::Boarded { .. } => {
+            parts.extend([Line, Stop, Vehicle, Arrival]);
+            parts.extend(place);
+        }
+        PlayerFact::Arrived => {}
+        other => panic!("{other:?}"),
+    }
+    parts
+}
+
+/// Changes a part of a fact by `amount`, which picks another one where the part is no number.
+fn change(time: &mut u64, kind: &mut PlayerFact, part: Part, amount: i64) {
+    let number = |n: u32| {
+        let n = i64::from(n).saturating_add(amount);
+        n.clamp(0, u32::MAX.into()) as u32
+    };
+    let pick = |held: &mut PathId, others: &[&str]| {
+        let found = amount.rem_euclid(others.len() as i64 + 1) as usize;
+        if let Some(other) = others.get(found) {
+            *held = id(other);
+        }
+    };
+    let texts = [CAMP, HALT, END, LOOP];
+    match (part, kind) {
+        (Part::Time, _) => *time = time.saturating_add_signed(amount),
+        // Bounded: a replay runs the ticks of every hour of a wait.
+        (Part::Duration, PlayerFact::Waited { duration }) => {
+            let found = duration.0.saturating_add_signed(amount);
+            duration.0 = found.min(1_000 * HOUR);
+        }
+        (Part::Body, PlayerFact::Moved { to: place })
+        | (Part::Body, PlayerFact::Boarded { place, .. }) => {
+            pick(&mut place.body, &[OTHER_MOON]);
+        }
+        (Part::Coordinate(k), PlayerFact::Moved { to: place })
+        | (Part::Coordinate(k), PlayerFact::Boarded { place, .. }) => {
+            place.coordinates[k] += amount as f64;
+        }
+        (Part::Centre, PlayerFact::Moved { to: place })
+        | (Part::Centre, PlayerFact::Boarded { place, .. }) => place.coordinates = [0.0; 3],
+        (Part::Line, PlayerFact::Bought { line, .. })
+        | (Part::Line, PlayerFact::Boarded { line, .. }) => pick(line, &texts),
+        (Part::Stop, PlayerFact::Bought { to, .. })
+        | (Part::Stop, PlayerFact::Boarded { to, .. }) => pick(to, &texts),
+        (Part::Vehicle, PlayerFact::Boarded { vehicle, .. }) => *vehicle = number(*vehicle),
+        (Part::Arrival, PlayerFact::Boarded { arrival, .. }) => {
+            arrival.0 = arrival.0.saturating_add_signed(amount);
+        }
+        (Part::Price, PlayerFact::Bought { price, .. }) => *price = number(*price),
+        (Part::Balance, PlayerFact::Bought { balance, .. }) => {
+            *balance = balance.saturating_add_signed(amount);
+        }
+        (part, kind) => panic!("{part:?} of {kind:?}"),
+    }
+}
+
+/// By how much a part of a fact is changed.
+fn amounts() -> impl Strategy<Value = i64> {
+    let hour = HOUR as i64;
+    prop_oneof![
+        -2..=2_i64,
+        prop::sample::select(vec![24, -24, hour, -hour, 10 * hour, i64::MIN, i64::MAX]),
+        -1_000 * hour..=1_000 * hour,
+        // Around the most vehicles of a line.
+        995..=1_000_i64,
+        any::<i64>(),
+    ]
+}
+
+/// The save of `core` with these facts in place of its own.
+fn with_log(core: &Core, facts: &[(u64, PlayerFact)]) -> String {
+    let saved = text(core);
+    let (head, _) = saved.split_once("{\"fact\"").unwrap();
+    let end = match facts.last() {
+        Some((time, PlayerFact::Waited { duration })) => time.saturating_add(duration.0),
+        Some((time, _)) => *time,
+        None => 0,
+    };
+    let was = format!("\"time\":{},\"generators\"", core.time().0);
+    assert!(head.contains(&was), "{head}");
+    let mut found = head.replacen(&was, &format!("\"time\":{end},\"generators\""), 1);
+    for (seq, (time, kind)) in facts.iter().enumerate() {
+        found += &fact_line(seq, *time, kind);
+        found += "\n";
+    }
+    found
+}
+
+proptest! {
+    /// One fact of the log of two rides, or of a start of it, changed in one part. A replay has
+    /// the world and asks it everything; a load has the log and the entity lines, here those of
+    /// the game as it was. So both refuse the log, but for the changes named below.
+    #[test]
+    fn a_replay_and_a_load_agree_on_a_changed_log_of_two_rides(
+        cut in any::<prop::sample::Index>(),
+        which in any::<prop::sample::Index>(),
+        part in any::<prop::sample::Index>(),
+        amount in amounts(),
+    ) {
+        let full = two_rides_session();
+        let first = full.facts().iter().position(|fact| {
+            matches!(fact.kind(), FactKind::Player(PlayerFact::Arrived))
+        });
+        let first = first.expect("an arrival");
+        // Each start of the log is a game, but for the one that ends with the arrival due.
+        let cuts: Vec<_> = (0..full.facts().len()).filter(|&k| k + 1 != first).collect();
+        let cut = cuts[cut.index(cuts.len())];
+        let core = Core::replay(WITH_RIDE.clone(), 7, &full.facts()[..=cut]).unwrap();
+        let facts: Vec<_> = core
+            .facts()
+            .iter()
+            .map(|fact| match fact.kind() {
+                FactKind::Player(kind) => (fact.time().0, kind.clone()),
+                _ => panic!("{fact:?}"),
+            })
+            .collect();
+        prop_assert_eq!(with_log(&core, &facts), text(&core));
+        let after = |k: usize, kind: &dyn Fn(&PlayerFact) -> bool| {
+            facts[k + 1..].iter().any(|(_, fact)| kind(fact))
+        };
+        let arrival = |kind: &PlayerFact| matches!(kind, PlayerFact::Arrived);
+        let boarding = |kind: &PlayerFact| matches!(kind, PlayerFact::Boarded { .. });
+        let purchase = |kind: &PlayerFact| matches!(kind, PlayerFact::Bought { .. });
+        // The arrival of the ride under way, if the game is on one.
+        let under_way = core.ride().map(|ride| ride.arrival.0);
+
+        let at = which.index(facts.len());
+        let parts = parts(&facts[at].1);
+        let part = parts[part.index(parts.len())];
+        let mut changed = facts.clone();
+        let (time, kind) = &mut changed[at];
+        change(time, kind, part, amount);
+        // A longer or shorter wait moves the times behind it.
+        if let (PlayerFact::Waited { duration: was }, PlayerFact::Waited { duration: now }) =
+            (&facts[at].1, &changed[at].1)
+        {
+            let by = now.0 as i64 - was.0 as i64;
+            for (time, _) in &mut changed[at + 1..] {
+                *time = time.saturating_add_signed(by);
+            }
+        }
+        let saved = with_log(&core, &changed);
+        let loaded = Core::load(WITH_RIDE.clone(), saved.as_bytes());
+        let replayed = Core::replay(WITH_RIDE.clone(), 7, &numbered(&changed));
+
+        // Whatever replays is a game, and every save of a game loads.
+        if let Ok(replayed) = &replayed {
+            let again = Core::load(WITH_RIDE.clone(), &save(replayed));
+            let again = again.unwrap_or_else(|e| panic!("{e}: {changed:?}"));
+            prop_assert_eq!(again.0.state_hash(), replayed.state_hash());
+        }
+
+        let end = match changed.last() {
+            Some((time, PlayerFact::Waited { duration })) => time + duration.0,
+            Some((time, _)) => *time,
+            None => 0,
+        };
+        // Whether the fact is the boarding of the ride under way.
+        let riding = under_way.is_some() && boarding(&facts[at].1) && !after(at, &boarding);
+        // Whether a load and a replay take the changed log. `None`: the world decides what the
+        // replay says, and the load has no part in it.
+        let (load, replay) = match (&changed[at].1, part) {
+            _ if changed == facts => (true, Some(true)),
+            // A load does not ask the world where a stop is. An arrival later in the log says
+            // anew where the player is.
+            (PlayerFact::Moved { .. }, Part::Coordinate(_)) => (after(at, &arrival), None),
+            (PlayerFact::Moved { .. }, Part::Body) => (false, None),
+            // Another ticket of the same price, if nothing after it names the ticket.
+            (PlayerFact::Bought { .. }, Part::Line | Part::Stop) if !after(at, &boarding) => {
+                (false, None)
+            }
+            // Nor what a vehicle is called.
+            (PlayerFact::Boarded { vehicle, .. }, Part::Vehicle) => (*vehicle < 1_000, Some(false)),
+            // Nor where the ride under way ends, or when.
+            (PlayerFact::Boarded { .. }, Part::Coordinate(_)) if riding => (true, Some(false)),
+            (PlayerFact::Boarded { arrival, .. }, Part::Arrival) if riding => {
+                (arrival.0 > end, Some(false))
+            }
+            // Nor what the first fare was: a later purchase holds the balance after it.
+            (PlayerFact::Bought { price, balance, .. }, Part::Price)
+                if !facts[..at].iter().any(|(_, fact)| purchase(fact)) =>
+            {
+                let had = balance + u64::from(*price);
+                (had <= u64::from(u32::MAX), Some(false))
+            }
+            // A wait before an arrival moves the arrival off its time.
+            (PlayerFact::Waited { .. }, Part::Duration) if !after(at, &arrival) => {
+                let in_time = under_way.is_none_or(|under_way| end < under_way);
+                // Nor does a load ask when a vehicle leaves, so a wait before the boarding of
+                // the ride under way can be another one.
+                (in_time, Some(in_time && !after(at, &boarding)))
+            }
+            _ => (false, Some(false)),
+        };
+        let what = format!("{part:?} of fact {at} of {cut}, now {:?}", changed[at]);
+        prop_assert_eq!(loaded.is_ok(), load, "load of {}: {:?}", what, loaded.err());
+        if let Some(replay) = replay {
+            let error = replayed.as_ref().err();
+            prop_assert_eq!(replayed.is_ok(), replay, "replay of {}: {:?}", what, error);
+        }
+    }
 }
 
 /// ADR 0006, W6: a ride that a save has, in a world that has changed since, and what `Board`
@@ -7134,7 +7398,7 @@ fn a_load_refuses_a_jump_with_less_fuel_than_a_refit_left_and_no_wait_for_it() {
             ..to.clone()
         };
         [
-            refitted(&core, &["cockpit"], 7, (0, 330, 1_130)),
+            refitted(&core, &["cockpit", "tank"], 7, (0, 330, 1_130)),
             waited(SEQUENCE),
             PlayerFact::TookOff { to: to.clone() },
             waited(GameTime(2 * HOUR)),
@@ -7446,10 +7710,10 @@ fn a_load_refuses_a_fact_where_the_log_does_not_have_the_player() {
         position: position.clone(),
         fuel,
     };
-    let refitted_at = |site: &str, position: &Position| PlayerFact::Refitted {
+    let refitted_at = |site: &str, position: &Position, modules: &[&str]| PlayerFact::Refitted {
         site: id(site),
         position: position.clone(),
-        modules: vec!["cockpit".to_owned()],
+        modules: modules.iter().map(|name| (*name).to_owned()).collect(),
         fuel,
         paid: 0,
         returned: 0,
@@ -7507,7 +7771,11 @@ fn a_load_refuses_a_fact_where_the_log_does_not_have_the_player() {
             ],
             &stands,
         ),
-        ("refit", vec![refitted_at(DOCK, &stands)], &near),
+        (
+            "refit",
+            vec![refitted_at(DOCK, &stands, &["cockpit"])],
+            &near,
+        ),
         (
             "arrival",
             vec![
@@ -7585,8 +7853,8 @@ fn a_load_refuses_a_fact_where_the_log_does_not_have_the_player() {
             (
                 "refit",
                 vec![],
-                vec![refitted_at(YARD, &far)],
-                vec![refitted_at(DOCK, &stands)],
+                vec![refitted_at(YARD, &far, &["cockpit", "tank"])],
+                vec![refitted_at(DOCK, &stands, &["cockpit", "tank"])],
                 unless_aboard(Some(if matches!(*column, "landing" | "refit") {
                     &cannot
                 } else {
@@ -7814,6 +8082,194 @@ fn a_replay_refuses_a_refit_that_the_command_does_not_give() {
             wrong,
             "{modules:?}"
         );
+    }
+}
+
+/// A refit changes one bay. Behind a refit the log has the modules that it left, so the load
+/// holds the next one to them.
+#[test]
+fn a_load_holds_a_refit_to_one_bay_of_the_refit_before() {
+    let mut core = at_the_ship();
+    refit(&mut core, 1, "drive").unwrap();
+    assert_eq!(modules(&core), ["cockpit", "drive", "engine"]);
+    let save = text(&core);
+    let fuel = core.ship().unwrap().unwrap().fuel;
+    let next = |modules: &[&str]| refitted(&core, modules, fuel, (0, 0, core.money()));
+    for good in [
+        &["cockpit", "tank", "engine"][..],
+        &["drive", "engine"],
+        &["cockpit", "engine"],
+        &["cockpit", "drive"],
+        &["cockpit", "drive", "engine", "tank"],
+    ] {
+        assert_refit_follows(&save, &[next(good)]);
+    }
+    for bad in [
+        &["cockpit", "drive", "engine"][..],
+        &["cockpit", "tank", "heavy-engine"],
+        &["cockpit"],
+        &["cockpit", "drive", "engine", "tank", "tank"],
+        &["cockpit", "tank", "drive", "engine"],
+        &["cockpit", "engine", "drive"],
+    ] {
+        assert_refit_refused(&save, &[next(bad)], CANNOT);
+    }
+}
+
+/// One value of a `refitted`, changed.
+#[derive(Clone, Debug)]
+enum RefitChange {
+    Time { later: bool },
+    Site,
+    Position { by: f64 },
+    Modules(Vec<&'static str>),
+    Bay(prop::sample::Index, &'static str),
+    Fuel,
+    Paid,
+    Returned,
+    Balance,
+}
+
+fn any_change() -> impl Strategy<Value = RefitChange> {
+    prop_oneof![
+        any::<bool>().prop_map(|later| RefitChange::Time { later }),
+        Just(RefitChange::Site),
+        // Within reach of where the ship stands, and far from it.
+        prop_oneof![Just(0.5), Just(1_000.0)].prop_map(|by| RefitChange::Position { by }),
+        vec(any_module(), 0..6).prop_map(RefitChange::Modules),
+        (any::<prop::sample::Index>(), any_module()).prop_map(|(at, m)| RefitChange::Bay(at, m)),
+        Just(RefitChange::Fuel),
+        Just(RefitChange::Paid),
+        Just(RefitChange::Returned),
+        Just(RefitChange::Balance),
+    ]
+}
+
+/// Whether one refit can make `after` of `before`.
+fn one_refit_apart(before: &[String], after: &[String]) -> bool {
+    let differ = before.iter().zip(after).filter(|(a, b)| a != b).count();
+    let without = |at: usize| {
+        let mut rest = before.to_vec();
+        rest.remove(at);
+        rest
+    };
+    after.len() == before.len() && differ == 1
+        || (0..before.len()).any(|at| without(at) == after)
+        || after.len() == before.len() + 1 && after.starts_with(before)
+}
+
+proptest! {
+    /// A replay and a load on a played log with one value of one `refitted` changed. The replay
+    /// makes the fact again with the command and refuses every change. The load asks no world:
+    /// it refuses at that fact what the facts show, and can take the other changes.
+    #[test]
+    fn a_load_and_a_replay_agree_on_a_changed_refit(
+        acts in vec((0..10_u8, 0..5_u32, any_module()), 0..12),
+        which in any::<prop::sample::Index>(),
+        change in any_change(),
+    ) {
+        let mut core = at_the_ship();
+        refit(&mut core, 1, "").unwrap();
+        for (which, bay, module) in acts {
+            act(&mut core, which, bay, module);
+        }
+        let facts = core.facts().to_vec();
+        let refits: Vec<usize> = (0..facts.len())
+            .filter(|at| {
+                matches!(facts[*at].kind(), FactKind::Player(PlayerFact::Refitted { .. }))
+            })
+            .collect();
+        let at = refits[which.index(refits.len())];
+
+        let mut time = facts[at].time();
+        let FactKind::Player(mut kind) = facts[at].kind().clone() else {
+            unreachable!("a refit is a fact of the player");
+        };
+        let was = (time, kind.clone());
+        let PlayerFact::Refitted { site, position, modules, fuel, paid, returned, balance } =
+            &mut kind
+        else {
+            unreachable!("filtered");
+        };
+        let owned = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+        match &change {
+            RefitChange::Time { later } if *later || time.0 == 0 => time.0 += 1,
+            RefitChange::Time { .. } => time.0 -= 1,
+            RefitChange::Site => {
+                let (region, _) = site.as_str().rsplit_once('/').unwrap();
+                *site = id(&format!("{region}/elsewhere"));
+            }
+            RefitChange::Position { by } => position.coordinates[2] += by,
+            RefitChange::Modules(names) => *modules = owned(names),
+            RefitChange::Bay(bay, module) => {
+                let bay = bay.index(modules.len() + 1);
+                match (modules.get_mut(bay), *module) {
+                    (Some(_), "") => _ = modules.remove(bay),
+                    (Some(old), module) => module.clone_into(old),
+                    (None, module) => modules.push(module.to_owned()),
+                }
+            }
+            RefitChange::Fuel => *fuel += 1,
+            RefitChange::Paid => *paid += 1,
+            RefitChange::Returned => *returned += 1,
+            RefitChange::Balance => *balance += 1,
+        }
+        prop_assume!((time, &kind) != (was.0, &was.1));
+
+        let mut changed = facts.clone();
+        changed[at] = Fact::by_player(at as u64, time, kind.clone());
+        let replayed = Core::replay(WITH_REFIT.clone(), 7, &changed).map(drop);
+        prop_assert_eq!(replayed, Err(ReplayError::Fact { seq: at as u64 }));
+
+        // What the facts before this one show.
+        let mut before = facts[..at].iter().filter_map(|fact| match fact.kind() {
+            FactKind::Player(kind) => Some(kind),
+            _ => None,
+        });
+        let fitted = before.clone().rev().find_map(|kind| match kind {
+            PlayerFact::Refitted { modules, .. } => Some(modules),
+            _ => None,
+        });
+        let stands = before.clone().any(|kind| {
+            matches!(kind, PlayerFact::Refitted { .. } | PlayerFact::SetDown { .. })
+        });
+        let placed = stands || before.any(|kind| matches!(kind, PlayerFact::Moved { .. }));
+        let PlayerFact::Refitted { modules, .. } = &kind else {
+            unreachable!("as above");
+        };
+        let seen = match change {
+            RefitChange::Time { .. } => true,
+            // Where the ship stands, once the log has landed or refitted it. Far from there is
+            // far from the player too.
+            RefitChange::Site => stands,
+            RefitChange::Position { by } => stands || placed && by > 15.0,
+            // Names, and behind a refit the change of one bay. The bays, the kinds, their joints
+            // and prices are the world's.
+            RefitChange::Modules(_) | RefitChange::Bay(..) => {
+                modules.iter().any(String::is_empty)
+                    || fitted.is_some_and(|fitted| !one_refit_apart(fitted, modules))
+            }
+            // The money adds up: to that of a refit before, or to any that a record can give.
+            RefitChange::Paid | RefitChange::Returned | RefitChange::Balance => fitted.is_some(),
+            // What the tanks hold is the world's.
+            RefitChange::Fuel => false,
+        };
+
+        let saved = text(&core);
+        let first = saved.lines().position(|line| line.starts_with("{\"fact\"")).unwrap();
+        let mut lines: Vec<String> = saved.lines().map(str::to_owned).collect();
+        prop_assert_eq!(&lines[first + at], &fact_line(at, was.0 .0, &was.1));
+        lines[first + at] = fact_line(at, time.0, &kind);
+        let save = format!("{}\n", lines.join("\n"));
+        let found = Core::load(WITH_REFIT.clone(), save.as_bytes()).err();
+        if seen {
+            let refused = matches!(found, Some(LoadError::Line { line, .. }) if line == first + at + 1);
+            prop_assert!(refused, "{change:?}: {found:?}: {save}");
+        }
+        // A balance that no fact before shows is held to a later refit, or to the purse line.
+        if matches!(change, RefitChange::Balance) {
+            prop_assert!(found.is_some(), "{save}");
+        }
     }
 }
 
@@ -8078,18 +8534,14 @@ fn a_replay_refuses_what_a_load_refuses_of_a_changed_log_of_jumps() {
         } else {
             (fact.time(), changed(kind, what, by))
         };
-        let (seq, was) = (fact.seq(), format!("{{\"fact\":{{\"seq\":{},", fact.seq()));
-        let line = format!(
-            "{{\"fact\":{{\"seq\":{seq},\"time\":{},\"cause\":\"player\",\"kind\":{}}}}}",
-            time.0,
-            serde_json::to_string(&kind).unwrap()
-        );
+        let was = format!("{{\"fact\":{{\"seq\":{at},");
+        let line = fact_line(at, time.0, &kind);
         let mut log = lines.clone();
         let found = log.iter_mut().find(|l| l.starts_with(&was)).unwrap();
         *found = &line;
         let changed_save = log.join("\n") + "\n";
         let mut changed_log = facts.clone();
-        changed_log[at] = Fact::by_player(seq, time, kind);
+        changed_log[at] = Fact::by_player(fact.seq(), time, kind);
         let loaded = Core::load(WITH_FAR.clone(), changed_save.as_bytes()).map(drop);
         if let Err(LoadError::Line { .. }) = loaded {
             let replayed = Core::replay(WITH_FAR.clone(), 7, &changed_log).map(drop);

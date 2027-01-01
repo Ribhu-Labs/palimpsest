@@ -954,6 +954,19 @@ fn what_no_pack_has_now_joins_nothing_brings_nothing_and_can_be_taken_out() {
     assert_eq!(core.command(Command::TakeOff), Err(heavy));
 }
 
+/// ADR 0020, D31: only the pairs that a change makes are checked.
+#[test]
+fn a_pair_that_does_not_join_stops_no_change_of_another_bay() {
+    // The odd kind joins nothing, and stands two bays in front of the one that changes.
+    let yard = Yard {
+        fitted: vec![2, 1, 0],
+        ..small_yard()
+    };
+    let mut core = yard.game("broken-pair");
+    refit(&mut core, 2, "").unwrap();
+    assert_eq!(ship_of(&core).modules, [ODD, PART]);
+}
+
 /// The records of `yard`, but that the ship of the packs has another ID.
 fn records_without_ship(yard: &Yard) -> Setting {
     let path =

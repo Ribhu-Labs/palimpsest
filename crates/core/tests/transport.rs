@@ -9,9 +9,9 @@ use std::{
 
 use palimpsest_core::{
     clock::GameTime,
-    command::{Command, CommandError, Core, Event},
+    command::{Command, CommandError, Core, Event, ReplayError},
     determinism::{Rng, child_seed},
-    fact::{Cause, FactKind, MacroFact, PlayerFact, Position},
+    fact::{Cause, Fact, FactKind, MacroFact, PlayerFact, Position},
     generators::{
         Body, Content, GeneratorSet, LineParams, LinePort, MOST_PORTS, Params, PortParams,
         PortSlot, SiteKind,
@@ -21,6 +21,7 @@ use palimpsest_core::{
     narrator::{Answer, Provider, Request},
     path_id::PathId,
     region::Region,
+    save::LoadError,
     setting::Setting,
     transport::{Departure, Line, LineKind, Port, STOP_REACH, VehiclePlace},
 };
@@ -2859,6 +2860,74 @@ fn a_consult_gets_its_answer_on_a_ride() {
     );
     assert!(core.ride().is_some());
     assert_saved(&core);
+}
+
+/// Answers each request with a shift of the market at this stop.
+struct Says(&'static str, Option<u64>);
+
+impl Provider for Says {
+    fn submit(&mut self, request: Request) -> Result<(), String> {
+        self.1 = Some(request.consult);
+        Ok(())
+    }
+
+    fn poll(&mut self) -> Option<Answer> {
+        let market = format!("{}/market", self.0);
+        let result = format!(r#"{{"market":"{market}","percent":5,"text":"News."}}"#);
+        let result = Ok(result);
+        self.1.take().map(|consult| Answer { consult, result })
+    }
+}
+
+/// An answer comes in a `pump`, and no `pump` is between a wait that reaches the arrival and the
+/// `arrived` of that. So a log with a shift there is of no game.
+#[test]
+fn a_shift_between_the_wait_and_the_arrival_is_refused_by_a_load_and_a_replay() {
+    let line = line_text(PLANET, "short", &[HOME, STOPS[0]], [5, 1, 1_000]);
+    let mut core = shop(Some(1_000), &line);
+    core.set_provider(Some(Box::new(Says(HOME, None))));
+    stand_at(&mut core, HOME);
+    let market = id(&format!("{HOME}/market"));
+    core.command(Command::ConsultNarrator { market }).unwrap();
+    buy(&mut core, &on_planet("short"), STOPS[0]).unwrap();
+    core.command(Command::Board).unwrap();
+    let left = core.ride().unwrap().arrival.0 - core.time().0;
+    wait(&mut core, left);
+    let events = core.pump();
+    assert!(
+        matches!(events[..], [Event::DemandShifted { .. }]),
+        "{events:?}"
+    );
+    assert_saved(&core);
+
+    // The shift before the arrival, at the same time, with the numbers of their places.
+    let mut facts = core.facts().to_vec();
+    let last = facts.len() - 1;
+    let FactKind::Macro(MacroFact::NarratorShift(shift)) = facts[last].kind().clone() else {
+        panic!("{facts:?}");
+    };
+    let (seq, time) = (facts[last - 1].seq(), facts[last].time());
+    facts[last - 1] = Fact::by_narrator(seq, time, shift);
+    facts[last] = Fact::by_player(seq + 1, time, PlayerFact::Arrived);
+    let replayed = Core::replay(core.setting().clone(), SEED, &facts).map(drop);
+    assert_eq!(replayed, Err(ReplayError::Fact { seq }));
+
+    let save = String::from_utf8(core.save().unwrap()).unwrap();
+    let mut lines: Vec<_> = save.lines().map(str::to_owned).collect();
+    let end = lines.len() - 1;
+    let numbered = |line: &str, was: u64, now: u64| {
+        line.replacen(&format!("\"seq\":{was},"), &format!("\"seq\":{now},"), 1)
+    };
+    let (arrived, shifted) = (
+        numbered(&lines[end - 1], seq, seq + 1),
+        numbered(&lines[end], seq + 1, seq),
+    );
+    (lines[end - 1], lines[end]) = (shifted, arrived);
+    let loaded = Core::load(core.setting().clone(), (lines.join("\n") + "\n").as_bytes());
+    match loaded.map(drop) {
+        Err(LoadError::Line { line, .. }) => assert_eq!(line, end),
+        other => panic!("{other:?}: {lines:#?}"),
+    }
 }
 
 /// A consult is open when the player boards, and its deadline falls in the wait that arrives:
