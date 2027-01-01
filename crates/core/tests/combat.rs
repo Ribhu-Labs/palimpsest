@@ -200,7 +200,7 @@ fn a_large_animal_is_hit_from_beside_it_though_its_position_is_out_of_reach() {
     }
 }
 
-/// C3: each animal is a ball of the size of its own species, and has that one's health.
+/// C3: each animal has the health of its own species' size.
 #[test]
 fn an_animal_has_the_health_of_its_own_species() {
     let other = "[[species]]\nid = \"auth:/rim/lode/pebble/big\"\nbody_plan = \"quadruped\"\n\
@@ -918,7 +918,7 @@ fn a_hunted_herd_grows_by_its_mean_count_in_360_days_up_to_the_count_of_the_seas
     }
 }
 
-/// C8: the count that a kill leaves is that of the time of its fact, which is the end of its
+/// C5: the count that a kill leaves is that of the time of its fact, which is the end of its
 /// step, also when the herd grows within the step.
 #[test]
 fn a_kill_counts_what_the_herd_has_at_the_end_of_its_step() {

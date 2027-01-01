@@ -9353,7 +9353,7 @@ mod kill {
         good(&after(1, 5 + most - 1), "time");
         refused(&after(1, 5 + most), NO_KILL);
         // Nor does any herd hold more than 2^56, however long it grows, also where what has
-        // grown passes any number.
+        // grown is past any u64.
         for long in [400 * GameTime::DAY.0, 1 << 62] {
             good(&after(long, (1 << 56) - 1), "time");
             refused(&after(long, 1 << 56), NO_KILL);

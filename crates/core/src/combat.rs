@@ -317,7 +317,7 @@ mod tests {
         }
     }
 
-    /// C3 of ADR 0022: the numbers of the targets, of the eyes of the player and of a blow
+    /// ADR 0022: the numbers of the targets, of the eyes of the player and of a blow
     /// without a weapon.
     #[test]
     fn the_numbers_of_the_targets_the_eyes_and_a_bare_blow() {
