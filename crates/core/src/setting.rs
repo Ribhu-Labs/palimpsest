@@ -32,8 +32,8 @@ use crate::{
     },
     path_id::{Layer, PathId},
     record::{Kind, RecordType, SITE_KINDS},
-    ship::{fuel_capacity, jump_range, reach},
     region::Region,
+    ship::{fuel_capacity, jump_range, reach},
     transport::{LINE_KINDS, Line, MOST_VEHICLES},
 };
 

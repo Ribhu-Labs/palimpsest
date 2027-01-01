@@ -4449,7 +4449,11 @@ impl Start<'_> {
             _ => format!(r#"system "auth:/rim/{}""#, self.home),
         };
         let (place, message) = only_problem(load_records(dir, &records));
-        assert_eq!(place, ["pack", "records/a.toml", &record, field], "{records}");
+        assert_eq!(
+            place,
+            ["pack", "records/a.toml", &record, field],
+            "{records}"
+        );
         assert!(message.contains(says), "{message}\n{records}");
     }
 }
@@ -4569,20 +4573,26 @@ fn a_start_whose_only_neighbours_have_no_body_to_jump_to_is_refused_at_load() {
     let dir = scratch("first-jump-neighbours");
     const GM: &str = "gm = 1.0\n";
     // The one cell of the lattice is that of the start, so only packs give neighbours.
-    let alone = |more: &str| Start {
-        home: "s0-0",
-        position: None,
-        grid: Some(1),
-        more: "",
-        ..Start::default()
-    }
-    .records()
-        + more;
+    let alone = |more: &str| {
+        Start {
+            home: "s0-0",
+            position: None,
+            grid: Some(1),
+            more: "",
+            ..Start::default()
+        }
+        .records()
+            + more
+    };
     let found = |more: String| load_records(&dir, &alone(&more)).map(drop);
     let refused = |more: String| {
         let (place, message) = only_problem(load_records(&dir, &alone(&more)));
         let record = r#"system "auth:/rim/s0-0""#;
-        assert_eq!(place, ["pack", "records/a.toml", record, "position"], "{more}");
+        assert_eq!(
+            place,
+            ["pack", "records/a.toml", record, "position"],
+            "{more}"
+        );
         assert!(message.contains(NOTHING), "{message}");
     };
     let near = Some([CELL_SIZE, CELL_SIZE, 0.0]);

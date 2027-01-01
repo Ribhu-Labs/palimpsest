@@ -129,16 +129,17 @@ fn a_jump_in_range_costs_the_time_and_fuel_of_its_distance_and_ends_at_the_other
     let targets = [&found[0], farthest_paid.expect("a system in reach")];
     for (there, distance) in targets {
         for target in [there.clone(), id(HOME)] {
-            let [before, full] = [core.time(), GameTime(u64::from(ship(&core).fuel))];
+            let (before, had) = (core.time(), ship(&core).fuel);
             // 12 game hours and 6 more for each light year, 1 unit for each, rounded up.
-            let time = 12 * GameTime::HOUR.0 + (distance * 6.0 * GameTime::HOUR.0 as f64).ceil() as u64;
+            let time =
+                12 * GameTime::HOUR.0 + (distance * 6.0 * GameTime::HOUR.0 as f64).ceil() as u64;
             let fuel = distance.ceil() as u32;
             let plan = core.jump_plan(&target).unwrap();
             assert_eq!((plan.time, plan.fuel), (GameTime(time), fuel), "{target}");
             jump(&mut core, &target);
             assert_eq!(core.time(), GameTime(before.0 + time), "{target}");
             let after = ship(&core);
-            assert_eq!(after.fuel, full.0 as u32 - fuel, "{target}");
+            assert_eq!(after.fuel, had - fuel, "{target}");
             assert!(after.aboard());
             assert_eq!(after.position.body, target);
             assert_eq!(after.position, core.player().position);
@@ -154,7 +155,10 @@ fn a_jump_beyond_the_range_is_refused_and_changes_nothing() {
     let beyond = others(&core, range + 10.0);
     let (beyond, _) = beyond.into_iter().find(|(_, d)| *d > range).expect("one");
     let error = refused(&mut core, &beyond);
-    assert!(matches!(error, CommandError::OutOfRange { .. }), "{error:?}");
+    assert!(
+        matches!(error, CommandError::OutOfRange { .. }),
+        "{error:?}"
+    );
 }
 
 #[test]
@@ -180,7 +184,14 @@ fn an_empty_tank_is_full_again_after_ten_days_waited_at_once_or_in_parts() {
     let mut in_parts = emptied();
     let started = in_parts.time().0;
     // Single units, hours, days, and live steps aboard, which pass time too.
-    for part in [1, GameTime::HOUR.0, 7, 3 * GameTime::DAY.0, 1, 5 * GameTime::DAY.0] {
+    for part in [
+        1,
+        GameTime::HOUR.0,
+        7,
+        3 * GameTime::DAY.0,
+        1,
+        5 * GameTime::DAY.0,
+    ] {
         wait(&mut in_parts, part);
     }
     for _ in 0..100 {

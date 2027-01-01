@@ -7449,11 +7449,7 @@ fn a_log_with_a_jump_that_no_game_can_have_is_not_replayed() {
 /// [`SMALL`], whose realm has generated systems, with Lode at the origin of their frame.
 fn far_records(tank: u32, range: Option<f64>) -> String {
     let mut records = SMALL
-        .replacen(
-            "name = 'Rim'\n",
-            "name = 'Rim'\nsystem_grid = 16\n",
-            1,
-        )
+        .replacen("name = 'Rim'\n", "name = 'Rim'\nsystem_grid = 16\n", 1)
         .replacen(
             "name = 'Lode'\n",
             "name = 'Lode'\nposition = [0.0, 0.0, 0.0]\n",
@@ -7524,7 +7520,9 @@ fn rock(system: &str) -> PathId {
 
 /// What a plan of a jump between systems has to give for this many hours and units.
 fn takes(core: &Core, body: &PathId) -> (u64, u32) {
-    let plan = core.jump_plan(body).unwrap_or_else(|e| panic!("{body}: {e}"));
+    let plan = core
+        .jump_plan(body)
+        .unwrap_or_else(|e| panic!("{body}: {e}"));
     (plan.time.0, plan.fuel)
 }
 
@@ -7577,7 +7575,10 @@ fn a_jump_between_systems_arrives_over_the_same_place_of_the_goal() {
     let setting = setting_of("far-place", &records);
     let mut core = in_flight(&setting, 7);
     for coordinates in [[900.0, -2_000.0, 300.0], [0.0, 0.0, -5_000.0]] {
-        for (from, to) in [(MOONS[0], "auth:/rim/near/rock"), ("auth:/rim/near/rock", MOONS[0])] {
+        for (from, to) in [
+            (MOONS[0], "auth:/rim/near/rock"),
+            ("auth:/rim/near/rock", MOONS[0]),
+        ] {
             teleport(&mut core, &at(from, coordinates));
             jump_to(&mut core, to);
             let arrived = core.player().position.clone();
@@ -7724,7 +7725,10 @@ fn the_demo_ship_jumps_from_the_demos_system_to_a_generated_star_and_back() {
     let home = core.player().position.body.clone();
     let range = wren(&core).jump_range.expect("the demo's ship has a drive");
     let near = core.systems_near(range).unwrap();
-    let there = near.iter().find(|near| near.id.layer() == Layer::Gen).unwrap();
+    let there = near
+        .iter()
+        .find(|near| near.id.layer() == Layer::Gen)
+        .unwrap();
     let (star, distance) = (there.id.child("star").unwrap(), there.distance);
     assert_eq!(core.body(&star).unwrap().region_grid, None);
     for target in [star.clone(), home.clone()] {
@@ -7817,7 +7821,10 @@ fn a_jump_takes_its_fuel_from_a_filling_tank_and_the_tank_does_not_fill_in_it() 
     let save = core.save().unwrap();
     let (loaded, _) = Core::load(setting, &save).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(loaded.ship().unwrap(), core.ship().unwrap());
-    assert_eq!(loaded.jump_plan(&id(MOONS[0])), core.jump_plan(&id(MOONS[0])));
+    assert_eq!(
+        loaded.jump_plan(&id(MOONS[0])),
+        core.jump_plan(&id(MOONS[0]))
+    );
 }
 
 /// What the fuel is after waits and jumps, by a model: the fuel of the last jump and the time
@@ -7944,7 +7951,10 @@ fn a_tank_near_the_end_of_time_is_full_and_gives_no_time_that_the_clock_cannot_c
     assert_eq!(core.jump_plan(&id(MOONS[0])), Err(CommandError::EndOfTime));
 
     // The largest tank that there is, over the whole of time.
-    let setting = setting_of("fill-largest", &(lone_records(u32::MAX, 20.0) + &system_at("near", 13.0)));
+    let setting = setting_of(
+        "fill-largest",
+        &(lone_records(u32::MAX, 20.0) + &system_at("near", 13.0)),
+    );
     let mut core = in_flight(&setting, 7);
     jump_to(&mut core, "auth:/rim/near/rock");
     let core = at_the_time(&setting, &mut core, u64::MAX);
@@ -7985,7 +7995,11 @@ fn a_landing_at_a_settlement_fills_the_tank_and_one_elsewhere_does_not() {
         wait(&mut core, 12 * GameTime::HOUR.0 - GameTime::HOUR.0 / 4);
         assert_eq!(wren(&core).fuel, 1);
         land(&mut core, site);
-        let expected = if settlement { 40 } else { filled(0, 40, 12 * GameTime::HOUR.0 + GameTime::HOUR.0 / 4) };
+        let expected = if settlement {
+            40
+        } else {
+            filled(0, 40, 12 * GameTime::HOUR.0 + GameTime::HOUR.0 / 4)
+        };
         assert_eq!(wren(&core).fuel, expected, "{site}");
         let Some(FactKind::Player(PlayerFact::SetDown { fuel, .. })) =
             core.facts().last().map(Fact::kind)
@@ -8022,9 +8036,7 @@ fn the_systems_in_reach_of_the_drive_are_given_from_the_system_of_the_ship_or_wh
     let found = core.jump_goals().unwrap();
     // Those of the map, but for its own and for one without a body.
     let mut expected = core.systems_near(13.0).unwrap();
-    expected.retain(|near| {
-        !["auth:/rim/lode", "auth:/rim/bare"].contains(&near.id.as_str())
-    });
+    expected.retain(|near| !["auth:/rim/lode", "auth:/rim/bare"].contains(&near.id.as_str()));
     assert_eq!(found, expected);
     let found = goals(&core).unwrap();
     assert!(found.iter().any(|id| id == "auth:/rim/near"), "{found:?}");
@@ -8038,12 +8050,14 @@ fn the_systems_in_reach_of_the_drive_are_given_from_the_system_of_the_ship_or_wh
     assert_eq!(goals(&core), Ok(found.clone()));
 
     // With a ship that cannot give a goal, why.
-    let none = |reach| Err(CommandError::NothingInReach {
-        reach: LightYears(reach),
-    });
+    let none = |reach| {
+        Err(CommandError::NothingInReach {
+            reach: LightYears(reach),
+        })
+    };
     let far = system_at("past", 20.5) + &bare;
     let lonely = setting_of("goals-none", &(lone_records(40, 20.0) + &far));
-    let mut core = new_game(&lonely, 7);
+    let core = new_game(&lonely, 7);
     let before = all(&core);
     assert_eq!(goals(&core), none(20.0));
     assert_eq!(all(&core), before);
@@ -8075,10 +8089,8 @@ fn the_plan_of_a_refit_gives_the_reach_of_the_drive_after_it() {
              price = 0\nsize = [1, 1, 1]\njoins = ['front', 'back']\nfuel_capacity = {capacity}\n"
         )
     };
-    let records = far_records(40, Some(20.0))
-        + &tank("small", 13)
-        + &tank("huge", u32::MAX)
-        + YARD_AND_PIT;
+    let records =
+        far_records(40, Some(20.0)) + &tank("small", 13) + &tank("huge", u32::MAX) + YARD_AND_PIT;
     let setting = setting_of("refit-reach", &records);
     let mut core = in_flight(&setting, 7);
     jump_to(&mut core, MOONS[1]);
@@ -8092,6 +8104,10 @@ fn the_plan_of_a_refit_gives_the_reach_of_the_drive_after_it() {
         (1, "", None, None),
     ] {
         let found = plan(bay, module);
-        assert_eq!((found.jump_range, found.reach), (range, reach), "{bay} {module}");
+        assert_eq!(
+            (found.jump_range, found.reach),
+            (range, reach),
+            "{bay} {module}"
+        );
     }
 }

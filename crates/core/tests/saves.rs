@@ -7810,7 +7810,6 @@ proptest! {
     }
 }
 
-
 // The fuel of a jump or of a landing against the log before it (Issue 308, R4).
 
 #[test]
@@ -7982,7 +7981,7 @@ fn changed(kind: &PlayerFact, what: usize, by: u64) -> PlayerFact {
     match &mut kind {
         PlayerFact::Waited { duration } => {
             let by = by % (4 * GameTime::DAY.0);
-            duration.0 = if what % 2 == 0 {
+            duration.0 = if what.is_multiple_of(2) {
                 duration.0.saturating_sub(by)
             } else {
                 duration.0 + by
@@ -8019,7 +8018,12 @@ fn a_replay_refuses_what_a_load_refuses_of_a_changed_log_of_jumps() {
     let facts = core.facts().to_vec();
     assert!(Core::replay(WITH_FAR.clone(), 7, &facts).is_ok());
     let lines: Vec<_> = saved.lines().collect();
-    let change = (0..facts.len(), 0..8_usize, 1..u64::from(u32::MAX), any::<bool>());
+    let change = (
+        0..facts.len(),
+        0..8_usize,
+        1..u64::from(u32::MAX),
+        any::<bool>(),
+    );
     proptest!(ProptestConfig::with_cases(512), |((at, what, by, of_time) in change)| {
         let fact = &facts[at];
         let FactKind::Player(kind) = fact.kind() else {
@@ -8027,7 +8031,7 @@ fn a_replay_refuses_what_a_load_refuses_of_a_changed_log_of_jumps() {
         };
         let (time, kind) = if of_time {
             let by = by % (4 * GameTime::DAY.0);
-            let time = if what % 2 == 0 {
+            let time = if what.is_multiple_of(2) {
                 fact.time().0.saturating_sub(by)
             } else {
                 fact.time().0 + by

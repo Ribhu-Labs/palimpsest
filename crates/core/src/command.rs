@@ -305,9 +305,7 @@ pub enum CommandError {
     },
     /// No system with a body to jump to is within `reach` light years of that of the ship: the
     /// range of the drive, or less where a full tank does not take it so far.
-    NothingInReach {
-        reach: LightYears,
-    },
+    NothingInReach { reach: LightYears },
     /// The ship is at the body with this ID.
     AlreadyThere(PathId),
     /// The game has no ship.
@@ -432,7 +430,10 @@ impl fmt::Display for CommandError {
             Self::NoJumpDrive => f.write_str("the ship has no jump drive"),
             Self::Map(error) => error.fmt(f),
             Self::OffTheMap(id) => {
-                write!(f, "{id} is in no system on the map of the realm of the ship")
+                write!(
+                    f,
+                    "{id} is in no system on the map of the realm of the ship"
+                )
             }
             Self::OutOfRange {
                 body,
@@ -447,7 +448,10 @@ impl fmt::Display for CommandError {
                 there,
                 ready,
             } => {
-                write!(f, "the jump needs {needed} units of fuel, and the tank has {there}")?;
+                write!(
+                    f,
+                    "the jump needs {needed} units of fuel, and the tank has {there}"
+                )?;
                 match ready {
                     Some(_) => Ok(()),
                     None => f.write_str(", and never holds so many"),
