@@ -476,8 +476,10 @@ points of that Issue's implementer.
   - **The page** has the money of the player and the next 4 departures at the stop, each with its
     time, line, next stop and fare. For each other stop of the lines there it has the trip of
     `Core::trip`: fare and risk, and each walk and ride with when it starts and ends, or the reason
-    why the core has no plan. The client computes none of it. Implementer: a stop that no pack names
-    has its region and slot in its row, and a text longer than a row takes more rows.
+    why the core has no plan. The client computes none of it. That the risk shown is the core's is
+    read, not held by the session, as the core gives 0 for every trip (`godot/trips_page.gd`).
+    Implementer: a stop that no pack names has its region and slot in its row, and a text longer
+    than a row takes more rows.
   - **Buying.** Choosing a departure buys a ticket for one ride on its line to that next stop.
     Choosing a row of a trip buys the ticket of its first ride: a walk before it is not bought.
   - **Boarding.** With a ticket the first row says when the vehicle would leave and arrive
