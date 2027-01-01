@@ -19,7 +19,7 @@ use palimpsest_core::{
 
 const GRAZER: &str = "auth:/rim/lode/pebble/grazer";
 const REGION: &str = "gen:/rim/lode/pebble/r0-3-3";
-const GUN: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/bolt-gun";
+const GUN: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/stud-driver";
 const PICK: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/pick";
 /// A herd that was hunted grows back its mean count in this long.
 const PERIOD: u64 = 360 * GameTime::DAY.0;

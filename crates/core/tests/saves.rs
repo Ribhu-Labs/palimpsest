@@ -8619,7 +8619,7 @@ mod kill {
 
     const KILL_GOLDEN: &str = include_str!("../../../golden/saves/v1-kill.jsonl");
 
-    const GUN: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/bolt-gun";
+    const GUN: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/stud-driver";
     const PICK: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/pick";
     const GRAZER: &str = "auth:/rim/lode/pebble/grazer";
 
@@ -8706,7 +8706,7 @@ mod kill {
     }
 
     /// The session that made `golden/saves/v1-kill.jsonl`: both weapons and the lamp taken, a
-    /// grazer killed with the pick and one with the bolt gun, a resident killed, and an hour's
+    /// grazer killed with the pick and one with the stud driver, a resident killed, and an hour's
     /// wait.
     fn kill_session() -> Core {
         let mut core = game_of(&WITH_KILL);

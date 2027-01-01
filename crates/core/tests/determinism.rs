@@ -737,7 +737,7 @@ fn a_fight_hits_and_kills_what_is_recorded() {
     let setting = Setting::load(&fixtures.join("saves/v1-kill/setting.toml"));
     let setting = setting.unwrap_or_else(|error| panic!("{error}"));
     let mut core = Core::new_game(setting, 7).unwrap();
-    let gun: PathId = "auth:/rim/lode/pebble/r0-3-3/site-1/bolt-gun"
+    let gun: PathId = "auth:/rim/lode/pebble/r0-3-3/site-1/stud-driver"
         .parse()
         .unwrap();
     let to = core.entity(&gun).unwrap().unwrap().position;
@@ -768,8 +768,8 @@ fn a_fight_hits_and_kills_what_is_recorded() {
         }
     }
     assert_eq!((hits, events.finish()), (7, "cb85c3d80f47e514".to_owned()));
-    assert_eq!(hash_of_facts(&core), (16, "92b049426f6a83c3".to_owned()));
-    assert_eq!(core.state_hash(), "7c49f6e42cfa0e93");
+    assert_eq!(hash_of_facts(&core), (16, "ed27e7ba0df77eae".to_owned()));
+    assert_eq!(core.state_hash(), "9adf2564be9936c2");
 }
 
 /// A4 of Issue 308: what jumps between systems take and where they put the ship. The setting is

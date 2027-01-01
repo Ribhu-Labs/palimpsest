@@ -18,7 +18,7 @@ use palimpsest_core::{
 
 const PEBBLE: &str = "auth:/rim/lode/pebble";
 const CAMP: &str = "auth:/rim/lode/pebble/r0-3-3/site-1";
-const BOLT: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/bolt-gun";
+const STUD: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/stud-driver";
 const PICK: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/pick";
 const LAMP: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/lamp";
 const RADIUS: f64 = 1_500.0;
@@ -216,7 +216,7 @@ fn a_blow_does_not_reach_farther_than_its_weapon() {
 #[test]
 fn a_ranged_weapon_hits_what_it_is_aimed_at() {
     let mut core = game();
-    let bolt = fetch(&mut core, BOLT);
+    let stud = fetch(&mut core, STUD);
     let here = core.player().position.clone();
     // Far enough that no blow reaches it, and near enough that every shot of the cone does.
     let grazer = animals(&core);
@@ -225,10 +225,10 @@ fn a_ranged_weapon_hits_what_it_is_aimed_at() {
         .find(|one| apart(&one.position, &here) > 5.0);
     let grazer = grazer.unwrap();
     assert!(apart(&grazer.position, &here) < 25.0);
-    assert_eq!(core.attack(Some(bolt.clone()), 0.0, 1.5), Ok(()));
+    assert_eq!(core.attack(Some(stud.clone()), 0.0, 1.5), Ok(()));
     assert_eq!(core.step(), Ok(vec![]), "a shot into the sky");
     assert_eq!(
-        attack(&mut core, Some(&bolt), &grazer.position),
+        attack(&mut core, Some(&stud), &grazer.position),
         killed(&grazer.id)
     );
 }
@@ -237,7 +237,7 @@ fn a_ranged_weapon_hits_what_it_is_aimed_at() {
 #[test]
 fn a_shot_is_aimed_by_heading_and_pitch_from_anywhere() {
     let mut core = game();
-    let bolt = fetch(&mut core, BOLT);
+    let stud = fetch(&mut core, STUD);
     for direction in [
         [0.0, 0.0, 1.0],
         [0.0, 0.0, -1.0],
@@ -255,7 +255,7 @@ fn a_shot_is_aimed_by_heading_and_pitch_from_anywhere() {
         let mut grazer = grazer.filter(|one| apart(&one.position, &ground) > 5.0);
         let grazer = grazer.next().unwrap();
         assert!(apart(&grazer.position, &ground) < 25.0, "{direction:?}");
-        let events = attack(&mut core, Some(&bolt), &grazer.position);
+        let events = attack(&mut core, Some(&stud), &grazer.position);
         assert!(
             matches!(&events[..], [Event::Killed { .. }]),
             "{direction:?}: {events:?}"
@@ -427,7 +427,7 @@ fn an_attack_needs_a_carried_weapon_and_a_finite_aim() {
         Some("auth:/rim/gone"),
         CommandError::NotCarried(other),
     );
-    refused(&mut core, Some(BOLT), CommandError::NotCarried(id(BOLT)));
+    refused(&mut core, Some(STUD), CommandError::NotCarried(id(STUD)));
     let error = CommandError::NoWeapon(lamp.clone());
     assert_eq!(error.to_string(), format!("{lamp} is no weapon"));
     refused(&mut core, Some(LAMP), error);
@@ -575,11 +575,11 @@ fn the_kill(core: &Core) -> &Fact {
 fn a_kill_is_a_fact_of_the_player_with_the_place_and_the_count_left() {
     let mut core = game();
     let pick = fetch(&mut core, PICK);
-    let bolt = fetch(&mut core, BOLT);
+    let stud = fetch(&mut core, STUD);
     for (weapon, ranged, blows) in [
         (None, false, 6),
         (Some(&pick), false, 1),
-        (Some(&bolt), true, 1),
+        (Some(&stud), true, 1),
     ] {
         let grazer = animals(&core).swap_remove(0);
         go(&mut core, &grazer.position);

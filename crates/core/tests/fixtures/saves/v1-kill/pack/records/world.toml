@@ -35,8 +35,8 @@ colour = 0x886644
 
 # Each kills anything here with one hit.
 [[item_kind]]
-id = "bolt-gun"
-name = "Bolt gun"
+id = "stud-driver"
+name = "Stud driver"
 damage = 1_000
 reach = 250.0
 ranged = true
@@ -49,8 +49,8 @@ reach = 2.5
 
 # In the camp.
 [[item]]
-id = "auth:/rim/lode/pebble/r0-3-3/site-1/bolt-gun"
-kind = "bolt-gun"
+id = "auth:/rim/lode/pebble/r0-3-3/site-1/stud-driver"
+kind = "stud-driver"
 position = [-1.0, 1.0]
 
 [[item]]
