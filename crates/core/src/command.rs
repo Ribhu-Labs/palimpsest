@@ -428,6 +428,10 @@ impl fmt::Display for CommandError {
             Self::NoShip => f.write_str("there is no ship"),
             Self::NotInSystem(id) => write!(f, "{id} is in another system than the ship"),
             Self::NoJumpDrive => f.write_str("the ship has no jump drive"),
+            // The map's own text speaks of the player's system, and a jump measures from the ship's.
+            Self::Map(MapError::NotOnMap) => {
+                f.write_str("the system that the ship is in is not on the map")
+            }
             Self::Map(error) => error.fmt(f),
             Self::OffTheMap(id) => {
                 write!(
