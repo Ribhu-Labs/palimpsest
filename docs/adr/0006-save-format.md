@@ -270,11 +270,14 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   - a purchase after which the price and the balance together are not what the player had: the
     balance before it, or, at the first one, an amount that a `player` record can give; and a
     purchase while a ticket is held. A line of the purse that the facts do not lead to, one of
-    another ID than the player's, and one before the line of the player;
-  - a `killed`, a `herd` line and a `dead` line that no game has
-    ([ADR 0022](0022-life-wildlife-and-combat.md), C8)
+    another ID than the player's, and one before the line of the player
     (`a_load_refuses_a_purchase_that_cannot_be` and
     `a_load_refuses_a_purse_line_that_the_facts_do_not_give`, in `crates/core/tests/saves.rs`);
+  - a `killed`, a `herd` line and a `dead` line that no game has
+    ([ADR 0022](0022-life-wildlife-and-combat.md), C8)
+    (the `a_load_refuses_` tests and
+    `a_load_and_a_replay_refuse_a_kill_by_the_dead_the_aboard_and_the_riding` in `mod kill` of
+    `crates/core/tests/saves.rs`);
   - a jump without a wait of 2 standard hours or more before it, or to the body that the log has
     the player on. Which system a body is in is the world's, and is not asked;
   - a jump or a landing whose fuel cannot follow that of the last fact before it that holds the
