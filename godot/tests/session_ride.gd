@@ -619,7 +619,13 @@ func _see_the_page(by: String) -> void:
 	_expect("%s: the panel is in the window" % by, window.encloses(at), true)
 	_expect("%s: the panel is beside the overlay" % by, at.intersects(_scene.overlay.get_global_rect()), false)
 	var titles := panel.tabs.get_tab_bar()
-	_expect("%s: all titles of the pages fit" % by, titles.get_tab_rect(titles.tab_count - 1).end.x <= titles.size.x, true)
+	var outside: Array[String] = []
+	for i: int in titles.tab_count:
+		var place := titles.get_tab_rect(i)
+		if place.position.x < 0 or place.end.x > titles.size.x:
+			outside.append(titles.get_tab_title(i))
+	# Godot hides a title that has no room, and gives it the place 0.
+	_expect("%s: all titles of the pages fit, without scroll buttons" % by, [titles.get_offset_buttons_visible(), outside], [false, [] as Array[String]])
 	var list := panel.page()
 	var face := list.get_theme_font("font")
 	var widest := 0.0

@@ -5,6 +5,7 @@
 ## narrator (ADR 0016, M6).
 extends "res://tests/session_take_off.gd"
 
+const PagedPanel := preload("res://panel.gd")
 const JUMP := "res://tests/fixtures/jump/setting.toml"
 ## The ship fixture itself, whose ship has no jump drive.
 const NO_DRIVE := "res://tests/fixtures/ship/setting.toml"
@@ -42,6 +43,7 @@ func _initialize() -> void:
 	await _take_off_to_jump(0)
 	for column: int in 2:
 		await _see_the_bodies(column)
+	await _fit_two_pages_more()
 	await _jump_to(0, "Anvil", ANVIL)
 	await _jump_to(1, "Slip", SLIP)
 	for column: int in 2:
@@ -645,6 +647,26 @@ func _lines() -> Array[String]:
 		else:
 			lines.append(row.replace(" ", ""))
 	return lines
+
+
+## Aboard the panel has room for two pages more than it has: "Skills" and "Refit" are to come (#324,
+## #326).
+func _fit_two_pages_more() -> void:
+	var tabs := _scene.panel.tabs
+	var added: Array[Node] = []
+	for title: String in ["Skills", "Refit"]:
+		var more := PagedPanel.Page.new()
+		more.name = title
+		tabs.add_child(more)
+		added.append(more)
+	await _tap(0, "panel")
+	var titles := range(tabs.get_tab_count()).map(func(i: int) -> String: return tabs.get_tab_title(i))
+	_expect("with two pages more: the titles", titles, ["Travel", "Saves", "Sleep", "Trips", "Jump", "Landing", "Skills", "Refit"])
+	_see_the_page("with two pages more")
+	await _tap(0, "close")
+	for more: Node in added:
+		tabs.remove_child(more)
+		more.free()
 
 
 ## The panel is in the window, beside the overlay, and no row is wider than it: a row that is would

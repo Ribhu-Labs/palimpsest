@@ -7,6 +7,11 @@ extends PanelContainer
 
 const Overlay := preload("res://overlay.gd")
 
+## The size of the letters of a title, and the room on each side of it: eight titles fit the panel
+## with them (ADR 0016, M4).
+const TITLE_SIZE := 12
+const TITLE_ROOM := 3
+
 @onready var tabs: TabContainer = $Tabs
 
 
@@ -32,6 +37,13 @@ func _ready() -> void:
 	# A click could take the focus to the titles, and the keys would then turn the pages twice.
 	tabs.tab_focus_mode = Control.FOCUS_NONE
 	tabs.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+	tabs.add_theme_font_size_override("font_size", TITLE_SIZE)
+	# The box of a title under a mouse counts for the room too, also with no mouse there.
+	for state: String in ["tab_selected", "tab_unselected", "tab_hovered"]:
+		var box: StyleBox = tabs.get_theme_stylebox(state).duplicate()
+		box.content_margin_left = TITLE_ROOM
+		box.content_margin_right = TITLE_ROOM
+		tabs.add_theme_stylebox_override(state, box)
 
 
 ## Opens on the first page, with the first row of each page marked. Stays closed if no page has an
