@@ -61,6 +61,8 @@ func _initialize() -> void:
 	await _save_and_load_in_the_other_system(0)
 	await _jump_to_a_generated_system(1)
 	await _save_and_load_in_the_other_system(1)
+	for column: int in 2:
+		await _choose_rows_out_of_date(column)
 	await _list_where_no_system_is_in_range()
 	await _fly_without_a_drive()
 	await _list_where_the_farther_cells_are_too_many()
@@ -189,6 +191,12 @@ func _jump_to(column: int, name: String, body: String, system: String = "", down
 		await _mark_row(column, system + ",")
 		await _tap(column, "choose")
 	var said := await _mark_row(column, name + ",", down)
+	await _see_the_jump(column, by, body, said)
+
+
+## Chooses the marked row of a body, whose line is `said`, and holds what `_jump_to` says of it.
+func _see_the_jump(column: int, by: String, body: String, said: String) -> void:
+	var core := _scene.core
 	var ship: Dictionary = core.ship()
 	var fuel: int = ship["fuel"]
 	_control(column, "choose", true)
@@ -217,8 +225,9 @@ func _jump_to(column: int, name: String, body: String, system: String = "", down
 	_expect("%s: the scene stands at the body" % by, _scene.origin_body, body)
 	var flight: Dictionary = core.flight(_scene.origin)
 	var radius: float = flight["radius"]
-	# The axes that the session works out are those of the fixture's own planets.
-	_see_the_globe(by, radius, _axes(_scene.origin), body.begins_with("auth:"))
+	# The axes that the session works out are those of the fixture's own bodies; a star has no regions.
+	var axes := _axes_over(_scene.origin) if body.ends_with("/sun") else _axes(_scene.origin)
+	_see_the_globe(by, radius, axes, body.begins_with("auth:"))
 
 
 ## A game that was saved in another system, and loaded after a jump from where it was saved, has the
@@ -466,8 +475,7 @@ func _wait_for_the_fuel(column: int) -> void:
 	await _tap(column, "close")
 	_scene.set_physics_process(false)
 	var reason := str(core.jump_plan(GULF))
-	var stated := reason.get_slice("wait of ", 1)
-	var wait := (stated.get_slice(" d ", 0).to_int() * 1440 + stated.get_slice(" d ", 1).get_slice(":", 0).to_int() * 60 + stated.get_slice(":", 1).to_int()) * MINUTE
+	var wait := _wait_of(reason.replace(" ", "")) * MINUTE
 	_expect("%s: a wait is stated: %s, on the row %s" % [by, reason, said], wait > 0 and said.contains("waitof"), true)
 	_expect("%s: to a minute before" % by, core.wait(wait - MINUTE), "ok")
 	_expect("%s: still too little" % by, core.jump_plan(GULF) is String, true)
@@ -478,6 +486,48 @@ func _wait_for_the_fuel(column: int) -> void:
 	said = await _mark_row(column, "Gulf,")
 	_expect("%s: the row then: %s" % [by, said], said.ends_with(",fuel10"), true)
 	await _tap(column, "close")
+
+
+## The minutes of the wait that a reason states, in a text without spaces; 0 if it states none.
+func _wait_of(text: String) -> int:
+	var stated := text.get_slice("waitof", 1) if text.contains("waitof") else ""
+	return stated.get_slice("d", 0).to_int() * 1440 + stated.get_slice("d", 1).get_slice(":", 0).to_int() * 60 + stated.get_slice(":", 1).to_int()
+
+
+## Game time goes on while the panel is open, and the rows stay as the panel filled them. A choice
+## asks the core anew.
+func _choose_rows_out_of_date(column: int) -> void:
+	_scene.start(Core.new_game(ProjectSettings.globalize_path(JUMP), 1))
+	await _frames(2)
+	await _take_off_to_jump(column)
+	await _jump_to(column, "Rock", ROCK, "Lode")
+	var by := "%s, out of date" % _by(column)
+	var core := _scene.core
+	await _open_jump(column)
+	var said := await _mark_row(column, "Gulf,")
+	var rows := _rows()
+	var time := core.time()
+	await _frames(60)
+	_expect("%s: time goes on under the panel" % by, core.time() - time, 60 * STEP)
+	_expect("%s: and an hour more" % by, core.wait(HOUR), "ok")
+	_expect("%s: the rows stay" % by, _rows(), rows)
+	# Still too little fuel: the choice shows the reason of now.
+	await _tap(column, "choose")
+	var now := _lines()[0]
+	_expect("%s: a wait shorter by the hour: %s, the row said %s" % [by, now, said], _wait_of(now) > 0 and _wait_of(said) - _wait_of(now) >= 60, true)
+	await _mark_row(column, "Gulf,")
+	rows = _rows()
+	_expect("%s: until the tank is full" % by, core.wait(240 * HOUR), "ok")
+	_expect("%s: the rows stay, with the fuel and the refusal of before" % by, [_rows(), rows.has("Fuel: 8")], [rows, true])
+	_expect("%s: which are no longer so" % by, [core.ship()["fuel"], core.jump_plan(GULF) is Dictionary], [13, true])
+	# Allowed by now: the row that still refuses lists the bodies.
+	await _tap(column, "choose")
+	_see_the_lines(by + ", allowed by now", 0, ["< Back", "Fuel: 13", "Bodies of Gulf:"])
+	_expect("%s: nothing is refused" % by, _readout("Refused"), "")
+	# The time and the fuel of a jump are not out of date.
+	said = await _mark_row(column, "Gulf Sun,")
+	_expect("%s: a day more" % by, core.wait(24 * HOUR), "ok")
+	await _see_the_jump(column, by + ", the jump a day later", GULF, said)
 
 
 ## A body that the core refuses, chosen from the list of another system: the page opens again on its

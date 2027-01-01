@@ -536,8 +536,13 @@ notes in #306, each with the same mark for the points of that Issue's implemente
     read).
   - **A jump** that was done puts up the cover of D13, by the same code (read), and passes the
     game time that it takes.
-  - Implementer: the page asks when the panel opens and for each choice on it, and not on a frame.
-    While the panel is open nothing of play moves the player to another body. Both are read.
+  - **Out of date.** Implementer: the page asks when the panel opens and when a row with a choice is
+    chosen, and not on a frame, and game time goes on while the panel is open. So the line of the
+    fuel, a stated wait and a refusal for too little fuel can be out of date. The time and the fuel
+    of a jump are not, as they go by the places of the systems (read). A choice asks the core anew:
+    a system that is still refused shows the reason as it is by then, one that is allowed lists its
+    bodies, and a body is jumped to with the time and the fuel that its row said. While the panel is
+    open nothing of play moves the player to another body (read).
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
