@@ -83,6 +83,9 @@ pub struct RefitPlan {
     pub thrust: f64,
     pub fuel_capacity: u32,
     pub jump_range: Option<f64>,
+    /// How far the drive jumps then from a full tank, in light years: the smaller of the range and
+    /// of one light year for each unit of fuel that the tanks hold. `None` without a drive.
+    pub reach: Option<f64>,
     /// Whether the ship could then take off from the body that it stands on.
     pub can_take_off: bool,
 }
@@ -281,6 +284,7 @@ impl Core {
             thrust,
             fuel_capacity: fuel,
             jump_range: jump_range(&kinds),
+            reach: jump_range(&kinds).map(|range| reach(range, fuel)),
             can_take_off: self.can_lift(&id, &new, &position.body).is_ok(),
         };
         let fact = PlayerFact::Refitted {

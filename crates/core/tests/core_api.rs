@@ -8012,3 +8012,34 @@ fn the_systems_in_reach_of_the_drive_are_given_from_the_system_of_the_ship_or_wh
     let core = new_game(&setting_of("goals-no-ship", SMALL), 7);
     assert_eq!(goals(&core), Err(CommandError::NoShip));
 }
+
+/// The plan of a refit gives the reach of the drive after it: the smaller of the range and of the
+/// light years that a full tank holds.
+#[test]
+fn the_plan_of_a_refit_gives_the_reach_of_the_drive_after_it() {
+    let tank = |id: &str, capacity: u32| {
+        format!(
+            "[[module_kind]]\nid = '{id}'\nname = 'Tank'\nrole = 'fuel-tank'\nmass = 500.0\n\
+             price = 0\nsize = [1, 1, 1]\njoins = ['front', 'back']\nfuel_capacity = {capacity}\n"
+        )
+    };
+    let records = far_records(40, Some(20.0))
+        + &tank("small", 13)
+        + &tank("huge", u32::MAX)
+        + YARD_AND_PIT;
+    let setting = setting_of("refit-reach", &records);
+    let mut core = in_flight(&setting, 7);
+    jump_to(&mut core, MOONS[1]);
+    land(&mut core, "auth:/rim/lode/pebble-2/r0-3-3/yard");
+    let plan = |bay, module: &str| core.refit_plan(bay, module).unwrap();
+    // The tank is in bay 0, and the drive in bay 1.
+    for (bay, module, range, reach) in [
+        (0, "small", Some(20.0), Some(13.0)),
+        (0, "huge", Some(20.0), Some(20.0)),
+        (0, "", Some(20.0), Some(0.0)),
+        (1, "", None, None),
+    ] {
+        let found = plan(bay, module);
+        assert_eq!((found.jump_range, found.reach), (range, reach), "{bay} {module}");
+    }
+}
