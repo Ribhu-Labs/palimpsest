@@ -1,0 +1,6 @@
+id = "no-way"
+version = "0.1.0"
+
+[[dependencies]]
+id = "two-lines"
+version = "0.1.0"

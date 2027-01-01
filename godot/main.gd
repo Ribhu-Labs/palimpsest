@@ -169,12 +169,14 @@ func _step() -> void:
 		check_answer("Step", core.step())
 
 
-## The mode that the player is in: that of the open panel, and else flying or on foot as the core
-## has the flight, which `space.gd` asked for in this frame.
+## The mode that the player is in: that of the open panel, and else flying as the core has the
+## flight, which `space.gd` asked for in this frame, and else on a ride or on foot as it says now.
 func _mode() -> Controls.Mode:
 	if panel.visible:
 		return Controls.Mode.PANEL
-	return Controls.Mode.FOOT if space.flight.is_empty() else Controls.Mode.FLIGHT
+	if not space.flight.is_empty():
+		return Controls.Mode.FLIGHT
+	return Controls.Mode.FOOT if core.ride().is_empty() else Controls.Mode.RIDE
 
 
 ## Opens the panel, or does what a press asks of the open one. In such a frame no other key plays:

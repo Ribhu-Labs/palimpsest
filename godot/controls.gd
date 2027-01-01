@@ -4,7 +4,7 @@
 ## reads as not pressed. `main.gd` says which mode it is.
 extends RefCounted
 
-enum Mode { FOOT, FLIGHT, PANEL }
+enum Mode { FOOT, FLIGHT, PANEL, RIDE }
 
 const ACTIONS: Dictionary[Mode, Array] = {
 	Mode.FOOT: [
@@ -22,6 +22,8 @@ const ACTIONS: Dictionary[Mode, Array] = {
 	# Godot's own `ui_left` and `ui_right` hear the left stick too, which only moves the mark, so
 	# the pages have actions of their own.
 	Mode.PANEL: ["ui_up", "ui_down", "page_left", "page_right", "ui_accept", "ui_cancel", "panel"],
+	# On a ride the player is taken along: they look around, and `wait` skips to the arrival.
+	Mode.RIDE: ["look_up", "look_down", "look_left", "look_right", "wait", "panel", "save", "load"],
 }
 
 var _mode := Mode.FOOT
