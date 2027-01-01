@@ -1,0 +1,10 @@
+# From the berth to the moon, with no seat: the core has no plan to the slab.
+[[line]]
+id = "auth:/dock/home/hopper"
+name = "Hopper"
+kind = "shuttle"
+stops = ["auth:/dock/home/slip/r0-32-32/berth", "auth:/dock/home/anvil/r0-32-32/slab"]
+minutes = 60
+vehicles = 1
+capacity = 0
+fare = 1

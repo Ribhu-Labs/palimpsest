@@ -7,6 +7,8 @@ extends "res://tests/client_session.gd"
 const PagedPanel := preload("res://panel.gd")
 
 const SETTING := "res://tests/fixtures/ride/setting.toml"
+## With one line more, to the moon, that no trip can take.
+const NO_WAY := "res://tests/fixtures/ride/no_way/setting.toml"
 const SLIP := "auth:/dock/home/slip"
 const BERTH := "auth:/dock/home/slip/r0-32-32/berth"
 const JETTY := "auth:/dock/home/slip/r0-32-32/jetty"
@@ -92,6 +94,7 @@ func _initialize() -> void:
 	await _skip_a_ride(0, "Ferry to Jetty", "Jetty", 4)
 	await _have_too_little_money()
 	await _ride_a_generated_line()
+	await _show_why_there_is_no_answer()
 	if _failed:
 		quit(1)
 		return
@@ -371,6 +374,19 @@ func _ride_a_generated_line() -> void:
 	_expect("the ride is skipped to its arrival", core.ride().is_empty() and core.time() >= arrival and core.time() < arrival + 10 * STEP, true)
 	_expect("for the fare of the line", money - core.money(), 360)
 	_expect("what the panel of the ride showed", _wrong.slice(0, 3), [] as Array[String])
+
+
+## A stop that the core has no plan to has the reason in the place of the trip.
+func _show_why_there_is_no_answer() -> void:
+	_scene.start(Core.new_game(ProjectSettings.globalize_path(NO_WAY), 1))
+	await _frames(2)
+	await _open_trips(0)
+	var reason := "To Slab: no trip of at most 30 standard days gets to auth:/dock/home/anvil/r0-32-32/slab"
+	var rows := "".join(_rows()).replace(" ", "")
+	_expect("why there is no trip: %s" % rows, rows.contains(reason.replace(" ", "")), true)
+	_expect("and the trip to the other stop", _rows().has("To Wharf: fare 4, risk 0.0%"), true)
+	_see_the_page("no trip")
+	await _tap(0, "panel")
 
 
 func _row_with(text: String) -> int:

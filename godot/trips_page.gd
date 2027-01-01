@@ -1,8 +1,8 @@
 ## The page of the panel for the transport network (ADR 0016, D14): the money of the player, what
 ## leaves the stop that they are at, and for each other stop of the lines there the trip of the
 ## core's plan. It computes no route, time or cost. Choosing a departure, or a row of a trip, buys a
-## ticket: for a trip that of its first ride. With a ticket, choosing the first row boards. The panel hides before a choice, so it opens again for
-## the reason where the core refuses.
+## ticket: for a trip that of its first ride. With a ticket, choosing the first row boards. The
+## panel hides before a choice, so it opens again for the reason where the core refuses.
 extends "res://panel.gd".Page
 
 const Main := preload("res://main.gd")
@@ -44,12 +44,9 @@ func fill() -> bool:
 		var time: int = it["time"]
 		var ask := PackedStringArray([it["line"], it["to"]])
 		_add("%s %s to %s, %d" % [_clock(time), it["name"], it["to_name"], it["fare"]], ask)
-	var goals: Variant = main.core.goals()
-	if goals is not Array:
-		_add(str(goals))
-		return false
-	var others: Array[Dictionary] = goals
-	for goal: Dictionary in others:
+	# Answered, as the departures were: both ask what is near.
+	var goals: Array[Dictionary] = main.core.goals()
+	for goal: Dictionary in goals:
 		var id: String = goal["id"]
 		var name_of: String = goal["name"]
 		_add_plan(id, name_of)
