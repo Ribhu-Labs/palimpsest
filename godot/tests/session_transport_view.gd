@@ -1,4 +1,4 @@
-## The vehicles, and the marks of the stops and the landing places (ADR 0018, D1 and D10), in the
+## The vehicles, and the marks of the stops and the landing places (ADR 0018, D12), in the
 ## setting `godot/tests/fixtures/ride/`: the player starts at the berth, which is the first stop of the
 ## tram, and vehicle 0 of the tram leaves there then. The live steps are stopped, so that the time is
 ## that of the waits.

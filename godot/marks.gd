@@ -30,7 +30,7 @@ var _origin := PackedFloat64Array()
 
 
 ## Takes what `_hydrate` of `main.gd` asked in this frame: a mark for each site of `near`, and none
-## for one that is not in `around`. The core is asked once for a mark, when it is made.
+## for one that is not in `around`. The core is asked about a mark only when it is made.
 func show_marks(near: Array[Dictionary], around: Array[Dictionary]) -> void:
 	# Another game can have other lines, and from another origin every place is another.
 	if main.core != _core or main.origin != _origin:

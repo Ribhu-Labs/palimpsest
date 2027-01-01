@@ -27,7 +27,7 @@ kind builds its row, and adds here what it decides itself. What the client shows
   | Module of a ship | file | a rigid `.glb`, inside the box of its record | kind, place, direction; the box of each module kind | a box of the record's size, with its name (D2) |
   | Vehicle of the transport network | file | one rigid piece per kind | kind, place, direction | boxes, with the kind of its line over them (#318) |
   | Drone | file | one rigid piece per kind, like a vehicle | kind, place, direction (#316, R2) | the kit's box (#327) |
-  | Stop of the transport network, and landing place | code | a flat mark made by the client | the place, and for a stop the name of its line | the same |
+  | Stop of the transport network, and landing place | code | a flat mark made by the client | the place, and for a stop the names of its lines | the same |
   | Wildlife | a file for each part of an animal, moved by code | rigid parts, scaled and coloured from the numbers of the species | the animal with its place and direction, and the numbers of its species | a box for each part |
   | Hand weapons, the suit and survival items | file | the limits of an `item` | as for every item | the kit's box for an item |
   | Labels and hazard stripes | code | text and boxes made by the client | the text | the same |
@@ -190,11 +190,12 @@ kind builds its row, and adds here what it decides itself. What the client shows
     else a box of the kit with the kind of its line over it, as a module is (D2).
   - It is shown where the core puts it in each frame, turned by `turn` (D10). The client moves it by
     no rule of its own (read, `_hydrate` in `godot/main.gd`).
-  - A stop and a landing place are marks: flat frames that the client makes at places that the core
-    gives (`Core::lines_at`, `Core::landing_place`). That the frames are flat, and that the marks are
-    no entities and no game truth (AGENTS.md, rule 2), is read (`_frame` in `godot/marks.gd`). Each site near the player has a landing mark, as `Land` takes any site
-    of the body (read, `arrival` in `crates/core/src/ship.rs`). A site where lines stop has a stop
-    mark too, with the names of all of them, also those of a hub.
+  - A stop and a landing place are marks: flat frames that the client makes, about a site where
+    `Core::lines_at` gives a line and about the place that `Core::landing_place` gives. That the
+    frames are flat, and that the marks are no entities and no game truth (AGENTS.md, rule 2), is
+    read (`godot/marks.gd`). Each site near the player has a landing mark, as `Land` takes any site of
+    the body (read, `arrival` in `crates/core/src/ship.rs`). A site where lines stop has a stop mark
+    too, with the names of all of them, also those of a hub.
   - Implementer: the frame of a landing place, 12 m a side, is turned to lie along the ground that the
     core has under its corners. A bar of any frame goes more than 0.22 m over its place and under it,
     as the ground that is drawn was up to that far off that of the core where ADR 0016, D4 measured
@@ -204,10 +205,9 @@ kind builds its row, and adds here what it decides itself. What the client shows
     and made anew for another game or another origin.
   - The names of stops and vehicles are drawn aboard too, unlike those of modules (the manager's
     ruling of 2027-01-01 on #318). Implementer: a flown ship stays 2 percent of the radius above the
-    ground ([ADR 0020](0020-ships-flight-and-the-drive.md), D7). On a body of more than 12.5 km in
-    radius that is farther than the 250 m at which ADR 0016 frees a node, so no mark and no vehicle
-    of the ground is there for a pilot to see. The smallest body of the demo has a radius of 1,100 km
-    (read, `packs/demo/records/places.toml`).
+    ground ([ADR 0020](0020-ships-flight-and-the-drive.md), D7). At the smallest body of the demo,
+    of 1,100 km in radius, that is 22 km, and ADR 0016 frees a node at 250 m, so no mark and no
+    vehicle of the ground is there for a pilot to see (worked out).
 
 ## What stays undecided
 
