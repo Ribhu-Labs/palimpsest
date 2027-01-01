@@ -8913,6 +8913,32 @@ mod kill {
         }
     }
 
+    /// C7 of ADR 0022: the state is in no fact, so a replay takes it from the world that it is
+    /// given, and after a change of a generator or a pack that can be another one.
+    #[test]
+    fn a_replay_in_a_changed_world_can_write_another_state_of_a_dead_resident() {
+        let mut core = game_of(&WITH_KILL);
+        fetch(&mut core, &id(PICK));
+        to_a_resident(&mut core).expect("a resident");
+        // Another world leaves this one where they are, and gives them another place of work.
+        let target = id("gen:/rim/lode/pebble/r0-0-2/site-0/resident-3");
+        let there = core
+            .entity(&target)
+            .unwrap()
+            .expect("the resident")
+            .position;
+        go(&mut core, &there);
+        let line = dead_line(&core, &target);
+        assert_eq!(strike(&mut core, Some(PICK)), [Event::Killed { target }]);
+        assert_eq!(lines_of(&text(&core), "dead"), [line.as_str()]);
+        // With every slot of a settlement filled, residents have more buildings to be from.
+        let full = "\n[[generator_params]]\nid = \"site\"\nparams.building_chance = 1.0\n";
+        let again = Core::replay(changed(&[], full), 7, core.facts()).unwrap();
+        let other = lines_of(&text(&again), "dead");
+        assert_eq!(other.len(), 1);
+        assert_ne!(other[0], line);
+    }
+
     #[test]
     fn the_sample_save_with_a_kill_loads_and_holds_the_session() {
         let load = Core::load(WITH_KILL.clone(), KILL_GOLDEN.as_bytes());
