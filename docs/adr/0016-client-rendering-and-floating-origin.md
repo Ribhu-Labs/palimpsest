@@ -19,13 +19,15 @@ M8, came with #41, with the number of differences in D9 and the new keys of D8. 
 controls by mode in D8 and its rules are the research team's decision in #279. D10 is the
 research team's decision in #296, but for the points marked "implementer" there and its last one,
 which is #412's. D11 is the research team's decision in #311, but for the points marked
-"implementer" there, which are that Issue's.
+"implementer" there, which are that Issue's. D12 is the research team's decision in #317, with the
+same mark for the points of that Issue's implementer.
 
 ## Decisions
 
 - **D1. The loop.** On every physics frame, 60 a second, the client moves the origin if it has
   to, loads or saves if one of these keys was pressed, turns the view, gives the commands of the
-  other keys, gives the core the move input, and asks for one live step
+  other keys and, aboard, the flight input (D12), gives the core the move input, and asks for one
+  live step
   ([ADR 0008](0008-live-level-and-gravity.md)). A load that works ends the frame (D9). Godot's
   physics moves nothing. After the player's death a frame of play ends after the load and the save
   (D10). The scene is read on every drawn frame, as before. Before the step the
@@ -193,15 +195,15 @@ which is #412's. D11 is the research team's decision in #311, but for the points
       drops, and throws while the player aims.
     - A press that changes the mode does nothing else in that frame, and a held action counts only
       after it was released once since the change.
-    - Which mode the player is in is asked of the core. Until the core knows flight there are two:
-      on foot, and the panel open.
+    - Which mode the player is in is asked of the core: flying while the player is aboard (D12 has
+      the one exception), and else on foot. While the panel is open it is that of the panel.
     - New readouts are small panels in the lower right, dressed like the overlay; the overlay gets
       no new line.
   - The keys are actions in `godot/project.godot`, by physical key, but for those of Godot's own
     `ui_` actions. `godot/controls.gd` says which mode reads which action, and the scripts of the
     client read the input through it. All actions of the table are there, so that a later Issue
-    reads its own and leaves the input map alone. Nothing acts yet on those of flight, of combat or
-    of taking off. There is no mouse look.
+    reads its own and leaves the input map alone. Nothing acts yet on those of combat, of taking off
+    or of landing. There is no mouse look.
   - Each action also has a control on a game controller, a pad (#191; "run" in the point on the
     sticks is by its implementer). `"device":-1` is every pad. Where this document says what a key
     does, the control of the same action does it too. Godot names the buttons by their place,
@@ -409,8 +411,27 @@ which is #412's. D11 is the research team's decision in #311, but for the points
     (implementer): only a ship on a small body flies through that height (the point on the floor,
     above, says how small), and on a larger one the change comes with a take-off or a landing, which
     is a jump anyway. How it looks is the owner's to judge (#311, A5).
-  - **The camera** is 8 m behind the ship and 2 m above it along the way that it looks, which the
-    keys of looking turn as on foot (K1). The ship is the plain box of D3.
+  - **The camera** is 8 m behind the ship and 2 m above it along the way that it looks, which is
+    that of the ship (D12). The ship is the plain box of D3.
+- **D12. Flying** (#317). `godot/flight.gd` reads the thrust, turning, rolling and assistance of
+  the flying column of D8 and gives the core the flight input on every physics frame of play
+  aboard. It computes no motion: how the ship moves and turns,
+  and whether the assistance is on, are the core's live state
+  ([ADR 0020](0020-ships-flight-and-the-drive.md), D20). `godot/tests/session_flight.gd` holds what
+  follows, but for what is marked read, in the setting `godot/tests/fixtures/flight/`.
+  - **The mode** (D8) follows the flight that `godot/space.gd` asks of the core on every physics
+    frame. Implementer: one question serves both. So aboard over a body that no pack has any more,
+    which a load can give and where the binding has no readout, the mode is that of foot (read); the
+    core holds the ship still there.
+  - Implementer: a press of the key of assistance gives the core the opposite of what the readout
+    of the flight has, so the client keeps nothing of it, and a load needs no rule of its own.
+  - **While the panel is open** the ship gets no thrust and no turn, and keeps its assistance.
+  - **The camera turns with the ship:** it looks along the nose, with the top of the ship up. The
+    keys of looking turn no view aboard (D8). Implementer: they leave the heading and the pitch of
+    K1 alone, and the view on foot is by those two again.
+  - **The panel** of the flight has the speed, the height above the ground, the body by its path ID
+    and whether assistance is on, all from the core's readout in the frame. Implementer: it is left
+    of that of the condition (D10).
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
@@ -423,7 +444,7 @@ which is #412's. D11 is the research team's decision in #311, but for the points
   region or after a panic, the heading stays. Aboard at a body without regions both places have the
   ship's axes (D2), so `turn` gives 0 there, to within rounding, although those axes turn as the
   ship moves (read). The origin moves before the step, so its region is the player's at every step.
-  The arrow keys turn the view by a quarter turn a second, and the pitch
+  On foot the arrow keys turn the view by a quarter turn a second, and the pitch
   stops straight up and straight down.
 - **K2. A command is given only for the player's input.** Another one would log a fact that
   names the player as its cause (AGENTS.md rule 8).
@@ -696,7 +717,8 @@ action against its tables, so an action without a control on a pad fails it. It 
 `session_world.gd` stops the scene's live steps, so that it can compare exactly.
 `godot/tests/session_ship_turn.gd` holds which way the node of the ship is turned
 ([ADR 0018](0018-assets-of-milestone-2.md), D10). `godot/tests/session_space.gd` plays the player
-aboard, in the setting `godot/tests/fixtures/ship/`, and holds D11.
+aboard, in the setting `godot/tests/fixtures/ship/`, and holds D11. `godot/tests/session_flight.gd`
+flies by every key and pad control of flight and holds D12.
 
 `godot/tests/session_controls.gd` holds the actions of each mode in D8, that within one mode no control
 belongs to two of them but for the one exception, that an action of another mode does not count, and
@@ -820,5 +842,6 @@ beside them.
   program has the focus. A session makes the events itself, and those do not pass the filter for
   the focus.
 - How the keys, a pad, the walk and the stop at a move of the origin feel to a person (A15).
+- How flight feels with a real controller (#317, A5: the owner's to judge).
 - How space looks on a display (#311, A5: the owner's to judge), and the globe with a graphics
   card.

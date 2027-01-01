@@ -29,6 +29,8 @@ func _initialize() -> void:
 	var main_scene: PackedScene = load("res://main.tscn")
 	_scene = main_scene.instantiate()
 	_scene.setting = ProjectSettings.globalize_path(SETTING)
+	# It would give the ship the input of the controls over the input of this session.
+	_scene.get_node("Features/Flight").free()
 	root.add_child(_scene)
 	if not _scene.is_node_ready():
 		await _scene.ready
@@ -78,7 +80,7 @@ func _take_off() -> void:
 	_expect("aloft: no line for a reason", _readout("Sky") + _readout("Near") + _readout("Ground") + _readout("Step"), "")
 
 
-## The camera stays behind and above the ship, whichever way the player looks.
+## The camera stays behind and above the ship, whichever way the player had looked.
 func _look_around() -> void:
 	for view: Vector2 in [Vector2(2.0, -1.2), Vector2(-1.0, 0.4), Vector2(0, -PI / 2), Vector2.ZERO]:
 		_scene.heading = view.x
@@ -86,7 +88,8 @@ func _look_around() -> void:
 		await process_frame
 		await process_frame
 		var when := "looking %s" % view
-		_expect(when + ": the camera looks along the heading", _scene.camera.rotation.distance_to(Vector3(view.y, -view.x, 0)) < CLOSE, true)
+		var ship: Node3D = _scene.nodes.get(SHIP)
+		_expect(when + ": the camera looks along the ship", ship != null and (-_scene.camera.global_basis.z).distance_to(ship.global_basis.z) < CLOSE, true)
 		_see_the_camera(when)
 		_see_the_globe(when, RADIUS, _axes(_scene.origin))
 
