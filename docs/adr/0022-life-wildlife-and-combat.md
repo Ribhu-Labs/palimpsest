@@ -516,16 +516,20 @@ is marked "Implementer" was settled while building.
   - Buildings stop no shot and no blow, as they stop no walk. The owner approved this limit
     (#310).
   - `close_up_a_weapon_hits_the_nearest_target_wherever_the_aim_is`,
-    `a_blow_does_not_reach_farther_than_its_weapon` and
-    `a_ranged_weapon_hits_what_it_is_aimed_at` in `crates/core/tests/combat.rs`, and the unit
-    tests of `crates/core/src/combat.rs`.
+    `a_blow_does_not_reach_farther_than_its_weapon`, `a_ranged_weapon_hits_what_it_is_aimed_at`,
+    `an_animal_has_its_health_rounded_up`, `an_animal_has_the_health_of_its_own_species`,
+    `a_large_animal_is_hit_from_beside_it_though_its_position_is_out_of_reach` and
+    `a_blow_is_struck_from_where_the_player_is_before_the_step` in `crates/core/tests/combat.rs`,
+    and the unit tests of `crates/core/src/combat.rs`.
 - **C4. A fight lives in the live level.** What a target has lost is not stored, not in a save and
   not a fact. It is whole again once the player has left, after a command that passes time or moves
   the player (`Wait`, `Sleep`, `Teleport`, `UseAnomaly`, `TakeOff`, `JumpTo`, `Land`, `Board`), and
-  in a loaded game. A save and a commit end no wound. Implementer: the player has left once they are
-  more than 300 m from where they last hit it.
-  `a_command_that_moves_the_player_or_passes_time_ends_the_wounds`,
-  `a_target_is_whole_again_once_the_player_has_walked_away` and `a_save_and_a_drop_end_no_wound` in
+  in a loaded game. A save and a commit end no wound, and a command that is refused ends neither a
+  wound nor an attack to come. Implementer: the player has left once they are more than 300 m from
+  where they last hit it. `a_command_that_moves_the_player_or_passes_time_ends_the_wounds`,
+  `a_target_is_whole_again_once_the_player_has_walked_away`,
+  `a_save_a_drop_and_a_take_end_no_wound`, `a_refused_command_ends_no_fight` and
+  `a_wound_stays_while_the_player_is_within_300_m_of_where_they_hit_from` in
   `crates/core/tests/combat.rs`, `a_save_in_the_middle_of_a_fight_loads_with_every_target_whole`,
   `a_command_that_moves_the_player_or_passes_time_drops_the_attack_to_come` and
   `a_use_a_consult_a_ticket_and_a_refit_end_no_wound` in `crates/core/tests/saves.rs`, and
@@ -553,7 +557,8 @@ is marked "Implementer" was settled while building.
     Implementer: the period.
     `the_living_animals_of_a_herd_are_the_lowest_numbers_that_were_not_killed`,
     `a_hunted_herd_grows_by_its_mean_count_in_360_days_up_to_the_count_of_the_season` and
-    `a_herd_that_was_hunted_to_zero_stays_there` in `crates/core/tests/combat.rs`.
+    `a_herd_that_was_hunted_to_zero_stays_there` in `crates/core/tests/combat.rs`, and
+    `a_hunted_herd_regrows_by_a_mean_of_2_to_the_56_at_most` in `crates/core/tests/saves.rs`.
   - The count of W7 and `mean` follow from the generators and packs of the world that the game is
     in, so a change of one can change how many a hunted herd has.
   - A `killed` holds the place and, for an animal, the count left. A replay works both out again
@@ -584,20 +589,20 @@ is marked "Implementer" was settled while building.
   `killed` of one target; a kill in a herd at zero; a kill at the time of the one before it in the
   herd whose `left` is not one less; a `left` above what any herd holds or grows back; a weapon that
   is not carried, or `ranged` without one; `left` for what is no animal of a herd, or none for one
-  that is; a kill by a player who is dead, aboard or riding; a `herd` or `dead` line that the facts
-  do not lead to, and a kill of a resident without their `dead` line; and a `dead` line with a state
-  that no resident can have, which is a home or a work that is not directly in the resident's own
-  generated site, or a shift that does not start in the day and end on it. A replay checks what is
-  said of a `killed`, and against the world: that the target is there, alive, at that place and
-  time, that `left` is one less than the herd has, and that the weapon is one and `ranged` as it
-  says. It does not check that the weapon reaches the target, that the player is on the target's
-  body, or that the damage would kill, as how the fight went is not in the log. A load has no world,
-  so it takes a `killed` without `left` of an ID that does not have the form of an animal's, and the
-  `dead` line of it, as those of a resident, and it takes the line's state as it is, without knowing
-  whether the world's resident had it; a replay refuses a `killed` whose ID is no resident's, and
-  takes the state from the world. The tests of `mod kill` in `crates/core/tests/saves.rs`. A replay
-  works the place, of an animal or of a resident, and the count left out again, so a later change
-  can make it refuse an older log (C6).
+  that is; a kill of a target at the centre of a body; a kill by a player who is dead, aboard or
+  riding; a `herd` or `dead` line that the facts do not lead to, and a kill of a resident without
+  their `dead` line; and a `dead` line with a state that no resident can have, which is a home or a
+  work that is not directly in the resident's own generated site, or a shift that does not start in
+  the day and end on it. A replay checks what is said of a `killed`, and against the world: that the
+  target is there, alive, at that place and time, that `left` is one less than the herd has, and
+  that the weapon is one and `ranged` as it says. It does not check that the weapon reaches the
+  target, that the player is on the target's body, or that the damage would kill, as how the fight
+  went is not in the log. A load has no world, so it takes a `killed` without `left` of an ID that
+  does not have the form of an animal's, and the `dead` line of it, as those of a resident, and it
+  takes the line's state as it is, without knowing whether the world's resident had it; a replay
+  refuses a `killed` whose ID is no resident's, and takes the state from the world. The tests of
+  `mod kill` in `crates/core/tests/saves.rs`. A replay works the place, of an animal or of a
+  resident, and the count left out again, so a later change can make it refuse an older log (C6).
 - **C9. Herds, killed numbers and the dead, with their state, are in the state hash only when
   there are any.** `the_state_hash_covers_what_was_killed` in `crates/core/tests/combat.rs`,
   `the_state_hash_covers_the_state_of_a_dead_resident` in `crates/core/tests/saves.rs`, and the
