@@ -16,6 +16,7 @@ use palimpsest_core::{
     path_id::PathId,
     record::RecordType,
     region::Region,
+    ship::ShipState,
 };
 
 use crate::Core;
@@ -23,19 +24,20 @@ use crate::Core;
 /// `DEHYDRATE` of `godot/main.gd`, the widest radius that the client asks in a frame.
 const DEHYDRATE: f64 = 250.0;
 
-/// The core's game, and beside it what `nearby` gave for [`DEHYDRATE`] until the game next changes
-/// (ADR 0016, "Fewer calls of `nearby` and `sky`"). Every change goes through [`DerefMut`], which
-/// forgets it.
+/// The core's game, and beside it what `nearby` gave for [`DEHYDRATE`] (ADR 0016, "Fewer calls of
+/// `nearby` and `sky`") and what `ship` gave, until the game next changes. Every change goes through
+/// [`DerefMut`], which forgets both.
 pub(crate) struct Game {
     core: command::Core,
     /// `None` inside: the core gave an error for that radius.
     near: OnceCell<Option<Vec<Entity>>>,
+    ship: OnceCell<Result<Option<ShipState>, LookupError>>,
 }
 
 impl From<command::Core> for Game {
     fn from(core: command::Core) -> Self {
-        let near = OnceCell::new();
-        Self { core, near }
+        let (near, ship) = (OnceCell::new(), OnceCell::new());
+        Self { core, near, ship }
     }
 }
 
@@ -50,11 +52,18 @@ impl Deref for Game {
 impl DerefMut for Game {
     fn deref_mut(&mut self) -> &mut command::Core {
         self.near.take();
+        self.ship.take();
         &mut self.core
     }
 }
 
 impl Game {
+    /// What [`command::Core::ship`] answers. Before the first take-off or refit that works out the
+    /// sites of a region, so it is kept.
+    pub(crate) fn ship(&self) -> Result<&Option<ShipState>, &LookupError> {
+        self.ship.get_or_init(|| self.core.ship()).as_ref()
+    }
+
     /// What [`command::Core::nearby`] answers. Up to [`DEHYDRATE`] it is taken from the kept
     /// answer, where there is one.
     pub(crate) fn nearby(&self, radius: f64) -> Result<Vec<Entity>, LookupError> {
@@ -106,7 +115,7 @@ impl Core {
                 // Without regions the view stands over the ship. On foot, where a load can put
                 // the player at such a body, there is none.
                 None => {
-                    let ship = self.game.ship().ok().flatten()?;
+                    let ship = self.game.ship().ok()?.as_ref()?;
                     Frame::over(here.coordinates, radius).filter(|_| ship.aboard())
                 }
             };
@@ -231,7 +240,7 @@ fn coordinates(position: &PackedFloat64Array) -> Result<[f64; 3], String> {
 mod tests {
     use std::{env, fs, path::Path, process};
 
-    use palimpsest_core::setting::Setting;
+    use palimpsest_core::{setting::Setting, ship::ShipState};
 
     use super::*;
 
@@ -449,6 +458,26 @@ mod tests {
         // Twice: also once it is known that the wide one is refused.
         assert_answers_as_the_core(&game, "the first time");
         assert_answers_as_the_core(&game, "the second time");
+    }
+
+    /// Each answer of the core has its own list of modules, so one list is one answer.
+    #[test]
+    fn the_ship_is_asked_of_the_core_once_until_the_game_changes() {
+        let mut game = game();
+        let (first, second) = (game.ship(), game.ship());
+        let modules = |ship: &Option<ShipState>| ship.as_ref().unwrap().modules.as_ptr();
+        assert_eq!(
+            modules(first.as_ref().unwrap()),
+            modules(second.as_ref().unwrap())
+        );
+        let stands = command::Core::ship(&game).unwrap().unwrap();
+        let to = stands.position.clone();
+        game.command(Command::Teleport { to }).unwrap();
+        game.ship().unwrap();
+        game.command(Command::TakeOff).unwrap();
+        let flown = command::Core::ship(&game).unwrap();
+        assert_ne!(flown.as_ref().unwrap().site, stands.site);
+        assert_eq!(game.ship().ok(), Some(&flown));
     }
 
     /// If the client asks wider than this, a frame is two queries of the core again.
