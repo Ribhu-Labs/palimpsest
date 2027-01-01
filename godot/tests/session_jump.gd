@@ -6,6 +6,8 @@
 extends "res://tests/session_take_off.gd"
 
 const JUMP := "res://tests/fixtures/jump/setting.toml"
+## The ship fixture itself, whose ship has no jump drive.
+const NO_DRIVE := "res://tests/fixtures/ship/setting.toml"
 const HOME := "auth:/dock/home"
 const HOUR := 3600 * Core.SECOND
 const ROCK := "auth:/dock/lode/rock"
@@ -51,6 +53,7 @@ func _initialize() -> void:
 	await _save_and_load_in_the_other_system(0)
 	await _jump_to_a_generated_system(1)
 	await _save_and_load_in_the_other_system(1)
+	await _fly_without_a_drive()
 	if _failed:
 		quit(1)
 		return
@@ -263,6 +266,28 @@ func _jump_to_a_generated_system(column: int) -> void:
 	var body_id: String = body["id"]
 	var system_name: String = system["name"]
 	await _jump_to(column, name_of, body_id, system_name)
+
+
+## Without a drive the page still lists the bodies of this system, because a jump to one of them
+## needs neither drive nor fuel, and in the place of the systems it has the core's reason.
+func _fly_without_a_drive() -> void:
+	_scene.start(Core.new_game(ProjectSettings.globalize_path(NO_DRIVE), 1))
+	await _frames(2)
+	await _take_off_to_jump(0)
+	await _open_jump(0)
+	var want: Array[String] = [
+		"Fuel: 25",
+		"Bodies here:",
+		"Anvil, moon: 0 d 02:00, fuel 0",
+		"Ember, star: 0 d 02:00, fuel 0",
+		"Slip, planet: the ship is already at " + SLIP,
+		"Systems:",
+		"the ship has no jump drive",
+	]
+	_see_the_lines("without a drive", 0, want)
+	_expect("without a drive: and no other line", _lines().size(), want.size())
+	await _tap(0, "close")
+	await _jump_to(0, "Anvil", ANVIL)
 
 
 ## Presses the key or the button on a pad for two steps.

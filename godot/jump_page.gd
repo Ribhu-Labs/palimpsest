@@ -80,7 +80,11 @@ func _add_bodies(system: String) -> void:
 
 
 func _add_systems() -> void:
-	var systems: Array[Dictionary] = main.core.systems_near()
+	var found: Variant = main.core.systems_near()
+	if found is not Array:
+		_add(str(found))
+		return
+	var systems: Array[Dictionary] = found
 	for system: Dictionary in systems:
 		var id: String = system["id"]
 		var body: String = system["body"]

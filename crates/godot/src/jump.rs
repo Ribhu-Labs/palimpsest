@@ -21,12 +21,15 @@ impl Core {
     /// The other systems of the player's realm that are at most `FARTHER` times the jump range of
     /// the ship from the player's and have a body to jump to, nearest first: an
     /// `Array[Dictionary]`, each with the path ID `id`, the `name`, the `distance` in light years
-    /// and the path ID `body` of one of its bodies, for `jump_plan`.
+    /// and the path ID `body` of one of its bodies, for `jump_plan`. Without a jump drive there is
+    /// none to ask for.
     #[func]
     fn systems_near(&self) -> Variant {
         let ship = self.game.ship().map_err(|error| error.to_string());
         let systems = ship.and_then(|ship| {
-            let range = ship.and_then(|ship| ship.jump_range).unwrap_or(0.0);
+            // Before the map is asked, as `Core::jump_goals` has it.
+            let range = ship.and_then(|ship| ship.jump_range);
+            let range = range.ok_or_else(|| CommandError::NoJumpDrive.to_string())?;
             let near = self.game.systems_near(FARTHER * range);
             near.map_err(|error| error.to_string())
         });
