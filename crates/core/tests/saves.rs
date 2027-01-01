@@ -6063,11 +6063,9 @@ fn left(core: &Core) -> u64 {
     core.ride().expect("a ride").arrival.0 - core.time().0
 }
 
-/// Two rides: the one of [`ride_session`] waited away to its end, at the yard a ticket back to
-/// the camp, and the start of the ride there.
 /// The session that made `golden/saves/v1-ride.jsonl`: a new game, at the camp a ticket to the
-/// third stop, a boarding, the ride waited away, a wait of one unit, there a ticket back to the
-/// camp, a boarding, a third of that ride waited away and ten live steps.
+/// third stop, a boarding, the ride waited away, a wait of one unit, at the third stop a ticket
+/// back to the camp, a boarding, a third of that ride waited away and ten live steps.
 fn two_rides_session() -> Core {
     let mut core = with_ticket(&WITH_RIDE);
     wait(&mut core, 1);
