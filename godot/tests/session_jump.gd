@@ -11,6 +11,8 @@ const NO_DRIVE := "res://tests/fixtures/ship/setting.toml"
 ## With cells so small that the map reads the range of the ship and not 1.25 times the range.
 const WIDE := "res://tests/fixtures/jump/wide/setting.toml"
 const HOME := "auth:/dock/home"
+## The demo without a narrator.toml beside it. Its realm has generated systems, and its ship a drive.
+const DEMO := "res://tests/fixtures/setting.toml"
 const HOUR := 3600 * Core.SECOND
 const ROCK := "auth:/dock/lode/rock"
 const GULF := "auth:/dock/gulf/sun"
@@ -57,6 +59,7 @@ func _initialize() -> void:
 	await _save_and_load_in_the_other_system(1)
 	await _fly_without_a_drive()
 	await _list_where_the_farther_cells_are_too_many()
+	await _fit_the_list_of_the_demo()
 	if _failed:
 		quit(1)
 		return
@@ -304,6 +307,36 @@ func _list_where_the_farther_cells_are_too_many() -> void:
 	var at := _lines().find("Systems:")
 	_see_the_lines("with small cells", at, want)
 	_expect("with small cells: and no other system", _lines().size(), at + want.size())
+	await _tap(0, "close")
+
+
+## The list of the demo is long, and its generated systems have long names and path IDs. No row is
+## wider than the list, and the last one is reached.
+func _fit_the_list_of_the_demo() -> void:
+	_scene.start(Core.new_game(ProjectSettings.globalize_path(DEMO), 1))
+	var core := _scene.core
+	var ship: Dictionary = core.ship()
+	var body: String = ship["body"]
+	var at: PackedFloat64Array = ship["position"]
+	_expect("to the ship of the demo", core.teleport(body, at), "ok")
+	await _frames(3)
+	await _tap(0, "ship")
+	await _lift()
+	_expect("aboard in the demo", core.aboard(), true)
+	await _open_jump(0)
+	var systems: Array[Dictionary] = core.systems_near()
+	var names := _lines().slice(_lines().find("Systems:") + 1)
+	_expect("in the demo, a line for each system: %d" % systems.size(), names.size(), systems.size())
+	_expect("and they are many", systems.size() > 40, true)
+	_see_the_fit("in the demo")
+	var list := _scene.panel.page()
+	for i: int in list.item_count:
+		_control(0, "down", true)
+		await _frames(1)
+		_control(0, "down", false)
+		await _frames(1)
+	_expect("in the demo: the last row is reached", list.get_selected_items(), PackedInt32Array([list.item_count - 1]))
+	_see_the_fit("in the demo, at the end of the list")
 	await _tap(0, "close")
 
 
