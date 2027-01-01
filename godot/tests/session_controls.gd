@@ -26,6 +26,7 @@ const MODES: Dictionary[Controls.Mode, Array] = {
 	Controls.Mode.PANEL: [
 		"ui_up", "ui_down", "page_left", "page_right", "ui_accept", "ui_cancel", "panel",
 	],
+	Controls.Mode.RIDE: ["look_up", "look_down", "look_left", "look_right", "wait", "panel", "save", "load"],
 }
 ## The one control that two actions of one mode share: B drops, and throws while the player aims.
 const SHARED: Array[String] = ["drop", "throw"]

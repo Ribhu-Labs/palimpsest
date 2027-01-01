@@ -18,6 +18,8 @@ const CONTROLS: Dictionary[String, Array] = {
 	"down": [KEY_DOWN, JOY_BUTTON_DPAD_DOWN],
 	"right": [KEY_RIGHT, JOY_BUTTON_DPAD_RIGHT],
 	"choose": [KEY_ENTER, JOY_BUTTON_A],
+	"ship": [KEY_B, JOY_BUTTON_DPAD_UP],
+	"anomaly": [KEY_U, JOY_BUTTON_RIGHT_STICK],
 }
 ## The time between two departures at a stop: both legs of a line, a game minute each.
 const HEADWAY := 2 * 60 * Core.SECOND
@@ -214,18 +216,19 @@ func _ride_in_real_time() -> void:
 	var departure: int = boarding["departure"]
 	var arrival: int = boarding["arrival"]
 	await _choose(0, "Board:")
-	var aboard := core.time()
-	var seen := _panels
-	_expect("boarded at the departure", aboard >= departure and aboard < departure + 10 * STEP, true)
+	_expect("boarded at the departure", core.time() >= departure and core.time() < departure + 10 * STEP, true)
 	_expect("the ride used the ticket up", core.ticket().is_empty(), true)
 	_expect("it is a ride to the wharf", core.ride().get("to", ""), WHARF)
+	await _send_nothing_of_play()
+	var aboard := core.time()
+	var seen := _panels
 	var frames := 0
 	while not core.ride().is_empty() and frames < 300:
 		await physics_frame
 		frames += 1
 	_expect("the ride ends when the timetable says", core.time(), arrival)
 	_expect("in real time", core.time() - aboard, frames * STEP)
-	_expect("the ride had its panel on its frames: %d" % (_panels - seen), _panels - seen > 100, true)
+	_expect("the ride had its panel on its frames: %d" % (_panels - seen), _panels - seen > 60, true)
 	_expect("the player stands at the wharf", _from("Wharf") < 1.0, true)
 	_expect("what the panel of the ride showed", _wrong.slice(0, 3), [] as Array[String])
 	await _open_trips(0)
@@ -267,6 +270,23 @@ func _see_the_ride_panel() -> void:
 		_wrong.append("the panel at %s, beside the condition at %s and the overlay" % [at, beside])
 	if panel.offset_right != flight.offset_right or flight.is_visible_in_tree():
 		_wrong.append("the panel is not in the place of that of the flight")
+
+
+## On a ride the keys and buttons of play send nothing, which the core would refuse, but the view
+## turns and the panel opens.
+func _send_nothing_of_play() -> void:
+	for column: int in 2:
+		await _tap(column, "ship")
+		await _tap(column, "anomaly")
+		_expect("on a ride nothing is refused, for nothing is sent", _readout("Refused"), "")
+		await _tap(column, "panel")
+		_expect("on a ride the panel opens", _scene.panel.visible, true)
+		await _tap(column, "panel")
+		_expect("on a ride the panel closes", _scene.panel.visible, false)
+	var heading := _scene.heading
+	await _tap(0, "right")
+	_expect("on a ride the view turns", _scene.heading > heading, true)
+	_expect("still on the ride", _scene.core.ride().is_empty(), false)
 
 
 ## How far the player is from the middle of a site, in metres.
