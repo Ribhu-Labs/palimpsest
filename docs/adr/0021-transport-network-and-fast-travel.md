@@ -351,7 +351,7 @@ of `crates/core/src/generators/`. A test named here without a file is in
   | `Sleep` | refused | a sleep over the arrival would be two waits with `arrived` between, and a load asks for one wait before a sleep |
   | `TakeOff`, `Refit` | refused | the ship is not on the vehicle (`a_load_refuses_a_refit_on_a_ride` holds that of `Refit`) |
   | `Board` | refused | they ride already |
-  | `Travel` | refused | its first walk or ticket would have the same bar (D39) |
+  | `Travel` | refused | its walks end in a `Teleport` and its rides start with a `BuyTicket` (D39) |
   | `JumpTo`, `Land` | `NotAboard` | they are for the player aboard, and a ride is on foot |
   | `Wait` | works | it is how the ride is skipped |
   | `Use` | works | the item is with the player |
@@ -429,9 +429,9 @@ of `crates/core/src/generators/`. A test named here without a file is in
       `a_trip_whose_ride_board_would_make_later_than_planned_is_refused`).
     - `NotAtStop`: a plan sets out from below a player in the air (D13), and no ticket is sold
       up there (`a_trip_that_starts_with_a_ride_is_refused_above_the_stop_as_the_ticket_is`).
-  - This sees only what the time of the trip does not change. A later Issue whose macro tick can
-    make a command of the trip refuse on the way (#301, a suspended line) decides what `Travel`
-    does then.
+  - The check reads the world as it is before the trip. A later Issue whose macro tick can make a
+    command of the trip refuse on the way (#301, a suspended line) decides what `Travel` does
+    then.
 - **D41. On the way.**
   - A death ends the trip there, and the command answers `Ok` with the events so far, as `Board`
     does for one in its wait (D34). A walk is a wait and then a teleport, so a player who dies in

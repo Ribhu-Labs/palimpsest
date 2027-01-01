@@ -1774,8 +1774,10 @@ fn a_trip_whose_ride_board_refuses_is_refused_before_it_starts() {
     assert_refused(&mut core, &stop("a"), error);
 }
 
-/// The plan takes the first departure, which rides by a stop on another body, and `Board` takes
-/// none such: the one that it does take goes straight and is an hour later.
+/// The plan takes a departure that rides by a stop on another body, and `Board` takes none such:
+/// the one that it does take goes straight and is an hour later. Also for a ride after a walk,
+/// where `Board` would take a straight one as early as planned if the player were at the stop
+/// now.
 #[test]
 fn a_trip_whose_ride_board_would_make_later_than_planned_is_refused() {
     let pad = "auth:/corrowan/dassery/pellerby/r0-1-1/pad";
@@ -1797,6 +1799,19 @@ fn a_trip_whose_ride_board_would_make_later_than_planned_is_refused() {
     let planned = core.trip(&stop("c")).unwrap();
     assert_eq!(legs(&planned), [("round", "a", "c", 0, 60 * MINUTE)]);
     let error = CommandError::BetweenBodies(id(&format!("{SYSTEM}/round")));
+    assert_refused(&mut core, &stop("c"), error.clone());
+
+    // 50 m from `a`, 5 minutes of walk: a straight ride leaves at 150 minutes, before the walk
+    // ends, and the next one by the pad at 240.
+    let mut core = game_at(&[records, site("home", -50.0, 0.0)].concat(), "home");
+    let duration = GameTime(148 * MINUTE);
+    core.command(Command::Wait { duration }).unwrap();
+    let planned = core.trip(&stop("c")).unwrap();
+    let ride = planned.legs.last().unwrap();
+    assert_eq!(
+        (planned.legs.len(), ride.departure.0, ride.arrival.0),
+        (2, 240 * MINUTE, 300 * MINUTE)
+    );
     assert_refused(&mut core, &stop("c"), error);
 }
 
@@ -1943,6 +1958,11 @@ fn travel_waits_to_the_departure_of_the_plan_where_board_would_take_an_earlier_o
 
     let core = travel_as_by_hand(game, &stop("c"));
     assert_eq!(core.time().0, LEG * 2);
+
+    // Health lasts 6 minutes, and that wait is 10: the player dies in it, with the ticket.
+    let core = travel_as_by_hand(|| harmed(1_000, &records, "a"), &stop("c"));
+    assert!(core.condition().dead);
+    assert_eq!((core.ride(), core.ticket().is_some()), (None, true));
 }
 
 /// A body of low gravity, on which a walk of 4.5 m takes longer than a ride of a minute. No
