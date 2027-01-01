@@ -70,9 +70,14 @@ class Watch extends Node:
 
 
 func _initialize() -> void:
+	if DirAccess.dir_exists_absolute("user://saves"):
+		print("user://saves is there, so this session does not run")
+		quit(1)
+		return
 	var main_scene: PackedScene = load("res://main.tscn")
 	_scene = main_scene.instantiate()
 	_scene.setting = ProjectSettings.globalize_path(SETTING)
+	_scene.save_file = "user://saves/ride.jsonl"
 	root.add_child(_scene)
 	if not _scene.is_node_ready():
 		await _scene.ready
