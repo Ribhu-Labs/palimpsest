@@ -774,8 +774,8 @@ fn a_fight_hits_and_kills_what_is_recorded() {
 }
 
 /// A2 of Issue 310 for targets that walk, each of which is hit where it is at the end of the
-/// step: blows at an animal of the species that walks, as long as they reach it, and at a
-/// resident on their way.
+/// step: blows at an animal of the species that walks, as long as they reach it, at a resident
+/// on their way, and at an animal of a generated body.
 #[test]
 fn a_fight_with_targets_that_walk_hits_and_kills_what_is_recorded() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
@@ -817,9 +817,20 @@ fn a_fight_with_targets_that_walk_hits_and_kills_what_is_recorded() {
     };
     fight(&mut core, walker.position);
 
-    assert_eq!((said, events.finish()), (16, "43c0dca3a0405724".to_owned()));
-    assert_eq!(hash_of_facts(&core), (5, "b9d1bf771b20abc8".to_owned()));
-    assert_eq!(core.state_hash(), "d29ea963226ddc08");
+    // And at an animal of a generated body.
+    let above = Position {
+        body: "gen:/rim/s1-3/planet-2".parse().unwrap(),
+        coordinates: [1_000.0, 12.0, 9.0],
+    };
+    let to = core.ground(&above).unwrap().unwrap();
+    core.command(Command::Teleport { to }).unwrap();
+    let near = core.nearby(300.0).unwrap();
+    let animal = near.into_iter().find(|one| one.direction.is_some());
+    fight(&mut core, animal.unwrap().position);
+
+    assert_eq!((said, events.finish()), (21, "720c4c7dc97de5e7".to_owned()));
+    assert_eq!(hash_of_facts(&core), (10, "4e128ab814dd86e7".to_owned()));
+    assert_eq!(core.state_hash(), "13d7133839b446dd");
 }
 
 /// A4 of Issue 308: what jumps between systems take and where they put the ship. The setting is
