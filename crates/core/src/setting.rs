@@ -17,6 +17,7 @@ use crate::{
     clock::GameTime,
     environment::Environment,
     fact::Position,
+    galaxy_map::{LIGHT_YEAR, light_years},
     generators::{
         self, Behaviour, BiomeKind, BodyPlan, Building, Cell, Content, Diet, GalaxyParams,
         GenerateError, GeneratorSet, LineParams, MOST_PORTS, Params, PortParams, RegionParams,
@@ -32,6 +33,7 @@ use crate::{
     path_id::{Layer, PathId},
     record::{Kind, RecordType, SITE_KINDS},
     region::Region,
+    ship::{fuel_capacity, jump_range, reach},
     transport::{LINE_KINDS, Line, MOST_VEHICLES},
 };
 
@@ -49,6 +51,13 @@ pub const MOST_PARENTS: usize = 8;
 
 /// The furthest that the drive of a module kind reaches, in light years.
 pub const MOST_JUMP_RANGE: f64 = 100.0;
+
+/// The loader looks for a neighbour of the starting system in the cells this far from it along
+/// each side of the lattice.
+/// shortcut: where the generated neighbours in these cells are all replaced by systems without a
+/// body, and no system of the packs is near enough, the start is refused, though a cell further out
+/// could be in reach; look further if a setting needs that.
+const FIRST_JUMP_CELLS: u32 = 8;
 
 /// The ship of a setting, as the packs together give it.
 #[derive(Clone, Debug, PartialEq)]
@@ -350,6 +359,14 @@ impl Setting {
         let realm = PathId::new(Layer::Auth, realm).ok()?;
         let grid = self.system_grid(realm.as_str())?;
         Some((realm, grid, Cell::from_slot(slot, grid)?))
+    }
+
+    /// Whether packs give the system with this ID a body that a ship can jump to, which is one
+    /// with a gravity.
+    pub(crate) fn has_goal(&self, system: &str) -> bool {
+        let prefix = format!("{system}/");
+        let mut bodies = self.records(RecordType::Body);
+        bodies.any(|(id, body)| id.starts_with(&prefix) && body.float("gm").is_some())
     }
 
     /// The environment of a body, if packs give it one.
@@ -1043,7 +1060,96 @@ impl Setting {
         if problems.0.is_empty() {
             self.outside_their_cells(&mut problems);
         }
+        if problems.0.is_empty() {
+            self.first_jump(&mut problems);
+        }
         problems
+    }
+
+    /// With a full tank the starting ship reaches another system, for every seed
+    /// (`docs/adr/0020-ships-flight-and-the-drive.md`, D40).
+    fn first_jump(&self, problems: &mut Problems) {
+        let Some(ship) = self.ship() else {
+            return;
+        };
+        let mut steps = ship.site.path().split('/');
+        let (Some(realm), Some(system)) = (steps.next(), steps.next()) else {
+            return;
+        };
+        let Some(grid) = self.system_grid(&format!("auth:/{realm}")) else {
+            return;
+        };
+        let kinds: Vec<_> = ship.modules.iter().map(|id| self.module_kind(id)).collect();
+        let Some(range) = jump_range(&kinds) else {
+            return;
+        };
+        let reach = reach(range, fuel_capacity(&kinds));
+        let size = self.params.galaxy.cell_size;
+        // The most that the systems of two neighbouring cells are apart (ADR 0019, D5).
+        let neighbours = 2.28 * size / LIGHT_YEAR;
+        if reach < neighbours {
+            let key = (RecordType::Ship, ship.id.to_string());
+            let message = format!(
+                "the drive reaches {reach} light years with a full tank, and the first jump needs \
+                 {neighbours:.2}"
+            );
+            problems.push(self.problem(&key, "modules", message));
+            return;
+        }
+
+        // Where the system with this path can be: the least and the most of each coordinate.
+        let place = |path: &str| {
+            let record = self.record(RecordType::System, &format!("auth:/{path}"));
+            match record.and_then(|record| record.floats::<3>("position")) {
+                Some(at) => Some(at.map(|x| [x, x])),
+                None => self.cell_at(path).map(|(_, _, cell)| cell.bounds(size)),
+            }
+        };
+        let home = format!("{realm}/{system}");
+        let mut refused = |message: String| {
+            let key = (RecordType::System, format!("auth:/{home}"));
+            problems.push(self.problem(&key, "position", message));
+        };
+        let Some(start) = place(&home) else {
+            refused("is missing, so that the starting system is not on the map".to_owned());
+            return;
+        };
+        // From the place in `start` to the place in `there` that are farthest apart.
+        let near = |there: [[f64; 2]; 3]| {
+            let apart = [0, 1, 2].map(|axis| {
+                let one = there[axis][1] - start[axis][0];
+                let other = start[axis][1] - there[axis][0];
+                if one > other { one } else { other }
+            });
+            light_years([0.0; 3], apart) <= reach
+        };
+
+        let of_realm = format!("auth:/{realm}/");
+        let mut authored = self.records(RecordType::System).filter_map(|(id, _)| {
+            let path = id.strip_prefix("auth:/")?;
+            let goal = id.starts_with(&of_realm) && path != home && self.has_goal(id);
+            goal.then(|| place(path)).flatten()
+        });
+        let around = |axis: usize| {
+            let [least, most] = start[axis];
+            // A float too large or too small for a cast gives the cell at that end.
+            let at = ((least / 2.0 + most / 2.0) / size) as u32;
+            let at = at.min(grid.get() - 1);
+            let last = at.saturating_add(FIRST_JUMP_CELLS).min(grid.get() - 1);
+            at.saturating_sub(FIRST_JUMP_CELLS)..=last
+        };
+        let mut generated = around(0).flat_map(|i| around(1).map(move |j| Cell { i, j }));
+        // A cell that a pack replaces is among the systems of the packs.
+        let generated = generated.any(|cell| {
+            let path = format!("{realm}/{}", cell.slot());
+            let replaced = self.record(RecordType::System, &format!("auth:/{path}"));
+            path != home && replaced.is_none() && near(cell.bounds(size))
+        });
+        if !generated && !authored.any(near) {
+            refused(format!(
+                "no other system is within {reach} light years of the start for every seed"
+            ));
+        }
     }
 
     /// The systems at a cell of their realm with a `position` that the generator could not give

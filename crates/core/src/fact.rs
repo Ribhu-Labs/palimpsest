@@ -1,6 +1,6 @@
 //! Facts, and the state that they make. State has private fields, and outside this module
-//! only `State::act`, `State::take_off`, which applies the fact of a take-off, and `State::tick`
-//! change them: code there that sets one itself does not compile. What
+//! only `State::act`, `State::act_on_ship`, which applies the fact of a take-off or a refit, and
+//! `State::tick` change them: code there that sets one itself does not compile. What
 //! the types are known not to stop is listed in
 //! `docs/adr/0005-core-api-facts-and-state.md`, D5 (AGENTS.md, rule 8).
 
@@ -64,7 +64,8 @@ pub(crate) struct UsedItem {
     pub item_kind: String,
 }
 
-/// The full state of the ship from its first take-off on, as [`StoredItem`] is that of an item.
+/// The full state of the ship from its first take-off or refit on, as [`StoredItem`] is that of
+/// an item.
 /// A field more would be another save format, so `hull` is here before anything changes it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -233,8 +234,8 @@ pub enum PlayerFact {
     /// `fuel` left. The time of the jump passed in the `Waited` before it.
     Jumped { to: Position, fuel: u32 },
     /// The player landed the ship at `site`. It stands at `position` since the time of the fact,
-    /// with `fuel` left, and so does the player. The time of the landing passed in the `Waited`
-    /// before it.
+    /// with `fuel` in its tanks, and so does the player. The time of the landing passed in the
+    /// `Waited` before it.
     SetDown {
         site: PathId,
         position: Position,
@@ -246,6 +247,32 @@ pub enum PlayerFact {
         line: PathId,
         to: PathId,
         price: u32,
+        balance: u64,
+    },
+    /// The player boarded the vehicle `vehicle` of `line`, which left their stop at the time of
+    /// the fact, with their ticket to the stop `to`. It reaches `place`, that of `to`, at
+    /// `arrival`.
+    Boarded {
+        line: PathId,
+        vehicle: u32,
+        to: PathId,
+        arrival: GameTime,
+        place: Position,
+    },
+    /// The ride is over: the player stands at the place of the `Boarded` before it since the time
+    /// of the fact.
+    Arrived,
+    /// The player changed a module of the ship, which stands at `position` at `site`. It has
+    /// `modules` since the time of the fact, front first, and `fuel`, what their tanks hold. The
+    /// player paid `paid`, got `returned`, and had `balance` left, all in the smallest unit of
+    /// money.
+    Refitted {
+        site: PathId,
+        position: Position,
+        modules: Vec<String>,
+        fuel: u32,
+        paid: u32,
+        returned: u32,
         balance: u64,
     },
 }
@@ -354,6 +381,16 @@ pub(crate) struct StoredPurse {
     pub ticket: Option<Ticket>,
 }
 
+/// The ride that the player is on, as its `boarded` fact says it.
+#[derive(Clone)]
+pub(crate) struct StoredRide {
+    pub line: PathId,
+    pub vehicle: u32,
+    pub to: PathId,
+    pub arrival: GameTime,
+    pub place: Position,
+}
+
 /// Everything about a game that is stored. What follows from it is computed.
 #[derive(Clone)]
 pub(crate) struct State {
@@ -364,7 +401,7 @@ pub(crate) struct State {
     items: BTreeMap<PathId, StoredItem>,
     /// The items that the player has used up. None of them is in `items`.
     used: BTreeMap<PathId, UsedItem>,
-    /// The ship, from its first take-off on.
+    /// The ship, from its first take-off or refit on.
     ship: Option<(PathId, StoredShip)>,
     /// The markets that a macro tick has changed.
     markets: BTreeMap<PathId, StoredMarket>,
@@ -373,6 +410,8 @@ pub(crate) struct State {
     /// From the first fact of money or of a ticket on. Until then the money is what the
     /// player's record says.
     purse: Option<StoredPurse>,
+    /// From a boarding to its arrival. It follows from the facts.
+    ride: Option<StoredRide>,
     facts: Vec<Fact>,
     /// It follows from the facts, and is kept so that no step has to look for it.
     consult: Option<Consult>,
@@ -381,6 +420,9 @@ pub(crate) struct State {
     narrated: BTreeMap<PathId, GameTime>,
     /// It follows from the facts too: `condition` would else look over the whole log.
     life: Life,
+    /// The time of the last fact that holds the fuel of the ship, or the start of the game. The
+    /// tank refills from then on.
+    fuelled: GameTime,
 }
 
 impl State {
@@ -400,10 +442,12 @@ impl State {
             markets: BTreeMap::new(),
             demand: BTreeMap::new(),
             purse: None,
+            ride: None,
             facts: Vec::new(),
             consult: None,
             narrated: BTreeMap::new(),
             life: Life::default(),
+            fuelled: GameTime::default(),
         }
     }
 
@@ -420,7 +464,8 @@ impl State {
     /// or who steps in and out of a harm, does not make it grow.
     ///
     /// Of a dead player it takes a move, a wait, an `endured` and the landing of a thrown item
-    /// alone (ADR 0022, E5).
+    /// alone (ADR 0022, E5). Of a player on a ride it takes no move, take, drop, consult, sleep,
+    /// take-off, purchase, boarding or refit.
     pub fn act(&mut self, kind: PlayerFact, item_kind: Option<&str>) -> Result<(), CommandError> {
         let time = self.time;
         let does = !matches!(
@@ -432,6 +477,20 @@ impl State {
         );
         if does && self.life.dead(time) {
             return Err(CommandError::Dead);
+        }
+        if matches!(
+            kind,
+            PlayerFact::Moved { .. }
+                | PlayerFact::Took { .. }
+                | PlayerFact::Dropped { .. }
+                | PlayerFact::Consulted { .. }
+                | PlayerFact::Slept
+                | PlayerFact::TookOff { .. }
+                | PlayerFact::Bought { .. }
+                | PlayerFact::Boarded { .. }
+                | PlayerFact::Refitted { .. }
+        ) {
+            self.on_foot()?;
         }
         match &kind {
             PlayerFact::Moved { to } => {
@@ -547,6 +606,7 @@ impl State {
             PlayerFact::Jumped { to, fuel } => {
                 let (_, ship) = self.ship.as_mut().ok_or(CommandError::NoShip)?;
                 ship.fuel = *fuel;
+                self.fuelled = time;
                 self.player.position = to.clone();
             }
             PlayerFact::SetDown {
@@ -560,6 +620,7 @@ impl State {
                     position: position.clone(),
                 };
                 ship.fuel = *fuel;
+                self.fuelled = time;
                 self.player.position = position.clone();
             }
             PlayerFact::Bought {
@@ -576,23 +637,71 @@ impl State {
                     }),
                 });
             }
+            PlayerFact::Boarded {
+                line,
+                vehicle,
+                to,
+                arrival,
+                place,
+            } => {
+                let held = self.purse.as_mut().filter(|purse| {
+                    let ticket = purse.ticket.as_ref();
+                    ticket.is_some_and(|ticket| ticket.line == *line && ticket.to == *to)
+                });
+                held.ok_or(CommandError::NoTicket)?.ticket = None;
+                self.ride = Some(StoredRide {
+                    line: line.clone(),
+                    vehicle: *vehicle,
+                    to: to.clone(),
+                    arrival: *arrival,
+                    place: place.clone(),
+                });
+            }
+            PlayerFact::Arrived => {
+                let ride = self.ride.take().ok_or(CommandError::NotRiding)?;
+                self.player.position = ride.place;
+            }
+            // The place too: a ship that the load of a save promotes by this fact has that of
+            // its line, which a later fact can have changed.
+            PlayerFact::Refitted {
+                site,
+                position,
+                modules,
+                fuel,
+                balance,
+                ..
+            } => {
+                let (_, ship) = self.ship.as_mut().ok_or(CommandError::NoShip)?;
+                ship.place = ShipPlace::Landed {
+                    site: site.clone(),
+                    position: position.clone(),
+                };
+                ship.modules.clone_from(modules);
+                ship.fuel = *fuel;
+                self.fuelled = time;
+                let ticket = self.purse.take().and_then(|purse| purse.ticket);
+                self.purse = Some(StoredPurse {
+                    balance: *balance,
+                    ticket,
+                });
+            }
         }
         self.log(time, kind);
         Ok(())
     }
 
-    /// A take-off, to `to`. The first one promotes the ship: `found` is its ID and what it has
-    /// until then, for a command what the layers below say, and in a load what the entity line
-    /// of the ship says.
-    pub fn take_off(
+    /// A take-off or a refit. The first of these promotes the ship: `found` is its ID and what it
+    /// has until then, for a command what the layers below say, and in a load what the entity
+    /// line of the ship says.
+    pub fn act_on_ship(
         &mut self,
-        to: Position,
+        kind: PlayerFact,
         found: Option<(PathId, StoredShip)>,
     ) -> Result<(), CommandError> {
         if self.ship.is_none() {
             self.ship = Some(found.ok_or(CommandError::NoShip)?);
         }
-        self.act(PlayerFact::TookOff { to }, None)
+        self.act(kind, None)
     }
 
     /// Whether the last fact of the player is a wait of `duration` or more, as before a sleep, a
@@ -606,7 +715,31 @@ impl State {
         matches!(last, Some(PlayerFact::Waited { duration: waited }) if *waited >= duration)
     }
 
-    /// The ship, if it has ever taken off.
+    /// Refuses with `Riding` what a player on a ride cannot do (ADR 0021, D35). A command asks
+    /// this before it does anything.
+    pub fn on_foot(&self) -> Result<(), CommandError> {
+        match self.ride {
+            Some(_) => Err(CommandError::Riding),
+            None => Ok(()),
+        }
+    }
+
+    pub fn fuelled(&self) -> GameTime {
+        self.fuelled
+    }
+
+    pub fn ride(&self) -> Option<&StoredRide> {
+        self.ride.as_ref()
+    }
+
+    /// Whether the player is on a ride whose arrival the clock has reached, and lived to it: then
+    /// the next fact of the player is `Arrived`.
+    pub fn arrival_due(&self) -> bool {
+        let ride = self.ride.as_ref();
+        ride.is_some_and(|ride| ride.arrival <= self.time && !self.life.dead(ride.arrival))
+    }
+
+    /// The ship, if it has ever taken off or been refitted.
     pub fn ship(&self) -> Option<&(PathId, StoredShip)> {
         self.ship.as_ref()
     }
@@ -836,6 +969,22 @@ impl State {
                 hasher.str(line.as_str());
                 hasher.str(to.as_str());
             }
+        }
+        // Without one the hash is that of a game without a ride.
+        if let Some(StoredRide {
+            line,
+            vehicle,
+            to,
+            arrival,
+            place,
+        }) = &self.ride
+        {
+            hasher.str("ride");
+            hasher.str(line.as_str());
+            hasher.u64((*vehicle).into());
+            hasher.str(to.as_str());
+            hasher.u64(arrival.0);
+            hash_position(&mut hasher, place)?;
         }
         Ok(hasher.finish())
     }

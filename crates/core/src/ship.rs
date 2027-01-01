@@ -1,15 +1,20 @@
-//! The ship: where it is, what it has, where it can land, and whether it can take off and land
-//! (`docs/adr/0020-ships-flight-and-the-drive.md`, "Take-off and landing").
+//! The ship: where it is, what it has, where it can land, whether it can take off and land, and
+//! what a change of its modules gives (`docs/adr/0020-ships-flight-and-the-drive.md`, "Take-off
+//! and landing" and "Refit").
+
+use std::borrow::Borrow;
 
 use crate::{
     clock::GameTime,
     command::{CommandError, Core, check_place},
-    fact::{Place, Position, ShipPlace, StoredItem, StoredShip},
+    fact::{Place, PlayerFact, Position, ShipPlace, StoredItem, StoredShip},
     flight::{self, arrival_radius},
+    generators::SiteKind,
     live,
-    lookup::{Entity, LookupError, World, dot, unit, within},
+    lookup::{Entity, EntityKind, LookupError, World, dot, unit, within},
     path_id::PathId,
     record::RecordType,
+    setting::ModuleKind,
 };
 
 /// How far from the ship the player can be to take off in it, in metres.
@@ -25,6 +30,9 @@ const LANDING: [f64; 2] = [0.0, 50.0];
 /// A ship takes off and lands only where it can push upwards with this much of the gravity.
 const LIFT: f64 = 1.5;
 
+/// The length of a cell of the size of a module, in metres.
+const CELL: f64 = 3.0;
+
 /// The ship as a query gives it.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -38,6 +46,55 @@ pub struct ShipState {
     pub modules: Vec<String>,
     /// In units of fuel.
     pub fuel: u32,
+    /// Of the hull and the modules, in kg.
+    pub mass: f64,
+    /// Of the modules together, in newtons.
+    pub thrust: f64,
+    /// Of the tanks of the modules together, in units of fuel.
+    pub fuel_capacity: u32,
+    /// The longest of the modules, in light years. `None` where no module has one.
+    pub jump_range: Option<f64>,
+    /// Where each module sits, in the order of `modules` (ADR 0020, D33).
+    pub layout: Vec<ModulePlace>,
+}
+
+/// The room that a module takes in its ship, along the ship's right, forward and up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ModulePlace {
+    /// In cells of 3 m. All 0 for a kind that no pack has now.
+    pub size: [u32; 3],
+    /// Its middle from the place of the ship, in metres.
+    pub offset: [f64; 3],
+}
+
+/// What a refit gives (ADR 0020, D34).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct RefitPlan {
+    /// What the new module costs, in the smallest unit of money.
+    pub paid: u32,
+    /// What the module that is taken out brings.
+    pub returned: u32,
+    /// What the player then has.
+    pub balance: u64,
+    /// This and the next three are as in [`ShipState`], after the change.
+    pub mass: f64,
+    pub thrust: f64,
+    pub fuel_capacity: u32,
+    pub jump_range: Option<f64>,
+    /// How far the drive jumps then from a full tank, in light years: the smaller of the range and
+    /// of one light year for each unit of fuel that the tanks hold. `None` without a drive.
+    pub reach: Option<f64>,
+    /// Whether the ship could then take off from the body that it stands on.
+    pub can_take_off: bool,
+}
+
+/// A refit that can be done: what it gives, its fact, and the ship as it is until then.
+pub(crate) struct Refit {
+    pub plan: RefitPlan,
+    pub fact: PlayerFact,
+    pub ship: (PathId, StoredShip),
 }
 
 /// The flight of the ship as a query gives it, while the player is aboard (ADR 0020). The
@@ -68,12 +125,16 @@ impl ShipState {
 }
 
 impl Core {
-    /// The ship of the game: what is stored of it from its first take-off on, and until then
-    /// what the packs give it. `None` if there is none.
+    /// The ship of the game: what is stored of it from its first take-off or refit on, and until
+    /// then what the packs give it. `None` if there is none.
     pub fn ship(&self) -> Result<Option<ShipState>, LookupError> {
         let Some((id, ship)) = self.current_ship()? else {
             return Ok(None);
         };
+        let kinds = self.kinds(&ship.modules);
+        let flight::Ship { mass, thrust } = self.weigh(&id, kinds.iter().flatten());
+        let capacity = fuel_capacity(&kinds);
+        let fuel = self.fuel_at(&ship, capacity, self.time());
         let (position, site) = match ship.place {
             ShipPlace::Flown => (self.player().position.clone(), None),
             ShipPlace::Landed { site, position } => (position, Some(site)),
@@ -82,9 +143,191 @@ impl Core {
             id,
             position,
             site,
+            fuel,
+            mass,
+            thrust,
+            fuel_capacity: capacity,
+            jump_range: jump_range(&kinds),
+            layout: layout(&kinds),
             modules: ship.modules,
-            fuel: ship.fuel,
         }))
+    }
+
+    /// Whether the site with this ID is a settlement now.
+    fn settlement(&self, site: &PathId) -> Result<bool, LookupError> {
+        let found = self.world().entity(site, self.now())?;
+        let settlement = EntityKind::Site(SiteKind::Settlement);
+        Ok(found.is_some_and(|found| found.kind == settlement))
+    }
+
+    /// What the tanks of the ship, which hold `capacity` together, have at `time`, which is not
+    /// before the last fact that holds their fuel.
+    pub(crate) fn fuel_at(&self, ship: &StoredShip, capacity: u32, time: GameTime) -> u32 {
+        let since = time.0.saturating_sub(self.state().fuelled().0);
+        filled(ship.fuel, capacity, since)
+    }
+
+    /// When the tanks of the ship have `needed` units, which they do not have now: never if
+    /// they cannot hold so much, or if the clock cannot count so far.
+    pub(crate) fn fuel_ready(&self, ship: &StoredShip, needed: u32) -> Option<GameTime> {
+        let capacity = fuel_capacity(&self.kinds(&ship.modules));
+        if needed > capacity {
+            return None;
+        }
+        // At most `REFILL`, as `needed` is at most the capacity.
+        let more = u128::from(needed.saturating_sub(ship.fuel));
+        let time = (more * u128::from(REFILL)).div_ceil(u128::from(capacity));
+        let since = self.state().fuelled().0;
+        since.checked_add(u64::try_from(time).ok()?).map(GameTime)
+    }
+
+    /// What [`Command::Refit`](crate::command::Command::Refit) with these would give now, or why
+    /// it would refuse. It changes nothing.
+    pub fn refit_plan(&self, bay: u32, module: &str) -> Result<RefitPlan, CommandError> {
+        Ok(self.refit(bay, module)?.plan)
+    }
+
+    /// The module kinds with these IDs. `None` for one that no pack has now.
+    pub(crate) fn kinds(&self, modules: &[String]) -> Vec<Option<ModuleKind>> {
+        let kinds = modules.iter().map(|id| self.setting().module_kind(id));
+        kinds.collect()
+    }
+
+    /// What a refit of `bay` gives, or why it is refused: the one rule of the command and of
+    /// [`Core::refit_plan`] (ADR 0020, D30 to D32). `module` is empty to take one out.
+    pub(crate) fn refit(&self, bay: u32, module: &str) -> Result<Refit, CommandError> {
+        if self.dead() {
+            return Err(CommandError::Dead);
+        }
+        self.state().on_foot()?;
+        if self.state().aboard() {
+            return Err(CommandError::Aboard);
+        }
+        let (id, ship) = self.current_ship()?.ok_or(CommandError::NoShip)?;
+        let ShipPlace::Landed { site, position } = ship.place.clone() else {
+            unreachable!("a flown ship has the player aboard");
+        };
+        if !within(&position, &self.player().position, SHIP_REACH) {
+            return Err(CommandError::TooFarFromShip);
+        }
+        if !self.settlement(&site)? {
+            return Err(CommandError::NotAtSettlement);
+        }
+
+        let at = bay as usize;
+        let mut modules = ship.modules.clone();
+        // A ship whose record is gone has no empty bay.
+        let record = self.setting().record(RecordType::Ship, id.as_str());
+        let bays = record.and_then(|record| record.integer("bays"));
+        let adds = at == modules.len() && bays.is_some_and(|bays| bay < bays);
+        if at >= modules.len() && !(adds && !module.is_empty()) {
+            return Err(CommandError::NoSuchBay(bay));
+        }
+        let price = |id: &str| self.setting().module_kind(id).map(|kind| kind.price);
+        let returned = modules.get(at).and_then(|old| price(old)).unwrap_or(0);
+        let paid = if module.is_empty() {
+            modules.remove(at);
+            0
+        } else {
+            let unknown = || CommandError::NoSuchModuleKind(module.to_owned());
+            let paid = price(module).ok_or_else(unknown)?;
+            match modules.get_mut(at) {
+                Some(old) if old == module => {
+                    return Err(CommandError::AlreadyFitted(module.to_owned()));
+                }
+                Some(old) => module.clone_into(old),
+                None => modules.push(module.to_owned()),
+            }
+            paid
+        };
+
+        let kinds = self.kinds(&modules);
+        // The pairs that the change makes, each by the bay of its front module: the one in front
+        // of the changed bay, and for a module that is put there the one behind it too. A kind
+        // that no pack has joins nothing.
+        let end = if module.is_empty() { at } else { at + 1 };
+        for front in at.saturating_sub(1)..end {
+            let Some(rear) = modules.get(front + 1) else {
+                continue;
+            };
+            let joins = |k: usize, side: &str| {
+                let kind: Option<&ModuleKind> = kinds[k].as_ref();
+                kind.is_some_and(|kind| kind.joins.iter().any(|joint| joint == side))
+            };
+            if !joins(front, "back") || !joins(front + 1, "front") {
+                return Err(CommandError::NoJoint {
+                    front: modules[front].clone(),
+                    rear: rear.clone(),
+                });
+            }
+        }
+
+        let balance = if returned >= paid {
+            let balance = self.money().checked_add(u64::from(returned - paid));
+            balance.ok_or(CommandError::TooMuchMoney)?
+        } else {
+            let balance = self.money().checked_sub(u64::from(paid - returned));
+            balance.ok_or_else(|| CommandError::CannotPayFor(module.to_owned()))?
+        };
+
+        let fuel = fuel_capacity(&kinds);
+        let new = StoredShip {
+            modules: modules.clone(),
+            fuel,
+            ..ship.clone()
+        };
+        let flight::Ship { mass, thrust } = self.weigh(&id, kinds.iter().flatten());
+        let plan = RefitPlan {
+            paid,
+            returned,
+            balance,
+            mass,
+            thrust,
+            fuel_capacity: fuel,
+            jump_range: jump_range(&kinds),
+            reach: jump_range(&kinds).map(|range| reach(range, fuel)),
+            can_take_off: self.can_lift(&id, &new, &position.body).is_ok(),
+        };
+        let fact = PlayerFact::Refitted {
+            site,
+            position,
+            modules,
+            fuel,
+            paid,
+            returned,
+            balance,
+        };
+        Ok(Refit {
+            plan,
+            fact,
+            ship: (id, ship),
+        })
+    }
+
+    /// The bay and the module of a refit that leaves the ship with these modules, for a replay: a
+    /// fact holds the whole list, and neither of the two. Several can lead to one list; all of
+    /// them give one fact.
+    pub(crate) fn refit_to(&self, modules: &[String]) -> Result<(u32, String), CommandError> {
+        let Some((_, ship)) = self.current_ship()? else {
+            return Err(CommandError::NoShip);
+        };
+        let mut refused = CommandError::NoShip;
+        // shortcut: this tries every bay, which takes time in proportion to the square of their
+        // number; compare the two lists if a ship gets many.
+        for bay in 0..=ship.modules.len() {
+            let put = modules.get(bay).map_or("", String::as_str);
+            for module in ["", put] {
+                match self.refit(bay as u32, module) {
+                    Ok(Refit {
+                        fact: PlayerFact::Refitted { modules: made, .. },
+                        ..
+                    }) if made == modules => return Ok((bay as u32, module.to_owned())),
+                    Ok(_) => {}
+                    Err(error) => refused = error,
+                }
+            }
+        }
+        Err(refused)
     }
 
     /// The authored sites of the body that the ship is at, and the sites of the region that it
@@ -103,8 +346,8 @@ impl Core {
     }
 
     /// The ship as it is: the stored one, or else as the packs give it, with full tanks.
-    /// shortcut: until the first take-off each query that looks at the ship works out its place
-    /// again, which generates the sites of one region; keep it on the `Core` if that shows.
+    /// shortcut: until the first take-off or refit, each query that looks at the ship works out its
+    /// place again, which generates the sites of one region; keep it on the `Core` if that shows.
     pub(crate) fn current_ship(&self) -> Result<Option<(PathId, StoredShip)>, LookupError> {
         if let Some(stored) = self.state().ship() {
             return Ok(Some(stored.clone()));
@@ -117,10 +360,8 @@ impl Core {
         let Some(position) = self.world().on_site(&ship.site, ship.position)? else {
             return Ok(None);
         };
-        let tanks = ship.modules.iter();
-        let tanks = tanks.filter_map(|id| self.setting().module_kind(id)?.fuel_capacity);
         let stored = StoredShip {
-            fuel: tanks.fold(0, u32::saturating_add),
+            fuel: fuel_capacity(&self.kinds(&ship.modules)),
             hull: 0,
             modules: ship.modules,
             place: ShipPlace::Landed {
@@ -188,9 +429,14 @@ impl Core {
         Ok((to, (id, ship)))
     }
 
-    /// Where a landing at `site` now would put the ship, and the fuel that it would have left;
-    /// or why there can be none.
-    pub(crate) fn arrival(&self, site: &PathId) -> Result<(Position, u32), CommandError> {
+    /// Where a landing at `site` would put the ship, and the fuel that it would have then; or why
+    /// there can be none. The landing starts now, or, for a replay, which has let its time pass
+    /// already, it ends now.
+    pub(crate) fn arrival(
+        &self,
+        site: &PathId,
+        replayed: bool,
+    ) -> Result<(Position, u32), CommandError> {
         if !self.state().aboard() {
             return Err(CommandError::NotAboard);
         }
@@ -201,17 +447,37 @@ impl Core {
         let position = position.filter(|position| position.body == *body);
         let position = position.ok_or_else(|| CommandError::NoSuchSite(site.clone()))?;
         self.can_lift(&id, &ship, body)?;
-        Ok((position, ship.fuel))
+        let lands = match replayed {
+            true => self.time(),
+            false => GameTime(self.time().0.saturating_add(SEQUENCE.0)),
+        };
+        let capacity = fuel_capacity(&self.kinds(&ship.modules));
+        let mut fuel = self.fuel_at(&ship, capacity, lands);
+        // A landing at a settlement fills the tank.
+        if self.settlement(site)? {
+            fuel = fuel.max(capacity);
+        }
+        Ok((position, fuel))
     }
 
     /// What the ship is to its motion. A module that no pack has now weighs and pushes nothing,
     /// and the hull weighs nothing where no pack has the ship's record now.
     pub(crate) fn mass_and_thrust(&self, id: &PathId, ship: &StoredShip) -> flight::Ship {
+        // Not by way of `kinds`, which would allocate in each live step.
+        let modules = ship.modules.iter();
+        self.weigh(id, modules.filter_map(|id| self.setting().module_kind(id)))
+    }
+
+    /// [`Core::mass_and_thrust`] of the ship `id` with modules of these kinds.
+    fn weigh(
+        &self,
+        id: &PathId,
+        modules: impl Iterator<Item = impl Borrow<ModuleKind>>,
+    ) -> flight::Ship {
         let hull = self.setting().record(RecordType::Ship, id.as_str());
         let hull = hull.and_then(|record| record.float("mass")).unwrap_or(0.0);
-        let modules = ship.modules.iter();
-        let modules = modules.filter_map(|id| self.setting().module_kind(id));
         let (mass, thrust) = modules.fold((hull, 0.0), |(mass, thrust), module| {
+            let module = module.borrow();
             (mass + module.mass, thrust + module.thrust.unwrap_or(0.0))
         });
         flight::Ship { mass, thrust }
@@ -229,6 +495,53 @@ impl Core {
             Err(CommandError::TooHeavy(body.clone()))
         }
     }
+}
+
+/// An empty tank fills in this long (ADR 0020, D38).
+const REFILL: u64 = 10 * GameTime::DAY.0;
+
+/// What tanks of `capacity` that held `fuel` have `time` units later. More than they can hold
+/// stays as it is.
+fn filled(fuel: u32, capacity: u32, time: u64) -> u32 {
+    let more = u128::from(time) * u128::from(capacity) / u128::from(REFILL);
+    let all = (u128::from(fuel) + more).min(u128::from(capacity.max(fuel)));
+    u32::try_from(all).expect("it is at most a number of 32 bits")
+}
+
+/// How far a drive of `range` jumps from a full tank of `capacity`: a light year takes a unit.
+pub(crate) fn reach(range: f64, capacity: u32) -> f64 {
+    let full = f64::from(capacity);
+    if range < full { range } else { full }
+}
+
+/// What the tanks of these modules hold together, in units of fuel.
+pub(crate) fn fuel_capacity(kinds: &[Option<ModuleKind>]) -> u32 {
+    let tanks = kinds.iter().flatten().filter_map(|kind| kind.fuel_capacity);
+    tanks.fold(0, u32::saturating_add)
+}
+
+/// The longest jump range of these modules.
+pub(crate) fn jump_range(kinds: &[Option<ModuleKind>]) -> Option<f64> {
+    let ranges = kinds.iter().flatten().filter_map(|kind| kind.jump_range);
+    // By comparing, as in `live`: `f64::max` is banned in the core.
+    ranges.reduce(|a, b| if b > a { b } else { a })
+}
+
+/// Where the modules sit: a row along the ship's forward axis, the first in front, with the
+/// middle of the row at the place of the ship.
+fn layout(kinds: &[Option<ModuleKind>]) -> Vec<ModulePlace> {
+    let sizes = kinds
+        .iter()
+        .map(|kind| kind.as_ref().map_or([0; 3], |k| k.size));
+    let length = |size: [u32; 3]| CELL * f64::from(size[1]);
+    // Where the next module starts.
+    let mut front = sizes.clone().map(length).sum::<f64>() / 2.0;
+    let places = sizes.map(|size| {
+        let offset = [0.0, front - length(size) / 2.0, 0.0];
+        front -= length(size);
+        ModulePlace { size, offset }
+    });
+    places.collect()
 }
 
 /// Where a ship arrives from outside at the body of `over`, straight above or below it: at the

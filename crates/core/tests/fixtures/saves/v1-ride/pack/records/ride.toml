@@ -1,0 +1,41 @@
+# What the sample save golden/saves/v1-ride.jsonl has and v1.jsonl does not. That save has the
+# hash of the files of this pack, so one changed byte, here or in pack.toml, and its load
+# report has a line for the pack. The acceptance test of B12 plays here too.
+
+# For live steps.
+[[body]]
+id = "auth:/rim/lode/pebble"
+gm = 1.0e7
+
+# Money to buy with.
+[[player]]
+id = "auth:/rim/player"
+money = 500
+
+[[site]]
+id = "auth:/rim/lode/pebble/r0-3-3/halt"
+name = "Halt"
+kind = "wild"
+position = [0.2, 0.2]
+
+[[site]]
+id = "auth:/rim/lode/pebble/r0-1-1/yard"
+name = "Yard"
+kind = "wild"
+position = [0.5, 0.5]
+
+# From the camp a vehicle leaves on each whole hour, and is at the yard on the next one. One seat,
+# so that about half of the departures are full.
+[[line]]
+id = "auth:/rim/lode/pebble/loop"
+name = "Loop"
+kind = "tram"
+stops = [
+    "auth:/rim/lode/pebble/r0-3-3/site-1",
+    "auth:/rim/lode/pebble/r0-3-3/halt",
+    "auth:/rim/lode/pebble/r0-1-1/yard",
+]
+minutes = 30
+vehicles = 2
+capacity = 1
+fare = 12

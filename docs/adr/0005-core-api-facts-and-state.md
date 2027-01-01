@@ -46,6 +46,8 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
     ([ADR 0011](0011-narrator-interface.md));
   - in a live step in which a thrown item lands, by a commit and the fact of the throw
     ([ADR 0022](0022-life-wildlife-and-combat.md), T4);
+  - in a live step that reaches the arrival of a ride, by the wait of a commit and the arrival
+    ([ADR 0021](0021-transport-network-and-fast-travel.md), D37);
   - in a live step that changes what harms the player or in which they die, by a commit and, for a
     change, the fact `endured` ([ADR 0022](0022-life-wildlife-and-combat.md), E3 and E5).
 
@@ -112,7 +114,7 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
       that puts the state of a new game there, and so does one that puts there the state that
       `save::read` gives (the second by the implementer of #142).
     - Code in the core outside `fact.rs` can call `State::act` with a `PlayerFact`, or
-      `State::take_off`, which applies that of a take-off, where there is no command of the
+      `State::act_on_ship`, which applies that of a take-off or a refit, where there is no command of the
       player, no live step, no commit of the player's live steps
       ([ADR 0008](0008-live-level-and-gravity.md), D9), no new game, no replay and no load of a
       save. If a
@@ -173,23 +175,25 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
   next commit, a replay of `Core::facts()` reaches the state of the last commit, which has
   another hash (run). Implementer:
   - The hash covers the seed, the time, the player's ID, body and coordinates, the ship from its
-    first take-off on ([ADR 0020](0020-ships-flight-and-the-drive.md), D12), the player's money and
+    first take-off or refit on ([ADR 0020](0020-ships-flight-and-the-drive.md), D12), the player's money and
     ticket from the first fact of them on
-    ([ADR 0021](0021-transport-network-and-fast-travel.md), D26), and the ID,
+    ([ADR 0021](0021-transport-network-and-fast-travel.md), D26), the ride while there is one
+    (D33 there), and the ID,
     item kind and place of each promoted item ([ADR 0006](0006-save-format.md)), of one that is used
     up the ID and item kind alone ([ADR 0022](0022-life-wildlife-and-combat.md), D8), the ID, stock
     and price of each stored market ([ADR 0010](0010-macro-tick-and-market.md), P12), and the
     percentage of each shift by the ID of its market ([ADR 0011](0011-narrator-interface.md)). It
     leaves out the fact log, the fields that [ADR 0006](0006-save-format.md), "Consequences", says
-    follow from the facts, and what the header of a save says of the format, the setting and the
+    do not go into it, and what the header of a save says of the format, the setting and the
     generators. The log is stored too, but it says
     how the state came about: a move and then a wait end at the same hash as the wait and then the
     move, and their logs differ. #26 asks that two waits end at the same hash as one that is as
     long. Since D13 their logs are the same too, if no fact of a rule or of the narrator comes
     between the two.
-  - A replay checks each fact of the player as a command would, but for the limit of a wait, and
-    compares it with the one that it made. It runs the macro ticks itself, and compares the facts of
-    rules that these make with those in the log ([ADR 0010](0010-macro-tick-and-market.md), P4).
+  - A replay checks each fact of the player as a command would, but for the limit of a wait and
+    the wait of a boarding, makes an arrival itself ([ADR 0006](0006-save-format.md), D11), and
+    compares each fact with the one that it made. It runs the macro ticks itself, and compares the
+    facts of rules that these make with those in the log ([ADR 0010](0010-macro-tick-and-market.md), P4).
     It asks no narrator: when an outcome came, and what the narrator proposed, is taken from the log
     and checked ([ADR 0011](0011-narrator-interface.md), "Save, load and replay"). Where a thrown
     item landed is taken from the log too
@@ -246,8 +250,8 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
   - **Commands and events are the same as before** (D2). Only what `Core::facts` holds after
     them is not.
   - **The facts of a rule end the tail** (#32), and so do a consult and its outcome (#33). So the
-    log grows with game time, with what the player touches, the ship at each take-off, jump and
-    landing among it, and with how often they ask for news, by at most five moves, waits and
+    log grows with game time, with what the player touches, the ship at each take-off, jump,
+    landing and refit among it, and with how often they ask for news, by at most five moves, waits and
     `Endured`s
     between two other facts, and not with the number of places that they walk or teleport to.
   - **Rejected:**
@@ -318,8 +322,8 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
   the bodies of one, each with a name and a kind to choose by
   ([ADR 0019](0019-generated-systems.md), D6 and D19; #297).
 - **`Core::ground` gives the place on the ground** straight above or below a position, with the
-  terrain of this game's seed and generators (#152). A live step puts a player on foot who is more
-  than 1 mm below the ground, and neither walks nor jumps, at the same place
+  terrain of this game's seed and generators (#152). A live step puts a player on foot, not on a
+  ride, who is more than 1 mm below the ground, and neither walks nor jumps, at the same place
   ([ADR 0008](0008-live-level-and-gravity.md), D4). It is `None` where `Core::region` gives
   `None`: at the centre of the body, for coordinates that are not finite, and for a body that
   the game does not have or that has no regions. Implementer: also where the ground is so
@@ -358,8 +362,8 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
 
 - A new command, fact, cause, event or kind of entity is a new variant. A `match` outside the
   core needs an arm for the ones to come.
-- Every state field that a later Issue adds goes into `State::hash`, except one that follows from
-  the facts: [ADR 0006](0006-save-format.md), "Consequences", names those. Nothing but a test and
+- Every state field that a later Issue adds goes into `State::hash`.
+  [ADR 0006](0006-save-format.md), "Consequences", names the exceptions. Nothing but a test and
   review sees that a field of `State` is missing from the hash.
 - `nearby` reads every authored site of the player's body, whatever the radius, because a pack
   can put a thing any distance from the centre of its site. With thousands of authored sites

@@ -28,7 +28,8 @@ The words "macro tick" and "macro state" are in [CONTEXT.md](../../CONTEXT.md). 
   consult among them if its deadline is in the wait. At the same time the tick comes first.
 - **P3. A live step that reaches a whole hour commits at once,** also if the tick then changes
   nothing. The tick runs after the commit. So the log has the `Waited`, the `Moved` and then the
-  rule's fact.
+  rule's fact. On a ride the commit has no `Moved`
+  ([ADR 0021](0021-transport-network-and-fast-travel.md), D36).
   - A step takes 24 units, so the hour can be up to 23 units before the time of that `Moved`.
   - The rule's fact is not put before the `Moved`. A command that fails earlier in the hour commits
     a `Moved` too, and then the log would depend on where the commits fell, against
@@ -222,7 +223,7 @@ of the player hold do not matter to it.
 
 - A new rule adds a kind to `MacroFact`, an arm in `State::tick` that names it, and its state to the
   save and to `State::hash` ([ADR 0006](0006-save-format.md), "Consequences", has the exception for
-  what follows from the facts). So did the narrator and its fallback, with two kinds and one state.
+  what does not go into the hash). So did the narrator and its fallback, with two kinds and one state.
   Only a rule of the tick also runs in `run_ticks`.
 - With another length of a tick, a load refuses an older save whose facts of the rule `market` are not
   at a whole tick of the new length. That change needs a migration (AGENTS.md, rule 7).
