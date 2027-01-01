@@ -1,0 +1,127 @@
+# The drive reaches 15 light years and a full tank is 13 units, one for a light year. The distances
+# below are from the system "Home".
+
+# Beside a player who has just started, 25 m from the ship.
+[[player]]
+id = "auth:/dock/player"
+position = [99_982.8, 1_227.0, 1_292.0]
+
+[[system]]
+id = "auth:/dock/home"
+position = [1.000000e+17, 1.000000e+17, 0.000000e+00]
+
+[[ship]]
+id = "auth:/dock/skiff"
+modules = ["engine", "tank", "drive"]
+
+[[module_kind]]
+id = "tank"
+fuel_capacity = 13
+
+[[module_kind]]
+id = "drive"
+name = "Drive"
+role = "jump-drive"
+mass = 500.0
+price = 1
+size = [1, 1, 1]
+joins = ["front", "back"]
+jump_range = 15.0
+
+# 4.9 light years: 5 units.
+[[system]]
+id = "auth:/dock/lode"
+name = "Lode"
+position = [1.000000e+17, 1.000000e+17, 4.635758e+16]
+
+[[body]]
+id = "auth:/dock/lode/sun"
+name = "Lode Sun"
+kind = "star"
+radius = 40_000.0
+gm = 3.2e9
+rotation_period = 50_000.0
+axial_tilt = 0.0
+
+[[body]]
+id = "auth:/dock/lode/rock"
+name = "Rock"
+kind = "planet"
+parent = "auth:/dock/lode/sun"
+radius = 100_000.0
+region_grid = 64
+gm = 1.0e10
+rotation_period = 40_000.0
+axial_tilt = 0.0
+orbit.semi_major_axis = 1.0e7
+orbit.eccentricity = 0.0
+orbit.inclination = 0.0
+orbit.ascending_node = 0.0
+orbit.argument_of_periapsis = 0.0
+orbit.mean_anomaly_at_epoch = 0.0
+
+# 4.9 light years from Home and 9.8 from Lode: 10 units from there.
+[[system]]
+id = "auth:/dock/gulf"
+name = "Gulf"
+position = [1.000000e+17, 1.000000e+17, -4.635758e+16]
+
+[[body]]
+id = "auth:/dock/gulf/sun"
+name = "Gulf Sun"
+kind = "star"
+radius = 40_000.0
+gm = 3.2e9
+rotation_period = 50_000.0
+axial_tilt = 0.0
+
+# 13.9 light years: in the range, and more than a full tank takes.
+[[system]]
+id = "auth:/dock/vast"
+name = "Vast"
+position = [-3.150415e+16, 1.000000e+17, 0.000000e+00]
+
+[[body]]
+id = "auth:/dock/vast/sun"
+name = "Vast Sun"
+kind = "star"
+radius = 40_000.0
+gm = 3.2e9
+rotation_period = 50_000.0
+axial_tilt = 0.0
+
+# 18.6 light years: out of the range, and less than 1.25 times the range, which is 18.75.
+[[system]]
+id = "auth:/dock/edge"
+name = "Edge"
+position = [2.759696e+17, 1.000000e+17, 0.000000e+00]
+
+[[body]]
+id = "auth:/dock/edge/sun"
+name = "Edge Sun"
+kind = "star"
+radius = 40_000.0
+gm = 3.2e9
+rotation_period = 50_000.0
+axial_tilt = 0.0
+
+# 18.9 light years: more than 1.25 times the range.
+[[system]]
+id = "auth:/dock/past"
+name = "Past"
+position = [1.000000e+17, 2.788078e+17, 0.000000e+00]
+
+[[body]]
+id = "auth:/dock/past/sun"
+name = "Past Sun"
+kind = "star"
+radius = 40_000.0
+gm = 3.2e9
+rotation_period = 50_000.0
+axial_tilt = 0.0
+
+# 3 light years, and no body to jump to.
+[[system]]
+id = "auth:/dock/bare"
+name = "Bare"
+position = [1.000000e+17, 7.161781e+16, 0.000000e+00]
