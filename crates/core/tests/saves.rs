@@ -3791,15 +3791,19 @@ fn with_facts(save: &str, facts: &[PlayerFact]) -> String {
     with_facts_after(&base, save, facts)
 }
 
+/// The line of a fact of the player in a save, without its end of line.
+fn fact_line(seq: usize, time: u64, kind: &PlayerFact) -> String {
+    let kind = serde_json::to_string(kind).unwrap();
+    format!("{{\"fact\":{{\"seq\":{seq},\"time\":{time},\"cause\":\"player\",\"kind\":{kind}}}}}")
+}
+
 /// [`with_facts`], where `base` is the game of `save`.
 fn with_facts_after(base: &Core, save: &str, facts: &[PlayerFact]) -> String {
     let (mut seq, mut time) = (base.facts().len(), base.time().0);
     let mut lines = String::new();
     for kind in facts {
-        let kind_text = serde_json::to_string(kind).unwrap();
-        lines += &format!(
-            "{{\"fact\":{{\"seq\":{seq},\"time\":{time},\"cause\":\"player\",\"kind\":{kind_text}}}}}\n"
-        );
+        lines += &fact_line(seq, time, kind);
+        lines += "\n";
         seq += 1;
         if let PlayerFact::Waited { duration } = kind {
             time += duration.0;
@@ -6722,10 +6726,8 @@ fn with_log(core: &Core, facts: &[(u64, PlayerFact)]) -> String {
     assert!(head.contains(&was), "{head}");
     let mut found = head.replacen(&was, &format!("\"time\":{end},\"generators\""), 1);
     for (seq, (time, kind)) in facts.iter().enumerate() {
-        let kind = serde_json::to_string(kind).unwrap();
-        found += &format!(
-            "{{\"fact\":{{\"seq\":{seq},\"time\":{time},\"cause\":\"player\",\"kind\":{kind}}}}}\n"
-        );
+        found += &fact_line(seq, *time, kind);
+        found += "\n";
     }
     found
 }
@@ -8212,14 +8214,9 @@ proptest! {
 
         let saved = text(&core);
         let first = saved.lines().position(|line| line.starts_with("{\"fact\"")).unwrap();
-        let line_of = |time: GameTime, kind: &PlayerFact| {
-            let kind = serde_json::to_string(kind).unwrap();
-            let time = time.0;
-            format!("{{\"fact\":{{\"seq\":{at},\"time\":{time},\"cause\":\"player\",\"kind\":{kind}}}}}")
-        };
         let mut lines: Vec<String> = saved.lines().map(str::to_owned).collect();
-        prop_assert_eq!(&lines[first + at], &line_of(was.0, &was.1));
-        lines[first + at] = line_of(time, &kind);
+        prop_assert_eq!(&lines[first + at], &fact_line(at, was.0 .0, &was.1));
+        lines[first + at] = fact_line(at, time.0, &kind);
         let save = format!("{}\n", lines.join("\n"));
         let found = Core::load(WITH_REFIT.clone(), save.as_bytes()).err();
         if seen {
