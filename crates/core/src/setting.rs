@@ -352,6 +352,14 @@ impl Setting {
         Some((realm, grid, Cell::from_slot(slot, grid)?))
     }
 
+    /// Whether packs give the system with this path a body that a ship can jump to, which is one
+    /// with a gravity.
+    pub(crate) fn has_goal(&self, system: &str) -> bool {
+        let prefix = format!("{system}/");
+        let mut bodies = self.records(RecordType::Body);
+        bodies.any(|(id, body)| id.starts_with(&prefix) && body.float("gm").is_some())
+    }
+
     /// The environment of a body, if packs give it one.
     pub(crate) fn environment(&self, body: &str) -> Option<Environment> {
         let record = self.record(RecordType::Body, body)?;
@@ -1046,35 +1054,6 @@ impl Setting {
         problems
     }
 
-    /// The systems at a cell of their realm with a `position` that the generator could not give
-    /// to that cell (`docs/adr/0019-generated-systems.md`, D18).
-    fn outside_their_cells(&self, problems: &mut Problems) {
-        let size = self.params.galaxy.cell_size;
-        for (id, record) in self.records(RecordType::System) {
-            let cell = id
-                .parse::<PathId>()
-                .ok()
-                .and_then(|id| self.cell_at(id.path()));
-            let (Some((_, _, cell)), Some(at)) = (cell, record.floats::<3>("position")) else {
-                continue;
-            };
-            let bounds = cell.bounds(size);
-            if at
-                .iter()
-                .zip(bounds)
-                .any(|(x, [least, most])| !(least..=most).contains(x))
-            {
-                let [x, y, z] = bounds.map(|[least, most]| format!("from {least:?} to {most:?}"));
-                let message = format!(
-                    "must be a place that the cell {} can have, or be left out: in metres, \
-                     x {x}, y {y} and z {z}",
-                    cell.slot()
-                );
-                let key = (RecordType::System, id.to_owned());
-                problems.push(self.problem(&key, "position", message));
-            }
-        }
-    }
 }
 
 /// The species that a record gives.

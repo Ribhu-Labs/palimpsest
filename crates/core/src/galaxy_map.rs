@@ -101,8 +101,17 @@ impl Core {
     /// negative or NaN. It writes nothing (ADR 0019, D19).
     pub fn systems_near(&self, range: f64) -> Result<Vec<NearSystem>, MapError> {
         let system = system_of(&self.player().position.body).ok_or(MapError::NotOnMap)?;
+        self.systems_from(&system, range)
+    }
+
+    /// [`Core::systems_near`], measured from `system`.
+    pub(crate) fn systems_from(
+        &self,
+        system: &PathId,
+        range: f64,
+    ) -> Result<Vec<NearSystem>, MapError> {
         let world = self.world();
-        let here = place(&world, &system)?.ok_or(MapError::NotOnMap)?;
+        let here = place(&world, system)?.ok_or(MapError::NotOnMap)?;
         // Nothing is within NaN, and the cells that the range reaches could not be told.
         if range.is_nan() {
             return Ok(Vec::new());

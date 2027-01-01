@@ -5,10 +5,10 @@ use crate::{
     clock::GameTime,
     command::{CommandError, Core},
     fact::{Position, ShipPlace, StoredShip},
-    galaxy_map::{LightYears, MapError, light_years, place},
+    galaxy_map::{LightYears, MapError, NearSystem, light_years, place},
     lookup::{LookupError, dot, unit},
-    path_id::PathId,
-    ship::{arrival_place, jump_range},
+    path_id::{Layer, PathId},
+    ship::{arrival_place, fuel_capacity, jump_range, reach},
     sky,
     system::{Bodies, system_of},
 };
@@ -36,6 +36,32 @@ impl Core {
     /// be planned before the take-off. It changes nothing.
     pub fn jump_plan(&self, body: &PathId) -> Result<JumpPlan, CommandError> {
         Ok(self.course(body, false)?.0)
+    }
+
+    /// The systems that the drive of the ship reaches with a full tank from the system of the
+    /// ship, each with a body to jump to, nearest first; or why there is none.
+    pub fn jump_goals(&self) -> Result<Vec<NearSystem>, CommandError> {
+        let (_, ship) = self.current_ship()?.ok_or(CommandError::NoShip)?;
+        let kinds = self.kinds(&ship.modules);
+        let range = jump_range(&kinds).ok_or(CommandError::NoJumpDrive)?;
+        let reach = reach(range, fuel_capacity(&kinds));
+        let body = match &ship.place {
+            ShipPlace::Flown => &self.player().position.body,
+            ShipPlace::Landed { position, .. } => &position.body,
+        };
+        let off_map = || CommandError::Map(MapError::NotOnMap);
+        let from = system_of(body).ok_or_else(off_map)?;
+        let found = self.systems_from(&from, reach);
+        let mut found = found.map_err(CommandError::Map)?;
+        // A generated system has its star; one of a pack needs a body that a ship can arrive at.
+        let goal = |id: &PathId| id.layer() == Layer::Gen || self.setting().has_goal(id.as_str());
+        found.retain(|near| near.id != from && goal(&near.id));
+        if found.is_empty() {
+            return Err(CommandError::NothingInReach {
+                reach: LightYears(reach),
+            });
+        }
+        Ok(found)
     }
 
     /// What a jump to `body` takes, where it puts the ship, and the fuel that the ship has left

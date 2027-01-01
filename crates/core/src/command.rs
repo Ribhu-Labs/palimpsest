@@ -303,6 +303,11 @@ pub enum CommandError {
         there: u32,
         ready: Option<GameTime>,
     },
+    /// No system with a body to jump to is within `reach` light years of that of the ship: the
+    /// range of the drive, or less where a full tank does not take it so far.
+    NothingInReach {
+        reach: LightYears,
+    },
     /// The ship is at the body with this ID.
     AlreadyThere(PathId),
     /// The game has no ship.
@@ -447,6 +452,11 @@ impl fmt::Display for CommandError {
                     Some(_) => Ok(()),
                     None => f.write_str(", and never holds so many"),
                 }
+            }
+            Self::NothingInReach {
+                reach: LightYears(reach),
+            } => {
+                write!(f, "no other system is within {reach} light years")
             }
             Self::AlreadyThere(id) => write!(f, "the ship is already at {id}"),
             Self::TooFarFromShip => write!(f, "the ship is more than {SHIP_REACH} m away"),

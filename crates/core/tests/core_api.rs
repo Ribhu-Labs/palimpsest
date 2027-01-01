@@ -7948,3 +7948,67 @@ fn a_landing_at_a_settlement_fills_the_tank_and_one_elsewhere_does_not() {
         assert_eq!(replayed.ship().unwrap(), core.ship().unwrap());
     }
 }
+
+/// The IDs of the systems that [`Core::jump_goals`] gives, by name where a pack has them.
+fn goals(core: &Core) -> Result<Vec<String>, CommandError> {
+    let found = core.jump_goals()?;
+    Ok(found.iter().map(|near| near.id.to_string()).collect())
+}
+
+/// R5: the systems that a full tank reaches from the system of the ship, and with none of them
+/// the reason, never an empty list.
+#[test]
+fn the_systems_in_reach_of_the_drive_are_given_from_the_system_of_the_ship_or_why_there_is_none() {
+    let bare = format!(
+        "[[system]]\nid = 'auth:/rim/bare'\nname = 'Bare'\nposition = [{:?}, 0.0, 0.0]\n",
+        2.0 * LIGHT_YEAR
+    );
+    let systems = system_at("near", 3.0) + &system_at("edge", 13.0) + &system_at("past", 13.5);
+    // The tank reaches 13 light years, and the drive 20.
+    let setting = setting_of("goals", &(far_records(13, Some(20.0)) + &systems + &bare));
+    let mut core = new_game(&setting, 7);
+    let found = core.jump_goals().unwrap();
+    // Those of the map, but for its own and for one without a body.
+    let mut expected = core.systems_near(13.0).unwrap();
+    expected.retain(|near| {
+        !["auth:/rim/lode", "auth:/rim/bare"].contains(&near.id.as_str())
+    });
+    assert_eq!(found, expected);
+    let found = goals(&core).unwrap();
+    assert!(found.iter().any(|id| id == "auth:/rim/near"), "{found:?}");
+    assert!(found.iter().any(|id| id == "auth:/rim/edge"), "{found:?}");
+    assert!(found.iter().any(|id| id.starts_with("gen:")), "{found:?}");
+    assert!(found.iter().all(|id| id != "auth:/rim/past"), "{found:?}");
+    // The same when the player is in another system, and after a jump with what is left.
+    let above = at("auth:/rim/near/rock", [0.0, 0.0, 1_600.0]);
+    let to = core.ground(&above).unwrap().unwrap();
+    teleport(&mut core, &to);
+    assert_eq!(goals(&core), Ok(found.clone()));
+
+    // With a ship that cannot give a goal, why.
+    let none = |reach| Err(CommandError::NothingInReach {
+        reach: LightYears(reach),
+    });
+    let far = system_at("past", 20.5) + &bare;
+    let lonely = setting_of("goals-none", &(lone_records(40, 20.0) + &far));
+    let mut core = new_game(&lonely, 7);
+    let before = all(&core);
+    assert_eq!(goals(&core), none(20.0));
+    assert_eq!(all(&core), before);
+    // The tank is what is short.
+    let small = lone_records(13, 20.0) + &system_at("past", 13.5);
+    let core2 = new_game(&setting_of("goals-small", &small), 7);
+    assert_eq!(goals(&core2), none(13.0));
+
+    // In a system that is not on the map.
+    let dark = "[[system]]\nid = 'auth:/rim/dark'\nname = 'Dark'\n".to_owned() + &moon_of("dark");
+    let setting = setting_of("goals-dark", &(far_records(40, Some(20.0)) + &dark));
+    let mut core = in_flight(&setting, 7);
+    teleport(&mut core, &at("auth:/rim/dark/rock", [0.0, 0.0, 5_000.0]));
+    assert_eq!(goals(&core), Err(CommandError::Map(MapError::NotOnMap)));
+
+    let core = new_game(&setting_of("goals-no-drive", &far_records(40, None)), 7);
+    assert_eq!(goals(&core), Err(CommandError::NoJumpDrive));
+    let core = new_game(&setting_of("goals-no-ship", SMALL), 7);
+    assert_eq!(goals(&core), Err(CommandError::NoShip));
+}

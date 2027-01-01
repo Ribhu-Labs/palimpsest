@@ -502,8 +502,14 @@ fn filled(fuel: u32, capacity: u32, time: u64) -> u32 {
     u32::try_from(all).expect("it is at most a number of 32 bits")
 }
 
+/// How far a drive of `range` jumps from a full tank of `capacity`: a light year takes a unit.
+pub(crate) fn reach(range: f64, capacity: u32) -> f64 {
+    let full = f64::from(capacity);
+    if range < full { range } else { full }
+}
+
 /// What the tanks of these modules hold together, in units of fuel.
-fn fuel_capacity(kinds: &[Option<ModuleKind>]) -> u32 {
+pub(crate) fn fuel_capacity(kinds: &[Option<ModuleKind>]) -> u32 {
     let tanks = kinds.iter().flatten().filter_map(|kind| kind.fuel_capacity);
     tanks.fold(0, u32::saturating_add)
 }
