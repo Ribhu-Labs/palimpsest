@@ -18,17 +18,19 @@ use crate::{
     setting::{Record, Setting},
     system::Made,
     transport::LineKind,
+    wildlife::ANIMAL_DISTANCE,
 };
 
-/// Anything in a region, a site or what is in one, a vehicle of a line that is on the ground, or
-/// the ship.
+/// Anything in a region, a site or what is in one, a vehicle of a line that is on the ground, an
+/// animal, or the ship.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Entity {
     pub id: PathId,
     pub kind: EntityKind,
     /// What it is directly in: a region, a site, a building or a container, and of a vehicle
-    /// its line, and of the ship its site, or the region under it while it is flown. That of an
+    /// its line, of an animal its herd, which is no entity, and of the ship its site, or the
+    /// region under it while it is flown. That of an
     /// item that the player carries is the player, that of one in the air
     /// is the region under it, and that of a promoted item whose region the world no longer has
     /// is the body. A landed ship whose site the world no longer has is in the region of that
@@ -42,13 +44,15 @@ pub struct Entity {
     /// landed, or where its flight has brought it, and one that they carry is where they are. A
     /// resident is where their schedule puts them at the time of the query: at the centre of a
     /// building, or on the straight line between two. A vehicle is where its timetable puts it
-    /// then.
+    /// then, and an animal where it has roamed to.
     pub position: Position,
     /// Which way it faces: the unit quaternion `[x, y, z, w]` that turns its own axes, right,
     /// forward and up, onto those of its body, as
     /// [`Motion::attitude`](crate::flight::Motion::attitude) does. `None` for what has no
-    /// direction: all but the ship. That of the ship that is flown is its attitude. A landed one
-    /// is level on the plane of its site, or where it stands if the world no longer has the site.
+    /// direction: all but the ship and the animals. That of the ship that is flown is its
+    /// attitude. A landed one is level on the plane of its site, or where it stands if the world
+    /// no longer has the site. An animal is level where it is and faces the way that it goes; one
+    /// that stands still faces a way of its own.
     pub direction: Option<[f64; 4]>,
 }
 
@@ -65,6 +69,8 @@ pub enum EntityKind {
     Vehicle(LineKind),
     /// The ship, which stands at a site or is flown. [`Entity::parent`] says what it is in.
     Ship,
+    /// An individual of a herd ([`wildlife`](crate::wildlife)).
+    Animal,
 }
 
 /// Why a query has no answer.
@@ -134,8 +140,8 @@ pub(crate) struct InSite {
 /// The ground of one body.
 pub(crate) struct Ground {
     pub(crate) body: PathId,
-    radius: f64,
-    region_grid: NonZeroU32,
+    pub(crate) radius: f64,
+    pub(crate) region_grid: NonZeroU32,
     terrain: Terrain,
 }
 
@@ -185,7 +191,11 @@ impl Ground {
 /// first one points the way that `i` of the region grows. The second is a quarter turn to
 /// the left of it, seen from above.
 pub(crate) fn plane(site: &Site) -> [[f64; 3]; 2] {
-    let up = site.direction;
+    plane_at(site.direction)
+}
+
+/// [`plane`] where the unit vector `up` points away from the body.
+pub(crate) fn plane_at(up: [f64; 3]) -> [[f64; 3]; 2] {
     // The face looks along this axis, and `i` counts along the next one.
     let axis = usize::from(Region::at(up, NonZeroU32::MIN).face / 2);
     let mut first = up.map(|x| -x * up[(axis + 1) % 3]);
@@ -254,6 +264,9 @@ impl World<'_> {
         if let Some(vehicle) = self.vehicle_with_id(id, now.time)? {
             return Ok(Some(vehicle));
         }
+        if let Some(animal) = self.animal_with_id(id, now.time)? {
+            return Ok(Some(animal));
+        }
         let inside = |ground: &Ground, site: &Site| {
             self.with_residents(ground, site, now, |resident| resident.id == *id)
         };
@@ -307,8 +320,9 @@ impl World<'_> {
         Ok(found)
     }
 
-    /// Everything within `radius` of `from` that is made or runs there, in no given order:
-    /// [`crate::command::Core::nearby`] sorts it with what is stored.
+    /// Everything within `radius` of `from` that is made, runs or roams there, in no given
+    /// order: [`crate::command::Core::nearby`] sorts it with what is stored. Of the animals
+    /// only those that [`crate::wildlife::MOST_ANIMALS`] and [`ANIMAL_DISTANCE`] allow.
     pub fn nearby(
         &self,
         from: &Position,
@@ -329,6 +343,9 @@ impl World<'_> {
         }
         let vehicles = self.vehicles_near(&ground, now.time)?.into_iter();
         found.extend(vehicles.filter(near));
+        let animals = self.animals_near(&ground, from.coordinates, now.time)?;
+        let close = |e: &Entity| near(e) && within(&e.position, from, ANIMAL_DISTANCE);
+        found.extend(animals.into_iter().filter(close));
         Ok(found)
     }
 
@@ -646,11 +663,11 @@ fn nearest<'a>(id: &PathId, things: &'a [PathId]) -> Option<&'a PathId> {
 }
 
 /// The path of a body, the slot of a region, and the slot of a site if there is one.
-type Way<'a> = (&'a str, &'a str, Option<&'a str>);
+pub(crate) type Way<'a> = (&'a str, &'a str, Option<&'a str>);
 
 /// The way to a region or to anything in one, from its ID. `None` for an ID above the regions: a
 /// body is directly under a system, and that under a realm.
-fn way(id: &PathId) -> Option<Way<'_>> {
+pub(crate) fn way(id: &PathId) -> Option<Way<'_>> {
     let path = id.path();
     let (end, _) = path.match_indices('/').nth(2)?;
     let mut slots = path[end + 1..].split('/');
@@ -696,21 +713,16 @@ fn authored(record_type: RecordType, id: &str, record: &Record) -> Option<InSite
 /// Every region whose generated sites can hold something within `radius` of `from`, and
 /// some more. It is worked out from the angle between two directions from the centre of
 /// the body, so how high anything is does not matter.
-fn regions_near(ground: &Ground, from: [f64; 3], radius: f64) -> Result<Vec<Region>, LookupError> {
+pub(crate) fn regions_near(
+    ground: &Ground,
+    from: [f64; 3],
+    radius: f64,
+) -> Result<Vec<Region>, LookupError> {
     // On its own face, a unit vector has at least this along the axis: 1 / sqrt(3).
     const LEAST: f64 = 0.577;
     let middle = unit(from);
-    // A sphere around `from` covers this angle, seen from the centre of the body. If the
-    // centre is in it, that is every direction, and no two unit vectors are more than 2
-    // apart.
-    let sine = radius / length(from);
-    let reach = if sine < 1.0 {
-        sine * (2.0 / (1.0 + (1.0 - sine * sine).sqrt())).sqrt()
-    } else {
-        2.0
-    };
     // The site's centre can be this much farther.
-    let reach = reach + SITE_REACH / ground.radius;
+    let reach = reach(radius, length(from)) + SITE_REACH / ground.radius;
 
     let (mut regions, mut count) = (Vec::new(), 0);
     for face in 0..6 {
@@ -751,7 +763,20 @@ fn regions_near(ground: &Ground, from: [f64; 3], radius: f64) -> Result<Vec<Regi
     Ok(regions)
 }
 
-fn length(vector: [f64; 3]) -> f64 {
+/// How far from the direction of a place, as unit vectors, a direction can be that a sphere of
+/// `radius` around the place covers, if the place is `from` from the centre of its body. If the
+/// centre is in the sphere, that is every direction, and no two unit vectors are more than 2
+/// apart.
+pub(crate) fn reach(radius: f64, from: f64) -> f64 {
+    let sine = radius / from;
+    if sine < 1.0 {
+        sine * (2.0 / (1.0 + (1.0 - sine * sine).sqrt())).sqrt()
+    } else {
+        2.0
+    }
+}
+
+pub(crate) fn length(vector: [f64; 3]) -> f64 {
     let [x, y, z] = vector;
     (x * x + y * y + z * z).sqrt()
 }
