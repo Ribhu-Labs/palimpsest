@@ -198,5 +198,5 @@ at the end of the run of milestone 2, and that Issue starts from here.
 - Nothing was built or run for D1 to D9 but the two `git` commands of D8. No file of a new kind was
   made for them or tried.
 - A `Label3D` in the headless Godot of CI, which draws nothing: `godot/tests/session_ship_pieces.gd`
-  checks its text, its height and that the camera sees it on foot and not aboard. That it is drawn was seen in frames of a
-  software renderer (#312), and not on a display.
+  checks its text, its height and that the camera sees it on foot and not aboard. That it is drawn was
+  seen in frames of a software renderer (#312), and not on a display.
