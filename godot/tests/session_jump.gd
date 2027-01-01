@@ -40,6 +40,8 @@ func _initialize() -> void:
 		await _see_the_systems(column)
 	for column: int in 2:
 		await _see_a_system_and_go_back(column)
+	for column: int in 2:
+		await _choose_a_refused_system(column)
 	await _jump_to(0, "Rock", ROCK, "Lode")
 	if _failed:
 		quit(1)
@@ -222,6 +224,20 @@ func _choose_the_body_here(column: int) -> void:
 	await _open_jump(column)
 	await _mark_row(column, "Slip,")
 	await _see_a_refusal(column, "%s, the body here" % _by(column), "the ship is already at " + SLIP)
+
+
+## A system out of the range, and one that a full tank does not take the ship to, cannot be chosen:
+## choosing it shows the reason and nothing changes.
+func _choose_a_refused_system(column: int) -> void:
+	for system: Array in [
+		["Edge", "auth:/dock/edge/sun is 18.60 light years away, and the drive reaches 15"],
+		["Vast", "the jump needs 14 units of fuel, and the tank has 13, and never holds so many"],
+	]:
+		var name: String = system[0]
+		var reason: String = system[1]
+		await _open_jump(column)
+		await _mark_row(column, name + ",")
+		await _see_a_refusal(column, "%s, %s" % [_by(column), name], reason)
 
 
 ## Chooses the marked row, which is refused: the panel is open again on the page with the reason in

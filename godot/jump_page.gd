@@ -41,7 +41,13 @@ func choose(row: int) -> bool:
 		return true
 	match ask[0]:
 		"system":
-			_system = ask.slice(1)
+			# One that the core refuses a jump to cannot be chosen.
+			var plan: Variant = main.core.jump_plan(ask[1])
+			if plan is not Dictionary:
+				var why := str(plan)
+				_open_again(why)
+				return main.check_answer("Refused", why)
+			_system = ask.slice(2)
 			_open_again()
 			_system = PackedStringArray()
 		"back":
@@ -79,7 +85,7 @@ func _add_systems() -> void:
 		var id: String = system["id"]
 		var body: String = system["body"]
 		var name_of: String = system["name"]
-		_add_jump("%s, %.2f ly" % [name_of, system["distance"]], body, PackedStringArray(["system", id, name_of]))
+		_add_jump("%s, %.2f ly" % [name_of, system["distance"]], body, PackedStringArray(["system", body, id, name_of]))
 
 
 ## A row with what a jump to this body takes, or why the core refuses it; `ask` is what a choice of
