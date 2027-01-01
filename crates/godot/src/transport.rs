@@ -124,6 +124,18 @@ impl Core {
         }
     }
 
+    /// The name of the line of the ride that the player is on, and that of the stop that they leave
+    /// it at: a `PackedStringArray`, empty if they are on none. Apart from `ride`, which the client
+    /// asks on every frame, as the core works a generated line out anew for its name.
+    #[func]
+    fn ride_names(&self) -> PackedStringArray {
+        let names = self.game.ride().map(|ride| {
+            let names = [self.line_name(&ride.line), self.stop_name(&ride.to)];
+            names.iter().map(GString::from).collect()
+        });
+        names.unwrap_or_default()
+    }
+
     /// The trip of the core's plan from here to the stop `to`: a `Dictionary` with the `fare` of
     /// its rides together, its `risk` in parts per thousand and its `legs` in order, each with the
     /// path ID `line`, which is empty for a walk, the line's `name`, the path ID `to` where it

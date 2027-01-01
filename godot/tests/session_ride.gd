@@ -23,6 +23,24 @@ const CONTROLS: Dictionary[String, Array] = {
 const HEADWAY := 2 * 60 * Core.SECOND
 ## Where the sites of the setting are on the ground, by their names.
 var _places: Dictionary[String, PackedFloat64Array] = {}
+## What the drawn frames showed: how many had the panel of a ride, and what was wrong in those
+## that had it or should have had it.
+var _panels := 0
+var _wrong: Array[String] = []
+## Says when a frame is drawn: after every node of the scene has had its turn.
+var _watch := Watch.new()
+
+
+class Watch extends Node:
+	signal drawn
+
+
+	func _init() -> void:
+		process_priority = 1000
+
+
+	func _process(_delta: float) -> void:
+		drawn.emit()
 
 
 func _initialize() -> void:
@@ -33,6 +51,8 @@ func _initialize() -> void:
 	if not _scene.is_node_ready():
 		await _scene.ready
 	await physics_frame
+	_watch.drawn.connect(_see_the_ride_panel)
+	root.add_child(_watch)
 	_expect("no narrator.toml is beside the setting", FileAccess.file_exists(ProjectSettings.globalize_path(SETTING).get_base_dir().path_join("narrator.toml")), false)
 	var places: Array[Dictionary] = _scene.core.destinations()
 	for place: Dictionary in places:
@@ -195,6 +215,7 @@ func _ride_in_real_time() -> void:
 	var arrival: int = boarding["arrival"]
 	await _choose(0, "Board:")
 	var aboard := core.time()
+	var seen := _panels
 	_expect("boarded at the departure", aboard >= departure and aboard < departure + 10 * STEP, true)
 	_expect("the ride used the ticket up", core.ticket().is_empty(), true)
 	_expect("it is a ride to the wharf", core.ride().get("to", ""), WHARF)
@@ -204,10 +225,48 @@ func _ride_in_real_time() -> void:
 		frames += 1
 	_expect("the ride ends when the timetable says", core.time(), arrival)
 	_expect("in real time", core.time() - aboard, frames * STEP)
+	_expect("the ride had its panel on its frames: %d" % (_panels - seen), _panels - seen > 100, true)
 	_expect("the player stands at the wharf", _from("Wharf") < 1.0, true)
+	_expect("what the panel of the ride showed", _wrong.slice(0, 3), [] as Array[String])
 	await _open_trips(0)
 	_expect("with the fare gone", _rows()[0], "Money: 16")
 	await _tap(0, "panel")
+
+
+## On every drawn frame: the panel of the ride is there just on a ride, with the line, the stop
+## that it goes to and the time left, where that of the flight is aboard.
+func _see_the_ride_panel() -> void:
+	var panel: PanelContainer = _scene.get_node_or_null("Features/Ride/Panel")
+	var ride: Dictionary = _scene.core.ride()
+	if panel == null or not panel.is_visible_in_tree():
+		if not ride.is_empty():
+			_wrong.append("a ride without its panel")
+		return
+	_panels += 1
+	if ride.is_empty():
+		_wrong.append("the panel without a ride")
+		return
+	var names: Dictionary[String, String] = {WHARF: "Wharf", PIER: "Pier", BERTH: "Berth"}
+	var line := "Tram" if ride["to"] == WHARF or ride["to"] == BERTH else "Ferry"
+	var left: int = ride["left"]
+	@warning_ignore("integer_division")
+	var seconds := left / Core.SECOND
+	@warning_ignore("integer_division")
+	var want := "LINE  %s\nTO    %s\nLEFT  %d d %02d:%02d:%02d" % [line, names[ride["to"]], seconds / 86400, seconds / 3600 % 24, seconds / 60 % 60, seconds % 60]
+	var text: Label = panel.get_child(0)
+	if text.text != want:
+		_wrong.append("%s, not %s" % [text.text, want])
+	# A headless window is 64 by 64, so the place is worked out from the sizes.
+	var window := _window()
+	var offset := root.get_visible_rect().end - panel.get_global_rect().end
+	var at := Rect2(window.end - offset - panel.size, panel.size)
+	var flight: PanelContainer = _scene.get_node("Features/Flight/Panel")
+	var condition: PanelContainer = _scene.get_node("Features/Vitals/Panel")
+	var beside := Rect2(window.end - condition.size - Vector2(24, 24), condition.size)
+	if not window.encloses(at) or at.intersects(beside) or at.intersects(_scene.overlay.get_global_rect()):
+		_wrong.append("the panel at %s, beside the condition at %s and the overlay" % [at, beside])
+	if panel.offset_right != flight.offset_right or flight.is_visible_in_tree():
+		_wrong.append("the panel is not in the place of that of the flight")
 
 
 ## How far the player is from the middle of a site, in metres.
