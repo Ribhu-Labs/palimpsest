@@ -533,12 +533,17 @@ func _show_boxes() -> void:
 
 func _show_pieces() -> void:
 	var bytes := _file(_good())
-	_show({"first/pieces/site.glb": bytes, "second/pieces/building.glb": bytes, "world/pieces/item/lamp.glb": bytes})
+	_show({"first/pieces/site.glb": bytes, "second/pieces/building.glb": bytes, "world/pieces/item/lamp.glb": bytes, "first/pieces/vehicle/train.glb": bytes})
 	var corners := PackedVector3Array(CORNERS)
 	for i: int in corners.size():
 		corners[i] += SHIFT
+	var file := [[corners, 2, Palette.SAFETY_ORANGE.to_html()]]
 	for kind: String in ["site/settlement", "building/house", "building/workshop", "item/lamp"]:
-		_expect("the piece of a file in place of the boxes: " + kind, _seen(kind), [[corners, 2, Palette.SAFETY_ORANGE.to_html()]])
+		_expect("the piece of a file in place of the boxes: " + kind, _seen(kind), file)
+	# The yard has no vehicle near, so the piece is made here.
+	var train := _scene.pieces.make("vehicle/train")
+	_expect("the piece of a file in place of the boxes: vehicle/train", _look_of(train), file)
+	train.free()
 	_expect("no line with good files", _readout("Pieces"), "")
 	_show({"first/pieces/other.glb": bytes})
 	var directory := ProjectSettings.globalize_path("user://yard/first")

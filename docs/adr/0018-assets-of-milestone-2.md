@@ -191,18 +191,19 @@ kind builds its row, and adds here what it decides itself. What the client shows
   - It is shown where the core puts it in each frame, turned by `turn` (D10). The client moves it by
     no rule of its own (read, `_hydrate` in `godot/main.gd`).
   - A stop and a landing place are marks: flat frames that the client makes at places that the core
-    gives (`Core::lines_at`, `Core::landing_place`). They are no entities and no game truth
-    (AGENTS.md, rule 2; read). Each site near the player has a landing mark, as `Land` takes any site
+    gives (`Core::lines_at`, `Core::landing_place`). That the frames are flat, and that the marks are
+    no entities and no game truth (AGENTS.md, rule 2), is read (`_frame` in `godot/marks.gd`). Each site near the player has a landing mark, as `Land` takes any site
     of the body (read, `arrival` in `crates/core/src/ship.rs`). A site where lines stop has a stop
     mark too, with the names of all of them, also those of a hub.
   - A mark is made and freed by the two distances of D3 of
     [ADR 0016](0016-client-rendering-and-floating-origin.md) (read, `show_marks` in `godot/marks.gd`),
     and made anew for another game or another origin.
-  - The names of stops and vehicles are drawn aboard too, unlike those of modules, so that a pilot
-    can read them (the manager's ruling of 2027-01-01 on #318). Implementer: a flown ship stays 2
-    percent of the radius above the ground ([ADR 0020](0020-ships-flight-and-the-drive.md), D7), so at
-    a body of 10 km in radius or more it is 200 m or farther from the ground, where no mark and no
-    vehicle of the ground has a node (read).
+  - The names of stops and vehicles are drawn aboard too, unlike those of modules (the manager's
+    ruling of 2027-01-01 on #318). Implementer: a flown ship stays 2 percent of the radius above the
+    ground ([ADR 0020](0020-ships-flight-and-the-drive.md), D7). On a body of more than 12.5 km in
+    radius that is farther than the 250 m at which ADR 0016 frees a node, so no mark and no vehicle
+    of the ground is there for a pilot to see. The smallest body of the demo has a radius of 1,100 km
+    (read, `packs/demo/records/places.toml`).
 
 ## What stays undecided
 

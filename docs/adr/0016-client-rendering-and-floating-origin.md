@@ -99,7 +99,7 @@ another Issue is from that one.
     the same two answers and so by the same two distances
     ([ADR 0018](0018-assets-of-milestone-2.md), D11).
   - The marks of stops and landing places are no nodes of entities: `godot/marks.gd` makes and frees
-    them, by the same two answers (ADR 0018, D12).
+    them, by the same two answers (ADR 0018, D12; read, `show_marks`).
 - **D4. The terrain** is one mesh of the ground on a grid around the origin (`Core.ground`). High
   above the ground there is none (D11).
   Implementer:
