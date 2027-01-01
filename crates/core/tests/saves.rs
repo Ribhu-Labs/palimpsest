@@ -8,7 +8,9 @@ use palimpsest_core::{
     command::{Command, CommandError, Core, Event, ReplayError},
     fact::{Cause, ChangedMarket, Fact, FactKind, MacroFact, PlayerFact, Position},
     flight::Input,
+    galaxy_map::MapError,
     generators::{Building, Content, GenerateError, Generator, GeneratorSet, Params},
+    jump::IN_SYSTEM,
     life::LEAST_SLEEP,
     lookup::{Entity, EntityKind, LookupError},
     narrator::{FakeProvider, ShiftDemand},
@@ -4171,6 +4173,11 @@ fn around_the_ship() -> String {
     let ship = SHIP_PACK.replace("gm = 4.5e6\n", environment);
     format!(
         r#"{ship}
+# So that Lode is on the map, and `systems_near` has something to answer with.
+[[system]]
+id = "auth:/rim/lode"
+position = [0.0, 0.0, 0.0]
+
 [[item_kind]]
 id = "hand-lamp"
 feeds = true
@@ -4314,10 +4321,19 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
             assert_eq!(core.species(&moon), Ok(vec![]));
             assert!(whole.biome(&moon, [0.0, 0.0, 1.0]).unwrap().is_some());
             assert_eq!(core.biome(&moon, [0.0, 0.0, 1.0]), Ok(None));
+            let region = whole.region(&here).unwrap();
+            let herds = whole.herds(&region).unwrap();
+            assert!(!herds.is_empty());
+            assert_eq!(core.herds(&region), Ok(vec![]));
+            assert_eq!(core.population(&region, &herds[0].species), Ok(0));
 
             // What asks for the ground there, or for the body as a whole.
             assert_eq!(core.region(&here), None);
             assert_eq!(core.ground(&here), Ok(None));
+            assert_eq!(
+                core.grounds(&here.body, &[here.coordinates]),
+                Ok(vec![None])
+            );
             let gravity = if flies {
                 whole.gravity()
             } else {
@@ -4370,6 +4386,27 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
             let there = core.contents(&moon).unwrap();
             let there: Vec<_> = there.into_iter().map(|e| e.id).collect();
             assert_eq!(there, expected);
+
+            // The map asks the player's system, which is there, and not the body.
+            let near = core.systems_near(20.0).unwrap();
+            assert_eq!(near.len(), 1, "{near:?}");
+            assert_eq!(Ok(near), whole.systems_near(20.0));
+            // The moon has settlements in the whole world, so ports.
+            assert!(!whole.ports(&moon).unwrap().is_empty());
+            assert_eq!(core.ports(&moon), Ok(vec![]));
+            // A plan asks for the body to go to, and for the ship's, not for the player on foot.
+            let to_moon = match (has_body, at_the_ship) {
+                (false, _) => Err(no_body()),
+                (true, true) => Err(CommandError::AlreadyThere(moon.clone())),
+                (true, false) => Ok(IN_SYSTEM),
+            };
+            assert_eq!(core.jump_plan(&moon).map(|plan| plan.time), to_moon);
+            let to_pebble = if at_the_ship {
+                Ok(IN_SYSTEM)
+            } else {
+                Err(CommandError::AlreadyThere(id(MOON)))
+            };
+            assert_eq!(core.jump_plan(&id(MOON)).map(|plan| plan.time), to_pebble);
 
             // A provider has nothing for a game that was loaded.
             let before = text(&core);
@@ -4429,6 +4466,14 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
                     aboard_or(CommandError::TicketHeld(id(LOOP))),
                 ),
             ];
+            let jump_to = |body: &str| Command::JumpTo { body: id(body) };
+            match to_moon {
+                Err(error) if aboard => refused.push((jump_to(OTHER_MOON), error)),
+                _ => refused.push((jump_to(OTHER_MOON), CommandError::NotAboard)),
+            }
+            if !aboard {
+                refused.push((jump_to(MOON), CommandError::NotAboard));
+            }
             if aboard || !has_body {
                 let error = aboard_or(CommandError::NoSuchItem(coil.clone()));
                 refused.push((Command::Take { item: coil.clone() }, error));
@@ -4441,6 +4486,13 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
             }
             assert_eq!(core.throw(item(), 0.0, 1.0), Err(aboard_or(no_body())));
             assert_eq!(text(&core), before);
+
+            // A jump leads away, also from a body that is gone.
+            if aboard {
+                let (mut jumped, _) = load_changed(setting, GeneratorSet::standard(), save);
+                jumped.command(jump_to(MOON)).unwrap();
+                assert_eq!(jumped.player().position.body, id(MOON));
+            }
 
             // What works.
             core.set_move_input([0.0, 1.0], 0.0);
@@ -4751,6 +4803,10 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
             assert_eq!(bodies.is_empty(), !has_body);
             assert_eq!(core.region(&here), None);
             assert_eq!(core.ground(&here), Ok(None));
+            assert_eq!(
+                core.grounds(&here.body, &[here.coordinates]),
+                Ok(vec![None])
+            );
             let gravity = if flies {
                 whole.gravity()
             } else {
@@ -4784,6 +4840,12 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
             assert!(whole.biome(&body, here.coordinates).unwrap().is_some());
             assert_eq!(core.species(&body), Ok(vec![]));
             assert_eq!(core.biome(&body, here.coordinates), Ok(None));
+            // Nothing lives on this moon in the whole world either.
+            assert_eq!(whole.species(&body), Ok(vec![]));
+            let region = whole.region(&here).unwrap();
+            assert_eq!(core.herds(&region), Ok(vec![]));
+            let species = body.child("species-1").unwrap();
+            assert_eq!(core.population(&region, &species), Ok(0));
             let trip = TripError::NoSuchBody(body.clone());
             assert_eq!(core.trip(&id(CAMP)), Err(trip));
             let trip = TripError::NoSuchSite(id(MOON_SITE));
@@ -4814,6 +4876,32 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
             let there = core.contents(&body).unwrap();
             let there: Vec<_> = there.into_iter().map(|e| e.id).collect();
             assert_eq!(there, expected);
+
+            // The map asks the player's system, which is gone without the grid.
+            if has_body {
+                let near = core.systems_near(20.0).unwrap();
+                assert!(!near.is_empty());
+                assert_eq!(Ok(near), whole.systems_near(20.0));
+            } else {
+                assert_eq!(core.systems_near(20.0), Err(MapError::NotOnMap));
+            }
+            assert!(!whole.ports(&body).unwrap().is_empty());
+            assert_eq!(core.ports(&body), Ok(vec![]));
+            // A plan asks for the body to go to, and for the ship's, not for the player on foot.
+            let planet = id(GEN_PLANET);
+            // The planet of the moon: from the camp, the ship is in another system.
+            let to_planet = match (has_body, at_the_ship) {
+                (false, _) => Err(CommandError::NoSuchBody(planet.clone())),
+                (true, true) => Ok(IN_SYSTEM),
+                (true, false) => Err(CommandError::NotInSystem(planet.clone())),
+            };
+            assert_eq!(core.jump_plan(&planet).map(|plan| plan.time), to_planet);
+            let to_pebble = if at_the_ship {
+                Err(CommandError::NotInSystem(id(MOON)))
+            } else {
+                Err(CommandError::AlreadyThere(id(MOON)))
+            };
+            assert_eq!(core.jump_plan(&id(MOON)).map(|plan| plan.time), to_pebble);
 
             // A provider has nothing for a game that was loaded.
             let before = text(&core);
@@ -4884,6 +4972,13 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
                     aboard_or(CommandError::NoSuchLine(generated.clone())),
                 ),
             ];
+            let jump_to = |body: &str| Command::JumpTo { body: id(body) };
+            match to_planet {
+                Err(error) if aboard => refused.push((jump_to(GEN_PLANET), error)),
+                Err(_) => refused.push((jump_to(GEN_PLANET), CommandError::NotAboard)),
+                Ok(_) if !aboard => refused.push((jump_to(GEN_PLANET), CommandError::NotAboard)),
+                Ok(_) => {}
+            }
             if aboard || !has_body {
                 let error = aboard_or(CommandError::NoSuchItem(coil.clone()));
                 refused.push((Command::Take { item: coil.clone() }, error));
@@ -4896,6 +4991,13 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
             }
             assert_eq!(core.throw(item(), 0.0, 1.0), Err(aboard_or(no_body())));
             assert_eq!(text(&core), before);
+
+            // A jump inside the system works where the ship's body is there.
+            if aboard && has_body {
+                let (mut jumped, _) = load_changed(setting, generators(), save);
+                jumped.command(jump_to(GEN_PLANET)).unwrap();
+                assert_eq!(jumped.player().position.body, planet);
+            }
 
             // The live level, and what works.
             core.set_move_input([0.0, 1.0], 0.0);
@@ -4928,6 +5030,126 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
             go(&mut core, &start);
             assert_eq!(core.ship().unwrap().unwrap().aboard(), aboard);
         }
+    }
+}
+
+/// ADR 0006, W6, for a rider on a generated body that is gone or has no regions now.
+#[test]
+fn each_call_has_an_answer_on_a_ride_where_a_generated_body_is_gone_or_has_no_regions() {
+    let galaxy = include_str!("fixtures/saves/v1-generated/pack/records/galaxy.toml");
+    // The fare of a line over a planet is more than the sample's purse, and the ride would kill
+    // a rider without a suit.
+    let worn = id(&format!("{HUT}/suit"));
+    let records = format!(
+        "{}\n[[item_kind]]\nid = 'suit'\nname = 'Suit'\n\
+         protects = ['oxygen', 'temperature', 'radiation', 'toxins']\n\
+         [[item]]\nid = '{worn}'\nkind = 'suit'\nposition = [2.0, -1.0]\n",
+        RIDE_PACK.replace("money = 500", "money = 1_000_000")
+    );
+    let base: [(&str, &[(&str, &str)]); 2] = [
+        (MANIFEST, &[("world.toml", PACK)]),
+        (RIDE_MANIFEST, &[("ride.toml", &records)]),
+    ];
+    let systems: (&str, &[(&str, &str)]) = (
+        include_str!("fixtures/saves/v1-generated/pack/pack.toml"),
+        &[("galaxy.toml", galaxy)],
+    );
+    let whole = setting_of_packs("ride-generated-whole", &[base[0], base[1], systems]);
+    let without_grid = setting_of_packs("ride-generated-without-grid", &base);
+
+    // On the generated planet, from the first stop of a line of it to the second.
+    let planet = id(GEN_PLANET);
+    let mut core = Core::new_game(whole.clone(), 7).unwrap();
+    let ports = core.ports(&planet).unwrap();
+    let number = ports[1].id.slot().strip_prefix("port-").unwrap();
+    let line = planet.child(&format!("line-{number}")).unwrap();
+    let stops = core.line(&line).unwrap().stops;
+    let from = entity(&core, &stops[0]).position;
+    fetch(&mut core, &worn);
+    go(&mut core, &from);
+    buy(&mut core, line.as_str(), stops[1].as_str()).unwrap();
+    board(&mut core);
+    let riding = text(&core);
+
+    for (setting, has_body) in [(&without_grid, false), (&whole, true)] {
+        let generators = || {
+            let mut set = GeneratorSet::standard();
+            if has_body {
+                set.insert(Box::new(NoRegions));
+            }
+            set
+        };
+        let (mut core, report) = load_changed(setting, generators(), &riding);
+        let body = planet.clone();
+        let no_body = || CommandError::NoSuchBody(body.clone());
+        assert!(report.contains(&Difference::PlayerBody { body: body.clone() }));
+
+        // Without a way the rider is where they boarded.
+        let here = core.player().position.clone();
+        let ride = core.ride().expect("a ride");
+        assert_eq!(ride.position, here);
+        assert_at_the_end(&core, &from);
+        assert_eq!(core.boarding(), Err(CommandError::Riding));
+
+        // What asks for the player's place, or for their body.
+        assert_eq!(core.gravity(), Err(no_body()));
+        assert_eq!(core.flight(), Ok(None));
+        assert_eq!(core.region(&here), None);
+        assert_eq!(core.ground(&here), Ok(None));
+        assert_eq!(core.grounds(&body, &[here.coordinates]), Ok(vec![None]));
+        assert_eq!(core.environment(&body).is_some(), has_body);
+        assert_eq!(core.species(&body), Ok(vec![]));
+        assert_eq!(core.biome(&body, here.coordinates), Ok(None));
+        let region = Core::new_game(whole.clone(), 7).unwrap().region(&from);
+        let region = region.unwrap();
+        assert_eq!(core.herds(&region), Ok(vec![]));
+        let species = body.child("species-1").unwrap();
+        assert_eq!(core.population(&region, &species), Ok(0));
+        assert_eq!(core.ports(&body), Ok(vec![]));
+        assert_eq!(core.line(&line), None);
+        assert_eq!(core.nearby(10_000.0), Ok(vec![]));
+        // The map asks the player's system, which is gone without the grid.
+        let near = core.systems_near(20.0);
+        if has_body {
+            assert!(!near.unwrap().is_empty());
+        } else {
+            assert_eq!(near, Err(MapError::NotOnMap));
+        }
+        assert!(core.sky().is_err());
+
+        // What is refused, before the world is asked.
+        let [item, market] = [id(LAMP), id(MARKET)];
+        for command in [
+            Command::Teleport { to: here.clone() },
+            Command::Take { item: item.clone() },
+            Command::Drop { item: item.clone() },
+            Command::UseAnomaly,
+            Command::ConsultNarrator { market },
+            Command::Board,
+            Command::BuyTicket {
+                line: line.clone(),
+                to: stops[1].clone(),
+            },
+            Command::TakeOff,
+            Command::Sleep {
+                duration: LEAST_SLEEP,
+            },
+        ] {
+            assert_unchanged(&mut core, command, CommandError::Riding);
+        }
+        assert_eq!(core.throw(item, 0.0, 1.0), Err(CommandError::Riding));
+
+        // A live step works and the clock moves, and so does a wait, up to the arrival.
+        let before = core.time();
+        assert_eq!(core.step(), Ok(vec![]));
+        assert!(core.time() > before);
+        assert_eq!(core.player().position, here);
+        let left = left(&core);
+        wait(&mut core, left);
+        assert_eq!(core.ride(), None);
+        assert_ne!(core.player().position, here);
+        assert_eq!(core.step(), Err(no_body()));
+        load_changed(setting, generators(), &text(&core));
     }
 }
 
@@ -6000,6 +6222,38 @@ fn the_state_hash_covers_the_ride() {
     assert_eq!(shown(&halt), shown(&end));
     assert_ne!(halt.ride(), end.ride());
     assert_ne!(halt.state_hash(), end.state_hash());
+}
+
+/// With no move in the log, the player's line says where they were when they boarded, and a ride
+/// stays on its body. After the arrival the line is held to the place of that.
+#[test]
+fn a_load_holds_the_player_of_a_log_without_a_move_to_the_body_of_the_ride() {
+    let mut core = with_ticket(&WITH_RIDE);
+    board(&mut core);
+    let riding = text(&core);
+    let left = left(&core);
+    wait(&mut core, left);
+    for save in [riding, text(&core)] {
+        // Without the move to the camp, which is the first fact.
+        let mut unmoved: String = save
+            .split_inclusive('\n')
+            .filter(|line| !line.contains(r#""moved""#))
+            .collect();
+        for seq in 1..save.lines().count() {
+            let (was, now) = (format!("\"seq\":{seq},"), format!("\"seq\":{},", seq - 1));
+            unmoved = unmoved.replace(&was, &now);
+        }
+        assert!(!unmoved.contains(r#""moved""#), "{unmoved}");
+        Core::load(WITH_RIDE.clone(), unmoved.as_bytes()).unwrap_or_else(|e| panic!("{e}"));
+
+        let was = r#""kind":"player","state":{"position":{"body":"auth:/rim/lode/pebble""#;
+        assert!(unmoved.contains(was), "{unmoved}");
+        let elsewhere = unmoved.replace(was, &was.replace("auth:/rim/lode/pebble", OTHER_MOON));
+        match Core::load(WITH_RIDE.clone(), elsewhere.as_bytes()).err() {
+            Some(LoadError::Facts { what }) => assert_eq!(what, "place of the player"),
+            other => panic!("{other:?}: {elsewhere}"),
+        }
+    }
 }
 
 /// The ride setting with the ship of its sample save too.

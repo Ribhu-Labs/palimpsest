@@ -1646,6 +1646,70 @@ fn a_terrain_that_cannot_stand_on_a_generated_body_is_refused_at_load() {
     load_records(&dir, realm).unwrap_or_else(|e| panic!("{e}"));
 }
 
+/// A7 of #297: an authored system at a cell of the system grid stays in that cell.
+#[test]
+fn a_position_that_the_cell_of_a_system_cannot_have_is_refused_at_load() {
+    let dir = scratch("system-places");
+    let load = |system: &str, position: Option<[f64; 3]>, params: &str| {
+        let position = position.map_or(String::new(), |at| format!("position = {at:?}\n"));
+        let records = format!(
+            "[[realm]]\nid = 'auth:/rim'\nname = 'Rim'\nsystem_grid = 4\n\
+             [[realm]]\nid = 'auth:/bare'\nname = 'Bare'\n\
+             [[system]]\nid = 'auth:/{system}'\nname = 'Own'\n{position}{params}"
+        );
+        load_records(&dir, &records)
+    };
+    // The cell s1-2 with cells of this size: along x, along y and above the plane, in metres.
+    let bounds = |size: f64| {
+        let across = |index: f64| [(index + 0.2) * size, (index + 0.2 + 0.6) * size];
+        [across(1.0), across(2.0), [-0.1 * size, 0.1 * size]]
+    };
+    let small = "[[generator_params]]\nid = 'galaxy'\nparams.cell_size = 1.0e12\n";
+    for (params, size) in [("", 5.0e16), (small, 1.0e12)] {
+        let bounds = bounds(size);
+        let middle = bounds.map(|[least, most]| (least + most) / 2.0);
+        let refused = |at: [f64; 3]| {
+            let (place, message) = only_problem(load("rim/s1-2", Some(at), params));
+            let record = r#"system "auth:/rim/s1-2""#;
+            assert_eq!(
+                place,
+                ["pack", "records/a.toml", record, "position"],
+                "{at:?}"
+            );
+            assert!(message.contains("the cell s1-2"), "{message}");
+            for [least, most] in bounds {
+                let said = format!("from {least:?} to {most:?}");
+                assert!(message.contains(&said), "{said}: {message}");
+            }
+        };
+        for at in [None, Some(middle)] {
+            load("rim/s1-2", at, params).unwrap_or_else(|e| panic!("{at:?}: {e}"));
+        }
+        // Far away, in the next cell, in its own cell outside the middle and too high.
+        refused([9.0e30, middle[1], 0.0]);
+        refused([middle[0] + size, middle[1], 0.0]);
+        refused([1.1 * size, middle[1], 0.0]);
+        refused([middle[0], middle[1], 0.2 * size]);
+        for (axis, [least, most]) in bounds.into_iter().enumerate() {
+            for (inside, outside) in [(least, least.next_down()), (most, most.next_up())] {
+                let mut at = middle;
+                at[axis] = inside;
+                load("rim/s1-2", Some(at), params).unwrap_or_else(|e| panic!("{at:?}: {e}"));
+                at[axis] = outside;
+                refused(at);
+            }
+        }
+    }
+    // A size of a cell that the generator refuses is reported alone.
+    let wrong = "[[generator_params]]\nid = 'galaxy'\nparams.cell_size = -1.0\n";
+    let (place, _) = only_problem(load("rim/s1-2", Some([0.0; 3]), wrong));
+    assert_eq!(place[2], r#"generator_params "galaxy""#);
+    // At a path that is no cell of a grid it may be anywhere.
+    for system in ["rim/lode", "rim/s4-0", "rim/s0-4", "rim/s01-2", "bare/s1-2"] {
+        load(system, Some([9.0e30; 3]), "").unwrap_or_else(|e| panic!("{system}: {e}"));
+    }
+}
+
 #[test]
 fn a_part_of_an_orbit_or_of_a_rotation_is_not_enough() {
     let dir = scratch("groups");

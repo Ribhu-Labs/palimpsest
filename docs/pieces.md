@@ -114,10 +114,12 @@ can have only the IDs without a slash.
 extension of glTF (no compression, and materials left at plain colour, metallic and roughness),
 no animation, skin, morph target, camera or light. No images: a piece has plain colours only.
 
-**Units and axes.** Metres, +Y up. The front is +Z, as glTF has it. The game turns one kind, the
-ship: its +Z points where the nose of the ship points and its +Y away from the body, so its +X is on
-the ship's left ([ADR 0018](adr/0018-assets-of-milestone-2.md), D10). No other kind is turned: for
-each other piece +X is east and +Z is south.
+**Units and axes.** Metres, +Y up. The front is +Z, as glTF has it. The game turns what has a
+direction, such as the ship: its +Z points where the nose of the ship points and its +Y where the
+top of the ship points, which is away from the body while the ship is level, so its +X is on the
+ship's left ([ADR 0018](adr/0018-assets-of-milestone-2.md), D10). Animals have one too; the kit
+has nothing for them, so each is a plain box. No kind in the table above has a direction: for a
+piece of one of them +X is east and +Z is south.
 
 **Origin.** (0, 0, 0) is the entity's place on the ground: the middle of the base. The ground is
 not flat, so a building may go down to 0.5 m below it.

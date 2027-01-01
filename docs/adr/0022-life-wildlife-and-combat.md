@@ -388,7 +388,66 @@ Unless said, the tests named here are in `crates/core/tests/wildlife.rs`.
     What else is directly under a body is in
     [ADR 0021](0021-transport-network-and-fast-travel.md), D2.
 
+The research team decided for #304 what follows in W7 to W9, but for the points marked
+"Implementer".
+
+- **W7. A region has a herd of each species that has animals there.** The count is the density
+  times the region's area in the species' biomes, times a slow wave of the seasons: a function of
+  the seed, the IDs and the game time. A count that is zero stays zero
+  (`a_count_that_is_zero_stays_zero`,
+  `a_count_is_the_same_after_one_wait_or_many_short_ones`). `Core::herds` and `Core::population`
+  give it. Nothing of a herd or an animal is stored and no fact is written: both are lazy or live,
+  never macro (`looking_at_the_animals_of_100_regions_writes_no_fact`). No generator makes them,
+  so no generator version covers them.
+  - Implementer: the biome and the area of a region are read at the middle of each of 8 by 8
+    tiles, with the height of the ground there
+    (`a_count_is_the_density_times_the_area_times_the_season`,
+    `a_region_cut_by_the_edge_of_a_biome_counts_only_the_part_in_it`,
+    `a_species_of_the_highlands_lives_where_the_ground_is_high`).
+  - Implementer: the mean count is rounded down or up by a number from the herd's seed, so that a
+    species with less than one animal to a region lives in some regions. Over 360 standard days
+    the wave goes a quarter above the mean and a quarter below it, from a start that the species
+    draws, and it takes no herd to zero (`a_sparse_species_lives_in_some_regions`,
+    `two_species_have_their_seasons_at_their_own_times`). A herd has 2^56 animals at most, so on
+    a body of regions far wider than any of the demo or the generator it is thinner than its
+    density says (`a_herd_of_any_size_is_looked_at_near_the_player_alone`).
+- **W8. A herd is `<region>/herd-<species slot>`, and an animal of it `<herd>/<k>` with `k` below
+  the count** (`each_number_below_the_count_is_an_animal`). Nothing is generated under a species,
+  so the open point of #377 on an authored record at `species-<k>` does not arise here.
+  - Implementer: a herd is no entity and no content of its region. `Core::entity` gives any
+    animal of it, however far from the player.
+  - Implementer: a `site` record at the path of a herd takes its place, as ADR 0003, D2, has it
+    (`an_authored_site_at_the_path_of_a_herd_replaces_it`). A species whose slot is too long for
+    `herd-` before it has no herd (`a_species_with_a_slot_too_long_for_a_herd_has_none`).
+- **W9. `Core::nearby` gives animals only near the player,** within
+  `wildlife::ANIMAL_DISTANCE`, 300 m, and never more than `wildlife::MOST_ANIMALS`, 64
+  (`the_bounds_are_as_decided`). Each is at a roaming place that is a closed form of the time,
+  and has a direction (#303).
+  - Implementer: the bound does not depend on the radius that is asked for, so that the answer
+    for a narrow radius is that for a wide one, cut. Of all animals of the body the 64 nearest
+    under the player are taken, by their directions from its centre, and then cut by distance and
+    radius (`nearby_gives_the_animals_near_the_player`,
+    `nearby_gives_no_more_than_the_bound_and_none_beyond_the_distance`). Where 300 m cover more
+    regions than a query reads, there is none (`animals_never_make_a_query_too_wide`).
+  - Implementer: the animals near a place are found from the place, and no herd is walked
+    through. A tile is split into cells that hold few animals each, animal `k` is at home in the
+    cell `k` modulo their number, and the numbers of the cells are dealt over the tile by a
+    multiplication that can be undone. The search opens the squares of cells that can hold a
+    nearer animal (`crates/core/src/wildlife.rs`). No animal moves house when the count changes
+    (`an_animal_keeps_its_home_when_the_count_changes`).
+  - Implementer: an animal goes round a circle of 20 m at most about its home, in 1 to 2
+    minutes, at no more than a quarter of its species' `speed` over the sphere of its body; the
+    heights of the ground come on top. So none moves faster than 2.1 m/s over that sphere,
+    whatever its `speed` is, and one with a `speed` of 0 stands
+    (`an_animal_roams_slower_than_its_species_can_move`,
+    `an_animal_does_not_jump_between_two_steps`).
+  - Implementer: it stands on the ground of its body. The biomes of its species decide the count
+    and the tiles that its home can be in; it keeps to its circle also where that leads out of
+    them (`an_animal_lives_in_the_tiles_of_its_species_biomes`).
+
 Left out: destruction of habitat, which `VISION.md` has among what changes populations. Research
 found nothing in milestone 2 that destroys habitat, as building is milestone 3 (#294, Open
-questions). Populations and single animals come with later Issues. The demo's planet and moon have no
-environment (D3), so the demo has no wildlife.
+questions). Hunting comes with a later Issue, and no animal acts on where the player is. The demo's
+packs give no body an environment, so no body of its records has wildlife
+(`a_body_without_an_environment_or_without_ground_has_no_wildlife`,
+`the_demo_has_no_herd_on_its_planet_or_moon`).

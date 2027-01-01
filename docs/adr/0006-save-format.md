@@ -210,9 +210,9 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   - a take of an item that the player carries, and a drop or a throw of one that they do not
     carry;
   - a drop where the log does not have the player: at another place than the last move, drop,
-    take-off, jump, landing or arrival before it, or, with no move, take-off or landing in the log,
-    than the place in the player's line. For this last one the error names the place of the player
-    and no line;
+    take-off, jump, landing or arrival before it, or, with no move, take-off, landing or arrival in
+    the log, than the place in the player's line. For this last one the error names the place of
+    the player and no line;
   - a move, a take-off, a jump or a landing to the centre of a body, a drop or a throw there, or a
     player's line with that place.
     Where a thrown item landed is no place of the player
@@ -238,13 +238,16 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
     boarding and a refit, and on foot a jump and a landing
     ([ADR 0020](0020-ships-flight-and-the-drive.md), D16 and D25);
   - of a player on a ride, a move, a take, a drop, a consult, a sleep, a take-off, a purchase, a
-    boarding and a refit; a boarding without a ticket to that stop of that line, with an arrival that is not
-    after its time, with a vehicle that no line can have, or with the place of arrival at the
-    centre of a body or on another one than the log has the player on; an `arrived` of a player who
-    does not ride, or at another time than the arrival; and any other fact of the player once the
-    clock has reached the arrival, also at the end of the log
+    boarding and a refit; a boarding without a ticket to that stop of that line, with an arrival
+    that is not after its time, with a vehicle that no line can have, or with the place of arrival at the
+    centre of a body or on another one than the log has the player on (where no fact says where
+    they were and no refit has them by the ship, that is the body in their line, and the error
+    names the place of the player and no line); an `arrived` of a player who does not ride, or at another time than the arrival; and any
+    other fact of the player once the clock has reached the arrival, also at the end of the log
     ([ADR 0021](0021-transport-network-and-fast-travel.md), D33 to D37;
-    `a_load_refuses_a_ride_that_cannot_be` in `crates/core/tests/saves.rs`);
+    `a_load_refuses_a_ride_that_cannot_be` and
+    `a_load_holds_the_player_of_a_log_without_a_move_to_the_body_of_the_ride` in
+    `crates/core/tests/saves.rs`);
   - a purchase after which the price and the balance together are not what the player had: the
     balance before it, or, at the first one, an amount that a `player` record can give; and a
     purchase while a ticket is held. A line of the purse that the facts do not lead to, one of
@@ -521,9 +524,12 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   and `each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions` for a generated
   one; `system_position` asks for no body, and neither test calls it). Aboard the
   ship, `Take`, `Drop`, `UseAnomaly`, `BuyTicket`,
-  `Board`, `ConsultNarrator`, `TakeOff`, `Refit` and `throw` are refused with `Aboard` before the world is
-  asked.
-  Each other call does aboard what it does on foot, but where its row says otherwise.
+  `Board`, `ConsultNarrator`, `TakeOff`, `Refit` and `throw` are refused with `Aboard` before the
+  world is asked.
+  Each other call does aboard what it does on foot, but where its row says otherwise. On a ride
+  what ADR 0021, D35, refuses with `Riding` is refused before the world is asked too, and each
+  other call does what it does on foot, but where its row says otherwise (run:
+  `each_call_has_an_answer_on_a_ride_where_a_generated_body_is_gone_or_has_no_regions`).
 
   | Call | There |
   | :--- | :--- |
@@ -533,10 +539,12 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `Drop` | `NoSuchBody` for what is carried |
   | `throw` | `NoSuchBody` for what is carried |
   | `set_move_input`, `set_flight_input`, `jump` | set the input, ask nothing |
-  | `step` | `NoSuchBody`, changes nothing, keeps the jump; aboard the ship it works, and the ship holds still |
+  | `step` | `NoSuchBody`, changes nothing, keeps the jump; aboard the ship it works, and the ship holds still; on a ride it works, and the player is where `ride` says |
   | `flight` | `None` on foot; aboard the ship's flight, with no height |
   | `TakeOff` | `NoSuchBody` at a ship that stands there, else as anywhere |
   | `Land` | `NotAboard` on foot; aboard `NoSuchSite` for every site |
+  | `JumpTo` | `NotAboard` on foot; aboard it refuses as `jump_plan` does, and else leaves, also from a body of a pack that is gone |
+  | `jump_plan` | asks for the goal and for where the ship is, not for the player on foot: `NoSuchBody` for a goal that the world lacks, `AlreadyThere` for the ship's own, `NotInSystem` for one of another system, else a plan |
   | `BuyTicket` | `TicketHeld` with a ticket; else `NoSuchLine` for a line that the game has not, as a generated one of such a body, `NoSuchStop` for a stop that the line has not, and else `NotAtStop` |
   | `Refit`, `refit_plan` | `NotAtSettlement` at a ship that stands there, else as anywhere |
   | `ship` | gives the ship |
@@ -544,14 +552,16 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `landing_sites` | none while the ship is at such a body |
   | `region` | `None` |
   | `ground` | `Ok(None)` |
+  | `grounds` | `Ok`, with `None` for each place |
   | `gravity` | `Err(NoSuchBody)` |
   | `nearby` | empty from the world; the promoted items there that W7 gives, and the ship there where the world has the body |
   | `entity`, `contents` | do not ask the player's place, but for what is carried and a flown ship, which is where the player is. A ship is given only where the world has its body |
   | `market`, `line`, `departures`, `vehicle`, `money`, `ticket` | ask the packs and the game, not the player's place |
   | `ride` | the ride, with where its vehicle is, or where the player boarded if the world has no way for it (ADR 0021, D36) |
   | `environment`, `body`, `system` | ask the world, which has nothing of a body that it lacks |
-  | `species`, `biome` | none for such a body |
+  | `species`, `biome`, `herds`, `population`, `ports` | none for such a body |
   | `trip` | `NoSuchSite` for a site that the world lacks, else `NoSuchBody` |
+  | `systems_near` | asks for the player's system, not the body: `NotOnMap` for a generated system that the world no longer has, else as anywhere |
   | `ConsultNarrator` | `NoSuchMarket` or `NoPrompt` if the packs lack those, else `NotAtMarket` |
   | `UseAnomaly` | `NoAnomaly` |
   | `pump`, `set_provider`, `system_position` | do not ask the player's place |

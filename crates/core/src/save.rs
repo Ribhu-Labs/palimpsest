@@ -628,6 +628,12 @@ pub(crate) fn read(
     // With no move in the log, the player has been where their line has them all along.
     let by_the_ship = refit_at_the_start
         .is_none_or(|at| last_place.is_some() || within(&at, &position, SHIP_REACH));
+    // A ride stays on its body. While `last_place` is `None`, the player's line says where they
+    // boarded.
+    let by_the_ride = last_place.is_some()
+        || state
+            .ride()
+            .is_none_or(|ride| ride.place.body == position.body);
     let consult = state.consult();
     let is_late = consult.is_some_and(|consult| consult.deadline <= state.time());
     for (what, same) in [
@@ -636,7 +642,7 @@ pub(crate) fn read(
         ("arrival of the ride", !state.arrival_due()),
         (
             "place of the player",
-            by_the_ship && last_place.as_ref().is_none_or(|place| *place == position),
+            by_the_ship && by_the_ride && last_place.is_none_or(|place| place == position),
         ),
         ("items", *state.items() == items),
         ("markets", *state.markets() == markets),

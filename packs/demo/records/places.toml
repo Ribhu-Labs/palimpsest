@@ -3,10 +3,14 @@
 [[realm]]
 id = "auth:/corrowan"
 name = "Corrowan"
+# Generated systems around the authored one: docs/adr/0019-generated-systems.md.
+system_grid = 16
 
 [[system]]
 id = "auth:/corrowan/dassery"
 name = "Dassery"
+# In metres. The middle of the lattice, where four of its cells meet.
+position = [4.0e17, 4.0e17, 0.0]
 
 [[body]]
 id = "auth:/corrowan/dassery/dassery-prime"
@@ -59,7 +63,7 @@ orbit.ascending_node = 4.1
 orbit.argument_of_periapsis = 5.3
 orbit.mean_anomaly_at_epoch = 0.9
 
-# It has no regions, so nobody can go there.
+# It has no regions, so nobody can walk on it. The ship can jump to it.
 [[body]]
 id = "auth:/corrowan/dassery/outer-planet"
 name = "Outer planet"

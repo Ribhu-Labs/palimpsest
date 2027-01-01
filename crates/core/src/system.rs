@@ -9,7 +9,8 @@ use crate::{
     celestial::{Orbit, Rotation},
     command::Core,
     environment::Environment,
-    generators::{self, Cell, Content, GenerateError, GeneratorSet, Params, SystemBody},
+    galaxy_map::designation,
+    generators::{self, BodyKind, Cell, Content, GenerateError, GeneratorSet, Params, SystemBody},
     lookup::{LookupError, World},
     path_id::{InvalidPathId, Layer, PathId},
     record::RecordType,
@@ -22,6 +23,9 @@ use crate::{
 #[non_exhaustive]
 pub struct Body {
     pub id: PathId,
+    /// That of its record, or the catalogue designation of a generated one.
+    pub name: String,
+    pub kind: BodyKind,
     /// The reference radius.
     pub radius: Option<f64>,
     /// Each of the six faces has this many regions along each side.
@@ -184,7 +188,23 @@ impl<'a> Bodies<'a> {
     /// The place of the generated system with this ID in the frame of its realm, in metres, if
     /// the game has one there.
     pub fn position(self, system: &PathId) -> Result<Option<[f64; 3]>, GenerateError> {
-        let (Some(world), Some((realm, grid, cell))) = (self.world, self.cell(system)) else {
+        self.cell(system)
+            .map_or(Ok(None), |cell| self.place_of(cell))
+    }
+
+    /// The place that `galaxy` gives the cell of the path `<realm>/<slot>`, whoever made the
+    /// system there.
+    pub fn cell_position(self, path: &str) -> Result<Option<[f64; 3]>, GenerateError> {
+        self.setting
+            .cell_at(path)
+            .map_or(Ok(None), |cell| self.place_of(cell))
+    }
+
+    fn place_of(
+        self,
+        (realm, grid, cell): (PathId, NonZeroU32, Cell),
+    ) -> Result<Option<[f64; 3]>, GenerateError> {
+        let Some(world) = self.world else {
             return Ok(None);
         };
         let params = Params::Galaxy {
@@ -210,8 +230,15 @@ impl<'a> Bodies<'a> {
     }
 
     fn of_record(self, id: PathId, record: &Record) -> Body {
+        let text = |field| record.get(field).and_then(Value::as_str);
         Body {
             id,
+            name: text("name")
+                .expect("checked when the setting loaded")
+                .to_owned(),
+            kind: text("kind")
+                .and_then(BodyKind::from_name)
+                .expect("checked when the setting loaded"),
             radius: record.float("radius"),
             region_grid: record.integer("region_grid").and_then(NonZeroU32::new),
             gm: record.float("gm"),
@@ -227,10 +254,7 @@ impl<'a> Bodies<'a> {
         if system.layer() != Layer::Gen {
             return None;
         }
-        let (realm, slot) = system.path().split_once('/')?;
-        let realm = PathId::new(Layer::Auth, realm).ok()?;
-        let grid = self.setting.system_grid(realm.as_str())?;
-        let cell = Cell::from_slot(slot, grid)?;
+        let (realm, grid, cell) = self.setting.cell_at(system.path())?;
         // An authored system is whole, and takes the place of the generated one.
         let authored = format!("auth:/{}", system.path());
         let replaced = self.setting.record(RecordType::System, &authored);
@@ -305,6 +329,8 @@ fn of_made(bodies: &[SystemBody], body: &SystemBody) -> Body {
     let (parent, orbit) = course(bodies, body);
     Body {
         id: body.id.clone(),
+        name: designation(&body.id),
+        kind: body.kind,
         radius: Some(body.radius),
         region_grid: body.region_grid,
         gm: Some(body.gm),

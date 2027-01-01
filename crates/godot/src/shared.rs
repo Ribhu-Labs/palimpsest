@@ -11,6 +11,7 @@ use palimpsest_core::{
     command::{self, Command},
     fact::Position,
     frame::Frame,
+    generators::{self, BodyKind},
     lookup::{Entity, EntityKind, LookupError, within},
     path_id::PathId,
     record::RecordType,
@@ -86,16 +87,33 @@ impl Core {
     }
 
     pub(crate) fn view(&self, origin: &PackedFloat64Array) -> Result<View, String> {
+        let here = &self.game.player().position;
         let origin = Position {
-            body: self.game.player().position.body.clone(),
+            body: here.body.clone(),
             coordinates: coordinates(origin)?,
         };
-        let shape = self.game.setting().body(origin.body.as_str());
-        let shape = shape.filter(|_| self.game.region(&origin).is_some());
-        let frame = shape.and_then(|shape| {
-            Frame::surface(Region::at(origin.coordinates, shape.region_grid), shape)
+        let found = self.game.body(&origin.body).and_then(|body| {
+            let radius = body.radius?;
+            let frame = match body.region_grid {
+                Some(region_grid) => {
+                    self.game.region(&origin)?;
+                    let shape = generators::Body {
+                        radius,
+                        region_grid,
+                    };
+                    Frame::surface(Region::at(origin.coordinates, region_grid), shape)
+                }
+                // Without regions the view stands over the ship. On foot, where a load can put
+                // the player at such a body, there is none.
+                None => {
+                    let ship = self.game.ship().ok().flatten()?;
+                    Frame::over(here.coordinates, radius).filter(|_| ship.aboard())
+                }
+            };
+            Some((frame?, body.kind, radius))
         });
-        let frame = frame.ok_or("the origin is in no region of the player's body")?;
+        let (frame, kind, radius) =
+            found.ok_or("the origin is in no region of the player's body")?;
         let start = frame.to_child(origin.coordinates);
         if !start.iter().all(|part| part.is_finite()) {
             return Err("the origin is too far away for a number".to_owned());
@@ -104,14 +122,20 @@ impl Core {
             frame,
             start,
             body: origin.body,
+            kind,
+            radius,
         })
     }
 }
 
 /// The player's body from an origin.
 pub(crate) struct View {
-    body: PathId,
-    /// Of the region that the origin is in.
+    pub(crate) body: PathId,
+    /// The kind of that body.
+    pub(crate) kind: BodyKind,
+    /// Its radius, in metres.
+    pub(crate) radius: f64,
+    /// Of the region that the origin is in, or over the ship at a body without regions.
     pub(crate) frame: Frame,
     /// The origin in that frame.
     start: [f64; 3],
@@ -136,7 +160,7 @@ impl View {
     }
 
     /// A way along the axes of the body as it is in Godot: turned as a place, but not moved.
-    fn way(&self, way: [f64; 3]) -> Vector3 {
+    pub(crate) fn way(&self, way: [f64; 3]) -> Vector3 {
         // `to_child` also moves by where the frame starts. A way as long as that is from the
         // centre of the body loses next to nothing when the move is taken off again.
         let centre = self.frame.to_child([0.0; 3]);
@@ -145,13 +169,11 @@ impl View {
         to_godot([0, 1, 2].map(|k| end[k] / long - centre[k] / long))
     }
 
-    /// The position at the height of the origin, so many metres east and north of it.
-    pub(crate) fn position(&self, east: f64, north: f64) -> Position {
+    /// The coordinates of the place at the height of the origin, so many metres east and north
+    /// of it.
+    pub(crate) fn position(&self, east: f64, north: f64) -> [f64; 3] {
         let [x, y, up] = self.start;
-        Position {
-            body: self.body.clone(),
-            coordinates: self.frame.to_parent([x + east, y + north, up]),
-        }
+        self.frame.to_parent([x + east, y + north, up])
     }
 }
 
@@ -179,6 +201,7 @@ pub(crate) fn kind(kind: &EntityKind) -> String {
         EntityKind::Container => "container".to_owned(),
         EntityKind::Item(kind) => format!("item/{kind}"),
         EntityKind::Resident => "resident".to_owned(),
+        EntityKind::Ship => "ship".to_owned(),
         // A kind that the core gains later is shown too, as a plain box (`godot/kit.gd`).
         _ => "other".to_owned(),
     }

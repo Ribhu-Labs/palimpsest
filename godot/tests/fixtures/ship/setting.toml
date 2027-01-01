@@ -1,0 +1,3 @@
+# The world of session_ship_binding.gd: no narrator.toml is to be beside this file (ADR 0016, M6).
+id = "dock"
+packs = ["pack"]
