@@ -9052,6 +9052,63 @@ mod kill {
         assert_eq!(again.state_hash(), core.state_hash());
     }
 
+    /// C4 of ADR 0022: a use, a consult, a ticket and a refit neither move the player nor pass
+    /// time.
+    #[test]
+    fn a_use_a_consult_a_ticket_and_a_refit_end_no_wound() {
+        const RATION: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/ration";
+        let ride = include_str!("fixtures/saves/v1-ride/pack/records/ride.toml");
+        let refit = include_str!("fixtures/saves/v1-refit/pack/records/refit.toml");
+        let news = include_str!("fixtures/saves/v1-narrator/pack/records/news.toml");
+        let ration = format!(
+            "\n[[item_kind]]\nid = \"ration\"\nname = \"Ration\"\nfeeds = true\n\
+             \n[[item]]\nid = \"{RATION}\"\nkind = \"ration\"\nposition = [1.0, -1.0]\n"
+        );
+        let more = records_from(ride, "[[player]]")
+            + &records_from(refit, "[[site]]")
+            + &records_from(news, "[[market]]")
+            + &ration;
+        // The pick reaches any grazer near, and takes six blows.
+        let long = [("damage = 1_000\nreach = 2.5", "damage = 10\nreach = 300.0")];
+        let setting = changed(&long, &more);
+        for command in [
+            Command::Use { item: id(RATION) },
+            Command::ConsultNarrator { market: id(MARKET) },
+            Command::BuyTicket {
+                line: id(LOOP),
+                to: id(END),
+            },
+            refit_command(1, "drive"),
+        ] {
+            let mut core = game_of(&setting);
+            for item in [PICK, RATION] {
+                fetch(&mut core, &id(item));
+            }
+            let at = match command {
+                Command::Refit { .. } => core.ship().unwrap().unwrap().position,
+                _ => entity(&core, &id(CAMP)).position,
+            };
+            go(&mut core, &at);
+            let first = strike(&mut core, Some(PICK));
+            let [Event::Hit { target }] = &first[..] else {
+                panic!("{first:?}");
+            };
+            let hit = [Event::Hit {
+                target: target.clone(),
+            }];
+            for _ in 0..2 {
+                assert_eq!(strike(&mut core, Some(PICK)), hit);
+            }
+            core.command(command.clone()).unwrap();
+            for _ in 0..2 {
+                assert_eq!(strike(&mut core, Some(PICK)), hit, "{command:?}");
+            }
+            let target = target.clone();
+            let killed = [Event::Killed { target }];
+            assert_eq!(strike(&mut core, Some(PICK)), killed, "{command:?}");
+        }
+    }
+
     /// The header of the sample at the start of a game, and its line of the player.
     fn start_of_a_log() -> String {
         let mut lines = KILL_GOLDEN.lines();
