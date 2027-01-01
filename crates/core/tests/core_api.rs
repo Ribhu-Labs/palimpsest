@@ -4610,6 +4610,38 @@ fn a_refit_is_possible_at_every_settlement_and_at_no_other_site() {
     }
 }
 
+/// A refit is a command between two live steps: what is in the air stays there, and its
+/// `threw` comes behind the `refitted`.
+#[test]
+fn a_refit_leaves_a_thrown_item_in_the_air() {
+    let mut core = new_game(&DEMO, 7);
+    let lamp = id(&format!("{AUTHORED}/bunkhouse/lamp"));
+    let lamp_at = entity(&core, &lamp).unwrap().position;
+    teleport(&mut core, &lamp_at);
+    core.command(Command::Take { item: lamp.clone() }).unwrap();
+    let to = wren(&core).position;
+    teleport(&mut core, &to);
+    core.throw(lamp.clone(), 0.0, 0.5).unwrap();
+    let module = "heavy-engine".to_owned();
+    let refit = core.command(Command::Refit { bay: 4, module });
+    assert_eq!(refit, Ok(vec![Event::Refitted]));
+    assert!(!core.player().carried.contains(&lamp));
+    let again = core.throw(lamp.clone(), 0.0, 0.5);
+    assert_eq!(again, Err(CommandError::InTheAir(lamp.clone())));
+
+    let landed = Event::ItemLanded { item: lamp.clone() };
+    assert!((0..600).any(|_| core.step().unwrap().contains(&landed)));
+    assert!(!core.player().carried.contains(&lamp));
+    let last: Vec<_> = core.facts().iter().rev().map(Fact::kind).collect();
+    let refitted = last
+        .iter()
+        .position(|kind| matches!(kind, FactKind::Player(PlayerFact::Refitted { .. })));
+    let threw = last.iter().position(
+        |kind| matches!(kind, FactKind::Player(PlayerFact::Threw { item, .. }) if *item == lamp),
+    );
+    assert!(threw < refitted, "{last:?}");
+}
+
 #[test]
 fn what_is_refused_aboard_changes_nothing() {
     let mut core = new_game(&DEMO, 7);
