@@ -72,8 +72,8 @@ func _initialize() -> void:
 
 func _ask_the_binding() -> void:
 	var core := _scene.core
-	var kinds := Array(core.entity_kinds()).filter(func(kind: String) -> bool: return kind.begins_with("animal") or kind == "other")
-	# The three vehicles of the generator `line` are `other`, before the animal.
+	var kinds := Array(core.entity_kinds()).filter(func(kind: String) -> bool: return kind.begins_with("animal") or kind.begins_with("vehicle/"))
+	# The three vehicles of the generator `line` are before the animal.
 	_expect("the kinds of animals", kinds.slice(3), ANIMAL_KINDS)
 	var barren: Core = Core.new_game(ProjectSettings.globalize_path("res://tests/fixtures/wildlife/barren/setting.toml"), Main.SEED)
 	_expect("no animal and no part of one without wildlife", Array(barren.entity_kinds()).filter(func(kind: String) -> bool: return kind.begins_with("animal")), [])

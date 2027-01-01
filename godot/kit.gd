@@ -43,13 +43,23 @@ const PIECES: Dictionary[String, Array] = {
 		[Palette.LIGHT_GREY, Vector3(0.24, 0.3, 0.26), Vector3(0, 1.65, 0)],
 		[Palette.DEEP_BLUE, Vector3(0.18, 0.1, 0.28), Vector3(0, 1.68, 0.01)],
 	],
+	# A vehicle of a line, with its front at +Z. Its floor, windows and front stripe are boxes of their
+	# own: a rider is inside the hull, which is not drawn from there, and sees them.
+	"vehicle": [
+		[Palette.GRAPHITE, Vector3(2.6, 1, 11), Vector3(0, 0, 0)],
+		[Palette.WARM_WHITE, Vector3(2.9, 3.5, 11.8), Vector3(0, 2.25, 0)],
+		[Palette.DEEP_BLUE, Vector3(0.1, 1, 10), Vector3(-1.45, 2.6, 0)],
+		[Palette.DEEP_BLUE, Vector3(0.1, 1, 10), Vector3(1.45, 2.6, 0)],
+		[Palette.DEEP_BLUE, Vector3(2.6, 1, 0.1), Vector3(0, 2.6, 5.95)],
+		[Palette.SAFETY_ORANGE, Vector3(3, 0.8, 0.1), Vector3(0, 1.3, 5.95)],
+	],
 }
 ## For a kind that has no piece.
 const PLAIN_BOX := [[Palette.LIGHT_GREY, Vector3(1, 1, 1), Vector3(0, 0.5, 0)]]
 ## How much shorter than its module a box of `module` is along the ship, in metres, so that two in a
 ## row can be told apart.
 const SEAM := 0.1
-## How far the name of a module is over its box, in metres. The edge of the box hides it from a player
+## How far the name of a module or a vehicle is over its box, in metres. The edge of the box hides it from a player
 ## who stands beside it and near, and the lower the name the farther off that begins.
 const NAME_OVER := 1.0
 ## The visual layer of the names of modules, which the camera does not draw aboard.
@@ -58,7 +68,11 @@ const NAME_LAYER := 2
 
 static func make(kind: String) -> Node3D:
 	var boxes: Array = PIECES.get(kind, PIECES.get(kind.get_slice("/", 0), PLAIN_BOX))
-	return _build(boxes)
+	var piece := _build(boxes)
+	if kind.get_slice("/", 0) == "vehicle":
+		# The kind of its line, as in `vehicle/train`.
+		title(piece, kind.get_slice("/", 1), 4 + NAME_OVER)
+	return piece
 
 
 ## The box of a module of a ship, of `size` in metres along the axes of its node, with its name over
@@ -66,15 +80,20 @@ static func make(kind: String) -> Node3D:
 static func module(size: Vector3, name: String) -> Node3D:
 	var box := size - Vector3(0, 0, SEAM)
 	var piece := _build([[Palette.LIGHT_GREY, box, Vector3(0, box.y / 2, 0)]])
+	title(piece, name, size.y + NAME_OVER).layers = 1 << (NAME_LAYER - 1)
+	return piece
+
+
+## Puts a text over a piece, `height` m over its origin, which turns to the camera.
+static func title(piece: Node3D, text: String, height: float) -> Label3D:
 	var label := Label3D.new()
-	label.text = name
-	label.position.y = size.y + NAME_OVER
-	label.layers = 1 << (NAME_LAYER - 1)
+	label.text = text
+	label.position.y = height
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = 48
 	label.pixel_size = 0.01
 	piece.add_child(label)
-	return piece
+	return label
 
 
 static func _build(boxes: Array) -> Node3D:

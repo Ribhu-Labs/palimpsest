@@ -24,7 +24,7 @@ kind builds its row, and adds here what it decides itself. What the client shows
   | Kind | Code or file | Form and limits | The core reports | Until a file exists |
   | --- | --- | --- | --- | --- |
   | Module of a ship | file | a rigid `.glb`, inside the box of its record | kind, place, direction; the box of each module kind | a box of the record's size, with its name (D2) |
-  | Vehicle of the transport network | file | one rigid piece per kind | kind, place, direction | boxes |
+  | Vehicle of the transport network | file | one rigid piece per kind | kind, place, direction | boxes, with the kind of its line over them (#318) |
   | Drone | file | one rigid piece per kind, like a vehicle | kind, place, direction (#316, R2) | the kit's box (#327) |
   | Stop of the transport network, and landing place | code | a flat mark made by the client | the place, and for a stop the name of its line | the same |
   | Wildlife | a file for each part of an animal, moved by code | rigid parts, scaled and coloured from the numbers of the species | the animal with its place and direction, and the numbers of its species | a box for each part |
@@ -108,8 +108,8 @@ kind builds its row, and adds here what it decides itself. What the client shows
   can be refused, and no misspelt name is merged and never seen. #280 builds it.
   - Implementer (#295): the vehicles of the kinds that the generator `line` makes are listed for every
     setting ([ADR 0021](0021-transport-network-and-fast-travel.md), D22), also for one whose world
-    can have no generated line. The binding calls each of them `other` until #318 names the kinds
-    of vehicles, so no file for one is taken yet.
+    can have no generated line. The binding calls each `vehicle/<kind of line>` (#318), and a file
+    of a pack can be the piece of one (`godot/tests/session_pieces.gd`).
   - Implementer (#312): a module is no entity of the core. The binding adds `module/<kind>` for each
     module kind of the setting (`godot/tests/session_pieces.gd` holds it).
 - **D8. 64 MiB for all pieces, and scripts as their source, stay.**

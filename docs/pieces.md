@@ -39,6 +39,7 @@ item: boxes
 module: boxes
 resident: boxes
 site: boxes
+vehicle: boxes
 ```
 
 `boxes` means that no pack has a file for that ID, so the client shows the boxes of its kit. A more
@@ -102,8 +103,10 @@ hyphens, exactly as in this list:
 | `resident` | a resident |
 | `animal`, or `animal/biped-trunk`, `animal/biped-head`, `animal/biped-limb`, and the same three for `quadruped`, `hexapod` and `winged`, or `animal/winged-wing` | a [part of an animal](#parts-of-animals) |
 | `module`, or `module/cockpit`, `module/landing-gear`, `module/fuel-tank`, `module/jump-drive`, `module/engine`, `module/heavy-engine` | a [module of a ship](#modules-of-ships) |
+| `vehicle`, or `vehicle/tram`, `vehicle/train`, `vehicle/bus` | a vehicle of a line |
 
-An item kind and a module kind are records of a pack, so a new pack can have more. The market has no
+An item kind and a module kind are records of a pack, so a new pack can have more, and `vehicle/shuttle`
+and `vehicle/ferry` are kinds where a pack has such a line. The market has no
 piece yet: do not make one before this list has it. A ship as a whole has none: it is its modules.
 
 Only the `.glb` files and the `.json` of each lie in `pieces/`, no hidden file and no link: look for a
@@ -129,22 +132,23 @@ left. No other kind in the table above has a direction: for a piece of one of th
 is south.
 
 **Origin.** (0, 0, 0) is the entity's place on the ground: the middle of the base. The ground is
-not flat, so a building may go down to 0.5 m below it. Of a part of an animal it is the middle of
+not flat, so a building and a vehicle may go down to 0.5 m below it. Of a part of an animal it is the middle of
 the part ([Parts of animals](#parts-of-animals)), and of a module of a ship the middle of its base
 ([Modules of ships](#modules-of-ships)).
 
 **Size.** Inside this box, in metres, transforms of the nodes included. The walls that a player
 sees stop nobody: nothing collides.
 
-| Kind | x and z, each from the middle | y | Triangles |
-| --- | --- | --- | --- |
-| site | 2 | -0.5 to 0.1 | 2,000 |
-| building | 4.5 | -0.5 to 6 | 5,000 |
-| container | 0.7 | -0.1 to 1.2 | 1,000 |
-| item | 0.3 | -0.05 to 0.6 | 500 |
-| resident | 0.5 | -0.05 to 1.9 | 2,000 |
-| animal | 0.5 | -0.5 to 0.5 | 500 |
-| module | 1.5 | 0 to 3 | 3,000 |
+| Kind | x, from the middle | z, from the middle | y | Triangles |
+| --- | --- | --- | --- | --- |
+| site | 2 | 2 | -0.5 to 0.1 | 2,000 |
+| building | 4.5 | 4.5 | -0.5 to 6 | 5,000 |
+| container | 0.7 | 0.7 | -0.1 to 1.2 | 1,000 |
+| item | 0.3 | 0.3 | -0.05 to 0.6 | 500 |
+| resident | 0.5 | 0.5 | -0.05 to 1.9 | 2,000 |
+| animal | 0.5 | 0.5 | -0.5 to 0.5 | 500 |
+| module | 1.5 | 1.5 | 0 to 3 | 3,000 |
+| vehicle | 1.5 | 6 | -0.5 to 4 | 5,000 |
 
 Of `module/<kind>` the box is not that of this row but the `size` of the kind's record
 ([Modules of ships](#modules-of-ships)); the triangles are.

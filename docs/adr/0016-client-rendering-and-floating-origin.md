@@ -91,9 +91,9 @@ another Issue is from that one.
   - The node of an entity that has a `turn` gets it as its rotation, with its place
     ([ADR 0018](0018-assets-of-milestone-2.md), D10).
   - Every entity gets a node, also one of a kind that the client does not know. `EntityKind` can
-    gain kinds. The binding calls such a kind `other`, and it is shown as a plain box. Today a
-    vehicle of a line ([ADR 0021](0021-transport-network-and-fast-travel.md), D8) is such a kind.
-    The ship has the kind `ship` (#302), and its node is made of its modules
+    gain kinds. The binding calls such a kind `other`, and it is shown as a plain box. A vehicle
+    of a line ([ADR 0021](0021-transport-network-and-fast-travel.md), D8) has the kind
+    `vehicle/<kind of line>` (#318). The ship has the kind `ship` (#302), and its node is made of its modules
     ([ADR 0018](0018-assets-of-milestone-2.md), D2).
   - The nodes of animals are not among these: `godot/wildlife.gd` makes, moves and frees them, from
     the same two answers and so by the same two distances
@@ -163,8 +163,8 @@ another Issue is from that one.
   place. Its ID is the `kind` of an entity, such as `building/house`, or the part before the
   slash, for every kind with that part. Today there are `site`, `building`, `container`,
   `item`, `resident`, `animal`, which is for a part of an animal
-  ([ADR 0018](0018-assets-of-milestone-2.md), D11), and `module`, which is for a module of a ship
-  (ADR 0018, D2). So a later piece for one kind is one more entry. A file of a pack goes before the boxes:
+  ([ADR 0018](0018-assets-of-milestone-2.md), D11), `module`, which is for a module of a ship
+  (ADR 0018, D2), and `vehicle`, whose box has the kind of its line over it (ADR 0018, D1). So a later piece for one kind is one more entry. A file of a pack goes before the boxes:
   [Pieces from a pack](#pieces-from-a-pack). Implementer: a building is open at the
   sides, because the items in it are entities of their own and would be hidden. Its size is the
   same for every building: the core reports no footprint and no direction of a building.
