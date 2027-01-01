@@ -4076,7 +4076,10 @@ fn the_demo_has_a_weapon_of_each_kind_out_of_reach_of_the_start() {
         .filter(|(_, record)| record.get("damage").is_some())
         .map(|(id, record)| (id, record.get("ranged").and_then(Value::as_bool)))
         .collect();
-    assert_eq!(weapons, [("breaker-bar", None), ("rivet-driver", Some(true))]);
+    assert_eq!(
+        weapons,
+        [("breaker-bar", None), ("rivet-driver", Some(true))]
+    );
 
     let at = |record: &palimpsest_core::setting::Record| {
         let position = record.get("position").and_then(Value::as_array).unwrap();
