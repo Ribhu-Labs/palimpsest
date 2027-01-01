@@ -191,34 +191,6 @@ migration ([ADR 0006](0006-save-format.md), W1; `added_generators` in
   `a_generated_system_is_where_the_galaxy_generator_puts_it_under_its_realm`). It gives none
   for a system of a pack. `Core::systems_near` (D19) gives the places of those in reach.
 
-- **D21. A generated body is settled by its environment** (#298). For it the core gives the
-  generator `region` other chances than the setting's: settlements are rarer the more the
-  environment harms, and where nobody could live there are none. A body of a pack keeps the
-  setting's chances, whatever its environment
-  (`the_harshest_generated_body_has_no_settlement_and_a_harmless_one_the_settings_share`,
-  `a_body_of_a_pack_keeps_the_settings_chances_however_it_harms`). The chances are an input of
-  `region`, so it keeps version 1.
-  - Implementer: the measure is the harm of
-    [ADR 0022](0022-life-wildlife-and-combat.md), E1, the health that an hour takes from somebody
-    whom nothing protects: it is there already, and it is whole numbers. The function is `settled`
-    in `crates/core/src/system.rs`
-    (`settlements_lose_a_500th_of_their_chance_for_each_point_of_harm_and_ruins_take_it`,
-    `every_generated_body_has_the_sites_that_its_environment_gives`). The number that it takes as
-    unlivable is held from below too: the recorded games and the sample save on a generated planet
-    (`determinism`, `saves`) have a settlement on one that is hot and toxic.
-  - Ruled by the manager: what settlements lose goes to ruins, and caves and wilds are not scaled
-    down. `region` picks the kind of a site by a running total, settlements first and ruins second,
-    so every site keeps its ID and place, and only some settlements turn into ruins
-    (`every_generated_body_has_the_sites_that_its_environment_gives`).
-  - A site is asked for by its region and by its ID, and both take the chances from one place
-    (`a_site_of_a_harsh_generated_body_is_the_same_by_its_id_as_in_its_region` in
-    `crates/core/src/lookup.rs`).
-  - So the harm values of E1 are now also part of what the world has: a change of one can turn a
-    settlement of a generated body into a ruin, or a ruin into a settlement, with no new version of
-    a generator. What the player touched there is in the save.
-  - Rejected: no settlement without air. No moon has any (D13), and moons have ports
-    (`a_generated_body_has_ports` in `crates/core/tests/transport.rs`).
-
 ## The map
 
 The research team decided this for #297. The tests that are named here without a file are in
@@ -258,6 +230,38 @@ The research team decided this for #297. The tests that are named here without a
   is set. The second realm gets no galaxy, and no `body` record is added
   (`the_home_system_of_the_demo_is_in_reach_at_the_place_of_its_record`,
   `the_second_realm_of_the_demo_has_no_generated_systems`).
+
+## How settled a generated body is
+
+The tests that are named here without a file are in `crates/core/tests/core_api.rs`.
+
+- **D21. A generated body is settled by its environment** (#298). For it the core gives the
+  generator `region` other chances than the setting's: settlements are rarer the more the
+  environment harms, and where nobody could live there are none. A body of a pack keeps the
+  setting's chances, whatever its environment
+  (`the_harshest_generated_body_has_no_settlement_and_a_harmless_one_the_settings_share`,
+  `a_body_of_a_pack_keeps_the_settings_chances_however_it_harms`). The chances are an input of
+  `region`, so it keeps version 1.
+  - Implementer: the measure is the harm of
+    [ADR 0022](0022-life-wildlife-and-combat.md), E1, the health that an hour takes from somebody
+    whom nothing protects: it is there already, and it is whole numbers. The function is `settled`
+    in `crates/core/src/system.rs` (its test there is
+    `settlements_lose_a_500th_of_their_chance_for_each_point_of_harm_and_ruins_take_it`, and
+    `every_generated_body_has_the_sites_that_its_environment_gives` holds the core to it). The number that it takes as
+    unlivable is held from below too: the recorded games and the sample save on a generated planet
+    (`determinism`, `saves`) have a settlement on one that is hot and toxic.
+  - Ruled by the manager: what settlements lose goes to ruins, and caves and wilds are not scaled
+    down. `region` picks the kind of a site by a running total, settlements first and ruins second,
+    so every site keeps its ID and place, and only some settlements turn into ruins
+    (`every_generated_body_has_the_sites_that_its_environment_gives`).
+  - A site is asked for by its region and by its ID, and both take the chances from one place
+    (`a_site_of_a_harsh_generated_body_is_the_same_by_its_id_as_in_its_region` in
+    `crates/core/src/lookup.rs`).
+  - So the harm values of E1 are now also part of what the world has: a change of one can turn a
+    settlement of a generated body into a ruin, or a ruin into a settlement, with no new version of
+    a generator. What the player touched there is in the save.
+  - Rejected: no settlement without air. No moon has any (D13), and moons have ports
+    (`a_generated_body_has_ports` in `crates/core/tests/transport.rs`).
 
 ## What the acceptance tests of B3, B4 and B5 of milestone 2 rely on
 
@@ -333,7 +337,7 @@ these means a change to that test, which needs the owner's decision (AGENTS.md, 
 - How the sizes, the gravity and the environments of D11 and D13 feel: no client shows a
   generated body yet.
 - Terrain on the smallest generated moons: it is not looked at.
-- How settled the generated bodies of D21 feel: no client shows how they differ.
+- How settled the generated bodies of D21 feel in play.
 - What `system` costs in a frame of the client. In the core a system of 17 bodies took about
   6 us to make, and a sky query on one of its bodies about 31 us, on one core of the
   development host in a release build (run, #290).

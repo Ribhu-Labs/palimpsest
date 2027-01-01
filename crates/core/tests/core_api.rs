@@ -5796,7 +5796,9 @@ fn the_harshest_generated_body_has_no_settlement_and_a_harmless_one_the_settings
         found.map(|count| f64::from(count) / 4_000.0)
     };
     let chances = GENERATED.generator_params().region.clone();
-    let [settlements, ruins] = shares(&harshest.unwrap());
+    let harshest = harshest.unwrap();
+    assert_eq!(core.ports(&harshest.id).unwrap(), []);
+    let [settlements, ruins] = shares(&harshest);
     assert_eq!(settlements, 0.0);
     let all = chances.settlement + chances.ruin;
     assert!((ruins - all).abs() < 0.03, "{ruins}");
