@@ -1369,9 +1369,9 @@ impl Core {
     /// and `pitch`, which are as those of [`Core::throw`]. This is input and no fact: the next
     /// live step resolves it, or drops it if that step is refused, and a later call before that
     /// step takes its place (ADR 0022, C1). A command that passes time or moves the player, and a
-    /// load, drop it too and make every target whole again (C4). Refused with `Dead`, `InTheAir`, `Riding`, `Aboard`,
-    /// `NotCarried`, `NoWeapon`, `NoAim`, `NoSuchPlace`, and with `Lacks` or `NoSuchBody` as a step
-    /// on foot.
+    /// load, drop it too and make every target whole again (C4). Refused with `Dead`, `InTheAir`,
+    /// `Riding`, `Aboard`, `NotCarried`, `NoWeapon`, `NoAim`, `NoSuchPlace`, and with `Lacks` or
+    /// `NoSuchBody` as a step on foot.
     pub fn attack(
         &mut self,
         item: Option<PathId>,

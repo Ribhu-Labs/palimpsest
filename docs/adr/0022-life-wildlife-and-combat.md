@@ -194,7 +194,8 @@ AGENTS.md rule 12, and the owner decided E8 to E10 on 2026-12-30. E4 and the poi
   from the facts. A wait is cut at that moment. After it every command, live step, throw and
   attack is refused with `Dead`, and only a load goes back (`a_wait_is_cut_where_the_player_dies`,
   `a_dead_player_can_only_load`, and for the attack
-  `an_attack_is_refused_to_the_dead_the_riding_and_whoever_is_aboard`). Rejected: a respawn, which `VISION.md` does not mention.
+  `an_attack_is_refused_to_the_dead_the_riding_and_whoever_is_aboard`). Rejected: a respawn,
+  which `VISION.md` does not mention.
   - A sleep that death cuts writes no `slept`, and a take-off that it cuts no `took_off`
     (`a_sleep_and_a_take_off_that_death_cuts_write_no_more`).
   - A live step in which the player dies makes a commit
@@ -554,12 +555,12 @@ The research team decided for #310 what follows, but for the points marked "Impl
   `a_killed_resident_is_in_no_answer_and_has_no_schedule` in `crates/core/tests/combat.rs`,
   `a_kill_writes_the_whole_state_of_the_resident_it_kills` and
   `the_state_hash_covers_the_state_of_a_dead_resident` in `crates/core/tests/saves.rs`.
-  - Implementer: no change of a generator or a pack changes the line, and the ID stays dead.
-    So where the `resident` generator or a pack has changed since the kill, whoever that ID then
-    stands for is dead, though their home, work and shift can be others than the line has. Where
-    it stands for nobody, the line stays, and whoever a later change puts there is dead. A replay
-    takes the state from the world, so in such a world it can give another line, or refuse the
-    kill (C8). `no_generator_and_no_pack_changes_what_the_save_holds_of_a_dead_resident`,
+  - Implementer: no change of a generator or a pack changes the line, and the ID stays dead. So
+    where the `resident` generator or a pack has changed since the kill, whoever that ID then stands
+    for is dead, though their home, work and shift can be others than the line has. Where it stands
+    for nobody, the line stays, and whoever a later change puts there is dead. A replay takes the
+    state from the world, so in such a world it can give another line (read), or refuse the kill
+    (C8). `no_generator_and_no_pack_changes_what_the_save_holds_of_a_dead_resident`,
     `a_dead_id_stays_dead_with_another_resident_generator` and
     `a_dead_id_that_stands_for_nobody_stays_in_the_save_and_stays_dead` there.
 - **C8. What a load refuses, from the log alone** ([ADR 0006](0006-save-format.md), D13): a second

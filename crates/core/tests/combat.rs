@@ -1044,8 +1044,8 @@ fn the_state_hash_covers_what_was_killed() {
 }
 
 /// The wildlife setting, with a bow, a knife and a pole in a camp where its player starts: the
-/// pole hits the nearest target as far as 100 m off, and does not kill with one blow. Its species
-/// walk, on the planet of the pack and on a generated one, and both have settlements.
+/// pole hits the nearest target as far as 100 m off, and does not kill with one blow. Animals walk
+/// on the planet of the pack and on a generated one, and both have settlements.
 fn armed_wildlife() -> Setting {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/packs/wildlife");
     let mut text = include_str!("fixtures/packs/wildlife/world/records/world.toml").to_owned();
@@ -1077,7 +1077,8 @@ fn armed_wildlife() -> Setting {
 
 const ARMOURY: &str = "auth:/rim/lode/anvil/r0-50-50/armoury";
 
-/// Whether the target at `position` is the only one `within` metres of there. Takes the player there.
+/// Whether the target at `position` is the only one `within` metres of there. Takes the player
+/// there.
 fn alone(core: &mut Core, position: &Position, within: f64) -> bool {
     go(core, position);
     let near = core.nearby(within).unwrap().into_iter();

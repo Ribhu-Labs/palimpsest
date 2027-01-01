@@ -98,9 +98,9 @@ impl StoredResident {
     }
 }
 
-/// What a fact touches, of which the fact says only the ID, and the state takes a copy: the kind
-/// of the item that is taken, or the resident who is killed. A command asks the world for it, and
-/// a load the entity line.
+/// What a fact touches and does not say, which the state takes a copy of: the kind of the item
+/// that is taken, or the resident who is killed. A command asks the world for it, and a load the
+/// entity line.
 pub(crate) enum Found<'a> {
     Item(&'a str),
     Resident(StoredResident),
