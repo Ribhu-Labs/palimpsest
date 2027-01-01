@@ -186,9 +186,10 @@ func _names(site: String) -> Array:
 ## every bar of a mark goes farther than that over its place and under it.
 func _see_the_bars(when: String, mark: Node3D) -> void:
 	for mesh: MeshInstance3D in mark.find_children("*", "MeshInstance3D", true, false):
-		var box := mesh.global_transform * mesh.get_aabb()
-		var over := box.end.y - mark.global_position.y
-		var under := mark.global_position.y - box.position.y
+		# As seen from the mark, whose frame can be turned along the ground.
+		var box := mark.global_transform.affine_inverse() * mesh.global_transform * mesh.get_aabb()
+		var over := box.end.y
+		var under := -box.position.y
 		_expect(when + ": a bar goes %.2f m over its place and %.2f m under it" % [over, under], over > 0.22 and under > 0.22, true)
 
 
@@ -227,16 +228,19 @@ func _corners(thing: Node3D) -> Array[Vector3]:
 	return corners
 
 
-## A landing mark lies along the ground: the core has the ground under each corner of its frame at the
-## corner. A level frame is some 5 cm off here.
+## A mark lies along the ground: the core has the ground under each corner of its frame at the corner.
+## A level frame of a stop is some 4 cm off here, and one of a landing place some 5 cm.
 func _see_it_lie(when: String, mark: Node3D) -> void:
-	for x: float in [-6.0, 6.0]:
-		for z: float in [-6.0, 6.0]:
+	var half := 0.0
+	for corner: Vector3 in _corners(mark):
+		half = maxf(half, corner.x)
+	for x: float in [-half, half]:
+		for z: float in [-half, half]:
 			var corner := mark.to_global(Vector3(x, 0, z))
 			# East and north of the origin, and the last but one of the four places is that at both.
 			var found: PackedVector3Array = _scene.core.ground(_scene.origin, PackedFloat64Array([corner.x, -corner.z]))
 			var off := absf(corner.y - found[2].y)
-			_expect(when + ": a corner of the landing mark is %.3f m off the ground" % off, off < 0.02, true)
+			_expect(when + ": a corner of the %s mark is %.3f m off the ground" % [mark.name.to_lower(), off], off < 0.02, true)
 
 
 ## The sites with a stop mark and with a landing mark are these, and each mark is where the core says.
@@ -255,6 +259,7 @@ func _see_the_marks(when: String, stops: Array, landings: Array) -> void:
 		_expect(when + ": the stop mark is at " + site, mark.is_visible_in_tree() and mark.global_position.distance_to(place) < 0.01, true)
 		_see_the_bars(when, mark)
 		_see_it_is_wide(when, mark)
+		_see_it_lie(when, mark)
 	for site: String in landings:
 		var mark := _mark(site, "Landing")
 		if mark == null:

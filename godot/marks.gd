@@ -58,6 +58,7 @@ func show_marks(near: Array[Dictionary], around: Array[Dictionary]) -> void:
 		var place: Vector3 = entity["place"]
 		if not lines.is_empty():
 			var stop := _frame("Stop", STOP, Palette.DEEP_BLUE, place)
+			stop.quaternion = _lie(place, STOP)
 			Kit.title(stop, "\n".join(lines), NAMES).vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 			mark.add_child(stop)
 		if of.has("landing"):

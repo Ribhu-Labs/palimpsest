@@ -199,18 +199,19 @@ kind builds its row, and adds here what it decides itself. What the client shows
   - The frame of a stop is 8 m wide (`STOP` in `godot/marks.gd`), so that it shows on both sides of a
     vehicle that waits there, turned any way: it reaches at least 2 m past each side of the widest
     vehicle, which is that of `docs/pieces.md` or a wider one of the kit.
-  - Implementer: the frame of a landing place is turned to lie along the ground that the core has
-    under its corners. A bar of any frame goes more than 0.22 m over its place and under it,
-    as the ground that is drawn was up to that far off that of the core where ADR 0016, D4 measured
-    it.
+  - Implementer: the frame of a mark, of a stop or of a landing place, is turned to lie along the
+    ground that the core has under its corners. A bar of any frame goes more than 0.22 m over its
+    place and under it, as the ground that is drawn was up to that far off that of the core where
+    ADR 0016, D4 measured it.
   - A mark is made and freed by the two distances of D3 of
     [ADR 0016](0016-client-rendering-and-floating-origin.md) (read, `show_marks` in `godot/marks.gd`),
     and made anew for another game or another origin.
   - The names of stops and vehicles are drawn aboard too (the manager's ruling of 2027-01-01 on
-    #318), unlike those of modules (`godot/tests/session_ship_pieces.gd` holds that). Implementer: a flown ship stays 2 percent of the radius above the
-    ground ([ADR 0020](0020-ships-flight-and-the-drive.md), D7). At the smallest body of the demo,
-    of 1,100 km in radius, that is 22 km, and ADR 0016 frees a node at 250 m, so no mark and no
-    vehicle of the ground is there for a pilot to see (worked out).
+    #318), unlike those of modules (`godot/tests/session_ship_pieces.gd` holds that). Implementer: a
+    flown ship stays 2 percent of the radius above the ground
+    ([ADR 0020](0020-ships-flight-and-the-drive.md), D7). At the smallest body of the demo, of
+    1,100 km in radius, that is 22 km, and ADR 0016 frees a node at 250 m, so no mark and no vehicle
+    of the ground is there for a pilot to see (worked out).
 
 ## What stays undecided
 
