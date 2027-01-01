@@ -3242,7 +3242,8 @@ fn an_open_consult_ends_at_its_deadline_on_a_ride() {
     }
 }
 
-/// The planner and `Board` take the same departure.
+/// From the first stop to the second of the margin line and of a generated line, the planner takes
+/// the departure that `Board` would.
 #[test]
 fn a_trip_takes_the_departure_that_board_would() {
     for at in rides() {
