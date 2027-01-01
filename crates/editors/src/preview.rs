@@ -47,8 +47,9 @@ pub fn answer(setting: &Setting, query: &Query) -> Option<Answer> {
     );
     let any = format!(
         "<p>The form takes any ID of a site in a region. In the game there is such a site only if \
-         {region} makes it from the same seed, with the parameters of the setting, and it is of \
-         the kind shown there."
+         {region} makes it from the same seed and it is of the kind shown there. The game runs it \
+         with the parameters of the setting, except that for a generated body it takes the chances \
+         from those of the setting and the body's environment."
     );
     let notes = match generator.name() {
         "site" => format!("{any}</p>\n"),
