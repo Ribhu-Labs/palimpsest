@@ -517,7 +517,8 @@ The research team decided for #310 what follows, but for the points marked "Impl
   `a_target_is_whole_again_once_the_player_has_walked_away` and `a_save_and_a_drop_end_no_wound`
   in `crates/core/tests/combat.rs`, and `a_save_in_the_middle_of_a_fight_loads_with_every_target_whole`
   and `a_use_a_consult_a_ticket_and_a_refit_end_no_wound` in `crates/core/tests/saves.rs`.
-  It is live state, as the time of live steps is ([ADR 0008](0008-live-level-and-gravity.md), D8).
+  It is live state, outside the stored state, as the vertical speed is
+  ([ADR 0008](0008-live-level-and-gravity.md), D8).
 - **C5. An outcome is the fact `killed`, which is the player's.** It holds `target`, `weapon` (the
   ID of the carried item, absent without one), `ranged`, `position` (where the target was) and, of
   an animal only, `left`, the count that its herd has left. The step that kills writes it, behind
