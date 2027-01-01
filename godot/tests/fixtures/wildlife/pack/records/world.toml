@@ -1,0 +1,106 @@
+# A planet with one species of each body plan and no generated one. The player starts by day, with
+# the star 46 degrees from overhead, where four regions meet, with enough animals near for the
+# most that the core gives.
+
+[[realm]]
+id = "auth:/range"
+name = "Range"
+
+[[system]]
+id = "auth:/range/home"
+name = "Home"
+
+[[body]]
+id = "auth:/range/home/sun"
+name = "Sun"
+kind = "star"
+radius = 40_000.0
+gm = 3.2e9
+rotation_period = 50_000.0
+axial_tilt = 0.0
+
+[[body]]
+id = "auth:/range/home/steppe"
+name = "Steppe"
+kind = "planet"
+parent = "auth:/range/home/sun"
+radius = 100_000.0
+region_grid = 100
+gm = 9.81e10
+rotation_period = 1.0e8
+axial_tilt = 0.0
+orbit.semi_major_axis = 1.0e7
+orbit.eccentricity = 0.0
+orbit.inclination = 0.0
+orbit.ascending_node = 0.0
+orbit.argument_of_periapsis = 0.0
+orbit.mean_anomaly_at_epoch = 2.341592653589793
+
+[body.environment]
+pressure = 60_000.0
+oxygen = 0.21
+temperature = 285.0
+radiation = 0.0
+toxicity = 0.0
+
+[[player]]
+id = "auth:/range/player"
+body = "auth:/range/home/steppe"
+position = [100_000.0, 0.0, 0.0]
+
+[[generator_params]]
+id = "terrain"
+params = { amplitude = 2.0, wavelength = 500.0, octaves = 1 }
+
+[[generator_params]]
+id = "species"
+params.species = 0
+
+[[species]]
+id = "auth:/range/home/steppe/strider"
+body_plan = "quadruped"
+size = 1.2
+diet = "plants"
+behaviour = "herd"
+speed = 6.0
+density = 300.0
+biomes = ["equatorial-lowland", "equatorial-highland", "temperate-lowland", "temperate-highland"]
+proportions = [0.4, 0.6, 0.3]
+colour = 0x886644
+
+# It stands still.
+[[species]]
+id = "auth:/range/home/steppe/stander"
+body_plan = "biped"
+size = 0.8
+diet = "both"
+behaviour = "grazer"
+speed = 0.0
+density = 300.0
+biomes = ["equatorial-lowland", "equatorial-highland", "temperate-lowland", "temperate-highland"]
+proportions = [0.45, 0.9, 0.4]
+colour = 0x3366aa
+
+[[species]]
+id = "auth:/range/home/steppe/crawler"
+body_plan = "hexapod"
+size = 2.0
+diet = "meat"
+behaviour = "pack-hunter"
+speed = 4.0
+density = 300.0
+biomes = ["equatorial-lowland", "equatorial-highland", "temperate-lowland", "temperate-highland"]
+proportions = [0.3, 0.25, 0.2]
+colour = 0xaa3322
+
+[[species]]
+id = "auth:/range/home/steppe/skimmer"
+body_plan = "winged"
+size = 0.7
+diet = "plants"
+behaviour = "flier"
+speed = 8.0
+density = 300.0
+biomes = ["equatorial-lowland", "equatorial-highland", "temperate-lowland", "temperate-highland"]
+proportions = [0.25, 0.35, 0.3]
+colour = 0xddcc33

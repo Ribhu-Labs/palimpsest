@@ -1,4 +1,4 @@
-## The last page of the panel: sleeping (docs/adr/0016-client-rendering-and-floating-origin.md, D10).
+## The page of the panel for sleeping (docs/adr/0016-client-rendering-and-floating-origin.md, D10).
 extends "res://panel.gd".Page
 
 const Main := preload("res://main.gd")

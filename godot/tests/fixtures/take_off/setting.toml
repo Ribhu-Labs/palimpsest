@@ -1,0 +1,4 @@
+# The world of the ship fixture with the player a short walk from the ship, for
+# godot/tests/session_take_off.gd. No narrator.toml is to be beside this file (ADR 0016, M6).
+id = "dock"
+packs = ["../ship/pack", "pack"]

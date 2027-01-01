@@ -1,8 +1,9 @@
-## Plays a game: it gives the core the player's input and one live step on every physics frame, and
-## shows the world around the player. It gives a command, saves and loads only for a key or its
-## control on a pad. On every frame it asks the core again, and what it keeps between frames is no
-## state that a save needs: the origin and the nodes can be made again at any time, and the view is
-## the client's own (docs/adr/0016-client-rendering-and-floating-origin.md).
+## Plays a game: it gives the core the player's input and one live step on every physics frame but
+## those under the cover of a take-off or a landing (`take_off.gd`), and shows the world around the
+## player. It gives a command, saves and loads only for a key or its control on a pad. On every frame
+## it asks the core again, and what it keeps between frames is no state that a save needs: the origin
+## and the nodes can be made again at any time, and the view is the client's own
+## (docs/adr/0016-client-rendering-and-floating-origin.md).
 ##
 ## Each child of the node `Features` is a `Feature` of the client. They act, and show, in the order of
 ## the children.
@@ -191,7 +192,7 @@ func _use_the_panel() -> bool:
 	return true
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_move_origin()
 	var here: Variant = core.player_place(origin)
 	if here is Vector3:
@@ -203,7 +204,7 @@ func _process(_delta: float) -> void:
 		var attitude: Quaternion = space.flight["attitude"]
 		camera.quaternion = attitude * Quaternion(Vector3.UP, PI)
 	sky.position = camera.position
-	_hydrate()
+	_hydrate(delta)
 	var bodies: Array[Dictionary] = []
 	var seen: Variant = core.sky()
 	if seen is Array:
@@ -258,16 +259,20 @@ func _move_origin() -> void:
 	_show_reason("Ground", ground)
 
 
-func _hydrate() -> void:
+func _hydrate(seconds: float) -> void:
 	var near := _nearby(HYDRATE)
 	var around := _nearby(DEHYDRATE)
 	# The wider query can be refused alone. What it has is never less than `near`.
 	if around.is_empty():
 		around = near
+	# An animal is built from parts, so its node is not among these.
+	const Wildlife := preload("res://wildlife.gd")
+	var wildlife: Wildlife = $Wildlife
+	wildlife.show_animals(near, around, seconds)
 	for entity: Dictionary in near:
 		var id: String = entity["id"]
-		if not nodes.has(id):
-			var kind: String = entity["kind"]
+		var kind: String = entity["kind"]
+		if kind != "animal" and not nodes.has(id):
 			nodes[id] = pieces.make(kind)
 			$Entities.add_child(nodes[id])
 	overlay.show_readout("Pieces", pieces.refused)

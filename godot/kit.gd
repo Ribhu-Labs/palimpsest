@@ -1,12 +1,16 @@
 ## The pieces of the client itself, made of boxes. A piece has an ID, which is a kind of entity as
-## `Core.nearby` gives it, or the part before its `/`, for all of those kinds. A file of a pack goes
-## before them (`pieces.gd`).
+## `Core.nearby` gives it, or a part of an animal as `Core.entity_kinds` lists it, or the part before
+## the `/` of either, for all of those. A file of a pack goes before them (`pieces.gd`).
 
 const Palette := preload("res://palette.gd")
 
 ## The boxes of each piece: a colour, a size and the place of the middle, in metres from the
 ## place of the entity on the ground.
 const PIECES: Dictionary[String, Array] = {
+	# A part of an animal: a box of 1 m about its middle, which `wildlife.gd` scales and colours.
+	"animal": [
+		[Palette.LIGHT_GREY, Vector3(1, 1, 1), Vector3(0, 0, 0)],
+	],
 	# Flat, because the demo starts in the middle of a site.
 	"site": [
 		[Palette.GRAPHITE, Vector3(2, 0.1, 2), Vector3(0, 0, 0)],
