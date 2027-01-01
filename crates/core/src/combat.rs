@@ -1,5 +1,5 @@
-//! What an attack hits, and the wounds that a fight leaves in the live level
-//! (`docs/adr/0022-life-wildlife-and-combat.md`, "Attack and hunting").
+//! What an attack hits, the wounds that a fight leaves in the live level, and what kills have left
+//! behind, a part of the state (`docs/adr/0022-life-wildlife-and-combat.md`, "Attack and hunting").
 
 use std::{
     collections::{BTreeMap, BTreeSet},

@@ -1494,7 +1494,8 @@ impl Core {
         else {
             return Ok(());
         };
-        // A load asks this of the log alone, and a command of the state.
+        // `State::act` does not ask this, as a load asks it of the log and `Core::attack` of the
+        // state. A replay goes neither way, so it asks here.
         if self.state.aboard() {
             return Err(CommandError::Aboard);
         }
