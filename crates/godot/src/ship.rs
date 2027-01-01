@@ -61,6 +61,19 @@ impl Core {
         }))
     }
 
+    /// The box of each module kind of the setting: a `Dictionary` with a `Vector3` by the kind as
+    /// `ship` gives it, the size as `ship` gives it.
+    #[func]
+    fn module_boxes(&self) -> Dictionary<GString, Vector3> {
+        let setting = self.game.setting();
+        let kinds = setting.records(RecordType::ModuleKind);
+        let boxes = kinds.filter_map(|(id, _)| {
+            let kind = setting.module_kind(id)?;
+            Some((GString::from(&module_kind(id)), size(kind.size)))
+        });
+        boxes.collect()
+    }
+
     /// Whether the player, while not aboard, is within `SHIP_REACH` of the core of the ship: a
     /// `bool`. Whether they can take off there `take_off` says: this looks neither at a ride nor at
     /// the weight of the ship.
