@@ -1100,8 +1100,18 @@ impl State {
             hasher.str("dead");
             hasher.len(dead.len());
         }
-        for id in dead.keys() {
+        for (id, resident) in dead {
+            let StoredResident {
+                home,
+                work,
+                shift_start,
+                shift_length,
+            } = resident;
             hasher.str(id.as_str());
+            hasher.str(home.as_str());
+            hasher.str(work.as_str());
+            hasher.u64((*shift_start).into());
+            hasher.u64((*shift_length).into());
         }
         Ok(hasher.finish())
     }

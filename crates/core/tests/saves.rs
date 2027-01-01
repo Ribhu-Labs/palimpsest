@@ -9340,6 +9340,27 @@ mod kill {
         }
     }
 
+    /// A load takes the state as the line has it, as it does the kind of a taken item.
+    #[test]
+    fn the_state_hash_covers_the_state_of_a_dead_resident() {
+        let hash = |save: &str| {
+            let (core, _) = Core::load(WITH_KILL.clone(), save.as_bytes()).unwrap();
+            core.state_hash()
+        };
+        let replayed = Core::replay(WITH_KILL.clone(), 7, kill_session().facts()).unwrap();
+        assert_eq!(replayed.state_hash(), hash(KILL_GOLDEN));
+        for (old, new) in [
+            ("/house-8\"", "/house-7\""),
+            ("/workshop-1\"", "/workshop-2\""),
+            ("\"shift_start\":6", "\"shift_start\":5"),
+            ("\"shift_length\":7", "\"shift_length\":6"),
+        ] {
+            assert_eq!(KILL_GOLDEN.matches(old).count(), 1, "{old}");
+            let other = KILL_GOLDEN.replace(old, new);
+            assert_ne!(hash(&other), hash(KILL_GOLDEN), "{old}");
+        }
+    }
+
     /// The game of `core` has no kill: a save with one appended to its log is refused for this,
     /// and so is a replay.
     fn refuses_a_kill(core: &Core, setting: &Setting, kill: &PlayerFact, message: &str) {
