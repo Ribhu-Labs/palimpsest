@@ -108,7 +108,8 @@ impl Core {
         let arrives = starts.0.checked_add(plan.time.0).map(GameTime);
         let arrives = arrives.ok_or(CommandError::EndOfTime)?;
         // The tank does not fill in the jump: the fuel is taken at its start.
-        let there = self.fuel_at(&ship, starts);
+        let capacity = fuel_capacity(&self.kinds(&ship.modules));
+        let there = self.fuel_at(&ship, capacity, starts);
         let left = there.checked_sub(plan.fuel);
         let left = left.ok_or_else(|| CommandError::TooLittleFuel {
             needed: plan.fuel,

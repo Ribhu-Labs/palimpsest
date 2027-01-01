@@ -133,7 +133,8 @@ impl Core {
         };
         let kinds = self.kinds(&ship.modules);
         let flight::Ship { mass, thrust } = self.weigh(&id, kinds.iter().flatten());
-        let fuel = self.fuel_at(&ship, self.time());
+        let capacity = fuel_capacity(&kinds);
+        let fuel = self.fuel_at(&ship, capacity, self.time());
         let (position, site) = match ship.place {
             ShipPlace::Flown => (self.player().position.clone(), None),
             ShipPlace::Landed { site, position } => (position, Some(site)),
@@ -145,7 +146,7 @@ impl Core {
             fuel,
             mass,
             thrust,
-            fuel_capacity: fuel_capacity(&kinds),
+            fuel_capacity: capacity,
             jump_range: jump_range(&kinds),
             layout: layout(&kinds),
             modules: ship.modules,
@@ -159,11 +160,11 @@ impl Core {
         Ok(found.is_some_and(|found| found.kind == settlement))
     }
 
-    /// What the tanks of the ship have at `time`, which is not before the last fact that holds
-    /// their fuel.
-    pub(crate) fn fuel_at(&self, ship: &StoredShip, time: GameTime) -> u32 {
+    /// What the tanks of the ship, which hold `capacity` together, have at `time`, which is not
+    /// before the last fact that holds their fuel.
+    pub(crate) fn fuel_at(&self, ship: &StoredShip, capacity: u32, time: GameTime) -> u32 {
         let since = time.0.saturating_sub(self.state().fuelled().0);
-        filled(ship.fuel, fuel_capacity(&self.kinds(&ship.modules)), since)
+        filled(ship.fuel, capacity, since)
     }
 
     /// When the tanks of the ship have `needed` units, which they do not have now: never if
@@ -450,10 +451,11 @@ impl Core {
             true => self.time(),
             false => GameTime(self.time().0.saturating_add(SEQUENCE.0)),
         };
-        let mut fuel = self.fuel_at(&ship, lands);
+        let capacity = fuel_capacity(&self.kinds(&ship.modules));
+        let mut fuel = self.fuel_at(&ship, capacity, lands);
         // A landing at a settlement fills the tank.
         if self.settlement(site)? {
-            fuel = fuel.max(fuel_capacity(&self.kinds(&ship.modules)));
+            fuel = fuel.max(capacity);
         }
         Ok((position, fuel))
     }
