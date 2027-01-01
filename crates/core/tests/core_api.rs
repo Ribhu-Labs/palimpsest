@@ -7814,6 +7814,10 @@ fn a_jump_takes_its_fuel_from_a_filling_tank_and_the_tank_does_not_fill_in_it() 
     assert_eq!(wren(&core).fuel, 1);
     let replayed = replay(&setting, 7, core.facts()).unwrap();
     assert_eq!(replayed.ship().unwrap(), core.ship().unwrap());
+    let save = core.save().unwrap();
+    let (loaded, _) = Core::load(setting, &save).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(loaded.ship().unwrap(), core.ship().unwrap());
+    assert_eq!(loaded.jump_plan(&id(MOONS[0])), core.jump_plan(&id(MOONS[0])));
 }
 
 /// What the fuel is after waits and jumps, by a model: the fuel of the last jump and the time
@@ -7868,6 +7872,51 @@ fn the_fuel_follows_from_the_last_jump_and_the_time_since() {
         prop_assert_eq!(replayed.state_hash(), core.state_hash());
         prop_assert_eq!(replayed.ship().unwrap(), core.ship().unwrap());
     });
+}
+
+/// A changed pack: a tank that is smaller than what it holds keeps it and does not fill, and a
+/// larger one fills from the last jump. A ship that has only taken off has the fuel of its line,
+/// and fills from the start of the game.
+#[test]
+fn a_tank_that_a_pack_made_smaller_keeps_its_fuel_and_a_larger_one_fills() {
+    let systems = system_at("near", 5.0);
+    let of = |name: &str, tank| setting_of(name, &(lone_records(tank, 20.0) + &systems));
+    let [made, smaller, larger, none] = [
+        of("tank-made", 40),
+        of("tank-smaller", 13),
+        of("tank-larger", u32::MAX),
+        of("tank-none", 0),
+    ];
+    let load = |setting: &Setting, core: &Core| {
+        let save = core.save().unwrap();
+        Core::load(setting.clone(), &save).unwrap().0
+    };
+
+    // Only taken off: the line says 40.
+    let mut core = in_flight(&made, 7);
+    wait(&mut core, GameTime::DAY.0);
+    for (setting, tank) in [(&smaller, 13), (&larger, u32::MAX), (&none, 0)] {
+        let found = wren(&load(setting, &core));
+        assert_eq!(found.fuel_capacity, tank);
+        assert_eq!(found.fuel, filled(40, tank, core.time().0), "{tank}");
+    }
+
+    // 35 are left after a jump.
+    jump_to(&mut core, "auth:/rim/near/rock");
+    let jumped = core.time().0;
+    for (setting, tank) in [(&smaller, 13), (&larger, u32::MAX), (&none, 0)] {
+        let mut found = load(setting, &core);
+        assert_eq!(wren(&found).fuel, 35, "{tank}");
+        wait(&mut found, 3 * GameTime::DAY.0);
+        let since = found.time().0 - jumped;
+        assert_eq!(wren(&found).fuel, filled(35, tank, since), "{tank}");
+        // What is left over a smaller tank is spent, and then the tank fills to its own size.
+        jump_to(&mut found, MOONS[0]);
+        let left = wren(&found).fuel;
+        assert_eq!(left, filled(35, tank, since) - 5, "{tank}");
+        let again = load(setting, &found);
+        assert_eq!(wren(&again).fuel, left);
+    }
 }
 
 /// A clock near the end of time: nothing runs over, and a time that the clock cannot count to is
@@ -7946,6 +7995,9 @@ fn a_landing_at_a_settlement_fills_the_tank_and_one_elsewhere_does_not() {
         assert_eq!(*fuel, expected, "{site}");
         let replayed = replay(&setting, 7, core.facts()).unwrap();
         assert_eq!(replayed.ship().unwrap(), core.ship().unwrap());
+        let save = core.save().unwrap();
+        let (loaded, _) = Core::load(setting.clone(), &save).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(loaded.ship().unwrap(), core.ship().unwrap());
     }
 }
 

@@ -167,6 +167,12 @@ fn realm(system: &PathId) -> &str {
     system.path().split('/').next().unwrap_or_default()
 }
 
+/// The least time that a jump which takes `fuel` units, at least one, can take: it is longer
+/// than one light year less.
+pub(crate) fn least_time(fuel: u32) -> GameTime {
+    GameTime(BETWEEN + PER_LIGHT_YEAR * u64::from(fuel - 1))
+}
+
 /// The unit vector from the centre of `target` to that of `from` at `time`, along the axes of
 /// `target`. `None` where either place or those axes cannot be told, or the two are at one place.
 fn towards(bodies: Bodies, target: &PathId, from: &PathId, time: GameTime) -> Option<[f64; 3]> {
