@@ -9,6 +9,7 @@ const PagedPanel := preload("res://panel.gd")
 const SETTING := "res://tests/fixtures/ride/setting.toml"
 const SLIP := "auth:/dock/home/slip"
 const BERTH := "auth:/dock/home/slip/r0-32-32/berth"
+const JETTY := "auth:/dock/home/slip/r0-32-32/jetty"
 const PIER := "auth:/dock/home/slip/r0-32-32/pier"
 const WHARF := "auth:/dock/home/slip/r0-32-32/wharf"
 const MINUTE := 60 * Core.SECOND
@@ -20,6 +21,7 @@ const CONTROLS: Dictionary[String, Array] = {
 	"choose": [KEY_ENTER, JOY_BUTTON_A],
 	"ship": [KEY_B, JOY_BUTTON_DPAD_UP],
 	"anomaly": [KEY_U, JOY_BUTTON_RIGHT_STICK],
+	"wait": [KEY_T, JOY_BUTTON_Y],
 }
 ## The time between two departures at a stop: both legs of a line, a game minute each.
 const HEADWAY := 2 * 60 * Core.SECOND
@@ -66,6 +68,10 @@ func _initialize() -> void:
 	await _see_a_refusal()
 	await _see_the_boarding()
 	await _ride_in_real_time()
+	# The ferry from the wharf on the pad, and back by key.
+	await _skip_a_ride(1, "  walk ", "Pier", 10)
+	await _skip_a_ride(0, "Ferry to Jetty", "Jetty", 4)
+	await _have_too_little_money()
 	if _failed:
 		quit(1)
 		return
@@ -249,7 +255,7 @@ func _see_the_ride_panel() -> void:
 	if ride.is_empty():
 		_wrong.append("the panel without a ride")
 		return
-	var names: Dictionary[String, String] = {WHARF: "Wharf", PIER: "Pier", BERTH: "Berth"}
+	var names: Dictionary[String, String] = {WHARF: "Wharf", PIER: "Pier", BERTH: "Berth", JETTY: "Jetty"}
 	var line := "Tram" if ride["to"] == WHARF or ride["to"] == BERTH else "Ferry"
 	var left: int = ride["left"]
 	@warning_ignore("integer_division")
@@ -270,6 +276,44 @@ func _see_the_ride_panel() -> void:
 		_wrong.append("the panel at %s, beside the condition at %s and the overlay" % [at, beside])
 	if panel.offset_right != flight.offset_right or flight.is_visible_in_tree():
 		_wrong.append("the panel is not in the place of that of the flight")
+
+
+## Buys the ferry with the row that has `row`, boards and waits: the ride is skipped, to the
+## stop of the ticket and the time that the boarding gave.
+func _skip_a_ride(column: int, row: String, stop: String, money: int) -> void:
+	var core := _scene.core
+	var by := "by key" if column == 0 else "on the pad"
+	await _choose(column, row)
+	await _open_trips(column)
+	var boarding: Dictionary = core.boarding()
+	await _tap(column, "panel")
+	var arrival: int = boarding["arrival"]
+	await _choose(column, "Board:")
+	_expect("%s: on the ride to %s" % [by, stop], core.ride().is_empty(), false)
+	await _tap(column, "wait")
+	_expect("%s: the wait ends the ride" % by, core.ride().is_empty(), true)
+	_expect("%s: at the arrival, and not an hour on" % by, core.time() >= arrival and core.time() < arrival + 10 * STEP, true)
+	_expect("%s: the player stands at the %s" % [by, stop], _from(stop) < 1.0, true)
+	_expect("%s: nothing is refused" % by, _readout("Refused"), "")
+	await _open_trips(column)
+	_expect("%s: the money that is left" % by, _rows()[0], "Money: %d" % money)
+	await _tap(column, "panel")
+
+
+## With less money than the fare the page shows why the core refuses, and nothing changes.
+func _have_too_little_money() -> void:
+	var core := _scene.core
+	var money := core.money()
+	var place := core.player_position()
+	# The wharf is in reach too, whose tram costs no more than what is left.
+	await _choose(0, "Ferry to Pier")
+	_see_the_reason("too little money", "the player cannot pay the fare of auth:/dock/home/slip/ferry")
+	_expect("too little money: the money stays", [money, core.money()], [4, 4])
+	_expect("too little money: no ticket", core.ticket().is_empty(), true)
+	_expect("too little money: no ride", core.ride().is_empty(), true)
+	_expect("too little money: the player stands", core.player_position(), place)
+	_expect("the money that the page shows", _rows().has("Money: 4"), true)
+	await _tap(0, "panel")
 
 
 ## On a ride the keys and buttons of play send nothing, which the core would refuse, but the view
@@ -314,15 +358,15 @@ func _new_game() -> void:
 	_scene.start(Core.new_game(ProjectSettings.globalize_path(SETTING), 1))
 
 
-## Opens the page of the trips, marks the first row that starts with `text` and chooses it.
+## Opens the page of the trips, marks the first row that has `text` and chooses it.
 func _choose(column: int, text: String) -> void:
 	await _open_trips(column)
 	var rows := _rows()
 	var at := -1
 	for i: int in rows.size():
-		if at < 0 and rows[i].begins_with(text):
+		if at < 0 and rows[i].contains(text):
 			at = i
-	_expect("a row starts with \"%s\"" % text, at >= 0, true)
+	_expect("a row has \"%s\"" % text, at >= 0, true)
 	for i: int in at:
 		await _tap(column, "down")
 	await _tap(column, "choose")
