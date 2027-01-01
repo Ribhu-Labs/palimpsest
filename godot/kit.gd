@@ -59,8 +59,8 @@ const PLAIN_BOX := [[Palette.LIGHT_GREY, Vector3(1, 1, 1), Vector3(0, 0.5, 0)]]
 ## How much shorter than its module a box of `module` is along the ship, in metres, so that two in a
 ## row can be told apart.
 const SEAM := 0.1
-## How far the name of a module or a vehicle is over its box, in metres. The edge of the box hides it from a player
-## who stands beside it and near, and the lower the name the farther off that begins.
+## How far the name of a module or a vehicle is over its box, in metres. The edge of the box hides it
+## from a player who stands beside it and near, and the lower the name the farther off that begins.
 const NAME_OVER := 1.0
 ## The visual layer of the names of modules, which the camera does not draw aboard.
 const NAME_LAYER := 2
