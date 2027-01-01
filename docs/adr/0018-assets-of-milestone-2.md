@@ -196,15 +196,15 @@ kind builds its row, and adds here what it decides itself. What the client shows
     read (`godot/marks.gd`). Each site near the player has a landing mark, as `Land` takes any site of
     the body (read, `arrival` in `crates/core/src/ship.rs`). A site where lines stop has a stop mark
     too, with the names of all of them, also those of a hub.
-  - Implementer: the frame of a landing place, 12 m a side, is turned to lie along the ground that the
-    core has under its corners. A bar of any frame goes more than 0.22 m over its place and under it,
+  - Implementer: the frame of a landing place is turned to lie along the ground that the core has
+    under its corners. A bar of any frame goes more than 0.22 m over its place and under it,
     as the ground that is drawn was up to that far off that of the core where ADR 0016, D4 measured
     it.
   - A mark is made and freed by the two distances of D3 of
     [ADR 0016](0016-client-rendering-and-floating-origin.md) (read, `show_marks` in `godot/marks.gd`),
     and made anew for another game or another origin.
-  - The names of stops and vehicles are drawn aboard too, unlike those of modules (the manager's
-    ruling of 2027-01-01 on #318). Implementer: a flown ship stays 2 percent of the radius above the
+  - The names of stops and vehicles are drawn aboard too (the manager's ruling of 2027-01-01 on
+    #318), unlike those of modules (`godot/tests/session_ship_pieces.gd` holds that). Implementer: a flown ship stays 2 percent of the radius above the
     ground ([ADR 0020](0020-ships-flight-and-the-drive.md), D7). At the smallest body of the demo,
     of 1,100 km in radius, that is 22 km, and ADR 0016 frees a node at 250 m, so no mark and no
     vehicle of the ground is there for a pilot to see (worked out).
