@@ -81,8 +81,9 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   `golden/saves/v1-ship.jsonl`, that of an `endured`, which is in
   `golden/saves/v1-endured.jsonl`, that of a jump, which is in `golden/saves/v1-jump.jsonl`,
   those of a purse and a purchase, which are in `golden/saves/v1-ticket.jsonl`, that of a
-  boarding, which is in `golden/saves/v1-ride.jsonl`, and that of a refit, which is in
-  `golden/saves/v1-refit.jsonl`.
+  boarding, which is in `golden/saves/v1-ride.jsonl`, that of a refit, which is in
+  `golden/saves/v1-refit.jsonl`, and jumps between systems, which are in
+  `golden/saves/v1-far.jsonl`.
   1. The header: `format`, the ID of the `setting`, the `seed`, the `time`, the version of each
      of the `generators`, and of each of the `packs` in load order its `id`, `version` and
      content `hash` (D14).
@@ -175,7 +176,9 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   ride and ten live steps. The core made that file. The session of `golden/saves/v1-refit.jsonl`
   is there too (#299): a move to the ship, a jump drive put in, a take-off, a jump to the other
   moon, a landing there, and there the drive replaced by a tank and the engine by a heavier one.
-  The core made that file.
+  The core made that file. The session of `golden/saves/v1-far.jsonl` is there too (#308): a
+  take-off, a jump to the star of a generated system, a wait there, a jump back to the other moon, a
+  landing and a take-off there, a jump to the first moon and a wait. The core made that file.
 - **D10. Severity** medium, for the reasons in #27.
 - **D11. A replay checks a take and a drop as the game does** (R8). `Core::replay` turns each move,
   take, drop and purchase into its command and does what the command does. It applies a wait itself,
@@ -254,11 +257,20 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
     another ID than the player's, and one before the line of the player
     (`a_load_refuses_a_purchase_that_cannot_be` and
     `a_load_refuses_a_purse_line_that_the_facts_do_not_give`, in `crates/core/tests/saves.rs`);
-  - a jump without a wait of 2 standard hours or more before it, to the body that the log has the
-    player on, or with another fuel than the ship has, since a jump inside a system takes none:
-    that of the last fact that holds it, or, where neither such a fact is before the jump nor a
-    refit anywhere, that of the ship's line. Which system a body is in is the world's, and is not asked
-    (`a_load_refuses_a_jump_that_cannot_be` in `crates/core/tests/saves.rs`);
+  - a jump without a wait of 2 standard hours or more before it, or to the body that the log has
+    the player on. Which system a body is in is the world's, and is not asked;
+  - a jump or a landing whose fuel cannot follow that of the last fact before it that holds the
+    fuel ([ADR 0020](0020-ships-flight-and-the-drive.md), D38). A jump with less was one between
+    systems, and needs a wait before it at least as long as a jump for one light year less than the
+    units that are gone. A jump with more needs more than 2 standard hours since that fact, for the
+    tank to have filled. A landing never has less. Where no such fact is before a jump and none
+    follows it, its fuel is that of the ship's line. How much a tank holds is the packs', and is not
+    asked
+    (`a_load_refuses_a_jump_that_cannot_be`,
+    `a_load_holds_the_fuel_that_a_jump_used_against_the_wait_for_it` and
+    `a_load_refuses_more_fuel_without_time_and_a_landing_that_took_fuel` in
+    `crates/core/tests/saves.rs`; that a replay refuses what a load refuses of a changed log of
+    jumps, `a_replay_refuses_what_a_load_refuses_of_a_changed_log_of_jumps` there);
   - a take-off or a landing without a wait of 30 standard minutes or more before it, or one that
     leaves the body that the log has the player on; a take-off from farther than 15 m from where the
     ship stands, once the log has landed or refitted it; and a landing at what can be no site of that body
@@ -312,8 +324,9 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
     take-off it is the place in the player's line;
   - the kind of an item, which is in its entity line;
   - whether the world has the site of a landing, where a take-off, a jump or a landing put the
-    ship, the fuel that a landing left, the hull in the ship's line, and the modules and the fuel
-    there that no fact says;
+    ship, whether the tank had what a jump or a landing says it has, beyond what this decision says
+    above, the hull in the ship's line, and the modules and the fuel there that no fact
+    says;
   - whether the world has the settlement of a refit, whether the packs have its modules or join
     them, what their tanks hold, and what was paid and returned for them, but that the money adds
     up;
@@ -393,6 +406,10 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   and one with money for the player, a `gm` for both moons, two settlements, a ship and module
   kinds. The same holds for its files (#299), and the acceptance test of B10 plays there too
   ([ADR 0020](0020-ships-flight-and-the-drive.md), D35).
+  That of `v1-far.jsonl` is in `crates/core/tests/fixtures/saves/v1-far/`: the packs of
+  `v1-generated`, and one that puts Lode on the map and gives the ship a jump drive. The same holds
+  for its files (#308), and the acceptance test of B9 plays there too
+  ([ADR 0020](0020-ships-flight-and-the-drive.md), D41).
   The record file that `v1-market`, `v1-narrator`, `v1-throw` and `v1-use` each add says at its
   top that with a changed byte the load report is no longer empty. Those reports are not empty
   without one either: each has a line for every generator that the header of its sample does not
@@ -544,7 +561,8 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `TakeOff` | `NoSuchBody` at a ship that stands there, else as anywhere |
   | `Land` | `NotAboard` on foot; aboard `NoSuchSite` for every site |
   | `JumpTo` | `NotAboard` on foot; aboard it refuses as `jump_plan` does, and else leaves, also from a body of a pack that is gone |
-  | `jump_plan` | asks for the goal and for where the ship is, not for the player on foot: `NoSuchBody` for a goal that the world lacks, `AlreadyThere` for the ship's own, `NotInSystem` for one of another system, else a plan |
+  | `jump_plan` | asks for the goal and for where the ship is, not for the player on foot: `NoSuchBody` for a goal that the world lacks, `AlreadyThere` for the ship's own, the reasons of ADR 0020, D39, for one of another system, else a plan |
+  | `jump_goals` | `NoJumpDrive` for a ship without a drive; it asks for no body |
   | `BuyTicket` | `TicketHeld` with a ticket; else `NoSuchLine` for a line that the game has not, as a generated one of such a body, `NoSuchStop` for a stop that the line has not, and else `NotAtStop` |
   | `Refit`, `refit_plan` | `Riding` on a ride; else `NotAtSettlement` at a ship that stands there, else as anywhere |
   | `ship` | gives the ship |
