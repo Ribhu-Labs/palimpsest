@@ -103,6 +103,27 @@ impl Core {
         }))
     }
 
+    /// Boards with the ticket: time passes to the departure that `boarding` gives.
+    #[func]
+    fn board(&mut self) -> GString {
+        self.act(Ok(Command::Board))
+    }
+
+    /// The ride that the player is on: a `Dictionary`, empty if they are on none, with the path ID
+    /// `line` of its line, the path ID `to` of the stop that they leave it at and the time units
+    /// that are `left` until they are there.
+    #[func]
+    fn ride(&self) -> VarDictionary {
+        let Some(ride) = self.game.ride() else {
+            return VarDictionary::new();
+        };
+        vdict! {
+            "line" => ride.line.as_str(),
+            "to" => ride.to.as_str(),
+            "left" => ride.arrival.0.saturating_sub(self.game.time().0).cast_signed(),
+        }
+    }
+
     /// The trip of the core's plan from here to the stop `to`: a `Dictionary` with the `fare` of
     /// its rides together, its `risk` in parts per thousand and its `legs` in order, each with the
     /// path ID `line`, which is empty for a walk, the line's `name`, the path ID `to` where it

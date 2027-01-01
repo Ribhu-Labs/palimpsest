@@ -1,7 +1,7 @@
 ## The page of the panel for the transport network (ADR 0016, D14): the money of the player, what
 ## leaves the stop that they are at, and for each other stop of the lines there the trip of the
 ## core's plan. It computes no route, time or cost. Choosing a departure, or a row of a trip, buys a
-## ticket: for a trip that of its first ride. The panel hides before a choice, so it opens again for
+## ticket: for a trip that of its first ride. With a ticket, choosing the first row boards. The panel hides before a choice, so it opens again for
 ## the reason where the core refuses.
 extends "res://panel.gd".Page
 
@@ -11,8 +11,11 @@ const Main := preload("res://main.gd")
 const NEXT := 4
 ## How many characters a row holds.
 const WIDE := 40
+## What a choice of the row of the boarding asks.
+const BOARD: PackedStringArray = ["board"]
 
-## For each row, the line and the stop that a choice of it buys a ticket to, or nothing.
+## For each row, what a choice of it asks: the line and the stop to buy a ticket to, `BOARD`, or
+## nothing.
 var _asks: Array[PackedStringArray] = []
 ## Why the core refused the last choice, while the panel opens again to say so.
 var _refusal := ""
@@ -57,7 +60,7 @@ func choose(row: int) -> bool:
 	var ask := _asks[row]
 	if ask.is_empty():
 		return true
-	var answer := main.core.buy_ticket(ask[0], ask[1])
+	var answer := main.core.board() if ask == BOARD else main.core.buy_ticket(ask[0], ask[1])
 	# Not for an empty answer: that stops the game.
 	if answer != "ok" and answer != "":
 		_refusal = answer
@@ -72,12 +75,12 @@ func choose(row: int) -> bool:
 func _add_boarding() -> void:
 	var found: Variant = main.core.boarding()
 	if found is not Dictionary:
-		_add(str(found))
+		_add(str(found), BOARD)
 		return
 	var boarding: Dictionary = found
 	var departure: int = boarding["departure"]
 	var arrival: int = boarding["arrival"]
-	_add("Board: leaves %s, there %s" % [_clock(departure), _clock(arrival)])
+	_add("Board: leaves %s, there %s" % [_clock(departure), _clock(arrival)], BOARD)
 
 
 ## A text that is longer than a row, such as a reason of the core, takes more rows, each for the

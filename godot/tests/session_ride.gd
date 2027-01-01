@@ -43,6 +43,7 @@ func _initialize() -> void:
 	await _buy_a_ticket()
 	await _see_a_refusal()
 	await _see_the_boarding()
+	await _ride_in_real_time()
 	if _failed:
 		quit(1)
 		return
@@ -181,6 +182,39 @@ func _see_the_boarding() -> void:
 	await _tap(0, "panel")
 	_expect("back to the berth", core.teleport(SLIP, _places["Berth"]), "ok")
 	await _frames(2)
+
+
+## Choosing the boarding lets time pass to the departure, and the ride takes a live step for each of
+## its time, to the stop of the ticket and the time of the timetable.
+func _ride_in_real_time() -> void:
+	var core := _scene.core
+	await _open_trips(0)
+	var boarding: Dictionary = core.boarding()
+	await _tap(0, "panel")
+	var departure: int = boarding["departure"]
+	var arrival: int = boarding["arrival"]
+	await _choose(0, "Board:")
+	var aboard := core.time()
+	_expect("boarded at the departure", aboard >= departure and aboard < departure + 10 * STEP, true)
+	_expect("the ride used the ticket up", core.ticket().is_empty(), true)
+	_expect("it is a ride to the wharf", core.ride().get("to", ""), WHARF)
+	var frames := 0
+	while not core.ride().is_empty() and frames < 300:
+		await physics_frame
+		frames += 1
+	_expect("the ride ends when the timetable says", core.time(), arrival)
+	_expect("in real time", core.time() - aboard, frames * STEP)
+	_expect("the player stands at the wharf", _from("Wharf") < 1.0, true)
+	await _open_trips(0)
+	_expect("with the fare gone", _rows()[0], "Money: 16")
+	await _tap(0, "panel")
+
+
+## How far the player is from the middle of a site, in metres.
+func _from(site: String) -> float:
+	var at := _places[site]
+	var here := _scene.core.player_position()
+	return sqrt((at[0] - here[0]) ** 2 + (at[1] - here[1]) ** 2 + (at[2] - here[2]) ** 2)
 
 
 ## The panel is open on the page of the trips, and its first rows have the whole reason, cut where a
