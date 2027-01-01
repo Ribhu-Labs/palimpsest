@@ -1,0 +1,39 @@
+# From the berth to the moon, with no seat: the core has no plan to the slab.
+[[line]]
+id = "auth:/dock/home/hopper"
+name = "Hopper"
+kind = "shuttle"
+stops = ["auth:/dock/home/slip/r0-32-32/berth", "auth:/dock/home/anvil/r0-32-32/slab"]
+minutes = 60
+vehicles = 1
+capacity = 0
+fare = 1
+
+# From the berth the mole is two rides, on the tram and on the barge from the jetty, with a walk
+# between them. The crawler is too slow to be the plan and makes the mole a goal at the berth. The
+# long name of the mole cuts rows of the trip.
+[[site]]
+id = "auth:/dock/home/slip/r0-32-32/mole"
+name = "Mole at the far end of the old basin"
+kind = "wild"
+position = [0.9, 0.5]
+
+[[line]]
+id = "auth:/dock/home/slip/barge"
+name = "Barge"
+kind = "ferry"
+stops = ["auth:/dock/home/slip/r0-32-32/jetty", "auth:/dock/home/slip/r0-32-32/mole"]
+minutes = 1
+vehicles = 1
+capacity = 1_000
+fare = 2
+
+[[line]]
+id = "auth:/dock/home/slip/crawler"
+name = "Crawler"
+kind = "tram"
+stops = ["auth:/dock/home/slip/r0-32-32/berth", "auth:/dock/home/slip/r0-32-32/mole"]
+minutes = 300
+vehicles = 1
+capacity = 1_000
+fare = 1
