@@ -270,7 +270,8 @@ func _hold_the_modules(when: String, modules: Array) -> void:
 		var labels := _labels(child)
 		_expect(what + " has its name on it", labels.map(func(label: Label3D) -> String: return label.text), [modules[i][1]])
 		for label: Label3D in labels:
-			_expect(what + ": the name is over the box", label.position.y > size.y, true)
+			# Lower, the edge of its own box hides it from a player who stands beside it.
+			_expect(what + ": the name is a metre over the box", label.position.y >= size.y + 1.0, true)
 			_expect(what + ": the name faces the camera", label.billboard, BaseMaterial3D.BILLBOARD_ENABLED)
 			_expect(what + ": the name is seen", label.is_visible_in_tree() and label.layers & _scene.camera.cull_mask != 0, true)
 

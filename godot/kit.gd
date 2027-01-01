@@ -49,6 +49,9 @@ const PLAIN_BOX := [[Palette.LIGHT_GREY, Vector3(1, 1, 1), Vector3(0, 0.5, 0)]]
 ## How much shorter than its module a box of `module` is along the ship, in metres, so that two in a
 ## row can be told apart.
 const SEAM := 0.1
+## How far the name of a module is over its box, in metres. The edge of the box hides it from a player
+## who stands beside it and near, and the lower the name the farther off that begins.
+const NAME_OVER := 1.0
 
 
 static func make(kind: String) -> Node3D:
@@ -63,7 +66,7 @@ static func module(size: Vector3, name: String) -> Node3D:
 	var piece := _build([[Palette.LIGHT_GREY, box, Vector3(0, box.y / 2, 0)]])
 	var label := Label3D.new()
 	label.text = name
-	label.position.y = size.y + 0.5
+	label.position.y = size.y + NAME_OVER
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = 48
 	label.pixel_size = 0.01
