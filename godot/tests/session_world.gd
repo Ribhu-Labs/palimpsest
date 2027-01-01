@@ -182,7 +182,8 @@ func _look_at_the_entities(when: String) -> void:
 	for entity: Dictionary in entities:
 		var id: String = entity["id"]
 		var kind: String = entity["kind"]
-		if _scene.nodes.has(id):
+		# A ship is made of its modules: `session_ship_pieces.gd`.
+		if _scene.nodes.has(id) and kind != "ship":
 			_expect(when + ": the piece of " + id, _look_of(_scene.nodes[id]), _freed_look_of(_pieces.make(kind)))
 
 

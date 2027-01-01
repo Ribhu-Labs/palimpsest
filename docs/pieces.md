@@ -3,7 +3,7 @@
 A piece is what the client shows for an entity: a file of a pack, or boxes made in code where no pack
 has one. This document takes a piece from a wish to the game and says how it is changed later. It
 covers the kinds of milestone 1: sites, buildings, containers, items and residents, and of milestone 2
-the parts of animals. What is decided for the new kinds of milestone 2 is in
+the parts of animals and the modules of ships. What is decided for the new kinds of milestone 2 is in
 [ADR 0018](adr/0018-assets-of-milestone-2.md), and each comes into this document with the Issue that
 lets a file show it.
 
@@ -36,6 +36,7 @@ building: boxes
 building/house: demo/pieces/building/house.glb, 5504 bytes, 48 triangles
 container: boxes
 item: boxes
+module: boxes
 resident: boxes
 site: boxes
 ```
@@ -100,9 +101,10 @@ hyphens, exactly as in this list:
 | `item`, or `item/cable-spool`, `item/hand-lamp`, `item/patch-kit`, `item/pressure-suit`, `item/ration-pack`, `item/seal-gauge`, `item/water-flask` | an item |
 | `resident` | a resident |
 | `animal`, or `animal/biped-trunk`, `animal/biped-head`, `animal/biped-limb`, and the same three for `quadruped`, `hexapod` and `winged`, or `animal/winged-wing` | a [part of an animal](#parts-of-animals) |
+| `module`, or `module/cockpit`, `module/landing-gear`, `module/fuel-tank`, `module/jump-drive`, `module/engine`, `module/heavy-engine` | a [module of a ship](#modules-of-ships) |
 
-An item kind is a record of a pack, so a new pack can have more. The market and ships have no piece
-yet: do not make one before this list has it.
+An item kind and a module kind are records of a pack, so a new pack can have more. The market has no
+piece yet: do not make one before this list has it. A ship as a whole has none: it is its modules.
 
 Only the `.glb` files and the `.json` of each lie in `pieces/`, no hidden file and no link: look for a
 `.DS_Store` before you commit. The directory is called `pieces`, in small letters. A Mac also finds
@@ -120,13 +122,14 @@ no animation, skin, morph target, camera or light. No images: a piece has plain 
 **Units and axes.** Metres, +Y up. The front is +Z, as glTF has it. The game turns what has a
 direction, such as the ship: its +Z points where the nose of the ship points and its +Y where the
 top of the ship points, which is away from the body while the ship is level, so its +X is on the
-ship's left ([ADR 0018](adr/0018-assets-of-milestone-2.md), D10). Animals have one too, and so a
-part of an animal has +Z to the animal's front and +X to its left. No other kind in the table above
-has a direction: for a piece of one of them +X is east and +Z is south.
+ship's left ([ADR 0018](adr/0018-assets-of-milestone-2.md), D10). A module turns with its ship, so it
+has +Z to the ship's nose and +X to its left. Animals have a direction too, and so a part of an animal
+has +Z to the animal's front and +X to its left. No other kind in the table above has a direction: for a piece of one of them +X is east and +Z is south.
 
 **Origin.** (0, 0, 0) is the entity's place on the ground: the middle of the base. The ground is
 not flat, so a building may go down to 0.5 m below it. Of a part of an animal it is the middle of
-the part ([Parts of animals](#parts-of-animals)).
+the part ([Parts of animals](#parts-of-animals)), and of a module of a ship the middle of its base
+([Modules of ships](#modules-of-ships)).
 
 **Size.** Inside this box, in metres, transforms of the nodes included. The walls that a player
 sees stop nobody: nothing collides.
@@ -139,6 +142,10 @@ sees stop nobody: nothing collides.
 | item | 0.3 | -0.05 to 0.6 | 500 |
 | resident | 0.5 | -0.05 to 1.9 | 2,000 |
 | animal | 0.5 | -0.5 to 0.5 | 500 |
+| module | 1.5 | 0 to 3 | 3,000 |
+
+Of `module/<kind>` the box is not that of this row but the `size` of the kind's record
+([Modules of ships](#modules-of-ships)); the triangles are.
 
 A corner may lie exactly on a limit. The check allows 1 mm more on each side, because a number is
 rounded when a node moves it. Do not build into that millimetre.
@@ -256,6 +263,21 @@ the limbs of an animal show one file and both wings show one file, none of them 
 The sizes and places are in `_make` of [godot/wildlife.gd](../godot/wildlife.gd). In the row of
 `session_pieces.gd` a part stands with its middle on the ground, so half of it is under the ground.
 
+## Modules of ships
+
+A ship is shown as its modules in a row, the first in front, and a pack's record of a module kind says
+how large one is: `size`, in cells of 3 m along the ship's right, forward and up. So a file of
+`module/<kind>` is at most that wide along x, that long along z and that high. With `size = [1, 2, 1]`
+that is 1.5 m from the middle along x, 3 m along z, and 0 to 3 m along y.
+
+A file `module.glb` is for every module kind that has no file of its own, so it has the box of one cell,
+which every module has room for.
+
+- Its origin is the middle of its base, where the box of the kit has it. Nothing goes below it.
+- The front is +Z, to the ship's nose. The modules of a ship touch: the +Z side of one meets the
+  module in front of it.
+- A file has no name on it, so its shape has to say what it is. Its colours are shown.
+
 ## Shared measures
 
 So that pieces look as if they belong together. This is the research team's first judgment, and the
@@ -342,8 +364,8 @@ backup.
 with `res://tests/session_pieces.gd`. CI runs the same check, and only it says whether a file is good.
 The second block there writes the picture of the row, which has every piece. Then start the client to
 see the piece in its place. The client reads a file only when an entity of its kind is within 200 m,
-and no locker stands at the start of the demo. So a view without the line `Pieces` does not mean that a
-file is good. If the client refuses one, it shows the boxes as before, and the line says why.
+and that of a module when a ship with such a module is, and no locker stands at the start of the demo.
+So a view without the line `Pieces` does not mean that a file is good. If the client refuses one, it shows the boxes as before, and the line says why.
 
 **What the session does not check.** Check in Blender that all faces point outward. Search the files,
 the script too, for your name, your account and paths of your machine. Then read the text that

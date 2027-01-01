@@ -1,6 +1,7 @@
 ## The pieces of the client itself, made of boxes. A piece has an ID, which is a kind of entity as
-## `Core.nearby` gives it, or a part of an animal as `Core.entity_kinds` lists it, or the part before
-## the `/` of either, for all of those. A file of a pack goes before them (`pieces.gd`).
+## `Core.nearby` gives it, or a part of an animal or a module kind of a ship as `Core.entity_kinds`
+## lists it, or the part before the `/` of any of them, for all of those. A file of a pack goes
+## before them (`pieces.gd`).
 
 const Palette := preload("res://palette.gd")
 
@@ -32,6 +33,8 @@ const PIECES: Dictionary[String, Array] = {
 	"item": [
 		[Palette.SAFETY_ORANGE, Vector3(0.3, 0.4, 0.3), Vector3(0, 0.2, 0)],
 	],
+	# A module of a ship of one cell. A ship in the game shows its modules by `module`.
+	"module": [[Palette.LIGHT_GREY, Vector3(3, 3, 3 - SEAM), Vector3(0, 1.5, 0)]],
 	# A person of 1.8 m in work clothes, with the front at +Z.
 	"resident": [
 		[Palette.GRAPHITE, Vector3(0.32, 0.86, 0.22), Vector3(0, 0.43, 0)],
@@ -43,10 +46,38 @@ const PIECES: Dictionary[String, Array] = {
 }
 ## For a kind that has no piece.
 const PLAIN_BOX := [[Palette.LIGHT_GREY, Vector3(1, 1, 1), Vector3(0, 0.5, 0)]]
+## How much shorter than its module a box of `module` is along the ship, in metres, so that two in a
+## row can be told apart.
+const SEAM := 0.1
+## How far the name of a module is over its box, in metres. The edge of the box hides it from a player
+## who stands beside it and near, and the lower the name the farther off that begins.
+const NAME_OVER := 1.0
+## The visual layer of the names of modules, which the camera does not draw aboard.
+const NAME_LAYER := 2
 
 
 static func make(kind: String) -> Node3D:
 	var boxes: Array = PIECES.get(kind, PIECES.get(kind.get_slice("/", 0), PLAIN_BOX))
+	return _build(boxes)
+
+
+## The box of a module of a ship, of `size` in metres along the axes of its node, with its name over
+## it. Its origin is the middle of its base.
+static func module(size: Vector3, name: String) -> Node3D:
+	var box := size - Vector3(0, 0, SEAM)
+	var piece := _build([[Palette.LIGHT_GREY, box, Vector3(0, box.y / 2, 0)]])
+	var label := Label3D.new()
+	label.text = name
+	label.position.y = size.y + NAME_OVER
+	label.layers = 1 << (NAME_LAYER - 1)
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.font_size = 48
+	label.pixel_size = 0.01
+	piece.add_child(label)
+	return piece
+
+
+static func _build(boxes: Array) -> Node3D:
 	var piece := Node3D.new()
 	for box: Array in boxes:
 		var material := StandardMaterial3D.new()

@@ -451,7 +451,7 @@ func _readout_of_core() -> Dictionary:
 	return flight
 
 
-## The ship's axes right, forward and up, along those of the view. The piece of a ship has its
+## The ship's axes right, forward and up, along those of the view. The node of a ship has its
 ## front at +Z and its left at +X.
 func _axes_of_ship() -> Basis:
 	var attitude: Quaternion = _readout_of_core()["attitude"]

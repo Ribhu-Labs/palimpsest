@@ -21,7 +21,8 @@ research team's decision in #296, but for the points marked "implementer" there 
 which is #412's. D11 is the research team's decision in #311, but for the points marked
 "implementer" there, which are that Issue's. D12 is the research team's decision in #317, D13
 that in #320, D14 that in #306 and the manager's notes there, and D15 that in #321 and the manager's
-notes in #306, each with the same mark for the points of that Issue's implementer.
+notes in #306, each with the same mark for the points of that Issue's implementer. A point that names
+another Issue is from that one.
 
 ## Decisions
 
@@ -92,8 +93,8 @@ notes in #306, each with the same mark for the points of that Issue's implemente
   - Every entity gets a node, also one of a kind that the client does not know. `EntityKind` can
     gain kinds. The binding calls such a kind `other`, and it is shown as a plain box. Today a
     vehicle of a line ([ADR 0021](0021-transport-network-and-fast-travel.md), D8) is such a kind.
-    The ship has the kind `ship` (#302), and the kit has nothing for it yet, so it is a plain box
-    too (`kind` in `crates/godot/src/shared.rs`).
+    The ship has the kind `ship` (#302), and its node is made of its modules
+    ([ADR 0018](0018-assets-of-milestone-2.md), D2).
   - The nodes of animals are not among these: `godot/wildlife.gd` makes, moves and frees them, from
     the same two answers and so by the same two distances
     ([ADR 0018](0018-assets-of-milestone-2.md), D11).
@@ -161,8 +162,9 @@ notes in #306, each with the same mark for the points of that Issue's implemente
 - **D6. The kit** (`godot/kit.gd`): each piece is a list of boxes, with a colour, a size and a
   place. Its ID is the `kind` of an entity, such as `building/house`, or the part before the
   slash, for every kind with that part. Today there are `site`, `building`, `container`,
-  `item`, `resident` and `animal`, which is for a part of an animal
-  ([ADR 0018](0018-assets-of-milestone-2.md), D11). So a later piece for one kind is one more entry. A file of a pack goes before the boxes:
+  `item`, `resident`, `animal`, which is for a part of an animal
+  ([ADR 0018](0018-assets-of-milestone-2.md), D11), and `module`, which is for a module of a ship
+  (ADR 0018, D2). So a later piece for one kind is one more entry. A file of a pack goes before the boxes:
   [Pieces from a pack](#pieces-from-a-pack). Implementer: a building is open at the
   sides, because the items in it are entities of their own and would be hidden. Its size is the
   same for every building: the core reports no footprint and no direction of a building.
@@ -421,8 +423,10 @@ notes in #306, each with the same mark for the points of that Issue's implemente
     (implementer): only a ship on a small body flies through that height (the point on the floor,
     above, says how small), and on a larger one the change comes with a take-off, a landing or a
     jump of the drive (D15), which is a break in the view anyway. How it looks is the owner's to judge (#311, A5).
-  - **The camera** is 8 m behind the ship and 2 m above it along the way that it looks, which is
-    that of the ship (D12). The ship is the plain box of D3.
+  - **The camera** is behind the ship and above it along the way that it looks, which is that of the
+    ship (D12). Implementer (#312): it is farther back by half the length of the ship and higher by the
+    height of its tallest module (`BEHIND` in `godot/space.gd` has the rest;
+    `godot/tests/session_ship_pieces.gd` holds both), or it would be at the end of a long ship or in it.
 - **D12. Flying** (#317). `godot/flight.gd` reads the thrust, turning, rolling and assistance of
   the flying column of D8 and gives the core the flight input on every physics frame of play
   aboard. It computes no motion: how the ship moves and turns,
@@ -711,10 +715,10 @@ implementer of #190 where a point is marked so. What a person who makes a piece 
   ASCII. The kind of an item is a plain name of at most 64 bytes already.
 - **Links are refused** at `pieces`, at the directory below it and at the file, as ADR 0004, D2,
   does for records: Godot follows them (run).
-- **Each file is read once for a game,** kept as a `PackedScene`, and instantiated for each entity.
+- **Each file is read once for a game,** kept as a `PackedScene`, and instantiated for each entity, or module of a ship, that it shows.
   A new game or a load reads it anew. The game stops while it is read: at the start for the kinds
-  near the player, and in play when the first entity of another kind comes near (read). It took 27
-  to 49 ms for a file near all of these limits: 4,184,048 bytes, 64 nodes, 65,536 corners and 65,535
+  near the player, and in play when the first entity of another kind, or ship with a module of
+  another kind, comes near (read). It took 27 to 49 ms for a file near all of these limits: 4,184,048 bytes, 64 nodes, 65,536 corners and 65,535
   `indices` (run by the implementer of #219 on 2026-12-25, without a display and while other builds
   ran, so it can be less). There is no limit over all the files of a game. A pack with very many
   pieces can fill the memory, which is one more reason to install a pack only from somebody you trust
@@ -750,7 +754,7 @@ listed here: `crates/godot/src/ship.rs` documents them. Nor are those of the tra
 | `sky` | none | an `Array[Dictionary]`: `id` (`String`), `kind` (`String`), `direction` (`Vector3`), `angular_radius` (`float`) |
 | `gravity` | none | a `float` |
 | `pack_directories` | none | a `PackedStringArray`: the directory of each pack, in load order, as a path of the operating system |
-| `entity_kinds` | none | a `PackedStringArray`: every kind that an entity of the setting can have, as the `kind` of `nearby`, and the parts of animals ([ADR 0018](0018-assets-of-milestone-2.md), D11) |
+| `entity_kinds` | none | a `PackedStringArray`: every kind that an entity of the setting can have, as the `kind` of `nearby`, the parts of animals ([ADR 0018](0018-assets-of-milestone-2.md), D11), and the module kinds (ADR 0018, D7) |
 | `differences` | none | an `int`: how many differences the load found, 0 for a new game |
 | `markets_near` | `radius: float` | an `Array[Dictionary]`: `id`, `name` of the site and `good` (`String`), `stock` and `price` (`int`) |
 | `news` | none | a `Dictionary`: `market`, `name` of its site, `source` and `text` (`String`), `open` (`bool`); empty if the player never asked |
@@ -844,7 +848,8 @@ off and lands by the client's controls, by key and by pad, and holds D13.
 `godot/tests/session_ride.gd` buys, boards, rides and skips by those controls, and holds D14.
 `godot/tests/session_jump.gd` jumps by those controls, and holds D15.
 `godot/tests/session_wildlife.gd` holds the nodes of animals
-([ADR 0018](0018-assets-of-milestone-2.md), D11).
+([ADR 0018](0018-assets-of-milestone-2.md), D11), and `godot/tests/session_ship_pieces.gd` that of the
+ship (ADR 0018, D2).
 
 `godot/tests/session_controls.gd` holds the actions of each mode in D8, that within one mode no control
 belongs to two of them but for the one exception, that an action of another mode does not count, and

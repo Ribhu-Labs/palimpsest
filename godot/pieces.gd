@@ -1,7 +1,8 @@
-## Which piece shows an entity, or a part of an animal: the one that a pack has in a file, or else the boxes of the kit
-## (docs/adr/0016-client-rendering-and-floating-origin.md, "Pieces from a pack"). A pack can come
-## from anyone, and a small file can crash Godot's parser of glTF or keep it busy for ever. So
-## `_look_through` looks at the bytes first, and the parser gets only what that lets through.
+## Which piece shows an entity, a part of an animal or a module of a ship: the one that a pack has in
+## a file, or else the boxes of the kit (docs/adr/0016-client-rendering-and-floating-origin.md,
+## "Pieces from a pack"). A pack can come from anyone, and a small file can crash Godot's parser of
+## glTF or keep it busy for ever. So `_look_through` looks at the bytes first, and the parser gets
+## only what that lets through.
 
 const Kit := preload("res://kit.gd")
 
@@ -64,6 +65,30 @@ func _init(directories: PackedStringArray) -> void:
 func make(kind: String) -> Node3D:
 	var path := file_for(kind)
 	return _pieces[path].instantiate() if path != "" else Kit.make(kind)
+
+
+## A ship of these modules, as the `layout` of `Core.ship` gives them: each at its place, the piece
+## of a file if a pack has one for its kind, and else a box with its name on it. A module whose kind no
+## pack has now has no size and no node, and a ship with none to show is the plain box.
+## The node has the layout that it was made from as its metadata `layout`, by which the caller sees a
+## change.
+func make_ship(layout: Array) -> Node3D:
+	var ship := Node3D.new()
+	for module: Dictionary in layout:
+		var size: Vector3 = module["size"]
+		if size == Vector3.ZERO:
+			continue
+		var kind: String = module["kind"]
+		var name: String = module["name"]
+		var path := file_for(kind)
+		var piece: Node3D = _pieces[path].instantiate() if path != "" else Kit.module(size, name)
+		piece.position = module["place"]
+		ship.add_child(piece)
+	if ship.get_child_count() == 0:
+		ship.free()
+		ship = make("ship")
+	ship.set_meta("layout", layout)
+	return ship
 
 
 ## The file that shows a kind, by its path, or empty if the boxes of the kit do. A file for the exact
