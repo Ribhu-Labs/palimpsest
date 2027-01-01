@@ -175,6 +175,16 @@ func _names(site: String) -> Array:
 	return names
 
 
+## The ground that is drawn can be 0.22 m off that of the core, where the marks are (ADR 0016, D4). So
+## every bar of a mark goes farther than that over its place and under it.
+func _see_the_bars(when: String, mark: Node3D) -> void:
+	for mesh: MeshInstance3D in mark.find_children("*", "MeshInstance3D", true, false):
+		var box := mesh.global_transform * mesh.get_aabb()
+		var over := box.end.y - mark.global_position.y
+		var under := mark.global_position.y - box.position.y
+		_expect(when + ": a bar goes %.2f m over its place and %.2f m under it" % [over, under], over > 0.22 and under > 0.22, true)
+
+
 ## The sites with a stop mark and with a landing mark are these, and each mark is where the core says.
 func _see_the_marks(when: String, stops: Array, landings: Array) -> void:
 	var marks: Marks = _scene.get_node("Marks")
@@ -189,6 +199,7 @@ func _see_the_marks(when: String, stops: Array, landings: Array) -> void:
 			continue
 		var place: Vector3 = near[site]["place"]
 		_expect(when + ": the stop mark is at " + site, mark.is_visible_in_tree() and mark.global_position.distance_to(place) < 0.01, true)
+		_see_the_bars(when, mark)
 	for site: String in landings:
 		var mark := _mark(site, "Landing")
 		if mark == null:
@@ -196,3 +207,4 @@ func _see_the_marks(when: String, stops: Array, landings: Array) -> void:
 		var of: Dictionary = _scene.core.marks(site, _scene.origin)
 		var place: Vector3 = of["landing"]
 		_expect(when + ": the landing mark is at the landing place of " + site, mark.is_visible_in_tree() and mark.global_position.distance_to(place) < 0.01, true)
+		_see_the_bars(when, mark)

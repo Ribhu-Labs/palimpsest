@@ -12,8 +12,9 @@ const Palette := preload("res://palette.gd")
 const STOP := 2.0
 const LANDING := 6.0
 const BAR := 0.4
-## The top of a frame, over that of the marker, and how far it goes down into ground that is not flat.
-const TOP := 0.12
+## How far a bar goes over and under its place. The ground that is drawn can be 0.22 m off that of the
+## core (ADR 0016, D4), and a lower frame would then be hidden in part.
+const TOP := 0.3
 const DEPTH := 0.5
 ## How high the names of a stop begin, over the name of a vehicle that stands there.
 const NAMES := 6.0

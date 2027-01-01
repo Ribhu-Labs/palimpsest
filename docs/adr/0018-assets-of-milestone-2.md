@@ -195,6 +195,10 @@ kind builds its row, and adds here what it decides itself. What the client shows
     no entities and no game truth (AGENTS.md, rule 2), is read (`_frame` in `godot/marks.gd`). Each site near the player has a landing mark, as `Land` takes any site
     of the body (read, `arrival` in `crates/core/src/ship.rs`). A site where lines stop has a stop
     mark too, with the names of all of them, also those of a hub.
+  - Implementer: a bar of a frame goes more than 0.22 m over its place and under it, as the ground
+    that is drawn was up to that far off that of the core where ADR 0016, D4 measured it. On ground
+    much steeper than the demo's a frame is still hidden in part (seen in frames of a software
+    renderer, and not on a display).
   - A mark is made and freed by the two distances of D3 of
     [ADR 0016](0016-client-rendering-and-floating-origin.md) (read, `show_marks` in `godot/marks.gd`),
     and made anew for another game or another origin.
