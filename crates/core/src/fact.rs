@@ -13,6 +13,7 @@ use crate::{
     combat::Kills,
     command::CommandError,
     determinism::{ContentHasher, NonFinite},
+    generators::Resident,
     life::{LEAST_SLEEP, Life},
     narrator::{self, AcceptedShift, ShiftDemand},
     path_id::{Layer, PathId},
@@ -67,6 +68,17 @@ pub(crate) struct StoredResident {
     pub work: PathId,
     pub shift_start: u32,
     pub shift_length: u32,
+}
+
+impl From<&Resident> for StoredResident {
+    fn from(resident: &Resident) -> Self {
+        Self {
+            home: resident.home.clone(),
+            work: resident.work.clone(),
+            shift_start: resident.shift_start,
+            shift_length: resident.shift_length,
+        }
+    }
 }
 
 impl StoredResident {

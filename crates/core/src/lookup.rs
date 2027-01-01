@@ -531,9 +531,11 @@ impl World<'_> {
             params: self.setting.generator_params().resident.clone(),
         };
         let made = self.generators.generate(self.seed, &site.id, &params)?;
-        let Content::Resident(residents) = made else {
+        let Content::Resident(mut residents) = made else {
             unreachable!("the resident generator makes residents");
         };
+        // A kill copies what one has into the save, and a load refuses what none can have.
+        residents.retain(|one| StoredResident::from(one).fits(&one.id));
         Ok(residents)
     }
 
@@ -544,12 +546,7 @@ impl World<'_> {
         let inside = |_: &Ground, site: &Site| {
             let residents = self.residents(site, &self.in_site(site)?)?;
             let one = residents.into_iter().find(|one| one.id == *id);
-            found.set(one.map(|one| StoredResident {
-                home: one.home,
-                work: one.work,
-                shift_start: one.shift_start,
-                shift_length: one.shift_length,
-            }));
+            found.set(one.as_ref().map(StoredResident::from));
             Ok(Vec::new())
         };
         self.at_path(id, inside, |_| false)?;

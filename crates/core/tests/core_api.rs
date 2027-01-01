@@ -3372,6 +3372,39 @@ fn a_resident_whose_home_or_work_is_not_there_is_left_out() {
     }
 }
 
+/// A kill copies what the generator gave of a resident into the save (ADR 0006, D3), and a load
+/// refuses what none can have: so none such is there to be killed.
+#[test]
+fn a_resident_with_what_no_resident_can_have_is_left_out() {
+    let setting = &MOON.0;
+    let Settlement { site, .. } = settlement(setting, 7, PEBBLE);
+    let mut core = new_game(setting, 7);
+    let there = entity(&core, &site.id).unwrap().position;
+    teleport(&mut core, &there);
+    let [expected, _] = residents_of(&core, &site.id);
+    assert_eq!(expected.len(), 12);
+
+    let core = with_other(&core, "resident", |seed, site, params| {
+        let made = GeneratorSet::standard().generate(seed, site, params)?;
+        let Content::Resident(mut residents) = made else {
+            panic!("{made:?}");
+        };
+        residents[0].shift_start = 24;
+        residents[0].shift_length = 0;
+        residents[1].shift_length = 25 - residents[1].shift_start;
+        // An ID that is not directly in the site.
+        residents[2].id = residents[2].id.child("again")?;
+        Ok(Content::Resident(residents))
+    });
+    let [inside, near] = residents_of(&core, &site.id);
+    assert_eq!((inside.len(), &near), (9, &inside));
+    assert!(
+        inside
+            .iter()
+            .all(|one| expected.iter().any(|e| e.id == one.id))
+    );
+}
+
 /// R5 of issue 250.
 #[test]
 fn the_use_of_an_anomaly_where_a_generator_fails_is_refused() {
