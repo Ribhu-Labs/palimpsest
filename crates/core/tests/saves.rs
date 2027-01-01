@@ -8392,6 +8392,36 @@ fn a_load_refuses_more_fuel_without_time_and_a_landing_that_took_fuel() {
     assert_refit_refused(&save, &lands(38), CANNOT);
 }
 
+/// The ship's line, which has 40, is not held against a jump that left 39 once a landing behind it
+/// holds the fuel.
+#[test]
+fn a_load_holds_the_ships_line_against_a_jump_only_until_a_landing_holds_the_fuel() {
+    let mut core = at_the_ship();
+    core.command(Command::TakeOff).unwrap();
+    let save = text(&core);
+    let over = Position {
+        body: id(OTHER_MOON),
+        ..core.player().position.clone()
+    };
+    let jumped = [
+        waited(GameTime(2 * HOUR)),
+        PlayerFact::Jumped {
+            to: over.clone(),
+            fuel: 39,
+        },
+    ];
+    assert_refit_refused(&save, &jumped, CANNOT);
+    let landed = [
+        waited(SEQUENCE),
+        PlayerFact::SetDown {
+            site: id(YARD),
+            position: over,
+            fuel: 39,
+        },
+    ];
+    assert_refit_follows(&save, &[jumped, landed].concat());
+}
+
 /// [`SAMPLE`] with a ship with a jump drive, a system of packs on the map and generated systems:
 /// the packs of the sample save with generated systems, and one more.
 static WITH_FAR: LazyLock<Setting> = LazyLock::new(|| {
