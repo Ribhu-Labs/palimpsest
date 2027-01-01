@@ -19,8 +19,9 @@ M8, came with #41, with the number of differences in D9 and the new keys of D8. 
 controls by mode in D8 and its rules are the research team's decision in #279. D10 is the
 research team's decision in #296, but for the points marked "implementer" there and its last one,
 which is #412's. D11 is the research team's decision in #311, but for the points marked
-"implementer" there, which are that Issue's. D12 is the research team's decision in #317, and D13
-that in #320, each with the same mark for the points of that Issue's implementer.
+"implementer" there, which are that Issue's. D12 is the research team's decision in #317, D13
+that in #320, and D14 that in #306 and the manager's notes there, each with the same mark for the
+points of that Issue's implementer.
 
 ## Decisions
 
@@ -197,7 +198,10 @@ that in #320, each with the same mark for the points of that Issue's implementer
     - A press that changes the mode does nothing else in that frame, and a held action counts only
       after it was released once since the change.
     - Which mode the player is in is asked of the core: flying while the player is aboard (D12 has
-      the one exception), and else on foot. While the panel is open it is that of the panel.
+      the one exception), riding while they are on a ride (D14), and else on foot. While the panel
+      is open it is that of the panel.
+    - Riding, the client reads only the right stick, Y, RB, Start and Back, and their keys, each for
+      what it does on foot, but that Y skips the ride.
     - New readouts are small panels in the lower right, dressed like the overlay; the overlay gets
       no new line.
   - The keys are actions in `godot/project.godot`, by physical key, but for those of Godot's own
@@ -334,7 +338,8 @@ that in #320, each with the same mark for the points of that Issue's implementer
     the camera is, and no game truth: a load resets it. Implementer: it is an item and not a row,
     so a take that sorts before it leaves it in hand; where it is no longer carried, the first one
     is. Left and right stop at the ends, as the mark of a page does. The panel has a line for it.
-  - **Sleeping** is the line of a page of the paged panel (`godot/sleep.gd`), the last one on foot.
+  - **Sleeping** is the line of a page of the paged panel (`godot/sleep.gd`), before that of the
+    trips (D14).
     Implementer: it asks for 8 hours, and the core says whether that can be.
   - **After a death** the panel says so, and names the key and the button that load. Implementer:
     the node of `vitals.gd` is the first under `Features`, so its `act` ends the frame before any
@@ -453,13 +458,38 @@ that in #320, each with the same mark for the points of that Issue's implementer
     live step runs: a take-off or a landing passes its own 30 game minutes and no more. What is held
     as it lifts counts only after it was let go of, by the rule of a change of mode (D8), and a game
     that stopped (K4) stays stopped.
-  - **The mark** says, while the player is not aboard, that they are near enough to the ship to take
-    off in it. The binding answers that, by the core's `SHIP_REACH` (`at_ship` in
+  - **The mark** says, while the player is not aboard and on no ride, that they are near enough to
+    the ship to take off in it. The binding answers that, by the core's `SHIP_REACH` (`at_ship` in
     `crates/godot/src/ship.rs`), and the client measures nothing. Whether they can take off there, only
-    the take-off says (read): the mark looks neither at the weight of the ship nor at a ride, which
-    #306 brings to the client.
+    the take-off says (read): the mark does not look at the weight of the ship.
     Implementer: the mark stands where the panel of the flight is aboard (D12), and names no key
     (read).
+- **D14. Trips and rides** (#306). The paged panel has a page "Trips" (`godot/trips_page.gd`),
+  after that of sleeping. `godot/ride.gd` is the feature (D1) of a ride, and
+  `godot/tests/session_ride.gd` holds what follows, in the setting `godot/tests/fixtures/ride/` and
+  on the generated lines of the demo, but for what is marked read.
+  - **A stop** of the player is a site within 5 m that a vehicle of a line leaves: the core's
+    `STOP_REACH`, as no query says at which stop the player is.
+  - **The page** has the money of the player and the next 4 departures at the stop, each with its
+    time, line, next stop and fare. For each other stop of the lines there it has the trip of
+    `Core::trip`: fare and risk, and each walk and ride with when it starts and ends, or the reason
+    why the core has no plan. The client computes none of it. Implementer: a stop that no pack names
+    has its region and slot in its row, and a text longer than a row takes more rows.
+  - **Buying.** Choosing a departure buys a ticket for one ride on its line to that next stop.
+    Choosing a row of a trip buys the ticket of its first ride: a walk before it is not bought.
+  - **Boarding.** With a ticket the first row says when the vehicle would leave and arrive
+    (`Core::boarding`), or why the player cannot board. Choosing it boards: time passes to the
+    departure.
+  - **A refusal.** Implementer: no row is greyed. Where the core refuses a choice, the panel opens
+    again on this page with the reason in its first rows, and the line `Refused` has it too.
+  - **On a ride** a panel in the place of that of the flight (D12) has the line, the stop that the
+    ride goes to and the time left, all as the core gives them on every drawn frame: the client
+    keeps nothing of how far the ride is. Implementer: the names are asked once a ride, as the core
+    works a generated line out anew for its name (read, `godot/ride.gd`).
+  - **The mode** of a ride (D8) sends no command of play but the wait, which asks for the time that
+    is left, so the ride is skipped to its arrival. The core refuses a wait of more than 30 standard
+    days, so a ride with more than that left is not skipped (read, `godot/walk.gd`). The pages of the
+    panel send what they send anywhere, and the core says what a ride refuses (read).
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
@@ -646,7 +676,8 @@ implementer of #190 where a point is marked so. What a person who makes a piece 
 
 What a script writes for each method that this part added. ADR 0015, D8, has the rule: each
 argument is given as exactly that type. The methods of the ship and its flight (#302) are not
-listed here: `crates/godot/src/ship.rs` documents them.
+listed here: `crates/godot/src/ship.rs` documents them. Nor are those of the transport network
+(D14), which `crates/godot/src/transport.rs` documents.
 
 | Method | Arguments | Answer |
 | --- | --- | --- |
@@ -748,6 +779,7 @@ action against its tables, so an action without a control on a pad fails it. It 
 aboard, in the setting `godot/tests/fixtures/ship/`, and holds D11. `godot/tests/session_flight.gd`
 flies by every key and pad control of flight and holds D12. `godot/tests/session_take_off.gd` takes
 off and lands by the client's controls, by key and by pad, and holds D13.
+`godot/tests/session_ride.gd` buys, boards, rides and skips by those controls, and holds D14.
 
 `godot/tests/session_controls.gd` holds the actions of each mode in D8, that within one mode no control
 belongs to two of them but for the one exception, that an action of another mode does not count, and
@@ -876,3 +908,5 @@ beside them.
   card.
 - How the cover, the page of the landing and the mark look and feel on a display, and with a real
   pad (#320).
+- How the page of the trips and the panel of a ride look on a display and feel with a real pad
+  (#306).
