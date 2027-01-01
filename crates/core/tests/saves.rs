@@ -9078,11 +9078,12 @@ mod kill {
         assert_eq!(again.state_hash(), core.state_hash());
     }
 
-    /// C4 of ADR 0022: a use, a consult, a ticket and a refit neither move the player nor pass
-    /// time.
-    #[test]
-    fn a_use_a_consult_a_ticket_and_a_refit_end_no_wound() {
-        const RATION: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/ration";
+    const RATION: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/ration";
+
+    /// A setting in which every command can be given near grazers: a ration, the line of the
+    /// ride, the ship with its modules, the news of a market and two anomalies. The pick reaches
+    /// any grazer near, and takes six blows.
+    fn with_every_command() -> Setting {
         let ride = include_str!("fixtures/saves/v1-ride/pack/records/ride.toml");
         let refit = include_str!("fixtures/saves/v1-refit/pack/records/refit.toml");
         let news = include_str!("fixtures/saves/v1-narrator/pack/records/news.toml");
@@ -9090,13 +9091,71 @@ mod kill {
             "\n[[item_kind]]\nid = \"ration\"\nname = \"Ration\"\nfeeds = true\n\
              \n[[item]]\nid = \"{RATION}\"\nkind = \"ration\"\nposition = [1.0, -1.0]\n"
         );
+        let anomalies: String = [("a", "b"), ("b", "a")]
+            .map(|(one, other)| {
+                let at = "auth:/rim/lode/pebble/r0-3-3/anomaly";
+                format!(
+                    "\n[[site]]\nid = \"{at}-{one}\"\nname = \"Anomaly\"\nkind = \"anomaly\"\n\
+                     position = [0.3, 0.3]\nleads_to = \"{at}-{other}\"\n"
+                )
+            })
+            .concat();
         let more = records_from(ride, "[[player]]")
             + &records_from(refit, "[[site]]")
             + &records_from(news, "[[market]]")
-            + &ration;
-        // The pick reaches any grazer near, and takes six blows.
-        let long = [("damage = 1_000\nreach = 2.5", "damage = 10\nreach = 300.0")];
-        let setting = changed(&long, &more);
+            + &ration
+            + &anomalies;
+        let long = ("damage = 1_000\nreach = 2.5", "damage = 10\nreach = 300.0");
+        // The ship takes off in 1 m/s^2.
+        changed(&[long, ("gm = 1.0e7", "gm = 2.25e6")], &more)
+    }
+
+    /// C4 of ADR 0022: a command that moves the player or passes time ends a fight, and with it an
+    /// attack that no step has resolved. A jump and a landing are given only aboard, where the
+    /// take-off has ended the fight already, so they are not here.
+    #[test]
+    fn a_command_that_moves_the_player_or_passes_time_drops_the_attack_to_come() {
+        let setting = with_every_command();
+        let camp = entity(&game_of(&setting), &id(CAMP)).position;
+        let anomaly = id("auth:/rim/lode/pebble/r0-3-3/anomaly-a");
+        let anomaly = entity(&game_of(&setting), &anomaly).position;
+        let duration = GameTime(GameTime::HOUR.0);
+        for command in [
+            Command::Wait { duration },
+            Command::Sleep {
+                duration: GameTime(8 * GameTime::HOUR.0),
+            },
+            Command::Teleport { to: camp.clone() },
+            Command::UseAnomaly,
+            Command::TakeOff,
+            Command::Board,
+        ] {
+            let mut core = game_of(&setting);
+            fetch(&mut core, &id(PICK));
+            let at = match command {
+                Command::TakeOff => core.ship().unwrap().unwrap().position,
+                Command::UseAnomaly => anomaly.clone(),
+                _ => camp.clone(),
+            };
+            go(&mut core, &at);
+            if command == Command::Board {
+                let to = id(END);
+                let line = id(LOOP);
+                core.command(Command::BuyTicket { line, to }).unwrap();
+            }
+            core.attack(Some(id(PICK)), 0.0, -FRAC_PI_2).unwrap();
+            core.command(command.clone()).unwrap();
+            let events = core.step().unwrap();
+            let fought = |e: &Event| matches!(e, Event::Hit { .. } | Event::Killed { .. });
+            assert!(!events.iter().any(fought), "{command:?}: {events:?}");
+        }
+    }
+
+    /// C4 of ADR 0022: a use, a consult, a ticket and a refit neither move the player nor pass
+    /// time.
+    #[test]
+    fn a_use_a_consult_a_ticket_and_a_refit_end_no_wound() {
+        let setting = with_every_command();
         for command in [
             Command::Use { item: id(RATION) },
             Command::ConsultNarrator { market: id(MARKET) },
