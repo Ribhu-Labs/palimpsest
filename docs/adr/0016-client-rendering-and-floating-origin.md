@@ -361,8 +361,9 @@ which is #412's. D11 is the research team's decision in #311, but for the points
     - Implementer: also above the radius, because a pack can give hills that go deeper than 6,000 m,
       and a sphere of the radius would then have the camera inside it.
     - The floor of a flown ship is 2 percent of the radius above the ground (ADR 0020, D7). So on a
-      body of more than 300 km in radius a flown ship stays above 6,000 m over hills as the demo's,
-      and shows the globe only: the demo's Tannerow has its floor at 78 km (worked out).
+      body of more than 300 km in radius a flown ship stays above 6,000 m over ground that is not
+      below the radius, and shows the globe there. Over ground that lies below the radius that bound
+      is larger, by 50 times the depth. The demo's Tannerow has its floor at 78 km (worked out).
     - The pieces of the ground need no rule. A node is made within 200 m and freed beyond 250 m
       (D3), so none of the ground has one from 6,000 m up.
     - shortcut: one height both ways, so a ship that cruises at it over hills makes the patch again
@@ -402,7 +403,11 @@ which is #412's. D11 is the research team's decision in #311, but for the points
     it is seen from the height of the ship, which is below the level: what that horizon hides of the
     star, it hides of the ground in sight too (implementer; worked out for a sphere). At a star,
     which `Core.sky` leaves out, the light comes from straight below. Where the globe stands for the
-    ground, the background is space black (implementer).
+    ground, the background is space black (implementer). So by day the sky changes at the switch
+    from blue to black in one frame, together with the ground (read). That is accepted
+    (implementer): only a ship on a small body flies through that height (the point on the floor,
+    above, says how small), and on a larger one the change comes with a take-off or a landing, which
+    is a jump anyway. How it looks is the owner's to judge (#311, A5).
   - **The camera** is 8 m behind the ship and 2 m above it along the way that it looks, which the
     keys of looking turn as on foot (K1). The ship is the plain box of D3.
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).
