@@ -30,6 +30,9 @@ var _places: Dictionary[String, PackedFloat64Array] = {}
 ## What the drawn frames showed: how many had the panel of a ride, and what was wrong in those
 ## that had it or should have had it.
 var _panels := 0
+## How many drawn frames of a ride had the player near enough to the ship to take off, were they not
+## on it.
+var _near_the_ship := 0
 var _wrong: Array[String] = []
 ## Says when a frame is drawn: after every node of the scene has had its turn.
 var _watch := Watch.new()
@@ -61,6 +64,7 @@ func _initialize() -> void:
 	var places: Array[Dictionary] = _scene.core.destinations()
 	for place: Dictionary in places:
 		_places[place["name"]] = place["position"]
+	_expect("at the stop by the ship, the mark", _mark_shows(), true)
 	await _see_the_money_and_no_stop()
 	await _see_the_departures()
 	await _see_the_plans()
@@ -236,6 +240,7 @@ func _ride_in_real_time() -> void:
 	_expect("in real time", core.time() - aboard, frames * STEP)
 	_expect("the ride had its panel on its frames: %d" % (_panels - seen), _panels - seen > 60, true)
 	_expect("the player stands at the wharf", _from("Wharf") < 1.0, true)
+	_expect("the ride began near the ship: %d frames" % _near_the_ship, _near_the_ship > 0, true)
 	_expect("what the panel of the ride showed", _wrong.slice(0, 3), [] as Array[String])
 	await _open_trips(0)
 	_expect("with the fare gone", _rows()[0], "Money: 16")
@@ -245,6 +250,7 @@ func _ride_in_real_time() -> void:
 ## On every drawn frame: the panel of the ride is there just on a ride, with the line, the stop
 ## that it goes to and the time left, where that of the flight is aboard.
 func _see_the_ride_panel() -> void:
+	_see_no_mark_on_a_ride()
 	var panel: PanelContainer = _scene.get_node_or_null("Features/Ride/Panel")
 	var ride: Dictionary = _scene.core.ride()
 	if panel == null or not panel.is_visible_in_tree():
@@ -331,6 +337,27 @@ func _send_nothing_of_play() -> void:
 	await _tap(0, "right")
 	_expect("on a ride the view turns", _scene.heading > heading, true)
 	_expect("still on the ride", _scene.core.ride().is_empty(), false)
+
+
+## The mark of a take-off does not show on a ride, also where the ship is within the 15 m from which
+## the player takes off.
+func _see_no_mark_on_a_ride() -> void:
+	var core := _scene.core
+	if core.ride().is_empty():
+		return
+	var ship: Dictionary = core.ship()
+	var at: PackedFloat64Array = ship["position"]
+	var here := core.player_position()
+	if sqrt((at[0] - here[0]) ** 2 + (at[1] - here[1]) ** 2 + (at[2] - here[2]) ** 2) > 15.0:
+		return
+	_near_the_ship += 1
+	if core.at_ship() or _mark_shows():
+		_wrong.append("the mark of a take-off on a ride")
+
+
+func _mark_shows() -> bool:
+	var mark: Control = _scene.get_node("Features/TakeOff/Mark")
+	return mark.is_visible_in_tree()
 
 
 ## How far the player is from the middle of a site, in metres.
