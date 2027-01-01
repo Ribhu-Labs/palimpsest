@@ -645,6 +645,10 @@ fn the_living_animals_of_a_herd_are_the_lowest_numbers_that_were_not_killed() {
     assert_eq!(core.entity(&individual(&herd, count)), Ok(None));
     let herds = core.herds(&region_of(&herd)).unwrap();
     assert_eq!(herds[0].count, count - 1);
+    // The one that stands in for it is near whoever goes to it, to be seen and hit.
+    let stand_in = entity(&core, &individual(&herd, count - 1));
+    go(&mut core, &stand_in.position);
+    assert!(animals(&core).iter().any(|one| one.id == stand_in.id));
 }
 
 /// The mean count of a herd: over a season, whose wave goes as far above it as below it.
