@@ -1059,6 +1059,7 @@ fn the_authored_site_has_what_the_packs_put_there() {
             EntityKind::Building(BuildingKind::House),
             [-14.0, 6.0],
         ),
+        ("/bunkhouse/breaker-bar", item("breaker-bar"), [-18.5, 9.0]),
         ("/bunkhouse/flask", item("water-flask"), [-11.0, 8.5]),
         ("/bunkhouse/lamp", item("hand-lamp"), [-17.5, 4.0]),
         (
@@ -1066,6 +1067,7 @@ fn the_authored_site_has_what_the_packs_put_there() {
             EntityKind::Building(BuildingKind::Workshop),
             [12.0, 5.0],
         ),
+        ("/crane-shed/rivet-driver", item("rivet-driver"), [15.5, -1.0]),
         ("/crane-shed/spool", item("cable-spool"), [10.0, 0.5]),
         ("/crane-shed/suit", item("pressure-suit"), [15.0, 10.0]),
         ("/dropped-kit", item("patch-kit"), [1.5, 1.0]),

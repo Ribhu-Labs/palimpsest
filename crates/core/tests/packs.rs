@@ -4030,7 +4030,8 @@ fn a_weapon_is_in_no_generated_site() {
 }
 
 /// The ration pack feeds, the water flask waters and the patch kit heals, and the other kinds
-/// give nothing (ADR 0022). `site` picks from all of them but the pressure suit, which protects.
+/// give nothing (ADR 0022). `site` picks from all of them but the pressure suit, which protects,
+/// and the two weapons.
 #[test]
 fn the_items_of_the_demo_give_what_their_names_say() {
     let setting = demo();
@@ -4043,11 +4044,13 @@ fn the_items_of_the_demo_give_what_their_names_say() {
         .collect();
     let yes = Some(Value::from(true));
     let expected = [
+        ("breaker-bar", None, None, None),
         ("cable-spool", None, None, None),
         ("hand-lamp", None, None, None),
         ("patch-kit", None, None, Some(Value::from(40))),
         ("pressure-suit", None, None, None),
         ("ration-pack", yes.clone(), None, None),
+        ("rivet-driver", None, None, None),
         ("seal-gauge", None, None, None),
         ("water-flask", None, yes, None),
     ];
@@ -4058,8 +4061,48 @@ fn the_items_of_the_demo_give_what_their_names_say() {
     assert_eq!(protects("pressure-suit"), Some(&all));
     let picked = &setting.generator_params().site.item_kinds;
     let others: Vec<_> = expected.iter().map(|kind| kind.0).collect();
-    let others: Vec<_> = others.iter().filter(|id| **id != "pressure-suit").collect();
+    let kept = ["breaker-bar", "pressure-suit", "rivet-driver"];
+    let others: Vec<_> = others.iter().filter(|id| !kept.contains(id)).collect();
     assert!(picked.iter().eq(others), "{picked:?}");
+}
+
+/// R3 of Issue 310: one weapon used close up and one at range, each lying at Gantry Nine, where
+/// the player starts, farther than the reach of a take from there and from every other item.
+#[test]
+fn the_demo_has_a_weapon_of_each_kind_out_of_reach_of_the_start() {
+    let setting = demo();
+    let weapons: Vec<_> = setting
+        .records(RecordType::ItemKind)
+        .filter(|(_, record)| record.get("damage").is_some())
+        .map(|(id, record)| (id, record.get("ranged").and_then(Value::as_bool)))
+        .collect();
+    assert_eq!(weapons, [("breaker-bar", None), ("rivet-driver", Some(true))]);
+
+    let at = |record: &palimpsest_core::setting::Record| {
+        let position = record.get("position").and_then(Value::as_array).unwrap();
+        [0, 1].map(|k| position[k].as_float().unwrap())
+    };
+    let items: Vec<_> = setting.records(RecordType::Item).collect();
+    for (kind, _) in weapons {
+        let of_the_kind = |record: &palimpsest_core::setting::Record| {
+            record.get("kind").and_then(Value::as_str) == Some(kind)
+        };
+        let [(id, record)] = items
+            .iter()
+            .filter(|(_, record)| of_the_kind(record))
+            .collect::<Vec<_>>()[..]
+        else {
+            panic!("not one {kind}");
+        };
+        assert!(id.contains("/r2-1100-960/site-0/"), "{id}");
+        let here = at(record);
+        // The start is at the centre of the site.
+        let others = items.iter().filter(|(other, _)| other != id);
+        for there in others.map(|(_, record)| at(record)).chain([[0.0; 2]]) {
+            let far = (here[0] - there[0]).hypot(here[1] - there[1]);
+            assert!(far > 3.0, "{id}: {far} m from {there:?}");
+        }
+    }
 }
 
 /// D5 of ADR 0012: the poles are in the middle of the faces 4 and 5.

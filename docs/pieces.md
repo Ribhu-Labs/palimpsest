@@ -95,7 +95,7 @@ hyphens, exactly as in this list:
 | `site`, or `site/settlement`, `site/ruin`, `site/cave`, `site/wild`, `site/anomaly` | the marker in the middle of a site |
 | `building`, or `building/house`, `building/workshop`, `building/store`, `building/ruin`, `building/shelter` | a building |
 | `container` | a locker in a building |
-| `item`, or `item/cable-spool`, `item/hand-lamp`, `item/patch-kit`, `item/pressure-suit`, `item/ration-pack`, `item/seal-gauge`, `item/water-flask` | an item |
+| `item`, or `item/breaker-bar`, `item/cable-spool`, `item/hand-lamp`, `item/patch-kit`, `item/pressure-suit`, `item/ration-pack`, `item/rivet-driver`, `item/seal-gauge`, `item/water-flask` | an item |
 | `resident` | a resident |
 
 An item kind is a record of a pack, so a new pack can have more. The market and ships have no piece
