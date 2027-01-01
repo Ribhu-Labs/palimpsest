@@ -727,3 +727,45 @@ fn animals_are_counted_and_placed_as_recorded() {
         (301, "5f3bee16193c2546".to_owned())
     );
 }
+
+/// A4 of Issue 308: what jumps between systems take and where they put the ship. The setting is
+/// that of a sample save. Generated systems of several distances, one from another, with a
+/// wait before each and from a tank that a jump before can have left low.
+#[test]
+fn a_ship_jumps_between_systems_to_the_recorded_places() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-far/setting.toml"));
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let to = core.ship().unwrap().unwrap().position;
+    core.command(Command::Teleport { to }).unwrap();
+    core.command(Command::TakeOff).unwrap();
+    let mut hasher = ContentHasher::default();
+    for (system, hours) in [
+        ("gen:/rim/s8-8", 0),
+        ("gen:/rim/s7-7", 0),
+        ("gen:/rim/s6-6", 0),
+        ("auth:/rim/lode", 0),
+        ("gen:/rim/s8-5", 50),
+        ("gen:/rim/s9-7", 250),
+    ] {
+        let duration = GameTime(hours * GameTime::HOUR.0 + 1);
+        core.command(Command::Wait { duration }).unwrap();
+        let slot = if system == "auth:/rim/lode" {
+            "pebble"
+        } else {
+            "star"
+        };
+        let body: PathId = format!("{system}/{slot}").parse().unwrap();
+        let plan = core
+            .jump_plan(&body)
+            .unwrap_or_else(|e| panic!("{body}: {e}"));
+        hasher.u64(plan.time.0);
+        hasher.u64(plan.fuel.into());
+        core.command(Command::JumpTo { body }).unwrap();
+        hasher.u64(core.ship().unwrap().unwrap().fuel.into());
+    }
+    assert_eq!(hasher.finish(), "97ebc4e21375a1ed");
+    assert_eq!(hash_of_facts(&core), (15, "bd5c688b89e302a2".to_owned()));
+    assert_eq!(core.state_hash(), "6c3108fc520c7096");
+}
