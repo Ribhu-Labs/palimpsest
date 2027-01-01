@@ -197,8 +197,8 @@ kind builds its row, and adds here what it decides itself. What the client shows
     the body (read, `arrival` in `crates/core/src/ship.rs`). A site where lines stop has a stop mark
     too, with the names of all of them, also those of a hub.
   - The frame of a stop is 8 m wide (`STOP` in `godot/marks.gd`), so that it shows on both sides of a
-    vehicle that waits there, turned any way: it reaches at least 2 m past each side of the widest
-    vehicle, which is that of `docs/pieces.md` or a wider one of the kit.
+    vehicle that waits there, turned any way: it leaves at least 2 m of ground free beside either
+    side of the widest vehicle, which is that of `docs/pieces.md` or a wider one of the kit.
   - Implementer: the frame of a mark, of a stop or of a landing place, is turned to lie along the
     ground that the core has under its corners. A bar of any frame goes more than 0.22 m over its
     place and under it, as the ground that is drawn was up to that far off that of the core where

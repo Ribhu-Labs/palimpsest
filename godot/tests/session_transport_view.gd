@@ -19,9 +19,9 @@ const WHARF := "auth:/dock/home/slip/r0-32-32/wharf"
 const JETTY := "auth:/dock/home/slip/r0-32-32/jetty"
 const QUAY := "auth:/dock/home/slip/r0-40-32/quay"
 const TRAM := "gen:/dock/home/slip/tram/vehicle-0"
-## How far the frame of a stop has to reach past each side of a vehicle that waits there, in metres.
-## A judgement from frames: half a metre showed only as slivers, so the frame is to stand clear of the
-## side by more than the vehicle is wide from its middle.
+## How much ground the frame of a stop has to leave free beside a vehicle that waits there, in metres,
+## on either side. A judgement from frames: with some 0.1 m the frame showed only as slivers beside a
+## vehicle, and 2 m is more than a vehicle is wide from its middle, so the frame reads as round it.
 const SEEN := 2.0
 
 ## The body-fixed place of each authored site of the body, by its name.
@@ -194,9 +194,10 @@ func _see_the_bars(when: String, mark: Node3D) -> void:
 
 
 ## The frame of a stop stays square to north and east, and a vehicle faces along its line, so one
-## that waits there stands over it turned any way. On each side of the widest vehicle, the frame as it
-## is built reaches `SEEN` past it. The widest is the box that a file of a pack can fill, or a piece of
-## the kit that is wider.
+## that waits there stands over it turned any way. Whichever way, a line from the middle of the stop
+## across the vehicle meets a bar of the frame as it is built at least `SEEN` past the side of the
+## widest vehicle. The widest is the box that a file of a pack can fill, or a piece of the kit that is
+## wider.
 func _see_it_is_wide(when: String, mark: Node3D) -> void:
 	var limit: Vector3 = PieceLimits.LIMITS["vehicle"][1]
 	var half := limit.x
@@ -207,15 +208,21 @@ func _see_it_is_wide(when: String, mark: Node3D) -> void:
 			for corner: Vector3 in _corners(piece):
 				half = maxf(half, absf(corner.x))
 			piece.free()
-	var corners := _corners(mark)
+	var bars: Array[AABB] = []
+	for mesh: MeshInstance3D in mark.find_children("*", "MeshInstance3D", true, false):
+		bars.append(mark.global_transform.affine_inverse() * mesh.global_transform * mesh.get_aabb())
 	var least := INF
 	for degrees: int in range(0, 360, 5):
 		var across := Vector3.RIGHT.rotated(Vector3.UP, deg_to_rad(degrees))
-		var reach := 0.0
-		for corner: Vector3 in corners:
-			reach = maxf(reach, corner.dot(across))
-		least = minf(least, reach - half)
-	_expect(when + ": the stop mark reaches %.2f m past a side of the widest vehicle" % least, least >= SEEN, true)
+		var reach := INF
+		for bar: AABB in bars:
+			var hit: Variant = bar.intersects_segment(Vector3.ZERO, across * 100.0)
+			if hit is Vector3:
+				var met: Vector3 = hit
+				reach = minf(reach, met.length())
+		# A side without a bar would leave nothing to see there.
+		least = minf(least, reach - half if reach < INF else -half)
+	_expect(when + ": the stop mark leaves %.2f m free beside the widest vehicle" % least, least >= SEEN, true)
 
 
 ## The corners of the boxes of all the meshes of a thing, as seen from it.
