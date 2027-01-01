@@ -6249,6 +6249,29 @@ fn the_state_hash_covers_the_ride() {
     assert_eq!(shown(&halt), shown(&end));
     assert_ne!(halt.ride(), end.ride());
     assert_ne!(halt.state_hash(), end.state_hash());
+
+    // The time of the arrival and the place of it too: a load takes another of each.
+    let facts: Vec<_> = end
+        .facts()
+        .iter()
+        .map(|fact| match fact.kind() {
+            FactKind::Player(kind) => (fact.time().0, kind.clone()),
+            _ => panic!("{fact:?}"),
+        })
+        .collect();
+    let hash_with = |change: &dyn Fn(&mut GameTime, &mut Position)| {
+        let mut facts = facts.clone();
+        let Some((_, PlayerFact::Boarded { arrival, place, .. })) = facts.last_mut() else {
+            panic!("{facts:?}");
+        };
+        change(arrival, place);
+        let load = Core::load(WITH_RIDE.clone(), with_log(&end, &facts).as_bytes());
+        load.unwrap_or_else(|e| panic!("{e}")).0.state_hash()
+    };
+    assert_eq!(hash_with(&|_, _| {}), end.state_hash());
+    assert_ne!(hash_with(&|arrival, _| arrival.0 += 1), end.state_hash());
+    let moved = hash_with(&|_, place| place.coordinates[0] += 1.0);
+    assert_ne!(moved, end.state_hash());
 }
 
 /// With no move in the log, the player's line says where they were when they boarded, and a ride

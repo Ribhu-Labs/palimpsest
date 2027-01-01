@@ -39,6 +39,8 @@ func _initialize() -> void:
 	var main_scene: PackedScene = load("res://main.tscn")
 	_scene = main_scene.instantiate()
 	_scene.setting = ProjectSettings.globalize_path(SETTING)
+	# It would give the ship the input of the controls over the input of this session.
+	_scene.get_node("Features/Flight").free()
 	root.add_child(_scene)
 	if not _scene.is_node_ready():
 		await _scene.ready

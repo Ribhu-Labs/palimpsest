@@ -94,8 +94,9 @@ func _control(event: InputEvent) -> String:
 	return str(event)
 
 
-## With a `Controls` of the session's own, because no script of the client reads in flight yet: an
-## action of another mode does not count, and what is held as a mode begins does not count yet.
+## With a `Controls` of the session's own, so that it has the mode that the session gives it while
+## the player is on foot: an action of another mode does not count, and what is held as a mode
+## begins does not count yet.
 func _read_in_one_mode() -> void:
 	_scene.set_physics_process(false)
 	var flight := Controls.new()
