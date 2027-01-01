@@ -7,11 +7,13 @@ extends "res://tests/client_session.gd"
 const PagedPanel := preload("res://panel.gd")
 
 const SETTING := "res://tests/fixtures/ride/setting.toml"
-## With one line more, to the moon, that no trip can take.
+## With three lines more: one to the moon that no trip can take, and two to a mole, which a trip of
+## two rides gets to.
 const NO_WAY := "res://tests/fixtures/ride/no_way/setting.toml"
 const SLIP := "auth:/dock/home/slip"
 const BERTH := "auth:/dock/home/slip/r0-32-32/berth"
 const JETTY := "auth:/dock/home/slip/r0-32-32/jetty"
+const MOLE := "auth:/dock/home/slip/r0-32-32/mole"
 const PIER := "auth:/dock/home/slip/r0-32-32/pier"
 const WHARF := "auth:/dock/home/slip/r0-32-32/wharf"
 const MINUTE := 60 * Core.SECOND
@@ -70,9 +72,14 @@ class Watch extends Node:
 
 
 func _initialize() -> void:
+	if DirAccess.dir_exists_absolute("user://saves"):
+		print("user://saves is there, so this session does not run")
+		quit(1)
+		return
 	var main_scene: PackedScene = load("res://main.tscn")
 	_scene = main_scene.instantiate()
 	_scene.setting = ProjectSettings.globalize_path(SETTING)
+	_scene.save_file = "user://saves/ride.jsonl"
 	root.add_child(_scene)
 	if not _scene.is_node_ready():
 		await _scene.ready
@@ -91,11 +98,13 @@ func _initialize() -> void:
 	await _see_a_refusal()
 	await _see_the_boarding()
 	await _ride_in_real_time()
+	await _let_go_of_the_game_before()
 	# The ferry from the wharf on the pad, and back by key.
 	await _skip_a_ride(1, "  walk ", "Pier", 10)
 	await _skip_a_ride(0, "Ferry to Jetty", "Jetty", 4)
 	await _have_too_little_money()
 	await _ride_a_generated_line()
+	await _buy_by_each_row_of_a_trip()
 	await _show_why_there_is_no_answer()
 	if _failed:
 		quit(1)
@@ -171,8 +180,8 @@ func _see_the_plans() -> void:
 	await _frames(2)
 
 
-## Choosing a departure by key, and a row of a trip on the pad, buys the ticket: the fare leaves the
-## money that the page shows. A trip that starts with a walk buys its first ride.
+## Choosing a departure by key, and the row of a walk on the pad, buys a ticket: the fare leaves the
+## money that the page shows. The walk is not bought: the ticket is of the ride after it.
 func _buy_a_ticket() -> void:
 	for column: int in 2:
 		_new_game()
@@ -294,6 +303,14 @@ func _save_and_load_on_the_ride() -> void:
 	_expect("still on the ride, with the time that was left", [now.get("line"), now.get("to"), left + since], [ride.get("line"), ride.get("to"), ride.get("left")])
 
 
+## After a ride, a game loaded in place of the one that rode leaves nothing holding that one.
+func _let_go_of_the_game_before() -> void:
+	await _tap(0, "save")
+	var old: WeakRef = weakref(_scene.core)
+	await _tap(0, "load")
+	_expect("the game before the load is let go", old.get_ref(), null)
+
+
 ## On every drawn frame: the panel of the ride is there just on a ride, with the line, the stop
 ## that it goes to and the time left, where that of the flight is aboard.
 func _see_the_ride_panel() -> void:
@@ -404,6 +421,33 @@ func _ride_a_generated_line() -> void:
 	_expect("what the panel of the ride showed", _wrong.slice(0, 3), [] as Array[String])
 
 
+## The trip from the berth to the mole is a ride on the tram, a walk and a ride on the barge, and the
+## mole's name is so long that rows of the trip are cut. Each row of the trip buys the ticket of the
+## tram.
+func _buy_by_each_row_of_a_trip() -> void:
+	var setting := ProjectSettings.globalize_path(NO_WAY)
+	_scene.start(Core.new_game(setting, 1))
+	await _frames(2)
+	await _open_trips(0)
+	var at := _row_with("To Mole")
+	var count := _row_with("To Wharf") - at
+	_see_a_plan(at, MOLE, "Mole at the far end of the old basin")
+	var plan: Dictionary = _scene.core.trip(MOLE)
+	var legs: Array[Dictionary] = plan["legs"]
+	var names: Array = legs.map(func(leg: Dictionary) -> String: return leg["name"])
+	_expect("to the mole: two rides with a walk between them", names, ["Tram", "", "Barge"])
+	_expect("the trip takes more rows than its heading and two for each leg: %d" % count, count > 1 + 2 * legs.size(), true)
+	await _tap(0, "panel")
+	for row: int in count:
+		_scene.start(Core.new_game(setting, 1))
+		await _frames(2)
+		await _open_trips(0)
+		var text := _rows()[at + row]
+		await _choose_the_row(0, at + row)
+		var got: Array = [_scene.core.ticket(), _scene.core.money(), _readout("Refused")]
+		_expect("the row \"%s\" buys the first ride" % text, got, [{"name": "Tram", "to_name": "Wharf"}, 16, ""])
+
+
 ## A stop that the core has no plan to has the reason in the place of the trip.
 func _show_why_there_is_no_answer() -> void:
 	_scene.start(Core.new_game(ProjectSettings.globalize_path(NO_WAY), 1))
@@ -508,7 +552,12 @@ func _new_game() -> void:
 ## Opens the page of the trips, marks the first row that has `text` and chooses it.
 func _choose(column: int, text: String) -> void:
 	await _open_trips(column)
-	for i: int in _row_with(text):
+	await _choose_the_row(column, _row_with(text))
+
+
+## Marks the row that many rows below the first of the open page and chooses it.
+func _choose_the_row(column: int, row: int) -> void:
+	for i: int in row:
 		await _tap(column, "down")
 	await _tap(column, "choose")
 
