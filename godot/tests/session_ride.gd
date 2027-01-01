@@ -422,6 +422,15 @@ func _show_why_there_is_no_answer() -> void:
 	_expect("a long word is cut: %s" % [cut], cut.all(func(row: String) -> bool: return row.length() <= 38 and row.strip_edges() != ""), true)
 	_expect("and none of it is lost", "".join(cut).replace(" ", ""), "to" + "x".repeat(90))
 	await _tap(0, "panel")
+	# Near the middle of the body a few metres reach all round it, and the core refuses to say what
+	# is near. No live step may run before the page is filled: one puts the player on the ground.
+	var middle := PackedFloat64Array([1.0, 0.0, 0.0])
+	_expect("to the middle of the body", _scene.core.teleport(SLIP, middle), "ok")
+	var why: Variant = _scene.core.departures(1)
+	_expect("the core does not say what is near", why is String, true)
+	_expect("the page has no answer", page.fill(), false)
+	var shown := "".join(_rows()).replace(" ", "")
+	_expect("the money and the reason: %s" % shown, shown, ("Money:20" + str(why)).replace(" ", ""))
 
 
 func _row_with(text: String) -> int:
