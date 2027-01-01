@@ -386,6 +386,13 @@ func _show_why_there_is_no_answer() -> void:
 	_expect("why there is no trip: %s" % rows, rows.contains(reason.replace(" ", "")), true)
 	_expect("and the trip to the other stop", _rows().has("To Wharf: fare 4, risk 0.0%"), true)
 	_see_the_page("no trip")
+	# A word that is longer than a row, after the spaces that a row starts with.
+	var page: PagedPanel.Page = _scene.panel.page()
+	var before := page.item_count
+	page.call("_add", "    to " + "x".repeat(90))
+	var cut := _rows().slice(before)
+	_expect("a long word is cut: %s" % [cut], cut.all(func(row: String) -> bool: return row.length() <= 40 and row.strip_edges() != ""), true)
+	_expect("and none of it is lost", "".join(cut).replace(" ", ""), "to" + "x".repeat(90))
 	await _tap(0, "panel")
 
 
