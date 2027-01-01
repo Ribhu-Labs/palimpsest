@@ -7642,6 +7642,9 @@ fn a_jump_between_systems_that_cannot_be_says_why_and_changes_nothing() {
     // The system that the ship is in is not on the map.
     teleport(&mut core, &at("auth:/rim/dark/rock", [0.0, 0.0, 5_000.0]));
     let not_on_map = CommandError::Map(MapError::NotOnMap);
+    // The player can be elsewhere than the ship, so the text speaks of the ship.
+    let said = "the system that the ship is in is not on the map";
+    assert_eq!(not_on_map.to_string(), said);
     no_jump(&mut core, &rock("near"), not_on_map);
 
     // No drive: another system is out of reach, and a body of the own one is not.
@@ -8075,6 +8078,12 @@ fn the_systems_in_reach_of_the_drive_are_given_from_the_system_of_the_ship_or_wh
     let small = lone_records(13, 20.0) + &system_at("past", 13.5);
     let core2 = new_game(&setting_of("goals-small", &small), 7);
     assert_eq!(goals(&core2), none(13.0));
+
+    // A full tank reaches over more cells than a query reads: 100 light years are 189 of these.
+    let wide = far_records(100, Some(100.0)).replacen("system_grid = 16", "system_grid = 1000", 1)
+        + "[[generator_params]]\nid = 'galaxy'\nparams.cell_size = 5.0e15\n";
+    let core = new_game(&setting_of("goals-wide", &wide), 7);
+    assert_eq!(goals(&core), Err(CommandError::Map(MapError::TooWide)));
 
     // In a system that is not on the map.
     let dark = "[[system]]\nid = 'auth:/rim/dark'\nname = 'Dark'\n".to_owned() + &moon_of("dark");
