@@ -1,4 +1,4 @@
-[gd_scene load_steps=18 format=3]
+[gd_scene load_steps=19 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1"]
 [ext_resource type="Script" path="res://terrain.gd" id="2"]
@@ -16,6 +16,7 @@
 [ext_resource type="Script" path="res://space.gd" id="15"]
 [ext_resource type="Script" path="res://flight.gd" id="16"]
 [ext_resource type="Script" path="res://take_off.gd" id="17"]
+[ext_resource type="Script" path="res://wildlife.gd" id="18"]
 
 [sub_resource type="Environment" id="5"]
 background_mode = 1
@@ -57,6 +58,9 @@ far = 30000.0
 script = ExtResource("2")
 
 [node name="Entities" type="Node3D" parent="."]
+
+[node name="Wildlife" type="Node3D" parent="."]
+script = ExtResource("18")
 
 [node name="Sky" type="Node3D" parent="."]
 script = ExtResource("3")

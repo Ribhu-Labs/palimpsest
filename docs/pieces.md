@@ -2,9 +2,10 @@
 
 A piece is what the client shows for an entity: a file of a pack, or boxes made in code where no pack
 has one. This document takes a piece from a wish to the game and says how it is changed later. It
-covers the kinds of milestone 1: sites, buildings, containers, items and residents. What is decided for
-the new kinds of milestone 2 is in [ADR 0018](adr/0018-assets-of-milestone-2.md), and each comes into
-this document with the Issue that lets a file show it.
+covers the kinds of milestone 1: sites, buildings, containers, items and residents, and of milestone 2
+the parts of animals. What is decided for the new kinds of milestone 2 is in
+[ADR 0018](adr/0018-assets-of-milestone-2.md), and each comes into this document with the Issue that
+lets a file show it.
 
 Read two parts of [VISION.md](../VISION.md) first: "Original work only" and "Visual language:
 NASApunk". The words used here are in [CONTEXT.md](../CONTEXT.md). Why the client reads a piece as it
@@ -30,6 +31,7 @@ otherwise the session says what is wrong. With one trial piece, for houses, they
 like this:
 
 ```text
+animal: boxes
 building: boxes
 building/house: demo/pieces/building/house.glb, 5504 bytes, 48 triangles
 container: boxes
@@ -97,6 +99,7 @@ hyphens, exactly as in this list:
 | `container` | a locker in a building |
 | `item`, or `item/cable-spool`, `item/hand-lamp`, `item/patch-kit`, `item/pressure-suit`, `item/ration-pack`, `item/seal-gauge`, `item/water-flask` | an item |
 | `resident` | a resident |
+| `animal`, or `animal/biped-trunk`, `animal/biped-head`, `animal/biped-limb`, and the same three for `quadruped`, `hexapod` and `winged`, or `animal/winged-wing` | a [part of an animal](#parts-of-animals) |
 
 An item kind is a record of a pack, so a new pack can have more. The market and ships have no piece
 yet: do not make one before this list has it.
@@ -117,12 +120,13 @@ no animation, skin, morph target, camera or light. No images: a piece has plain 
 **Units and axes.** Metres, +Y up. The front is +Z, as glTF has it. The game turns what has a
 direction, such as the ship: its +Z points where the nose of the ship points and its +Y where the
 top of the ship points, which is away from the body while the ship is level, so its +X is on the
-ship's left ([ADR 0018](adr/0018-assets-of-milestone-2.md), D10). Animals have one too; the kit
-has nothing for them, so each is a plain box. No kind in the table above has a direction: for a
-piece of one of them +X is east and +Z is south.
+ship's left ([ADR 0018](adr/0018-assets-of-milestone-2.md), D10). Animals have one too, and so a
+part of an animal has +Z to the animal's front and +X to its left. No other kind in the table above
+has a direction: for a piece of one of them +X is east and +Z is south.
 
 **Origin.** (0, 0, 0) is the entity's place on the ground: the middle of the base. The ground is
-not flat, so a building may go down to 0.5 m below it.
+not flat, so a building may go down to 0.5 m below it. Of a part of an animal it is the middle of
+the part ([Parts of animals](#parts-of-animals)).
 
 **Size.** Inside this box, in metres, transforms of the nodes included. The walls that a player
 sees stop nobody: nothing collides.
@@ -134,6 +138,7 @@ sees stop nobody: nothing collides.
 | container | 0.7 | -0.1 to 1.2 | 1,000 |
 | item | 0.3 | -0.05 to 0.6 | 500 |
 | resident | 0.5 | -0.05 to 1.9 | 2,000 |
+| animal | 0.5 | -0.5 to 0.5 | 500 |
 
 A corner may lie exactly on a limit. The check allows 1 mm more on each side, because a number is
 rounded when a node moves it. Do not build into that millimetre.
@@ -220,6 +225,36 @@ the links again.
 
 **Audio.** Agents may make it, but nothing in the game plays a sound before the audio hooks of
 milestone 4, so it has no place, name or format yet. Keep it on the Mac.
+
+## Parts of animals
+
+Species are generated, so no file can exist for each. The client builds an animal from parts, by the
+numbers of its species: its size, which is how long its trunk is, and its girth, limb length and head
+size ([ADR 0018](adr/0018-assets-of-milestone-2.md), D11). The ID of a part is
+`animal/<body plan>-<part>`.
+
+| Body plan | `trunk` | `head` | `limb` | `wing` |
+| --- | --- | --- | --- | --- |
+| `biped` | 1 | 1 | 2 | none |
+| `quadruped` | 1 | 1 | 4 | none |
+| `hexapod` | 1 | 1 | 6 | none |
+| `winged` | 1 | 1 | 2 | 2 |
+
+**A file of a part is 1 m in each direction,** about its middle, and the client stretches it to the
+size that the part has in a species, by another measure in each direction. So a shape has to stand
+being stretched. Its colours are not shown: the whole animal has the one colour of its species. All
+the limbs of an animal show one file and both wings show one file, none of them mirrored.
+
+**Joints.** Code turns a limb and a wing as the animal goes; a file has no joint in it.
+
+- A limb hangs from its joint, which is the middle of its top face, and swings forth and back. The
+  limbs stand in pairs under the trunk.
+- A wing sticks out from its joint at the side of the trunk and flaps up and down. The joint is the
+  middle of that face of the wing which is toward the trunk: -X for the left wing and +X for the
+  right one, so both ends have to look right.
+
+The sizes and places are in `_make` of [godot/wildlife.gd](../godot/wildlife.gd). In the row of
+`session_pieces.gd` a part stands with its middle on the ground, so half of it is under the ground.
 
 ## Shared measures
 
