@@ -60,6 +60,7 @@ func _initialize() -> void:
 	_hold_the_modules("at the start", FIRST)
 	await _change_the_modules()
 	await _show_files()
+	await _look_from_behind()
 	await _load_a_ship_with_kinds_that_are_gone()
 	if _failed:
 		quit(1)
@@ -180,14 +181,35 @@ func _glb(corners: PackedVector3Array) -> PackedByteArray:
 	return head + text + PackedInt32Array([data.size(), 0x004E4942]).to_byte_array() + data
 
 
+## Aboard, the camera is behind the ship by half its length and 8 m more, and 2 m above its tallest
+## module. The first ship is 12 m long, and its tank 9 m high.
+func _look_from_behind() -> void:
+	_expect("off", _scene.core.take_off(), "ok")
+	await process_frame
+	await process_frame
+	_hold_the_camera("aboard", Vector3(0, 11, -14))
+
+
+## `from` is along the axes of the node of the ship.
+func _hold_the_camera(when: String, from: Vector3) -> void:
+	var node: Node3D = _scene.nodes.get(SHIP)
+	if node == null:
+		_expect(when + ": the ship has a node", false, true)
+		return
+	var way := node.global_basis.inverse() * (_scene.camera.global_position - node.global_position)
+	_expect(when + ": the camera is where it is from the ship", way.distance_to(from) < 0.01, true)
+	if way.distance_to(from) >= 0.01:
+		print(when + ": the camera is ", way, " from the ship, not ", from)
+
+
 ## A save can name a module kind that no pack has now: that module has no box, and a ship of which
 ## nothing can be shown keeps the plain box.
 func _load_a_ship_with_kinds_that_are_gone() -> void:
 	var save := ProjectSettings.globalize_path("user://dock/skiff.jsonl")
-	_expect("off", _scene.core.take_off(), "ok")
 	_expect("saved", _scene.core.save(save), "ok")
 	await _load(_world("no-tank", ["cockpit"], ["cockpit", "engine"]), save)
 	_hold_the_modules("without the tank", WITHOUT_TANK)
+	_hold_the_camera("without the tank", Vector3(0, 5, -11))
 	await _load(_world("none", [], []), save)
 	var node: Node3D = _scene.nodes.get(SHIP)
 	if node == null:
@@ -195,6 +217,7 @@ func _load_a_ship_with_kinds_that_are_gone() -> void:
 		return
 	_expect("with no kind left: one part and no name", [node.find_children("*", "MeshInstance3D", true, false).size(), _labels(node).size()], [1, 0])
 	_expect("with no kind left: the plain box", _box_of(node).is_equal_approx(AABB(Vector3(-0.5, 0, -0.5), Vector3.ONE)), true)
+	_hold_the_camera("with no kind left", Vector3(0, 2, -8))
 	await process_frame
 	_expect("with no kind left the node is kept", _scene.nodes.get(SHIP) == node, true)
 
