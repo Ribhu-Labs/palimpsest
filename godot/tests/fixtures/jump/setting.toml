@@ -1,0 +1,4 @@
+# The world of the ship fixture with a jump drive and with systems around it, for
+# godot/tests/session_jump.gd. No narrator.toml is to be beside this file (ADR 0016, M6).
+id = "dock"
+packs = ["../ship/pack", "pack"]

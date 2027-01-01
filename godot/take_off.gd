@@ -1,6 +1,7 @@
 ## Take-off and landing (ADR 0016, D13): on foot the ship action of D8 takes off, and aboard it opens
 ## the page of the landing, which the panel has while the player is aboard. A take-off and a landing
-## put a cover over the window. On foot a mark says that the player is near enough to take off.
+## put a cover over the window, and so does a jump (`jump_page.gd`, D15). On foot a mark says that the
+## player is near enough to take off.
 extends "res://main.gd".Feature
 
 const Main := preload("res://main.gd")
@@ -69,7 +70,8 @@ func act(_delta: float) -> bool:
 	return true
 
 
-## Shows why the core refused a take-off or a landing, or puts up the cover for one that was done.
+## Shows why the core refused a take-off, a landing or a jump, or puts up the cover for one that was
+## done.
 ## Says whether the frame goes on: after one that was done it does not.
 func done(answer: String, words: String) -> bool:
 	var goes_on := main.check_answer("Refused", answer)
@@ -89,7 +91,7 @@ func show_lines() -> void:
 	_mark.visible = near is bool and near
 
 
-## The first drawn frame after a take-off or a landing makes the scene anew, under the cover.
+## The first drawn frame after a take-off, a landing or a jump makes the scene anew, under the cover.
 func _process(_delta: float) -> void:
 	if not _cover.visible:
 		return

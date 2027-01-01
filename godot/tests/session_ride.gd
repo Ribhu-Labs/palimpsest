@@ -120,7 +120,7 @@ func _see_the_money_and_no_stop() -> void:
 	var pages: Array[String] = []
 	for page: Node in _scene.panel.tabs.get_children():
 		pages.append(str(page.name))
-	_expect("the pages", pages, ["Travel", "Saves", "Sleep", "Trips"] as Array[String])
+	_expect("the pages", pages, ["Travel", "Saves", "Sleep", "Trips", "Jump"] as Array[String])
 	_expect("away from a stop: the rows", _rows(), ["Money: 20", "No stop of a line is here"] as Array[String])
 	_see_the_page("away from a stop")
 	await _tap(0, "panel")
@@ -619,7 +619,13 @@ func _see_the_page(by: String) -> void:
 	_expect("%s: the panel is in the window" % by, window.encloses(at), true)
 	_expect("%s: the panel is beside the overlay" % by, at.intersects(_scene.overlay.get_global_rect()), false)
 	var titles := panel.tabs.get_tab_bar()
-	_expect("%s: all titles of the pages fit" % by, titles.get_tab_rect(titles.tab_count - 1).end.x <= titles.size.x, true)
+	var outside: Array[String] = []
+	for i: int in titles.tab_count:
+		var place := titles.get_tab_rect(i)
+		if place.position.x < 0 or place.end.x > titles.size.x:
+			outside.append(titles.get_tab_title(i))
+	# Godot hides a title that has no room, and gives it the place 0.
+	_expect("%s: all titles of the pages fit, without scroll buttons" % by, [titles.get_offset_buttons_visible(), outside], [false, [] as Array[String]])
 	var list := panel.page()
 	var face := list.get_theme_font("font")
 	var widest := 0.0
