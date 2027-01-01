@@ -645,6 +645,132 @@ fn a_vehicle_goes_along_the_great_circle() {
     assert!(off < 1e-9, "{found:?}");
 }
 
+// -- the way that a vehicle faces ------------------------------------------------
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    (0..3).map(|k| a[k] * b[k]).sum()
+}
+
+/// Where a turn puts one of the axes of the thing that it turns.
+fn turned([x, y, z, w]: [f64; 4], v: [f64; 3]) -> [f64; 3] {
+    let cross =
+        |a: [f64; 3], b: [f64; 3]| [1, 2, 0].map(|k| a[k] * b[(k + 1) % 3] - a[(k + 1) % 3] * b[k]);
+    let t = cross([x, y, z], v).map(|c| 2.0 * c);
+    let u = cross([x, y, z], t);
+    [0, 1, 2].map(|k| v[k] + w * t[k] + u[k])
+}
+
+/// The way along the ground from one place towards another, as a unit vector at a right angle to
+/// the up of the first. From a place of a great circle to a later one of it, which is less than
+/// half a turn on, this is where the circle goes.
+fn heading(from: [f64; 3], to: [f64; 3]) -> [f64; 3] {
+    let up = unit(from);
+    let off = [0, 1, 2].map(|k| to[k] - from[k]);
+    let along = dot(off, up);
+    unit([0, 1, 2].map(|k| off[k] - up[k] * along))
+}
+
+/// Waits until the time, and gives the forward of vehicle 0 of a line there, which is level.
+fn faces(core: &mut Core, line: &str, time: u64) -> [f64; 3] {
+    wait(core, time - core.time().0);
+    let found = entity(core, &id(&format!("gen:/{}/vehicle-0", id(line).path())));
+    let found = found.unwrap_or_else(|| panic!("no vehicle of {line} at {time}"));
+    let turn = found.direction.expect("a vehicle has a direction");
+    let length: f64 = turn.iter().map(|x| x * x).sum();
+    assert!((length - 1.0).abs() < 1e-9, "{turn:?}");
+    let off = angle(
+        turned(turn, [0.0, 0.0, 1.0]),
+        unit(found.position.coordinates),
+    );
+    assert!(off < 1e-9, "{off} rad from level at {time}");
+    turned(turn, [0.0, 1.0, 0.0])
+}
+
+/// A1 of Issue 318. A line of three stops, whose two legs go different ways, with a vehicle that
+/// waits at the first stop between two rounds.
+#[test]
+fn a_vehicle_faces_the_way_that_it_goes_and_turns_round_at_the_end_of_its_line() {
+    let line = format!("{PLANET}/test");
+    // A round is 4 legs of 3,600 units, and 7 headways of 2,058 are 6 units more.
+    let mut core = game(&line_text(PLANET, "test", &STOPS[..3], [1, 7, 30]));
+    let (leg, cycle) = (MINUTE, 4 * MINUTE + 6);
+    let at = |core: &Core, time| {
+        let place = vehicle(core, &line, 0, time).position.unwrap();
+        place.coordinates
+    };
+    // Towards where it is a little later on the same leg.
+    for time in (0..4 * leg).step_by(450) {
+        let forward = faces(&mut core, &line, time);
+        let later = (time + 400).min((time / leg + 1) * leg);
+        let off = angle(forward, heading(at(&core, time), at(&core, later)));
+        assert!(off < 1e-6, "{off} rad off at {time}");
+    }
+    // While it waits it is turned as it will leave.
+    let leaves = heading(at(&core, cycle), at(&core, cycle + 400));
+    for time in [4 * leg, cycle - 1] {
+        let off = angle(faces(&mut core, &line, time), leaves);
+        assert!(off < 1e-6, "{off} rad off while it waits at {time}");
+    }
+    // At the end of the line it turns round, on the same spot.
+    let there = faces(&mut core, &line, cycle + 2 * leg - 1);
+    let back = faces(&mut core, &line, cycle + 2 * leg);
+    let turn = angle(there, back);
+    assert!(turn > 3.14, "{turn} rad at the end of the line");
+}
+
+/// A line can have one site twice (the loader asks for two entries): a leg of no length.
+#[test]
+fn a_vehicle_on_a_leg_of_no_length_is_level() {
+    let mut core = game(&line_text(PLANET, "test", &[HOME, HOME], [1, 1, 30]));
+    let line = format!("{PLANET}/test");
+    for time in [0, MINUTE / 2, MINUTE] {
+        faces(&mut core, &line, time);
+    }
+}
+
+/// On every leg a vehicle faces along the great circle that it goes, also where its stops are
+/// opposite, and where they are one place it is level all the same.
+fn faces_where_it_goes(places: [Place; 2]) -> Result<(), TestCaseError> {
+    let body = "auth:/corrowan/dassery/ball";
+    let [(a, at_a), (b, at_b)] = places;
+    let ids = [format!("{body}/r{a}-0-0/a"), format!("{body}/r{b}-0-0/b")];
+    let mut core = game(&ball_with(body, [(&ids[0], at_a), (&ids[1], at_b)]));
+    let line = format!("{body}/over");
+    let leg = 8 * MINUTE;
+    let whole = angle(direction(&core, &ids[0]), direction(&core, &ids[1]));
+    // Eighths of the way out and back, and the last time unit of each leg.
+    let mut times: Vec<u64> = (0..16).map(|k| k * leg / 8).collect();
+    times.extend([leg - 1, 2 * leg - 1]);
+    times.sort_unstable();
+    for time in times {
+        let forward = faces(&mut core, &line, time);
+        // On a leg that is shorter than 10 cm here, rounding is a part of the chord.
+        if whole > 1e-7 {
+            let at = |time| vehicle(&core, &line, 0, time).position.unwrap().coordinates;
+            // Along the chord to a later place of the leg, or from an earlier one at its end.
+            let (here, step) = (at(time), leg / 8);
+            let expected = if time % leg <= leg - step {
+                heading(here, at(time + step))
+            } else {
+                heading(here, at(time - step)).map(|x| -x)
+            };
+            let off = angle(forward, expected);
+            prop_assert!(
+                off < 1e-5,
+                "{off} rad off at {time}, {whole} rad between the stops"
+            );
+        }
+    }
+    Ok(())
+}
+
+proptest! {
+    #[test]
+    fn between_any_two_stops_a_vehicle_faces_the_way_that_it_goes(places in any_two_places()) {
+        faces_where_it_goes(places)?;
+    }
+}
+
 /// A line under a system with both stops on the planet has its vehicles there too, and they are
 /// among the entities in the order of the IDs.
 #[test]
@@ -1364,8 +1490,14 @@ fn every_query_of_a_line_gives_a_generated_one() {
     let found = found.unwrap_or_else(|| panic!("no vehicle in {near:?}"));
     assert_eq!(found.kind, EntityKind::Vehicle(line.kind));
     assert_eq!(found.parent, line.id);
-    // No vehicle has a direction before #318 (ADR 0018, D10).
-    assert_eq!(found.direction, None);
+    // It faces the other stop of its line, which is ahead of it.
+    let forward = turned(
+        found.direction.expect("a vehicle has a direction"),
+        [0.0, 1.0, 0.0],
+    );
+    let ahead = centre_of(&core, &line.stops[1]).coordinates;
+    let off = angle(forward, heading(found.position.coordinates, ahead));
+    assert!(off < 1e-6, "{off} rad off");
     assert_eq!(entity(&core, &vehicle), Some(found.clone()));
     let held = core.contents(&line.id).unwrap();
     assert_eq!(held.len(), line.vehicles as usize);

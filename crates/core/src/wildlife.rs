@@ -426,10 +426,10 @@ impl World<'_> {
     }
 }
 
-/// The attitude of an animal that is level where the unit vector `up` points away from the body,
-/// and faces along `ahead`, which is a unit vector at a right angle to it: that of a level ship
-/// there, turned about `up`.
-fn facing(ahead: [f64; 3], up: [f64; 3]) -> [f64; 4] {
+/// The attitude of an animal or a vehicle that is level where the unit vector `up` points away from
+/// the body, and faces along `ahead`, which is a unit vector at a right angle to it: that of a level
+/// ship there, turned about `up`.
+pub(crate) fn facing(ahead: [f64; 3], up: [f64; 3]) -> [f64; 4] {
     let [x, y, z, w] = flight::level(up);
     let right = [
         1.0 - 2.0 * (y * y + z * z),

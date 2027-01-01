@@ -124,7 +124,9 @@ direction, such as the ship: its +Z points where the nose of the ship points and
 top of the ship points, which is away from the body while the ship is level, so its +X is on the
 ship's left ([ADR 0018](adr/0018-assets-of-milestone-2.md), D10). A module turns with its ship, so it
 has +Z to the ship's nose and +X to its left. Animals have a direction too, and so a part of an animal
-has +Z to the animal's front and +X to its left. No other kind in the table above has a direction: for a piece of one of them +X is east and +Z is south.
+has +Z to the animal's front and +X to its left. A vehicle has +Z to the way that it goes and +X to its
+left. No other kind in the table above has a direction: for a piece of one of them +X is east and +Z
+is south.
 
 **Origin.** (0, 0, 0) is the entity's place on the ground: the middle of the base. The ground is
 not flat, so a building may go down to 0.5 m below it. Of a part of an animal it is the middle of

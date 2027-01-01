@@ -264,9 +264,9 @@ proptest! {
     }
 }
 
-/// Buildings, lockers and residents get no direction in milestone 2, and vehicles none yet.
+/// Buildings, lockers and residents get no direction in milestone 2.
 #[test]
-fn of_what_is_near_on_the_demos_planet_only_the_ship_has_a_direction() {
+fn of_what_is_near_on_the_demos_planet_only_the_ship_and_the_vehicles_have_a_direction() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/demo/setting.toml");
     let setting = Setting::load(&path).unwrap_or_else(|e| panic!("{e}"));
     let mut core = Core::new_game(setting, 1).unwrap_or_else(|e| panic!("{e}"));
@@ -286,7 +286,7 @@ fn of_what_is_near_on_the_demos_planet_only_the_ship_has_a_direction() {
     for found in near {
         assert_eq!(
             found.direction.is_some(),
-            found.kind == EntityKind::Ship,
+            matches!(found.kind, EntityKind::Ship | EntityKind::Vehicle(_)),
             "{found:?}"
         );
         let kind = match found.kind {

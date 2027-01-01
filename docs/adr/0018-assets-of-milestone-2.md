@@ -130,9 +130,13 @@ kind builds its row, and adds here what it decides itself. What the client shows
   core, a unit quaternion in the axes of its body (`Entity::direction` in `crates/core/src/lookup.rs`).
   The binding gives it as `turn`, in the axes of the view, and the client gives that to the node and
   keeps none. An entity without one is shown as before. The ship and the animals have one
-  (`an_animal_faces_level_along_the_way_that_it_goes` in `crates/core/tests/wildlife.rs`). Vehicles
-  have none yet: the Issue that shows them fills the same field. Buildings, lockers and residents
-  get none in milestone 2 (`of_what_is_near_on_the_demos_planet_only_the_ship_has_a_direction` in
+  (`an_animal_faces_level_along_the_way_that_it_goes` in `crates/core/tests/wildlife.rs`), and so
+  has a vehicle (#318): it is level and faces the way that it goes on the great circle of its leg,
+  by the formula of the timetable, and while it waits the way that it will leave
+  (`a_vehicle_faces_the_way_that_it_goes_and_turns_round_at_the_end_of_its_line` and
+  `between_any_two_stops_a_vehicle_faces_the_way_that_it_goes` in `crates/core/tests/transport.rs`).
+  Buildings, lockers and residents get none in milestone 2
+  (`of_what_is_near_on_the_demos_planet_only_the_ship_and_the_vehicles_have_a_direction` in
   `crates/core/tests/ship.rs`).
   - The ship's is its attitude while it is flown. Landed, it stands upright on the plane of its site.
   - Implementer: the site gives its top, and where it stands gives the rule for its nose: that of a

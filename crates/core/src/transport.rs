@@ -16,6 +16,7 @@ use crate::{
     record::RecordType,
     region::Region,
     setting::Setting,
+    wildlife::facing,
 };
 
 /// The most vehicles of one line.
@@ -261,7 +262,7 @@ impl Core {
                 let ends = [from, to].map(|stop| world.stop_on(&ground, stop));
                 let [a, b] = ends;
                 a?.zip(b?)
-                    .map(|(a, b)| ground.at(great_circle(&a, &b, part)))
+                    .map(|(a, b)| ground.at(great_circle(&a, &b, part)[0]))
             }
             None => None,
         };
@@ -414,8 +415,9 @@ impl Timetable {
 }
 
 /// The unit vector that is `part` of the way along the great circle from that of one site to that
-/// of another. Between two opposite ones every great circle is as short.
-fn great_circle(from: &Site, to: &Site, part: f64) -> [f64; 3] {
+/// of another, and the way that the circle goes there, which is a unit vector at a right angle to
+/// it. Between two opposite ones every great circle is as short.
+fn great_circle(from: &Site, to: &Site, part: f64) -> [[f64; 3]; 2] {
     let (a, b) = (from.direction, to.direction);
     let along = dot(a, b);
     let off = [0, 1, 2].map(|k| b[k] - a[k] * along);
@@ -429,7 +431,10 @@ fn great_circle(from: &Site, to: &Site, part: f64) -> [f64; 3] {
     };
     let angle = libm::atan2(sine, along) * part;
     let (cos, sin) = (libm::cos(angle), libm::sin(angle));
-    [0, 1, 2].map(|k| a[k] * cos + towards[k] * sin)
+    [
+        [0, 1, 2].map(|k| a[k] * cos + towards[k] * sin),
+        [0, 1, 2].map(|k| towards[k] * cos - a[k] * sin),
+    ]
 }
 
 /// What of a line is about a player who stands at one of its stops.
@@ -455,22 +460,24 @@ pub(crate) struct Track {
 impl Track {
     /// Where the vehicle is at `time`. `None` on a leg that is not on this body.
     pub(crate) fn at(&self, time: GameTime) -> Option<Position> {
-        place_on(&self.ground, &self.stops, &self.table, self.number, time)
+        let found = place_on(&self.ground, &self.stops, &self.table, self.number, time);
+        found.map(|(position, _)| position)
     }
 }
 
-/// Where the vehicle with this number is at `time`, if it is between two stops on this ground.
-/// `stops` are what `World::stops_on` gives.
+/// Where the vehicle with this number is at `time`, and the direction that it faces, if it is
+/// between two stops on this ground. `stops` are what `World::stops_on` gives.
 fn place_on(
     ground: &Ground,
     stops: &[Option<Site>],
     table: &Timetable,
     number: u32,
     time: GameTime,
-) -> Option<Position> {
+) -> Option<(Position, [f64; 4])> {
     let (from, to, part) = table.way(number, time);
     let (from, to) = (stops[from].as_ref()?, stops[to].as_ref()?);
-    Some(ground.at(great_circle(from, to, part)))
+    let [up, ahead] = great_circle(from, to, part);
+    Some((ground.at(up), facing(ahead, up)))
 }
 
 /// The lines of a world, and their vehicles as entities: those on a body are in the world there.
@@ -794,7 +801,7 @@ impl World<'_> {
         time: GameTime,
     ) -> Result<Option<Entity>, GenerateError> {
         let table = Timetable::of(line);
-        let Some(position) = place_on(ground, stops, &table, number, time) else {
+        let Some((position, direction)) = place_on(ground, stops, &table, number, time) else {
             return Ok(None);
         };
         Ok(Some(Entity {
@@ -802,7 +809,7 @@ impl World<'_> {
             kind: EntityKind::Vehicle(line.kind),
             parent: line.id.clone(),
             position,
-            direction: None,
+            direction: Some(direction),
         }))
     }
 
