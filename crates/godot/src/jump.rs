@@ -23,7 +23,7 @@ impl Core {
     /// `Array[Dictionary]`, each with the path ID `id`, the `name`, the `distance` in light years
     /// and the path ID `body` of one of its bodies, for `jump_plan`. Without a jump drive the answer
     /// is the core's reason, a `String`, as where the map gives no systems.
-    // shortcut: every system's bodies are generated at each opening, and each row planned: 0.33 s
+    // shortcut: every system's bodies are generated at each opening, and each row planned: 0.32 s
     // for 1,760 systems at a range of 100 light years, 16 ms for the demo's 73 (debug library, one
     // aarch64 core). Keep the list while the ship stays if a ship gets such a range.
     #[func]

@@ -260,8 +260,8 @@ func _other_body(body: String) -> Dictionary:
 	return {}
 
 
-## The nearest generated system, by its first body, and then another body there. The names of its
-## bodies are long, so that their texts take two rows, and the second one is chosen.
+## The nearest generated system, by its first body, and then another body there. The text of each
+## of the two bodies takes two rows, and the second one is chosen.
 func _jump_to_a_generated_system(column: int) -> void:
 	var systems: Array[Dictionary] = _scene.core.systems_near()
 	var generated: Array[Dictionary] = systems.filter(func(system: Dictionary) -> bool: return str(system["id"]).begins_with("gen:"))
