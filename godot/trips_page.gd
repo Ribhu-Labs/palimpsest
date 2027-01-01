@@ -27,6 +27,7 @@ func fill() -> bool:
 		_add(_refusal)
 	var ticket: Dictionary = main.core.ticket()
 	if not ticket.is_empty():
+		_add_boarding()
 		_add("Ticket: %s to %s" % [ticket["name"], ticket["to_name"]])
 	_add("Money: %d" % main.core.money())
 	var found: Variant = main.core.departures(NEXT)
@@ -65,6 +66,18 @@ func choose(row: int) -> bool:
 		_refusal = ""
 	# After the panel opened, which clears the line.
 	return main.check_answer("Refused", answer)
+
+
+## When the ticket's vehicle leaves and arrives, if it is boarded now, or why it cannot be.
+func _add_boarding() -> void:
+	var found: Variant = main.core.boarding()
+	if found is not Dictionary:
+		_add(str(found))
+		return
+	var boarding: Dictionary = found
+	var departure: int = boarding["departure"]
+	var arrival: int = boarding["arrival"]
+	_add("Board: leaves %s, there %s" % [_clock(departure), _clock(arrival)])
 
 
 ## A text that is longer than a row, such as a reason of the core, takes more rows, each for the

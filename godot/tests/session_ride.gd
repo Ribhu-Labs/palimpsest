@@ -42,6 +42,7 @@ func _initialize() -> void:
 	await _see_the_plans()
 	await _buy_a_ticket()
 	await _see_a_refusal()
+	await _see_the_boarding()
 	if _failed:
 		quit(1)
 		return
@@ -155,8 +156,31 @@ func _see_a_refusal() -> void:
 	await _tap(0, "panel")
 	_expect("the panel closes after a refusal", _scene.panel.visible, false)
 	await _open_trips(0)
-	_expect("opened again: the reason is gone", _rows()[0], "Ticket: Tram to Wharf")
+	_expect("opened again: the reason is gone", "".join(_rows()).contains("already holds"), false)
 	await _tap(0, "panel")
+
+
+## With a ticket the page first has the departure and the arrival that boarding would give, or the
+## reason why not.
+func _see_the_boarding() -> void:
+	var core := _scene.core
+	await _open_trips(0)
+	var boarding: Dictionary = core.boarding()
+	var departure: int = boarding["departure"]
+	var arrival: int = boarding["arrival"]
+	_expect("the next tram, and a minute on it", [departure % HEADWAY, arrival - departure, departure > core.time()], [0, MINUTE, true])
+	_expect("the first row is the boarding", _rows()[0], "Board: leaves %s, there %s" % [_clock(departure), _clock(arrival)])
+	_expect("then the ticket and the money", _rows().slice(1, 3), ["Ticket: Tram to Wharf", "Money: 16"] as Array[String])
+	_see_the_page("with the boarding")
+	await _tap(0, "panel")
+	_expect("away from the stop", core.teleport(SLIP, _beside("Berth", 50.0)), "ok")
+	await _open_trips(0)
+	var reason := "no stop of auth:/dock/home/slip/tram is within 5 m of the player"
+	var start := "".join(_rows().slice(0, 2)).replace(" ", "")
+	_expect("why boarding is refused: %s" % start, start.begins_with(reason.replace(" ", "")), true)
+	await _tap(0, "panel")
+	_expect("back to the berth", core.teleport(SLIP, _places["Berth"]), "ok")
+	await _frames(2)
 
 
 ## The panel is open on the page of the trips, and its first rows have the whole reason, cut where a

@@ -91,6 +91,18 @@ impl Core {
         self.act(command)
     }
 
+    /// What boarding would do now: a `Dictionary` with the `departure` that it takes and the
+    /// `arrival` at the destination of the ticket, both in time units.
+    #[func]
+    fn boarding(&self) -> Variant {
+        answer(self.game.boarding().map(|boarding| {
+            vdict! {
+                "departure" => boarding.departure.time.0.cast_signed(),
+                "arrival" => boarding.arrival.0.cast_signed(),
+            }
+        }))
+    }
+
     /// The trip of the core's plan from here to the stop `to`: a `Dictionary` with the `fare` of
     /// its rides together, its `risk` in parts per thousand and its `legs` in order, each with the
     /// path ID `line`, which is empty for a walk, the line's `name`, the path ID `to` where it
