@@ -1,0 +1,6 @@
+id = "wide-dock"
+version = "0.1.0"
+
+[[dependencies]]
+id = "far-dock"
+version = "0.1.0"
