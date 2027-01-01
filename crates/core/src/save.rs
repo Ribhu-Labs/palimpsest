@@ -488,6 +488,10 @@ pub(crate) fn read(
                     }
                     DEAD => {
                         let resident: StoredResident = state_of(line, text)?;
+                        if !resident.fits(&id) {
+                            let message = format!("no resident has the state of {id}");
+                            return Err(wrong(line, message));
+                        }
                         dead.insert(id.clone(), resident);
                     }
                     DEMAND => {

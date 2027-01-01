@@ -15,7 +15,7 @@ use crate::{
     determinism::{ContentHasher, NonFinite},
     life::{LEAST_SLEEP, Life},
     narrator::{self, AcceptedShift, ShiftDemand},
-    path_id::PathId,
+    path_id::{Layer, PathId},
     transport::Ticket,
 };
 
@@ -67,6 +67,23 @@ pub(crate) struct StoredResident {
     pub work: PathId,
     pub shift_start: u32,
     pub shift_length: u32,
+}
+
+impl StoredResident {
+    /// Whether the resident with the ID `id` can have this: they, their home and their work are
+    /// directly in one generated site, and the shift starts in the day and ends on it. The world
+    /// leaves out a resident for whom that is not so, and a load refuses their line.
+    pub fn fits(&self, id: &PathId) -> bool {
+        fn site(id: &PathId) -> Option<(Layer, &str)> {
+            let (site, _) = id.path().rsplit_once('/')?;
+            Some((id.layer(), site))
+        }
+        id.layer() == Layer::Gen
+            && site(&self.home) == site(id)
+            && site(&self.work) == site(id)
+            && self.shift_start < 24
+            && self.shift_length <= 24 - self.shift_start
+    }
 }
 
 /// What a fact touches, of which the fact says only the ID, and the state takes a copy: the kind

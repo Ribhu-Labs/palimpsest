@@ -9261,6 +9261,85 @@ mod kill {
         );
     }
 
+    /// What a load refuses the line of a dead resident with, which holds this under this ID.
+    fn load_dead(target: &str, state: &str) -> (usize, String) {
+        let line = format!(r#"{{"entity":{{"id":"{target}","kind":"dead","state":{state}}}}}"#);
+        let save = with_lines(&format!("{line}\n"), &[]);
+        match load_kill(&save) {
+            Some(LoadError::Line { line, message }) => (line, message),
+            other => panic!("{other:?}: {save}"),
+        }
+    }
+
+    const SITE: &str = "gen:/rim/lode/pebble/r0-0-0/site-0";
+
+    fn resident_state(home: &str, work: &str, start: u64, length: u64) -> String {
+        format!(
+            r#"{{"home":"{home}","work":"{work}","shift_start":{start},"shift_length":{length}}}"#
+        )
+    }
+
+    /// A shift starts in the day and ends on it.
+    #[test]
+    fn a_load_refuses_a_shift_outside_the_day() {
+        let (home, work) = (format!("{SITE}/house-0"), format!("{SITE}/store-0"));
+        for (start, length) in [(24, 0), (25, 1), (14, 11), (1, u64::from(u32::MAX))] {
+            let state = resident_state(&home, &work, start, length);
+            let (line, message) = load_dead(RESIDENT, &state);
+            let refused = format!("no resident has the state of {RESIDENT}");
+            assert_eq!((line, message), (3, refused), "{state}");
+        }
+        // One that takes the day up to its end is in it: the facts have no kill for the line.
+        let state = resident_state(&home, &work, 23, 1);
+        let line = format!(r#"{{"entity":{{"id":"{RESIDENT}","kind":"dead","state":{state}}}}}"#);
+        let save = with_lines(&format!("{line}\n"), &[]);
+        assert_eq!(
+            load_kill(&save),
+            Some(LoadError::Facts { what: "the dead" })
+        );
+    }
+
+    /// A resident, their home and their work are in one generated site.
+    #[test]
+    fn a_load_refuses_a_resident_of_no_generated_site() {
+        let (home, work) = (format!("{SITE}/house-0"), format!("{SITE}/store-0"));
+        let other = "gen:/rim/lode/pebble/r0-0-0/site-1/house-0";
+        // Behind the ID of the player, as the order of the lines wants.
+        let authored = "auth:/rim/village/site-0";
+        for (target, home, work) in [
+            (RESIDENT, other, work.as_str()),
+            (RESIDENT, home.as_str(), other),
+            (RESIDENT, SITE, work.as_str()),
+            (
+                &format!("{authored}/resident-1"),
+                &format!("{authored}/house-0"),
+                &format!("{authored}/store-0"),
+            ),
+        ] {
+            let state = resident_state(home, work, 8, 8);
+            let (_, message) = load_dead(target, &state);
+            let refused = format!("no resident has the state of {target}");
+            assert_eq!(message, refused, "{state}");
+        }
+    }
+
+    #[test]
+    fn a_load_refuses_a_home_or_a_work_that_is_no_id_and_a_state_of_other_fields() {
+        let (home, work) = (format!("{SITE}/house-0"), format!("{SITE}/store-0"));
+        let whole = resident_state(&home, &work, 8, 8);
+        for state in [
+            resident_state("house-0", &work, 8, 8),
+            resident_state(&home, "gen:/Store", 8, 8),
+            whole.replace(",\"shift_length\":8", ""),
+            whole.replace("\"shift_start\":8", "\"shift_start\":-1"),
+            whole.replace('}', ",\"name\":\"x\"}"),
+            "{}".to_owned(),
+        ] {
+            let (line, message) = load_dead(RESIDENT, &state);
+            assert_eq!(line, 3, "{message}: {state}");
+        }
+    }
+
     /// The game of `core` has no kill: a save with one appended to its log is refused for this,
     /// and so is a replay.
     fn refuses_a_kill(core: &Core, setting: &Setting, kill: &PlayerFact, message: &str) {
