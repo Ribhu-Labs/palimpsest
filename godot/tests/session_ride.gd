@@ -13,6 +13,21 @@ const JETTY := "auth:/dock/home/slip/r0-32-32/jetty"
 const PIER := "auth:/dock/home/slip/r0-32-32/pier"
 const WHARF := "auth:/dock/home/slip/r0-32-32/wharf"
 const MINUTE := 60 * Core.SECOND
+## The demo, whose planet has generated lines between its ports. It has no narrator.toml beside it
+## either.
+const DEMO := "res://tests/fixtures/setting.toml"
+const TANNEROW := "auth:/corrowan/dassery/tannerow"
+## The site of `port-1` of the demo's planet for the seed 1, which each generated line joins, and
+## those of the other three ports.
+const HUB: Array[float] = [2048698.071221935, -2875037.0932551445, 1657251.6143990892]
+const PORT_2 := "gen:/corrowan/dassery/tannerow/r1-1575-1921/site-3"
+const PORT_3 := "gen:/corrowan/dassery/tannerow/r5-853-735/site-2"
+const PORT_4 := "gen:/corrowan/dassery/tannerow/r3-1472-542/site-2"
+## The line and the stop that the panel of a ride has, by where the ride goes.
+const RIDES: Dictionary[String, Array] = {
+	BERTH: ["Tram", "Berth"], WHARF: ["Tram", "Wharf"], JETTY: ["Ferry", "Jetty"], PIER: ["Ferry", "Pier"],
+	PORT_4: ["Line 4", "r3-1472-542/site-2"],
+}
 ## The key and the control on a pad of what the session presses, from the table of D8.
 const CONTROLS: Dictionary[String, Array] = {
 	"panel": [KEY_M, JOY_BUTTON_RIGHT_SHOULDER],
@@ -76,6 +91,7 @@ func _initialize() -> void:
 	await _skip_a_ride(1, "  walk ", "Pier", 10)
 	await _skip_a_ride(0, "Ferry to Jetty", "Jetty", 4)
 	await _have_too_little_money()
+	await _ride_a_generated_line()
 	if _failed:
 		quit(1)
 		return
@@ -261,13 +277,12 @@ func _see_the_ride_panel() -> void:
 	if ride.is_empty():
 		_wrong.append("the panel without a ride")
 		return
-	var names: Dictionary[String, String] = {WHARF: "Wharf", PIER: "Pier", BERTH: "Berth", JETTY: "Jetty"}
-	var line := "Tram" if ride["to"] == WHARF or ride["to"] == BERTH else "Ferry"
+	var names: Array = RIDES[ride["to"]]
 	var left: int = ride["left"]
 	@warning_ignore("integer_division")
 	var seconds := left / Core.SECOND
 	@warning_ignore("integer_division")
-	var want := "LINE  %s\nTO    %s\nLEFT  %d d %02d:%02d:%02d" % [line, names[ride["to"]], seconds / 86400, seconds / 3600 % 24, seconds / 60 % 60, seconds % 60]
+	var want := "LINE  %s\nTO    %s\nLEFT  %d d %02d:%02d:%02d" % [names[0], names[1], seconds / 86400, seconds / 3600 % 24, seconds / 60 % 60, seconds % 60]
 	var text: Label = panel.get_child(0)
 	if text.text != want:
 		_wrong.append("%s, not %s" % [text.text, want])
@@ -320,6 +335,51 @@ func _have_too_little_money() -> void:
 	_expect("too little money: the player stands", core.player_position(), place)
 	_expect("the money that the page shows", _rows().has("Money: 4"), true)
 	await _tap(0, "panel")
+
+
+## A generated stop has no name, so the page has its region and its slot. Its departures, the plans
+## to the other ports and a ride work as those of a pack's lines do.
+func _ride_a_generated_line() -> void:
+	_scene.start(Core.new_game(ProjectSettings.globalize_path(DEMO), 1))
+	var core := _scene.core
+	_expect("to the port", core.teleport(TANNEROW, PackedFloat64Array(HUB)), "ok")
+	await _frames(3)
+	await _open_trips(0)
+	var rows := "".join(_rows()).replace(" ", "")
+	var leaving := "Line4tor3-1472-542/site-2,360"
+	_expect("a generated departure: %s" % rows, rows.contains(leaving), true)
+	var at := 0
+	for goal: Array in [[PORT_2, "r1-1575-1921/site-3"], [PORT_3, "r5-853-735/site-2"], [PORT_4, "r3-1472-542/site-2"]]:
+		var id: String = goal[0]
+		var name: String = goal[1]
+		var page: PagedPanel.Page = _scene.panel.page()
+		page.fill()
+		at = _row_with("To %s" % name)
+		_see_a_plan(at, id, name)
+	_see_the_page("at a generated port")
+	await _tap(0, "panel")
+	var money := core.money()
+	await _choose(0, "Line 4 to")
+	await _open_trips(0)
+	var boarding: Dictionary = core.boarding()
+	await _tap(0, "panel")
+	var arrival: int = boarding["arrival"]
+	await _choose(0, "Board:")
+	await _watch.drawn
+	_expect("on the generated line", core.ride().get("to", ""), PORT_4)
+	await _tap(0, "wait")
+	_expect("the ride is skipped to its arrival", core.ride().is_empty() and core.time() >= arrival and core.time() < arrival + 10 * STEP, true)
+	_expect("for the fare of the line", money - core.money(), 360)
+	_expect("what the panel of the ride showed", _wrong.slice(0, 3), [] as Array[String])
+
+
+func _row_with(text: String) -> int:
+	var rows := _rows()
+	for i: int in rows.size():
+		if rows[i].contains(text):
+			return i
+	_expect("a row has \"%s\"" % text, false, true)
+	return 0
 
 
 ## On a ride the keys and buttons of play send nothing, which the core would refuse, but the view
@@ -388,19 +448,13 @@ func _new_game() -> void:
 ## Opens the page of the trips, marks the first row that has `text` and chooses it.
 func _choose(column: int, text: String) -> void:
 	await _open_trips(column)
-	var rows := _rows()
-	var at := -1
-	for i: int in rows.size():
-		if at < 0 and rows[i].contains(text):
-			at = i
-	_expect("a row has \"%s\"" % text, at >= 0, true)
-	for i: int in at:
+	for i: int in _row_with(text):
 		await _tap(column, "down")
 	await _tap(column, "choose")
 
 
-## The rows of the page from `at` are those of the plan that the core gives now. Gives the row after
-## them.
+## The rows of the page from `at` have the plan that the core gives now, whatever row a long text
+## is cut at. Gives the row after them, where no text is cut.
 func _see_a_plan(at: int, goal: String, name: String) -> int:
 	var page: PagedPanel.Page = _scene.panel.page()
 	# Filled anew, so that no step is between the page's plan and the one asked here: a walk starts
@@ -416,7 +470,9 @@ func _see_a_plan(at: int, goal: String, name: String) -> int:
 		var arrival: int = leg["arrival"]
 		want.append("  %s  %s" % [leg["name"] if leg["name"] != "" else "walk", _clock(departure)])
 		want.append("    to %s  %s" % [leg["to_name"], _clock(arrival)])
-	_expect("the plan to %s on the page" % name, _rows().slice(at, at + want.size()), want)
+	var got := "".join(_rows().slice(at)).replace(" ", "")
+	var text := "".join(want).replace(" ", "")
+	_expect("the plan to %s on the page" % name, got.left(text.length()), text)
 	return at + want.size()
 
 
