@@ -9,6 +9,7 @@ use std::{cell::Cell, collections::BTreeMap, fmt, iter};
 
 use crate::{
     clock::GameTime,
+    combat::{self, Attack, Target, UNARMED, Weapon},
     environment::Environment,
     fact::{Fact, FactKind, MacroFact, Place, Player, PlayerFact, Position, State, StoredItem},
     flight::Input,
@@ -196,6 +197,14 @@ pub enum Event {
     ItemLanded {
         item: PathId,
     },
+    /// An attack hit this animal or resident, who lives.
+    Hit {
+        target: PathId,
+    },
+    /// An attack killed this animal or resident.
+    Killed {
+        target: PathId,
+    },
     /// The player asked for news at this market. The outcome comes behind it at once, or later.
     NarratorConsulted {
         market: PathId,
@@ -271,8 +280,10 @@ pub enum CommandError {
     SleepTooShort,
     /// The player threw this item, and it has not landed.
     InTheAir(PathId),
-    /// The heading or the pitch of a throw is not finite.
+    /// The heading or the pitch of a throw or of an attack is not finite.
     NoAim,
+    /// This item is no weapon.
+    NoWeapon(PathId),
     /// The player is aboard the ship.
     Aboard,
     /// The player is not aboard the ship.
@@ -423,6 +434,7 @@ impl fmt::Display for CommandError {
             }
             Self::InTheAir(id) => write!(f, "{id} is in the air"),
             Self::NoAim => f.write_str("a throw needs a finite heading and pitch"),
+            Self::NoWeapon(id) => write!(f, "{id} is no weapon"),
             Self::Aboard => f.write_str("the player is aboard the ship"),
             Self::NotAboard => f.write_str("the player is not aboard the ship"),
             Self::NoShip => f.write_str("there is no ship"),
@@ -784,7 +796,20 @@ impl Core {
         if self.dead() {
             return Err(CommandError::Dead);
         }
+        // A fight goes on only while the player stays and no time passes (ADR 0022, C4).
+        let keeps = matches!(
+            command,
+            Command::Take { .. }
+                | Command::Drop { .. }
+                | Command::Use { .. }
+                | Command::ConsultNarrator { .. }
+                | Command::BuyTicket { .. }
+                | Command::Refit { .. }
+        );
         let events = self.apply(command)?;
+        if !keeps {
+            self.live.calm();
+        }
         let harm = self.harm(&self.world());
         self.endure(harm);
         Ok(events)
@@ -1314,6 +1339,93 @@ impl Core {
         self.live.throw(&world, item, heading, pitch)
     }
 
+    /// Attacks with `item`, a weapon that the player carries, or with none, toward `heading`
+    /// and `pitch`, which are as those of [`Core::throw`]. This is input and no fact: the next
+    /// live step that is not refused resolves it, and a later call before that takes its place
+    /// (ADR 0022, C1). Refused with `Dead`, `InTheAir`, `Riding`, `Aboard`, `NotCarried`,
+    /// `NoWeapon`, `NoAim`, `NoSuchPlace`, and with `Lacks` or `NoSuchBody` as a step on foot.
+    pub fn attack(
+        &mut self,
+        item: Option<PathId>,
+        heading: f64,
+        pitch: f64,
+    ) -> Result<(), CommandError> {
+        if self.dead() {
+            return Err(CommandError::Dead);
+        }
+        if let Some(item) = &item
+            && self.live.flight(item).is_some()
+        {
+            return Err(CommandError::InTheAir(item.clone()));
+        }
+        self.state.on_foot()?;
+        if self.state.aboard() {
+            return Err(CommandError::Aboard);
+        }
+        if let Some(item) = &item {
+            if !self.player().carried.contains(item) {
+                return Err(CommandError::NotCarried(item.clone()));
+            }
+            if self.weapon(item).is_none() {
+                return Err(CommandError::NoWeapon(item.clone()));
+            }
+        }
+        if !heading.is_finite() || !pitch.is_finite() {
+            return Err(CommandError::NoAim);
+        }
+        let world = World::new(&self.setting, &self.generators, self.state.seed());
+        let aim = self.live.aim(&world, heading, pitch)?;
+        self.live.attack = Some(Attack { weapon: item, aim });
+        Ok(())
+    }
+
+    /// The weapon that an item which the player has taken is.
+    fn weapon(&self, item: &PathId) -> Option<Weapon> {
+        let stored = self.state.items().get(item)?;
+        self.setting.weapon(&stored.item_kind)
+    }
+
+    /// What an attack hits at `time`, from where the player is, and the weapon that it is with.
+    fn strike(
+        &self,
+        attack: &Attack,
+        time: GameTime,
+    ) -> Result<Option<(Target, Weapon)>, CommandError> {
+        let player = self.player();
+        let weapon = match &attack.weapon {
+            None => UNARMED,
+            // It can have left the player's hands since the call.
+            Some(item) if !player.carried.contains(item) => return Ok(None),
+            Some(item) => match self.weapon(item) {
+                Some(weapon) => weapon,
+                None => return Ok(None),
+            },
+        };
+        let world = self.world();
+        let now = Now {
+            time,
+            evaluations: &self.evaluations,
+        };
+        // Far enough that whatever a part of is in reach of the eyes has its position within.
+        let radius = weapon.reach + combat::WIDEST + combat::EYES;
+        let found = world.nearby(&player.position, radius, now)?;
+        let species = self.species(&player.position.body);
+        let species = species.map_err(LookupError::from)?;
+        let targets = found.into_iter().filter_map(|one| match one.kind {
+            EntityKind::Resident => Some(Target::resident(one.id, &one.position)),
+            EntityKind::Animal => {
+                let slot = one.parent.slot().strip_prefix("herd-")?;
+                let species = species.iter().find(|species| species.id.slot() == slot)?;
+                Some(Target::animal(one.id, &one.position, species.size))
+            }
+            _ => None,
+        });
+        let eyes = combat::eyes(&player.position);
+        let seed = self.state.seed();
+        let found = combat::hit(seed, time.0, eyes, attack.aim, weapon, targets.collect());
+        Ok(found.map(|target| (target, weapon)))
+    }
+
     /// Takes one live step, a sixtieth of a second of the player's motion, in which the game
     /// clock moves 24 time units, and says what happened in it, or changes nothing. Aboard the
     /// ship it flies the ship, and the player with it, by the input of
@@ -1339,8 +1451,14 @@ impl Core {
         let riding = self.state.ride().is_some();
         // At the end of time the step is refused.
         let ride = riding.then(|| self.vehicle_place(GameTime(now.0.saturating_add(live::STEP))));
+        // Taken first, so that one that cannot be resolved does not stop every later step.
+        let blow = match self.live.attack.take() {
+            Some(attack) => self.strike(&attack, GameTime(now.0.saturating_add(live::STEP)))?,
+            None => None,
+        };
         let world = World::new(&self.setting, &self.generators, self.state.seed());
         let (landed, threw) = self.live.step(&world, now, aboard, ride)?;
+        self.live.wounds.keep_near(&self.live.player.position);
         let mut harm = self.harm(&world);
         let to = self.time();
         let consult = self.state.consult();
@@ -1370,9 +1488,20 @@ impl Core {
             }
             self.follow();
         }
+        // The step in which the player dies resolves no attack.
+        let blow = blow.filter(|_| !self.dead()).map(|(target, weapon)| {
+            let from = &self.live.player.position;
+            let kills = self.live.wounds.hurt(&target, weapon.damage, from);
+            if kills {
+                Event::Killed { target: target.id }
+            } else {
+                Event::Hit { target: target.id }
+            }
+        });
         self.endure(harm);
         let landed = landed.then_some(Event::Landed);
-        Ok(outcome.into_iter().chain(down).chain(landed).collect())
+        let events = outcome.into_iter().chain(down).chain(blow);
+        Ok(events.chain(landed).collect())
     }
 
     /// Whom a consult asks from now on. `None`, as at the start of a game, after a load and in a

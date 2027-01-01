@@ -1,11 +1,12 @@
 //! What an attack hits, and the wounds that a fight leaves in the live level
 //! (`docs/adr/0022-life-wildlife-and-combat.md`, "Attack and hunting").
 
-use std::f64::consts::TAU;
+use std::{collections::BTreeMap, f64::consts::TAU};
 
 use crate::{
     determinism::{Rng, child_seed},
-    lookup::{dot, length, plane_at, unit},
+    fact::Position,
+    lookup::{dot, length, plane_at, unit, within},
     path_id::PathId,
 };
 
@@ -13,6 +14,25 @@ use crate::{
 const COMBAT: &str = "combat";
 /// The radius of the cone of a ranged attack grows by this for each metre along the aim.
 const SPREAD: f64 = 0.02;
+
+/// The eyes of the player are this high above their position, in metres, as the client's
+/// camera is.
+pub(crate) const EYES: f64 = 1.7;
+/// A wound ends when the player is farther than this, in metres, from where they made it.
+const LEAVE: f64 = 300.0;
+const RESIDENT_HEIGHT: f64 = 1.8;
+const RESIDENT_HEALTH: u32 = 100;
+/// The health of an animal for each metre of its species' size.
+const HEALTH_BY_SIZE: f64 = 50.0;
+/// The widest target there is: an animal of the largest size.
+pub(crate) const WIDEST: f64 = 100.0;
+
+/// An attack without a weapon.
+pub(crate) const UNARMED: Weapon = Weapon {
+    damage: 10,
+    reach: 2.0,
+    ranged: false,
+};
 
 /// A weapon, or what the player does without one.
 #[derive(Clone, Copy)]
@@ -30,6 +50,77 @@ pub(crate) struct Target {
     pub centre: [f64; 3],
     pub radius: f64,
     pub health: u32,
+}
+
+impl Target {
+    /// A ball that stands on `position`.
+    fn on(id: PathId, position: &Position, across: f64, health: u32) -> Self {
+        let radius = across / 2.0;
+        Self {
+            id,
+            centre: above(position, radius),
+            radius,
+            health,
+        }
+    }
+
+    /// An animal of a species of this size, which is 0.01 m or more.
+    pub fn animal(id: PathId, position: &Position, size: f64) -> Self {
+        let health = (size * HEALTH_BY_SIZE).ceil() as u32;
+        Self::on(id, position, size, health)
+    }
+
+    pub fn resident(id: PathId, position: &Position) -> Self {
+        Self::on(id, position, RESIDENT_HEIGHT, RESIDENT_HEALTH)
+    }
+}
+
+/// `height` metres farther from the centre of the body than `position`.
+fn above(position: &Position, height: f64) -> [f64; 3] {
+    let up = unit(position.coordinates);
+    [0, 1, 2].map(|k| position.coordinates[k] + height * up[k])
+}
+
+/// Where the eyes of a player at `position` are.
+pub(crate) fn eyes(position: &Position) -> [f64; 3] {
+    above(position, EYES)
+}
+
+/// An attack that no step has resolved yet.
+pub(crate) struct Attack {
+    /// `None` for one without a weapon.
+    pub weapon: Option<PathId>,
+    /// A unit vector along the axes of the player's body.
+    pub aim: [f64; 3],
+}
+
+/// What the targets that live have lost. It is part of the live level alone.
+#[derive(Default)]
+pub(crate) struct Wounds(BTreeMap<PathId, Wound>);
+
+struct Wound {
+    taken: u32,
+    /// Where the player was who hit it last.
+    from: Position,
+}
+
+impl Wounds {
+    /// Takes `damage` off a target that the player hits from `from`. True if that kills it.
+    pub fn hurt(&mut self, target: &Target, damage: u32, from: &Position) -> bool {
+        let before = self.0.remove(&target.id).map_or(0, |wound| wound.taken);
+        let taken = before.saturating_add(damage);
+        if taken >= target.health {
+            return true;
+        }
+        let from = from.clone();
+        self.0.insert(target.id.clone(), Wound { taken, from });
+        false
+    }
+
+    /// Ends the wounds that the player, now at `at`, has left behind.
+    pub fn keep_near(&mut self, at: &Position) {
+        self.0.retain(|_, wound| within(&wound.from, at, LEAVE));
+    }
 }
 
 /// The target that an attack hits from `eye` along the unit vector `aim`, at the game time

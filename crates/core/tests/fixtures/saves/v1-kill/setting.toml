@@ -1,0 +1,5 @@
+# The setting of the sample save golden/saves/v1-kill.jsonl and of the acceptance test of B19:
+# that of v1.jsonl, and a pack that gives one moon wildlife and gravity, and two weapons
+# (docs/adr/0006-save-format.md, D15). It does not change once the sample save is on main.
+id = "sample"
+packs = ["../v1/pack", "pack"]
