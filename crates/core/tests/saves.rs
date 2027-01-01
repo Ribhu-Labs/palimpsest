@@ -9365,7 +9365,7 @@ mod kill {
     }
 
     /// C6: a herd regrows by its mean count, 2^56 at most, which only a body far larger than any
-    /// moon comes to.
+    /// real moon comes to.
     #[test]
     fn a_hunted_herd_regrows_by_a_mean_of_2_to_the_56_at_most() {
         let giant = "\n[[body]]\nid = \"auth:/rim/lode/giant\"\nname = \"Giant\"\nkind = \"moon\"\n\
