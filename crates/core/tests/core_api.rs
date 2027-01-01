@@ -7248,6 +7248,44 @@ fn in_flight_at_the_star() -> Core {
     core
 }
 
+/// A jump and a landing let time pass and take no step, so what was thrown before is still in the
+/// air, and the stored player still carries it (ADR 0022, T2).
+#[test]
+fn an_item_thrown_before_a_take_off_is_not_given_back_by_a_jump_or_a_landing() {
+    let mut core = new_game(&JUMP, 7);
+    let item = take_one(&mut core);
+    let to = wren(&core).position;
+    teleport(&mut core, &to);
+    throw(&mut core, &item, 1.0, 0.8);
+    for _ in 0..30 {
+        assert_eq!(core.step(), Ok(vec![]));
+    }
+    let flying = place_of(&core, &item);
+    core.command(Command::TakeOff).unwrap();
+
+    let still_flying = |core: &mut Core| {
+        assert!(!core.player().carried.contains(&item));
+        assert_eq!(place_of(core, &item), flying);
+        let take = Command::Take { item: item.clone() };
+        refused_unchanged(core, take, CommandError::InTheAir(item.clone()));
+    };
+    still_flying(&mut core);
+    jump_to(&mut core, MOONS[1]);
+    still_flying(&mut core);
+    jump_to(&mut core, MOONS[0]);
+    land(&mut core, CAMP);
+    still_flying(&mut core);
+
+    flight(&mut core, &item);
+    assert!(!core.player().carried.contains(&item));
+    assert_eq!(place_of(&core, &item).body, flying.body);
+    let replayed = replay(&JUMP, 7, core.facts()).unwrap();
+    assert_eq!(replayed.state_hash(), core.state_hash());
+    let saved = core.save().unwrap();
+    let (loaded, _) = Core::load(JUMP.clone(), &saved).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(loaded.save().unwrap(), saved);
+}
+
 /// The ship arrives at rest and level, whatever it did before.
 #[test]
 fn a_ship_arrives_at_rest_and_level() {
