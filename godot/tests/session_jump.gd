@@ -48,6 +48,9 @@ func _initialize() -> void:
 	for column: int in 2:
 		await _choose_a_system_short_of_fuel(column)
 	await _wait_for_the_fuel(0)
+	await _save_and_load_in_the_other_system(0)
+	await _jump_to_a_generated_system(1)
+	await _save_and_load_in_the_other_system(1)
 	if _failed:
 		quit(1)
 		return
@@ -202,7 +205,85 @@ func _jump_to(column: int, name: String, body: String, system: String = "") -> v
 	_see_the_drawn_frames(by)
 	_expect("%s: the overlay names the body" % by, _readout("Body"), body)
 	_expect("%s: the scene stands at the body" % by, _scene.origin_body, body)
-	_see_the_globe(by, RADIUS, _axes(_scene.origin))
+	var flight: Dictionary = core.flight(_scene.origin)
+	var radius: float = flight["radius"]
+	# The axes that the session works out are those of the fixture's own planets.
+	_see_the_globe(by, radius, _axes(_scene.origin), body.begins_with("auth:"))
+
+
+## A game that was saved in another system, and loaded after a jump from where it was saved, has the
+## player there.
+func _save_and_load_in_the_other_system(column: int) -> void:
+	var by := "%s, save and load" % _by(column)
+	var body := _scene.core.player_body()
+	_expect("%s: in another system than at the start" % by, body.begins_with(HOME + "/"), false)
+	var place := _scene.core.player_position()
+	var ship: Dictionary = _scene.core.ship()
+	await _press_for(column, KEY_F5, JOY_BUTTON_START)
+	_expect("%s: nothing is refused" % by, _readout("Refused"), "")
+	var other := _other_body(body)
+	var there: String = other["id"]
+	var name_of: String = other["name"]
+	_expect("%s: a jump from there" % by, _scene.core.jump_to(there), "ok")
+	await _frames(3)
+	var core := _scene.core
+	await _press_for(column, KEY_F9, JOY_BUTTON_BACK)
+	await _frames(3)
+	_expect("%s: the game is a new one" % by, _scene.core != core, true)
+	_expect("%s: aboard at the body of the save" % by, [_scene.core.aboard(), _scene.core.player_body()], [true, body])
+	_expect("%s: where the save had the player" % by, _way(place, _scene.core.player_position()).length() < 1.0, true)
+	var loaded: Dictionary = _scene.core.ship()
+	_expect("%s: with the fuel of the save, or more" % by, loaded["fuel"] >= ship["fuel"], true)
+	_expect("%s: the overlay names the body" % by, _readout("Body"), body)
+	await _open_jump(column)
+	var start := name_of.replace(" ", "") + ","
+	_expect("%s: the page is that of this system" % by, _lines().any(func(line: String) -> bool: return line.begins_with(start)), true)
+	await _tap(column, "close")
+
+
+## Another body of the system of `body`.
+func _other_body(body: String) -> Dictionary:
+	var bodies: Array[Dictionary] = _scene.core.system_bodies(body.get_base_dir())
+	for other: Dictionary in bodies:
+		if other["id"] != body:
+			return other
+	return {}
+
+
+## The nearest generated system, by its first body. It goes through the same rows as a system of a
+## pack.
+func _jump_to_a_generated_system(column: int) -> void:
+	var systems: Array[Dictionary] = _scene.core.systems_near()
+	var generated: Array[Dictionary] = systems.filter(func(system: Dictionary) -> bool: return str(system["id"]).begins_with("gen:"))
+	var system: Dictionary = generated[0]
+	var id: String = system["id"]
+	var bodies: Array[Dictionary] = _scene.core.system_bodies(id)
+	var body: Dictionary = bodies[0]
+	var name_of: String = body["name"]
+	var body_id: String = body["id"]
+	var system_name: String = system["name"]
+	await _jump_to(column, name_of, body_id, system_name)
+
+
+## Presses the key or the button on a pad for two steps.
+func _press_for(column: int, key: Key, button: JoyButton) -> void:
+	await physics_frame
+	for pressed: bool in [true, false]:
+		var event: InputEvent
+		if column == 0:
+			var press := InputEventKey.new()
+			press.physical_keycode = key
+			press.keycode = key
+			press.pressed = pressed
+			event = press
+		else:
+			var press := InputEventJoypadButton.new()
+			press.button_index = button
+			press.device = 1
+			press.pressed = pressed
+			event = press
+		_send(event)
+		await _frames(2)
 
 
 ## As that of take-off, but a key keeps the device that Godot gives a new one: its own `ui_down`
