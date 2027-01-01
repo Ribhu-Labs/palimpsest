@@ -1,14 +1,19 @@
 //! The transport network, as a player at a stop uses it (ADR 0016, D14).
 
+use std::collections::BTreeSet;
+
 use godot::prelude::*;
 use palimpsest_core::{
     lookup::{EntityKind, LookupError},
     path_id::PathId,
     record::RecordType,
-    transport::{Departure, STOP_REACH},
+    transport::{Departure, MOST_DEPARTURES, STOP_REACH},
 };
 
-use crate::{Core, shared::answer};
+use crate::{
+    Core,
+    shared::{answer, path_id},
+};
 
 #[godot_api(secondary)]
 impl Core {
@@ -41,6 +46,58 @@ impl Core {
             found.collect::<Array<VarDictionary>>()
         }))
     }
+
+    /// The other stops of the lines that leave the stops that the player is at, in the order of
+    /// their IDs: an `Array[Dictionary]`, each with the path ID `id` and the `name`.
+    #[func]
+    fn goals(&self) -> Variant {
+        answer(self.stops_here().map(|here| {
+            // shortcut: a line that leaves so rarely that it is not among the most departures that
+            // one query gives is left out; ask for the lines of a stop when the core has that.
+            let found = self.leaving(&here, MOST_DEPARTURES).into_iter();
+            let lines: BTreeSet<PathId> = found.map(|it| it.line).collect();
+            let stops = lines.iter().filter_map(|id| self.game.line(id));
+            let stops = stops.flat_map(|line| line.stops);
+            let goals: BTreeSet<PathId> = stops.filter(|stop| !here.contains(stop)).collect();
+            let goals = goals.iter().map(|id| {
+                vdict! {
+                    "id" => id.as_str(),
+                    "name" => self.stop_name(id).as_str(),
+                }
+            });
+            goals.collect::<Array<VarDictionary>>()
+        }))
+    }
+
+    /// The trip of the core's plan from here to the stop `to`: a `Dictionary` with the `fare` of
+    /// its rides together, its `risk` in parts per thousand and its `legs` in order, each with the
+    /// path ID `line`, which is empty for a walk, the line's `name`, the path ID `to` where it
+    /// ends, its `to_name`, and its `departure` and `arrival` in time units.
+    #[func]
+    fn trip(&self, to: GString) -> Variant {
+        let plan = path_id(&to).and_then(|to| {
+            let plan = self.game.trip(&to);
+            plan.map_err(|error| error.to_string())
+        });
+        answer(plan.map(|plan| {
+            let legs = plan.legs.iter().map(|leg| {
+                let line = leg.line.as_ref();
+                vdict! {
+                    "line" => line.map_or("", |id| id.as_str()),
+                    "name" => line.and_then(|id| self.game.line(id)).map_or_else(String::new, |line| line.name).as_str(),
+                    "to" => leg.to.as_str(),
+                    "to_name" => self.stop_name(&leg.to).as_str(),
+                    "departure" => leg.departure.0.cast_signed(),
+                    "arrival" => leg.arrival.0.cast_signed(),
+                }
+            });
+            vdict! {
+                "fare" => plan.fare.cast_signed(),
+                "risk" => i64::from(plan.risk),
+                "legs" => &legs.collect::<Array<VarDictionary>>(),
+            }
+        }))
+    }
 }
 
 impl Core {
@@ -71,6 +128,10 @@ impl Core {
         }
         let mut parts = name.rsplit('/');
         let (slot, region) = (parts.next(), parts.next());
-        format!("{}/{}", region.unwrap_or_default(), slot.unwrap_or_default())
+        format!(
+            "{}/{}",
+            region.unwrap_or_default(),
+            slot.unwrap_or_default()
+        )
     }
 }

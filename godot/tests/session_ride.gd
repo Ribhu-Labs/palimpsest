@@ -4,8 +4,14 @@
 ## (ADR 0016, M6).
 extends "res://tests/client_session.gd"
 
+const PagedPanel := preload("res://panel.gd")
+
 const SETTING := "res://tests/fixtures/ride/setting.toml"
 const SLIP := "auth:/dock/home/slip"
+const BERTH := "auth:/dock/home/slip/r0-32-32/berth"
+const PIER := "auth:/dock/home/slip/r0-32-32/pier"
+const WHARF := "auth:/dock/home/slip/r0-32-32/wharf"
+const MINUTE := 60 * Core.SECOND
 ## The key and the control on a pad of what the session presses, from the table of D8.
 const CONTROLS: Dictionary[String, Array] = {
 	"panel": [KEY_M, JOY_BUTTON_RIGHT_SHOULDER],
@@ -33,6 +39,7 @@ func _initialize() -> void:
 		_places[place["name"]] = place["position"]
 	await _see_the_money_and_no_stop()
 	await _see_the_departures()
+	await _see_the_plans()
 	if _failed:
 		quit(1)
 		return
@@ -79,6 +86,53 @@ func _see_the_departures() -> void:
 		await _tap(0, "panel")
 	_expect("back to the berth", _scene.core.teleport(SLIP, _places["Berth"]), "ok")
 	await _frames(2)
+
+
+## For each other stop of the lines here, the route, the times and the cost of the core's plan. From
+## the wharf the pier is a walk to the jetty and a ride from there.
+func _see_the_plans() -> void:
+	await _open_trips(0)
+	_see_a_plan(5, WHARF, "Wharf")
+	var plan: Dictionary = _scene.core.trip(WHARF)
+	var legs: Array[Dictionary] = plan["legs"]
+	_expect("to the wharf: one ride, for its fare", [legs.size(), plan["fare"], plan["risk"]], [1, 4, 0])
+	var departure: int = legs[0]["departure"]
+	var arrival: int = legs[0]["arrival"]
+	_expect("it leaves on an even minute and takes one", [legs[0]["name"], departure % HEADWAY, arrival - departure], ["Tram", 0, MINUTE])
+	_see_the_page("the plans")
+	await _tap(0, "panel")
+	_expect("to the wharf", _scene.core.teleport(SLIP, _places["Wharf"]), "ok")
+	await _open_trips(0)
+	var next := _see_a_plan(5, BERTH, "Berth")
+	_see_a_plan(next, PIER, "Pier")
+	plan = _scene.core.trip(PIER)
+	legs = plan["legs"]
+	var walk_then_ferry: Array = legs.map(func(leg: Dictionary) -> Array: return [leg["name"], leg["to_name"]])
+	_expect("to the pier: a walk to the jetty and the ferry", [walk_then_ferry, plan["fare"]], [[["", "Jetty"], ["Ferry", "Pier"]], 6])
+	await _tap(0, "panel")
+	_expect("back to the berth", _scene.core.teleport(SLIP, _places["Berth"]), "ok")
+	await _frames(2)
+
+
+## The rows of the page from `at` are those of the plan that the core gives now. Gives the row after
+## them.
+func _see_a_plan(at: int, goal: String, name: String) -> int:
+	var page: PagedPanel.Page = _scene.panel.page()
+	# Filled anew, so that no step is between the page's plan and the one asked here: a walk starts
+	# when the plan is asked.
+	page.fill()
+	var plan: Dictionary = _scene.core.trip(goal)
+	var fare: int = plan["fare"]
+	var risk: int = plan["risk"]
+	var want: Array[String] = ["To %s: fare %d, risk %.1f%%" % [name, fare, risk / 10.0]]
+	var legs: Array[Dictionary] = plan["legs"]
+	for leg: Dictionary in legs:
+		var departure: int = leg["departure"]
+		var arrival: int = leg["arrival"]
+		want.append("  %s  %s" % [leg["name"] if leg["name"] != "" else "walk", _clock(departure)])
+		want.append("    to %s  %s" % [leg["to_name"], _clock(arrival)])
+	_expect("the plan to %s on the page" % name, _rows().slice(at, at + want.size()), want)
+	return at + want.size()
 
 
 ## The rows of the next four departures that are `offset` after a whole number of headways.
