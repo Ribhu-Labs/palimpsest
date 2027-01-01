@@ -1,0 +1,4 @@
+# A planet whose species the core generates, for session_wildlife.gd. No narrator.toml is to be
+# beside this file (ADR 0016, M6).
+id = "wild"
+packs = ["pack"]

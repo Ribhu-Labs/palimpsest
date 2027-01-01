@@ -10,7 +10,7 @@ const LIMBS: Dictionary[String, int] = {"biped": 2, "quadruped": 4, "hexapod": 6
 ## How far a limb and a wing swing to each side, in radians.
 const SWING := 0.5
 ## The most of a swing to and fro that a limb goes through in one frame. The clock of the game runs
-## 24 times as fast as the player walks (ADR 0008), and the animals go by it, so by their way alone
+## 24 times as fast as the player's motion (ADR 0008), and the animals go by it, so by their way alone
 ## the limbs would flicker.
 const MOST_OF_A_SWING := 1.0 / 16
 
@@ -109,7 +109,7 @@ func _make(species: Dictionary) -> Animal:
 		# Spread along the trunk, the first in front.
 		var z := size * (0.5 - (pair + 0.5) / pairs)
 		for side: int in [-1, 1]:
-			# The two of a pair swing against each other, and so does the next pair.
+			# The two of a pair swing against each other, and each pair against the one before it.
 			var hip := _joint(animal, Vector3(side * girth * 3 / 8, limb, z), Vector3(side * (-SWING if pair % 2 else SWING), 0, 0))
 			part.call(hip, "limb", Vector3(0, -limb / 2, 0), Vector3(girth / 4, limb, girth / 4))
 	if plan == "winged":
@@ -131,7 +131,7 @@ func _joint(animal: Animal, at: Vector3, swing: Vector3) -> Node3D:
 ## A piece of a pack or the box of the kit, about `middle` and stretched to `extent`, in the colour of
 ## the species.
 func _add_part(parent: Node3D, kind: String, middle: Vector3, extent: Vector3, material: Material) -> void:
-	# The piece stays as its file has it, in a node that places and stretches it.
+	# The piece keeps its own transforms; a node above it places and stretches it.
 	var holder := Node3D.new()
 	holder.position = middle
 	holder.scale = extent

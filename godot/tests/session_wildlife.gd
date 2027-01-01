@@ -17,6 +17,8 @@ const SPECIES: Dictionary[String, Array] = {
 	"crawler": ["hexapod", 2.0, Vector3(0.3, 0.25, 0.2), 0xaa3322, 8],
 	"skimmer": ["winged", 0.7, Vector3(0.25, 0.35, 0.3), 0xddcc33, 6],
 }
+## How many parts an animal of each body plan has.
+const PARTS: Dictionary[String, int] = {"biped": 4, "quadruped": 6, "hexapod": 8, "winged": 6}
 ## The kinds that a setting with wildlife has for pieces of animals.
 const ANIMAL_KINDS: Array[String] = [
 	"animal",
@@ -57,6 +59,7 @@ func _initialize() -> void:
 	_load_a_save()
 	_show_files()
 	await _look()
+	_see_generated_species()
 	if _failed:
 		quit(1)
 		return
@@ -274,7 +277,7 @@ func _walk() -> void:
 		if name != "stander":
 			_expect("a %s swings its limbs widely" % name, widest.get(name, 0.0) > 0.2, true)
 	_see_the_legs()
-	# The animals go far in one step, faster than any limbs can be seen to swing.
+	# In one step an animal goes a large part of the way of a swing, and its limbs turn by little.
 	poses = _poses()
 	_live(1)
 	for id: String in poses:
@@ -288,7 +291,7 @@ func _walk() -> void:
 		_expect("no limb turns far in one step, " + id, widest_turn < 0.2, true)
 
 
-## Of each animal that goes, the legs and, of a winged one, the wings each swing their own way.
+## The wings of a winged animal that goes swing to the side, and its legs forth and back.
 func _see_the_legs() -> void:
 	var widest := Vector2.ZERO
 	for animal: Dictionary in _animals(200.0):
@@ -414,6 +417,27 @@ func _see_the_files(when: String, boxes: Dictionary) -> void:
 			_expect("%s: the colour of a %s" % [when, name], material.albedo_color.to_html(false) if material != null else "", "%06x" % SPECIES[name][3])
 
 
+## Species that the core generates are shown as those of records are.
+func _see_generated_species() -> void:
+	var setting := ProjectSettings.globalize_path("res://tests/fixtures/wildlife/generated/setting.toml")
+	_scene.start(Core.new_game(setting, Main.SEED))
+	var species: Dictionary = _scene.core.species(BODY)
+	var animals := _animals(200.0)
+	_expect("generated species have animals near", animals.is_empty(), false)
+	_see_the_nodes("with generated species", animals)
+	var plans := {}
+	for animal: Dictionary in animals:
+		var id: String = animal["id"]
+		var name: String = animal["species"]
+		if not species.has(name) or not _wildlife.nodes.has(id):
+			_expect("a generated species and a node for " + id, false, true)
+			return
+		var plan: String = species[name]["body_plan"]
+		plans[plan] = true
+		_expect("the parts of a generated " + plan, _parts(_wildlife.nodes[id]).size(), PARTS[plan])
+	print("Generated species near: %d animals, body plans %s" % [animals.size(), ", ".join(plans.keys())])
+
+
 ## The last frames, for whoever writes them: two animals of different species beside each other, and
 ## one that walks at two moments, with its legs apart and with them straight. Each is printed with the
 ## number of its frame.
@@ -423,7 +447,7 @@ func _look() -> void:
 	_live(30)
 	_scene.overlay.hide()
 	var animals := _animals(200.0)
-	# The two of different species that are nearest to each other, without the winged one.
+	# The strider and the stander or crawler that are nearest to each other.
 	var pair: Array[Dictionary] = []
 	var least := INF
 	for a: Dictionary in animals:

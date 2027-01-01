@@ -1,6 +1,6 @@
 # A planet with one species of each body plan and no generated one. The player starts by day, with
-# the star 46 degrees from overhead, where four regions meet, with more animals in 300 m than the
-# core gives.
+# the star 46 degrees from overhead, where four regions meet, with enough animals near for the
+# most that the core gives.
 
 [[realm]]
 id = "auth:/range"
