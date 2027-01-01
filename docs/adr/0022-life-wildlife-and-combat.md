@@ -488,7 +488,8 @@ The research team decided for #310 what follows, but for the points marked "Impl
   - At range, it is aimed at the nearest target in reach inside a cone about the aim, which widens
     by 0.02 m for each metre along it (implementer). Where in the cone the shot goes is drawn from
     a child seed of the target's ID and the game time, on the pinned generator. It hits if it
-    passes through the ball, and else nothing is hit.
+    passes through the ball, and else nothing is hit. A shot from inside a ball goes through it,
+    wherever the aim is.
   - Of targets that are as near, the one whose ID comes first. So nothing depends on an order of
     calls.
   - Buildings stop no shot and no blow, as they stop no walk. The owner approved this limit

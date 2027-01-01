@@ -259,8 +259,7 @@ fn an_attack_without_a_step_ends_with_a_command_that_moves_or_passes_time() {
         core.command(command.clone()).unwrap();
         assert_eq!(core.step(), Ok(vec![]), "{command:?}");
     }
-    // Any other command leaves it: here a take of what is far away is refused, and one of what
-    // is near is not.
+    // A command that does neither leaves it: here a drop of another item.
     let mut core = game();
     let pick = fetch(&mut core, PICK);
     let lamp = fetch(&mut core, LAMP);
@@ -818,4 +817,120 @@ fn the_step_in_which_the_player_dies_kills_nothing() {
     assert!(core.entity(&grazer.id).unwrap().is_some());
     let kill = |fact: &Fact| matches!(fact.kind(), FactKind::Player(PlayerFact::Killed { .. }));
     assert!(!core.facts().iter().any(kill));
+}
+
+/// Attacks until a step kills. Gives the target and the steps that it took.
+fn until_killed(core: &mut Core, weapon: Option<&PathId>) -> (PathId, usize) {
+    for step in 1..=500 {
+        core.attack(weapon.cloned(), 0.0, 0.0).unwrap();
+        for event in core.step().unwrap() {
+            if let Event::Killed { target } = event {
+                return (target, step);
+            }
+        }
+    }
+    panic!("nothing was killed");
+}
+
+/// On the demo's planet, which the packs of the demo make: a resident, with the demo's weapons.
+#[test]
+fn a_resident_of_the_demo_is_killed_with_each_of_its_weapons() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let demo = Setting::load(&root.join("settings/demo/setting.toml"));
+    let demo = demo.unwrap_or_else(|error| panic!("{error}"));
+    let site = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0";
+    let mut core = Core::new_game(demo.clone(), 7).unwrap();
+    let bar = fetch(&mut core, &format!("{site}/bunkhouse/breaker-bar"));
+    let driver = fetch(&mut core, &format!("{site}/crane-shed/rivet-driver"));
+    // 100 of health, and 35 and 30 of damage.
+    for (weapon, blows) in [(bar, 3), (driver, 4)] {
+        let near = core.nearby(10_000.0).unwrap().into_iter();
+        let resident = near.filter(|one| one.kind == EntityKind::Resident);
+        let resident = resident.min_by(|a, b| a.id.cmp(&b.id)).expect("a resident");
+        go(&mut core, &resident.position);
+        let (target, steps) = until_killed(&mut core, Some(&weapon));
+        assert_eq!(steps, blows);
+        assert_eq!(core.entity(&target), Ok(None));
+    }
+    let saved = core.save().unwrap();
+    let (loaded, report) = Core::load(demo, &saved).unwrap();
+    assert_eq!(report.differences, []);
+    assert_eq!(loaded.state_hash(), core.state_hash());
+}
+
+/// A generated species on a generated planet, and no weapon.
+#[test]
+fn an_animal_of_a_generated_species_on_a_generated_body_is_killed() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/packs");
+    let setting = Setting::load(&fixtures.join("wildlife/setting.toml"));
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let mut core = Core::new_game(setting.clone(), 7).unwrap();
+    let above = Position {
+        body: id("gen:/rim/s1-3/planet-2"),
+        coordinates: [1_000.0, 12.0, 9.0],
+    };
+    let to = core.ground(&above).unwrap().unwrap();
+    go(&mut core, &to);
+    let animal = animals(&core).swap_remove(0);
+    go(&mut core, &animal.position);
+    let region = core.region(&core.player().position).unwrap();
+    let before = core.herds(&region).unwrap();
+    let (target, _) = until_killed(&mut core, None);
+    let herd = id(target.as_str().rsplit_once('/').unwrap().0);
+    assert!(herd.slot().starts_with("herd-species-"), "{herd}");
+    assert_eq!(core.entity(&target), Ok(None));
+    let count = |herds: &[palimpsest_core::wildlife::Herd]| {
+        let found = herds.iter().find(|one| one.id == herd);
+        found.map_or(0, |one| one.count)
+    };
+    assert_eq!(count(&core.herds(&region).unwrap()), count(&before) - 1);
+    let saved = core.save().unwrap();
+    let (loaded, report) = Core::load(setting, &saved).unwrap();
+    assert_eq!(report.differences, []);
+    assert_eq!(loaded.state_hash(), core.state_hash());
+}
+
+/// C9 of ADR 0022. Each pair of games differs in one thing that only what was killed holds: which
+/// animal died, when it died, and which resident.
+#[test]
+fn the_state_hash_covers_what_was_killed() {
+    let start = game().player().position.clone();
+    // The number of the animal, and whether the hour passes before the kill.
+    let after_a_kill = |nearest: usize, late: bool| {
+        let mut core = game();
+        let pick = fetch(&mut core, PICK);
+        let target = animals(&core).swap_remove(nearest);
+        let hour = GameTime(GameTime::HOUR.0);
+        if late {
+            core.command(Command::Wait { duration: hour }).unwrap();
+        }
+        go(&mut core, &target.position);
+        assert_eq!(until_killed(&mut core, Some(&pick)).1, 1);
+        if !late {
+            core.command(Command::Wait { duration: hour }).unwrap();
+        }
+        go(&mut core, &start);
+        core.state_hash()
+    };
+    assert_eq!(after_a_kill(0, false), after_a_kill(0, false));
+    assert_ne!(after_a_kill(0, false), after_a_kill(1, false));
+    assert_ne!(after_a_kill(0, false), after_a_kill(0, true));
+
+    let (core, resident) = by_a_resident();
+    let others = core.nearby(100.0).unwrap();
+    let mut others = others.into_iter().filter(|one| {
+        one.kind == EntityKind::Resident && apart(&one.position, &resident.position) > 3.0
+    });
+    let other = others.next().expect("a resident elsewhere");
+    let pick = id(PICK);
+    let after = |target: &Entity| {
+        let mut core = Core::load(KILL.clone(), &core.save().unwrap()).unwrap().0;
+        go(&mut core, &target.position);
+        let (killed, _) = until_killed(&mut core, Some(&pick));
+        go(&mut core, &start);
+        (killed, core.state_hash())
+    };
+    let (first, second) = (after(&resident), after(&other));
+    assert_ne!(first.0, second.0);
+    assert_ne!(first.1, second.1);
 }

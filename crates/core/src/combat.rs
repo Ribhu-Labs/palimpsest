@@ -204,15 +204,17 @@ pub(crate) fn hit(
         let along = dot(off, aim);
         (along, [0, 1, 2].map(|k| off[k] - along * aim[k]))
     };
+    // A shot from inside a ball goes through it, wherever the aim is.
+    let about = |target: &Target| length(off(target)) <= target.radius;
     let in_cone = |target: &Target| {
         let (along, across) = from_aim(target);
-        along >= 0.0 && length(across) <= target.radius + SPREAD * along
+        about(target) || along >= 0.0 && length(across) <= target.radius + SPREAD * along
     };
     let found = targets
         .into_iter()
         .filter(|target| away(target) <= weapon.reach && (!weapon.ranged || in_cone(target)))
         .min_by(|a, b| away(a).total_cmp(&away(b)).then_with(|| a.id.cmp(&b.id)))?;
-    if !weapon.ranged {
+    if !weapon.ranged || about(&found) {
         return Some(found);
     }
     // Where in the circle of the cone, at the target's distance, the shot goes: every place of
@@ -304,6 +306,12 @@ mod tests {
         let one = [ball("a", [0.0; 3], 0.5)];
         assert_eq!(from_origin(close(1.0), &one), Some("a".into()));
         assert_eq!(from_origin(far(1.0), &one), Some("a".into()));
+        // A shot from inside a ball goes through it, also one aimed away from its centre.
+        let behind = vec![ball("a", [-0.5, 0.0, -0.7], 0.9)];
+        for time in 0..100 {
+            let found = hit(7, time, [0.0; 3], AHEAD, far(1.0), behind.clone());
+            assert_eq!(name(found), Some("a".into()), "{time}");
+        }
     }
 
     /// A ball of radius 1 at 100 m: the cone is 2 m wide there, so the two meet up to 3 m off
