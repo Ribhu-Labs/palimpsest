@@ -202,7 +202,7 @@ func _process(delta: float) -> void:
 	if space.flight.is_empty():
 		camera.rotation = Vector3(pitch, -heading, 0)
 	else:
-		# The camera turns with the ship, whose piece has its front at +Z.
+		# The camera turns with the ship, whose node has its front at +Z.
 		var attitude: Quaternion = space.flight["attitude"]
 		camera.quaternion = attitude * Quaternion(Vector3.UP, PI)
 	sky.position = camera.position
@@ -262,6 +262,9 @@ func _move_origin() -> void:
 
 
 func _hydrate(seconds: float) -> void:
+	# Aboard, the camera looks along the row of modules, and their names would lie on each other.
+	const Kit := preload("res://kit.gd")
+	camera.set_cull_mask_value(Kit.NAME_LAYER, space.flight.is_empty())
 	var near := _nearby(HYDRATE)
 	var around := _nearby(DEHYDRATE)
 	# The wider query can be refused alone. What it has is never less than `near`.
@@ -274,8 +277,17 @@ func _hydrate(seconds: float) -> void:
 	for entity: Dictionary in near:
 		var id: String = entity["id"]
 		var kind: String = entity["kind"]
+		# The node of the ship is made of its modules, and anew when they are others.
+		var layout: Array = []
+		if kind == "ship":
+			var ship: Variant = core.ship()
+			if ship is Dictionary:
+				layout = ship["layout"]
+			if nodes.has(id) and nodes[id].get_meta("layout") != layout:
+				nodes[id].free()
+				nodes.erase(id)
 		if kind != "animal" and not nodes.has(id):
-			nodes[id] = pieces.make(kind)
+			nodes[id] = pieces.make_ship(layout) if kind == "ship" else pieces.make(kind)
 			$Entities.add_child(nodes[id])
 	overlay.show_readout("Pieces", pieces.refused)
 	var gone := nodes.duplicate()

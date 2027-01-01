@@ -31,7 +31,7 @@ const LANDING: [f64; 2] = [0.0, 50.0];
 const LIFT: f64 = 1.5;
 
 /// The length of a cell of the size of a module, in metres.
-const CELL: f64 = 3.0;
+pub const CELL: f64 = 3.0;
 
 /// The ship as a query gives it.
 #[derive(Clone, Debug, PartialEq)]
@@ -64,7 +64,7 @@ pub struct ShipState {
 pub struct ModulePlace {
     /// In cells of 3 m. All 0 for a kind that no pack has now.
     pub size: [u32; 3],
-    /// Its middle from the place of the ship, in metres.
+    /// From the place of the ship to the middle of its base, in metres: the up is 0.
     pub offset: [f64; 3],
 }
 
