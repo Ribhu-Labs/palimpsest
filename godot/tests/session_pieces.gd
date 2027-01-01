@@ -11,6 +11,7 @@ const Pieces := preload("res://pieces.gd")
 const PACKS := "res://../packs"
 ## The box that a piece has to be in, by the part of its kind before the `/`, and its most triangles.
 const LIMITS: Dictionary[String, Array] = {
+	"animal": [Vector3(-0.5, -0.5, -0.5), Vector3(0.5, 0.5, 0.5), 500],
 	"site": [Vector3(-2, -0.5, -2), Vector3(2, 0.1, 2), 2000],
 	"building": [Vector3(-4.5, -0.5, -4.5), Vector3(4.5, 6, 4.5), 5000],
 	"container": [Vector3(-0.7, -0.1, -0.7), Vector3(0.7, 1.2, 0.7), 1000],
@@ -20,7 +21,7 @@ const LIMITS: Dictionary[String, Array] = {
 ## The same numbers for the cases at the limits, typed from the table in `docs/pieces.md` and in its
 ## order, so that a change of `LIMITS` alone is seen.
 const TABLE: Dictionary[String, Array] = {
-	"site": [2, -0.5, 0.1, 2000], "building": [4.5, -0.5, 6, 5000],
+	"animal": [0.5, -0.5, 0.5, 500], "site": [2, -0.5, 0.1, 2000], "building": [4.5, -0.5, 6, 5000],
 	"container": [0.7, -0.1, 1.2, 1000], "item": [0.3, -0.05, 0.6, 500],
 	"resident": [0.5, -0.05, 1.9, 2000],
 }
@@ -351,9 +352,17 @@ func _find_faults() -> void:
 		"item/" + "a".repeat(65): "it has no plain name", "building/house/roof": "the client has no such kind",
 		"hat": "the client has no such kind", "building/house": "", "item/hand-lamp": "", "item/" + "a".repeat(64): "",
 		"building/hosue": UNLISTED, "building/shed": UNLISTED, "item/lamp": UNLISTED,
+		# The parts of the body plans, which the core has for the generated systems of the demo.
+		"animal": "", "animal/quadruped-limb": "", "animal/winged-wing": "",
+		"animal/quadruped-wing": UNLISTED, "animal/biped-tail": UNLISTED, "animal/serpent-trunk": UNLISTED,
+		"beast/biped-limb": "the client has no such kind",
 	}
+	# The corners of a part are about its middle, and those of `good` above its place.
+	var corners_of_a_part: Array[Vector3] = []
+	corners_of_a_part.assign(CORNERS.map(func(corner: Vector3) -> Vector3: return corner - SHIFT))
+	var part := _file(_good(corners_of_a_part))
 	for name: String in names:
-		var files := {name + ".glb": good["container.glb"], name + ".json": good["container.json"]}
+		var files := {name + ".glb": part if name.begins_with("animal") else good["container.glb"], name + ".json": good["container.json"]}
 		_expect_fault("the name " + name, {}, files, "%s.glb: %s" % [name, names[name]] if names[name] != "" else "")
 
 	var bad_texts: Dictionary[String, String] = {
