@@ -100,8 +100,9 @@ also says what the Issue does not name, settled while it was built.
   the Issue decides: after a load the ship is at rest.
 - **D12. The `ship` line is planned whole:** place, modules, fuel and hull, because a field more
   would be another save format ([ADR 0006](0006-save-format.md), D7). The hull is zero and nothing
-  changes it yet. The first take-off promotes the ship; until then it is what the packs give, at its
-  site, with full tanks. A module kind that no pack has now weighs and pushes nothing
+  changes it yet. The first take-off or refit (D32) promotes the ship; until then it is what the
+  packs give, at its site, with full tanks. A module kind that no pack has now weighs and pushes
+  nothing
   (`a_promoted_ship_is_kept_in_a_changed_world` in `crates/core/tests/saves.rs`). The hull weighs
   nothing where no pack has the ship's record now
   (`a_ship_whose_record_is_gone_has_a_hull_that_weighs_nothing` there).
@@ -114,17 +115,17 @@ also says what the Issue does not name, settled while it was built.
   from its centre, along the second axis of its plane: along that one the lots of a generated site
   end 34 m out, along the first 46 m (`building_slots` in `crates/core/src/generators.rs`). The
   loader does not check that an authored site is clear there; those of the demo are checked by a
-  test. The fact stores the place and the fuel, as that of a drop stores its place. Landing is at
-  sites only.
+  test. The fact stores the place and the fuel, as that of a drop stores its place; the fuel at a
+  settlement is a full tank (D38). Landing is at sites only.
 - **D14. Time.** Each takes 30 game minutes: a wait, with the macro ticks and the fallback that it
   reaches, then the fact. The clock still moves only by a wait.
 - **D15. Lifting.** Both are refused where the ship could not push upwards with 1.5 times the gravity
-  at the surface, `thrust / 2 / mass` (D5), so nobody lands where they could not leave. A changed
-  pack can still make a landed ship too heavy.
+  at the surface, `thrust / 2 / mass` (D5), so nobody lands where they could not leave. A refit
+  (D32) or a changed pack can still make a landed ship too heavy.
 - **D16. Aboard,** `Take`, `Drop`, `UseAnomaly` and `ConsultNarrator` are refused, as the Issue
-  decides (a place high above a market counts as at it), and so are a throw, `TakeOff` and
-  `BuyTicket` ([ADR 0021](0021-transport-network-and-fast-travel.md), D29). A live step flies the
-  ship (D19 and D22). `Teleport`
+  decides (a place high above a market counts as at it), and so are a throw, `TakeOff`,
+  `BuyTicket` ([ADR 0021](0021-transport-network-and-fast-travel.md), D29) and `Board` (there,
+  D34), and `Refit` (D32). A live step flies the ship (D19 and D22). `Teleport`
   moves ship and player; `Wait`, `Sleep` and `Use` are as on foot. An item thrown before the
   take-off flies on and lands as [ADR 0022](0022-life-wildlife-and-combat.md), T2, says, and until
   then what T3 refuses of it is refused as that. The tests in `crates/core/tests/core_api.rs` are
@@ -133,8 +134,8 @@ also says what the Issue does not name, settled while it was built.
 - **D17. A changed world.** The load report has no line for a landed ship whose site the world no
   longer has (`a_landed_ship_whose_site_is_gone_is_in_its_region` in `crates/core/tests/saves.rs`).
   What a load refuses is in ADR 0006, D13. Implementer: where a changed pack gives the
-  ID that the saved player has to a ship that has not flown, the game has no ship, so that it
-  writes no save with two such lines (`a_ship_with_the_id_of_the_saved_player_is_none` in
+  ID that the saved player has to a ship that has neither flown nor been refitted, the game has no
+  ship, so that it writes no save with two such lines (`a_ship_with_the_id_of_the_saved_player_is_none` in
   `crates/core/tests/saves.rs`).
 - **D18. What the acceptance test of B6 relies on**
   (`crates/core/tests/acceptance/b6_take_off_and_landing.rs`): the setting
@@ -213,12 +214,11 @@ marked "implementer" was settled while it was built. The code is in `crates/core
 - **D24. One drive** takes a ship to another body, inside a system and between systems:
   `Command::JumpTo { body }`. `Core::jump()` is the player's hop. At true scale the demo's planet to
   its moon would be about 33 hours of play at 1 km/s, and planet to planet years (arithmetic by
-  research). Inside one system is where the drive is now; range, fuel and other systems are later
-  Issues.
-- **D25. Time, fuel and order.** A jump inside a system takes `jump::IN_SYSTEM` and no fuel, so
-  nobody is stranded. It is a wait, with the macro ticks and the fallback that it reaches, then the
-  fact `jumped { to, fuel }`. `fuel` is what the ship has left, as in the fact of a landing, and is
-  there from the start so that a later fuel rule changes no line. A jump is allowed aboard alone,
+  research).
+- **D25. Time, fuel and order.** A jump inside a system takes `jump::IN_SYSTEM` and no fuel, and
+  needs no jump drive; one to another system is D36. It is a wait, with the macro ticks and the
+  fallback that it reaches, then the fact `jumped { to, fuel }`. `fuel` is what the ship has left, as
+  in the fact of a landing. A jump is allowed aboard alone,
   and aboard is flying (D11). The tests
   `a_jump_is_a_wait_of_two_hours_and_a_fact_of_the_player_and_the_plan_says_so_before`
   and `a_jump_that_cannot_be_is_refused_and_changes_nothing` are in `crates/core/tests/core_api.rs`.
@@ -233,9 +233,9 @@ marked "implementer" was settled while it was built. The code is in `crates/core
     (`crates/core/tests/narrator.rs`), and of one that the state has open in a jump in
     `a_consult_that_falls_due_in_a_jump_has_its_outcome_before_the_jump`
     (`crates/core/src/command.rs`).
-- **D26. Where the ship arrives.** At rest and level, on the line from the centre of the target to
-  that of the body that it left, both as they are when it arrives, at the height of D8 there, which
-  is worked out by the function that the take-off uses
+- **D26. Where the ship arrives.** At rest and level and, inside a system, on the line from the
+  centre of the target to that of the body that it left, both as they are when it arrives, at the
+  height of D8 there, which is worked out by the function that the take-off uses
   (`a_ship_arrives_on_the_line_to_the_body_that_it_left` and
   `a_jump_to_ground_above_the_arrival_radius_ends_at_the_floor` in `crates/core/tests/core_api.rs`).
   The direction of the ship then is that of a level one
@@ -255,8 +255,11 @@ marked "implementer" was settled while it was built. The code is in `crates/core
   `a_teleport_to_a_star_takes_the_ship_and_not_a_player_on_foot` in `crates/core/tests/core_api.rs`,
   and the two `each_call_has_an_answer_..` tests of W6 in `crates/core/tests/saves.rs`.
 - **D28. The plan.** `Core::jump_plan` gives the time and the fuel that a jump takes, or why there
-  can be none, and changes nothing. It does not ask that the player is aboard, so that a trip can be
-  planned from the ground.
+  can be none (D39), and changes nothing. It does not ask that the player is aboard, so that a trip
+  can be planned from the ground. It measures from the system of the ship, which after a teleport
+  need not be the player's
+  (`a_plan_measures_from_the_system_of_the_ship_also_when_the_player_is_elsewhere` in
+  `crates/core/tests/core_api.rs`).
 - **D29. What the acceptance test of B8 relies on**
   (`crates/core/tests/acceptance/b8_jump.rs`): the setting
   `crates/core/tests/fixtures/saves/v1-jump` with seed 7; its bodies `pebble`, `pebble-2`, `crag`
@@ -264,6 +267,116 @@ marked "implementer" was settled while it was built. The code is in `crates/core
   game time that the test covers; a take-off from where the ship stands; the 2 hours (D25); that a
   jump ends aboard, at the target; and that live steps after it are not refused. It does not ask
   where on the target the ship is.
+
+## Refit
+
+Decided in #299, by the research team in its comments there.
+
+- **D30. Bays** are a row from front to back, filled from the front without a gap, and `bay` counts
+  from 0. A module kind put in a filled bay replaces the module there, and one put in the first
+  empty bay, if the ship has one, is added; an empty name takes the module out, and those behind it
+  move forward. Every other bay is refused, and so is the kind that the bay has already. The bays
+  are those of the ship's record, so a ship whose record no pack has now has no empty bay.
+- **D31. Joints.** Of two modules that sit one behind the other, the front one needs the joint
+  `back` and the rear one `front`. A refit checks only the pairs that it makes, and neither a load
+  nor the start of a game checks any. A kind that no pack has now joins nothing; it can be taken
+  out, and brings no money.
+- **D32. A refit** is for a living player on foot, not on a ride, within 15 m of the landed ship,
+  whose site the world has as a settlement, authored or generated. The player pays the price of the
+  new module and gets that of the old one, which counts towards what they can pay; a refit that
+  would leave more money than a `u64` holds is refused. No market is needed and no game time
+  passes. The tanks of the new modules are full. It is never refused for the weight (D15): a
+  take-off and a landing use one check, so a ship gets too heavy only at a settlement, and a module
+  brings there what it costs. The fact is `refitted`, with the site, the place of the ship, the
+  whole list of modules, the fuel, what was paid and returned, and the money after it.
+- **D33. What the modules give.** The masses add to that of the hull, the thrusts and the tank
+  capacities add up, and the jump range is the longest of the modules, or none. Each module is 3 m
+  for each cell of its size, in a row along the ship's forward axis, front first, with the middle of
+  the row at the place of the ship, so that the longest ship reaches the least from there. A ship
+  without modules has the hull's mass, no thrust, no fuel and no jump range, and takes off nowhere.
+- **D34. The query** `Core::refit_plan` gives what a refit of this bay and module would give, or why
+  it is refused, and changes nothing. The command uses the same function. With the jump range after
+  the change it gives the reach: the smaller of that range and the light years that a full tank gives
+  (`the_plan_of_a_refit_gives_the_reach_of_the_drive_after_it` in `crates/core/tests/core_api.rs`).
+- **D35. What the acceptance test of B10 relies on**
+  (`crates/core/tests/acceptance/b10_modular_ships.rs`): the setting
+  `crates/core/tests/fixtures/saves/v1-refit` with seed 7; a teleport to the ship; D30 to D32; that
+  the stronger engine joins as the engine does; and that the first live step after a take-off without the
+  flight computer changes the velocity by the thrust over the mass times the length of the step,
+  besides what gravity does (D19). It asks no number of the fuel.
+
+The rules of D30 to D32 are held against a model of them by
+`a_refit_does_what_the_query_says_and_the_rule_allows` in `crates/core/tests/ship.rs`, with the
+tests of each refusal there; the demo's ships are kept clear of its buildings by
+`the_demo_has_one_ship_at_gantry_nine_clear_of_its_buildings` in `crates/core/tests/packs.rs`.
+
+## Between systems
+
+Decided for #308 by the research team, in its comments there and in those of the Issue; what is
+marked "implementer" was settled while it was built. The code is in `crates/core/src/jump.rs` and
+`crates/core/src/ship.rs`.
+
+- **D36. Range, time and fuel.** The range of a ship is the jump range of its modules (D33), and the
+  loader takes none over 100 light years. A distance is that of `Core::systems_near`, but from the
+  system of the ship, and only a system of the same realm has one. A jump takes 12 game hours and 6
+  more for each light year, and one unit of fuel for each light year, both rounded up, the time to a
+  whole time unit (implementer). The longest takes less than the longest wait
+  (`a_jump_between_systems_takes_12_hours_and_6_more_and_a_unit_for_each_light_year` and
+  `the_longest_jump_takes_less_than_the_longest_wait` in `crates/core/tests/core_api.rs`; the same on
+  both architectures by `a_ship_jumps_between_systems_to_the_recorded_places` in
+  `crates/core/tests/determinism.rs`).
+- **D37. Where it arrives (implementer).** The places of the bodies of two systems are not in one
+  frame, so there is no line from one to the other as in D26. The ship arrives over the same place of
+  the goal as it was over the body that it left, at the height of D8
+  (`a_jump_between_systems_arrives_over_the_same_place_of_the_goal`, in `core_api.rs`).
+- **D38. The tank refills by itself,** from empty to full in 10 standard days, so nobody is stranded
+  without a price of fuel. The fuel now is a closed form of the fuel in the last fact that holds it
+  (`jumped`, `set_down` or `refitted`) and the game time since: nothing is stored or stepped, and a
+  save has no new field. A ship with none of these facts fills from the start of the game. A landing
+  at a settlement fills the tank, and its fact holds that.
+  - Implementer: a tank that a changed pack made smaller than what it holds keeps that and does not
+    fill; a larger one fills.
+  - Implementer: the tank does not fill during a jump, also not one inside a system. The fuel has to
+    be there when the jump starts, and the filling starts anew where it ends. What was filled of a
+    unit is lost with each fact that holds the fuel.
+  - The tests are `an_empty_tank_gets_each_unit_at_its_time_and_is_full_after_10_days`,
+    `a_jump_takes_its_fuel_from_a_filling_tank_and_the_tank_does_not_fill_in_it`,
+    `the_fuel_follows_from_the_last_jump_and_the_time_since`,
+    `a_tank_that_a_pack_made_smaller_keeps_its_fuel_and_a_larger_one_fills`,
+    `a_tank_near_the_end_of_time_is_full_and_gives_no_time_that_the_clock_cannot_count_to` and
+    `a_landing_at_a_settlement_fills_the_tank_and_one_elsewhere_does_not`, in `core_api.rs`.
+- **D39. Why not.** `jump_plan` and `JumpTo` give one answer for each reason: `NoJumpDrive`,
+  `Map(NotOnMap)` where the system of the ship is not on the map, `OffTheMap` where that of the goal
+  is not, `OutOfRange` with the distance and the range, and `TooLittleFuel` with what is needed, what
+  is there and when the tank has it, which is never where it cannot hold so much
+  (`a_jump_between_systems_that_cannot_be_says_why_and_changes_nothing` in `core_api.rs`).
+  `Core::jump_goals` gives the systems within the reach (D34) of that of the ship that have a body
+  to jump to. Where it has none to give it says why, with `NothingInReach` where no system is in
+  reach, and never with an empty list
+  (`the_systems_in_reach_of_the_drive_are_given_from_the_system_of_the_ship_or_why_there_is_none`
+  in `core_api.rs`).
+  - Implementer: a system of a pack has a body to jump to where one of its bodies has a `gm`.
+- **D40. The first jump is possible.** With its range and its full tank the starting ship of a
+  setting reaches another system, for every seed, or the loader refuses the setting. It looks at a
+  setting whose ship has a jump drive and stands in a realm with `system_grid`, and refuses a reach
+  below the bound on the distance of neighbouring systems
+  ([ADR 0019](0019-generated-systems.md), D5), a starting system that is not on the map, and a start
+  from which no system with a body to jump to is within reach for every seed: one of a pack at its
+  `position`, a cell that no pack replaces at the farthest place that the generator can give it. The
+  tests are those of `crates/core/tests/packs.rs` under "The first jump".
+  - Implementer: like the positions of D18 of ADR 0019, this is looked at only when nothing else is
+    wrong with the packs, and only cells within `FIRST_JUMP_CELLS` of the start are looked at
+    (`crates/core/src/setting.rs`).
+  - It does not hold after the start: a refit to a shorter range, changed packs and a teleport to a
+    system that is not on the map can leave a ship with nothing in reach, and D39 says so.
+- **D41. What the acceptance test of B9 relies on**
+  (`crates/core/tests/acceptance/b9_jump_range.rs`): the setting
+  `crates/core/tests/fixtures/saves/v1-far` with seed 7, which is the packs of `v1-generated` and one
+  that puts Lode on the map and gives the ship a drive with a range of 20 light years; D36; D38 for
+  the 10 days; that a generated system has a body with the slot `star`; a teleport to the ship and a
+  take-off; and that at that seed one generated system is more than 19 and at most 20 light years
+  from Lode. It asks nothing of where
+  on the goal the ship is, and nothing of a sleep.
 
 ## Considered options
 
@@ -278,10 +391,18 @@ marked "implementer" was settled while it was built. The code is in `crates/core
 - **The ship's place in the frame of its system, or a field `aboard` on the player's line
   (rejected),** for D11: either is a new save format.
 - **Commands to board and to leave (rejected):** nothing has a place inside a ship yet.
+- **A refit refused for the weight (rejected)** by the research team, for D32: the settlement where
+  a ship gets too heavy takes the change back.
 - **A landing anywhere on a body (rejected)** by the Issue: at sites only.
 - **Time compression, or a fast cruise inside a system (rejected),** for D24: the first changes the
   fixed step.
 - **Arriving towards the star (rejected),** for D26: a jump to the star has no such side.
+- **Fuel that is bought (rejected for now),** for D38: a player without money could then be stranded,
+  and money is milestone 3's.
+- **A tank that fills during a jump (rejected)** for D38: a ship could then start a jump without the
+  fuel for it.
+- **A check of the reach against the bound on neighbours alone (rejected)** by the research team for
+  D40: it refuses the fixture of #290, and accepts a start outside the lattice.
 - **Bounds from paper alone, or from a measurement alone (rejected).** Paper does not see what the code
   does, and a measurement does not say what a bound should grow with.
 

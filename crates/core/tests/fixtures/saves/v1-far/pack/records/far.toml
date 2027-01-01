@@ -1,0 +1,24 @@
+# What the sample save golden/saves/v1-far.jsonl has and v1-generated.jsonl does not. That save has
+# the hash of the files of this pack, so with one changed byte, here or in pack.toml, its load
+# report has a line for the pack. The acceptance test of B9 plays here too.
+
+# In the middle of the 256 cells of the realm.
+[[system]]
+id = "auth:/rim/lode"
+position = [4.0e17, 4.0e17, 0.0]
+
+# A third bay, with a drive in it.
+[[ship]]
+id = "auth:/rim/tern"
+bays = 3
+modules = ["engine", "tank", "drive"]
+
+[[module_kind]]
+id = "drive"
+name = "Jump drive"
+role = "jump-drive"
+mass = 500.0
+price = 1
+size = [1, 1, 1]
+joins = ["front", "back"]
+jump_range = 20.0

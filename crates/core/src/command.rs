@@ -12,8 +12,8 @@ use crate::{
     environment::Environment,
     fact::{Fact, FactKind, MacroFact, Place, Player, PlayerFact, Position, State, StoredItem},
     flight::Input,
+    galaxy_map::{LightYears, MapError},
     generators::{GenerateError, GeneratorSet},
-    jump,
     life::{self, Condition, Harm, LEAST_SLEEP},
     live::{self, Live},
     lookup::{
@@ -21,13 +21,14 @@ use crate::{
     },
     market::{self, Market},
     narrator::{self, NoAnswer, Provider, Request, ShiftDemand, ShiftSource},
+    pack::shown,
     path_id::PathId,
     record::RecordType,
     save::{self, LoadError, LoadReport, SaveError},
     schedule::Now,
     setting::Setting,
     ship::{self, FlightState, SHIP_REACH},
-    transport::STOP_REACH,
+    transport::{Boarding, STOP_REACH, Track},
 };
 
 /// How far the player reaches to take an item, in metres.
@@ -47,6 +48,9 @@ pub struct Core {
     /// As the last commit left it.
     state: State,
     live: Live,
+    /// The way of the vehicle that the player is on, made when the ride starts. `None` without a
+    /// ride, and on one for which the world no longer has a way.
+    track: Option<Track>,
     /// How many schedules were evaluated. In no save, as the two below.
     evaluations: Cell<u64>,
     /// How many macro ticks ran.
@@ -83,12 +87,13 @@ pub enum Command {
     /// request, and the outcome comes later: from [`Core::pump`], or from the step or the wait
     /// that reaches the end of [`ANSWER_TIME`](crate::narrator::ANSWER_TIME). With no provider,
     /// or if it does not take the request, the outcome comes at once. One consult is open at a
-    /// time. Refused with `Aboard`, `NoSuchMarket`, `NoPrompt`, `NotAtMarket`, `ConsultOpen`,
-    /// `EndOfTime` or `Lookup`.
+    /// time. Refused with `Riding`, `Aboard`, `NoSuchMarket`, `NoPrompt`, `NotAtMarket`,
+    /// `ConsultOpen`, `EndOfTime` or `Lookup`.
     ConsultNarrator { market: PathId },
     /// Takes the player, who is at most [`ANOMALY_REACH`] from an anomaly, to the ground at the
     /// centre of the one that it leads to, as a teleport there does. Of several in reach it is the
-    /// one whose ID comes first. Refused with `Aboard` while the player is aboard, with
+    /// one whose ID comes first. Refused with `Riding` on a ride, with `Aboard` while the player
+    /// is aboard, with
     /// `NoAnomaly` where none is in reach, with `NoSuchPlace` where the ground at the far side is
     /// too far from the centre of the body for a number, and with `Lookup` where a generator
     /// fails.
@@ -105,7 +110,8 @@ pub enum Command {
     /// from: lets 30 game minutes pass as [`Command::Wait`] does, and puts ship and player
     /// straight up, at the [`arrival_radius`](crate::flight::arrival_radius) of the body, or at
     /// the floor of a flown ship where that is higher (ADR 0020, D8). The player is then aboard.
-    /// Refused with `Aboard`, `NoShip`, `TooFarFromShip`, `TooHeavy`, `Lacks`, `NoSuchBody`,
+    /// Refused with `Riding`, `Aboard`, `NoShip`, `TooFarFromShip`, `TooHeavy`, `Lacks`,
+    /// `NoSuchBody`,
     /// `NoSuchPlace` where the ground or that height is more than any number, `EndOfTime` or
     /// `Lookup`. Where the player dies in the 30 minutes, the time passes to there and nothing
     /// takes off.
@@ -116,13 +122,17 @@ pub enum Command {
     /// [`Command::UseAnomaly`] and [`Core::throw`] are refused with `Aboard`. An item that was
     /// thrown before flies on, and until it lands it is refused as `InTheAir`.
     TakeOff,
-    /// Jumps with the drive to the body with this ID, another one of the system that the ship is
-    /// in. The jump takes [`jump::IN_SYSTEM`](crate::jump::IN_SYSTEM) of game time, with its
-    /// ticks and outcomes as a wait, and no fuel. The ship arrives at rest, on the line to the
-    /// body that it left (ADR 0020, D26, also for where that line cannot be told), at the arrival
-    /// radius, or at the floor of a flown ship there where that is higher
-    /// ([`flight`](crate::flight)). Refused with `NotAboard`, `NoSuchBody`, `AlreadyThere`,
-    /// `NotInSystem`, `Lacks`, `NoSuchPlace`, `Lookup`, `EndOfTime`.
+    /// Jumps with the drive to another body. One of the system that the ship is in takes
+    /// [`jump::IN_SYSTEM`](crate::jump::IN_SYSTEM) of game time and no fuel, and needs no jump
+    /// drive. One of another system needs a drive whose range reaches it, and takes time and fuel
+    /// by the distance (ADR 0020, D36). [`Core::jump_plan`] says what it takes. The time passes
+    /// with its ticks and outcomes as in a wait. The ship arrives at rest: in its system on the
+    /// line to the body that it left (D26, also for where that line cannot be told), in another
+    /// over the same place of the goal as it was over that body (D37); at the arrival radius, or
+    /// at the floor of a flown ship there where that is higher ([`flight`](crate::flight)).
+    /// Refused with `NotAboard`, `NoShip`, `NoSuchBody`, `AlreadyThere`, `NoJumpDrive`, `Map`,
+    /// `OffTheMap`, `OutOfRange`, `Lacks`, `TooLittleFuel`, `NoSuchPlace`, `Lookup` or
+    /// `EndOfTime`.
     JumpTo { body: PathId },
     /// Lands the ship, with the player aboard, at `site`, which is one of the body that the
     /// ship is at: lets 30 game minutes pass, and puts ship and player on the ground 50 m from
@@ -130,9 +140,34 @@ pub enum Command {
     /// `EndOfTime` or `Lookup`.
     Land { site: PathId },
     /// Buys a ticket for one ride on `line` to its stop `to`, at its fare, for a player on foot
-    /// who is at another of its stops. Refused with `Aboard`, `TicketHeld`, `NoSuchLine`,
-    /// `NoSuchStop`, `NotAtStop`, `AtDestination`, `NoSeats`, `NotEnoughMoney` or `Lookup`.
+    /// who is at another of its stops. Refused with `Riding`, `Aboard`, `TicketHeld`,
+    /// `NoSuchLine`, `NoSuchStop`, `NotAtStop`, `AtDestination`, `NoSeats`, `NotEnoughMoney` or
+    /// `Lookup`.
     BuyTicket { line: PathId, to: PathId },
+    /// Boards a vehicle with the ticket, for a player on foot at a stop of its line. It takes the
+    /// first departure from now on, now included, that goes towards the destination with a free
+    /// seat: lets the time to it pass as [`Command::Wait`] does, and puts the player on the ride
+    /// ([`Core::ride`]), which uses up the ticket. [`Core::boarding`] says which departure that
+    /// is. Where the player dies before it, the time passes to there and nothing is boarded.
+    /// Refused with `Riding`, `Aboard`, `NoTicket`, `NoSuchLine`, `NoSuchStop`, `NotAtStop`,
+    /// `AtDestination`, `NoSeats`, `BetweenBodies`, `NoDeparture`, `EndOfTime` or `Lookup`.
+    ///
+    /// While the player rides, a live step only passes time, and [`Command::Teleport`],
+    /// [`Command::Take`], [`Command::Drop`], [`Command::ConsultNarrator`],
+    /// [`Command::UseAnomaly`], [`Command::Sleep`], [`Command::TakeOff`],
+    /// [`Command::BuyTicket`], this command and [`Core::throw`] are refused with `Riding`. The
+    /// ride ends at its arrival, in the wait or the live step that reaches it.
+    Board,
+    /// Changes the module in a bay of the landed ship, which the player is at most
+    /// [`SHIP_REACH`](crate::ship::SHIP_REACH) from, at a settlement: a fitted bay gets `module`
+    /// in place of what it has, the first empty one is filled with it, and with an empty `module`
+    /// the bay is emptied, and those behind it move forward. The bays count from 0, at the front.
+    /// The player pays the price of the new module and gets that of the old one, and the tanks
+    /// are then full. No time passes. [`Core::refit_plan`] says what it would give. Refused with
+    /// `Riding`, `Aboard`, `NoShip`, `TooFarFromShip`, `NotAtSettlement`, `NoSuchBay`,
+    /// `NoSuchModuleKind`, `AlreadyFitted`, `NoJoint`, `CannotPayFor`, `TooMuchMoney` or
+    /// `Lookup`.
+    Refit { bay: u32, module: String },
 }
 
 /// What a command, a live step or a [`Core::pump`] made happen.
@@ -178,6 +213,17 @@ pub enum Event {
         line: PathId,
         to: PathId,
     },
+    /// The player boarded a vehicle of this line, to this stop.
+    Boarded {
+        line: PathId,
+        to: PathId,
+    },
+    /// The ride ended at this stop.
+    Arrived {
+        to: PathId,
+    },
+    /// The modules of the ship were changed.
+    Refitted,
     /// The outcome of a consult: what a market uses changed.
     DemandShifted {
         shift: ShiftDemand,
@@ -231,8 +277,35 @@ pub enum CommandError {
     Aboard,
     /// The player is not aboard the ship.
     NotAboard,
-    /// The body with this ID is not in the system that the ship is in.
+    /// No call gives this since a jump can go to another system, and why it cannot is one of
+    /// [`NoJumpDrive`](Self::NoJumpDrive), [`Map`](Self::Map),
+    /// [`OffTheMap`](Self::OffTheMap), [`OutOfRange`](Self::OutOfRange) and
+    /// [`TooLittleFuel`](Self::TooLittleFuel).
     NotInSystem(PathId),
+    /// The drive is asked for another system, and no module of the ship has a jump range.
+    NoJumpDrive,
+    /// The map has no answer. [`MapError::NotOnMap`] is that the system that the ship is in has
+    /// no place in its realm.
+    Map(MapError),
+    /// The body with this ID is in a system that is not on the map of the realm that the ship
+    /// is in.
+    OffTheMap(PathId),
+    /// The system of `body` is `distance` from that of the ship, more than its jump range.
+    OutOfRange {
+        body: PathId,
+        distance: LightYears,
+        range: LightYears,
+    },
+    /// The jump takes `needed` units of fuel and the tank has `there`. `ready` is the time at
+    /// which it has them, if it ever does.
+    TooLittleFuel {
+        needed: u32,
+        there: u32,
+        ready: Option<GameTime>,
+    },
+    /// No system with a body to jump to is within `reach` light years of that of the ship: the
+    /// range of the drive, or less where a full tank does not take it so far.
+    NothingInReach { reach: LightYears },
     /// The ship is at the body with this ID.
     AlreadyThere(PathId),
     /// The game has no ship.
@@ -247,9 +320,9 @@ pub enum CommandError {
     /// the ship or a site to land at is, the ground where a jump ends, or the ground under a live
     /// step, cannot be told.
     Lookup(LookupError),
-    /// A live step on foot, a throw, a take-off, a landing and [`Core::gravity`] need this field
-    /// of the body that the player is on, and a jump of the body that it goes to, and no pack
-    /// gives it.
+    /// A live step on foot but not on a ride, a throw, a take-off, a landing and [`Core::gravity`]
+    /// need this field of the body that the player is on, and a jump of the body that it goes to,
+    /// and no pack gives it.
     Lacks { body: PathId, field: &'static str },
     /// The player is dead, so no command, live step or throw goes on. A load does.
     Dead,
@@ -271,6 +344,32 @@ pub enum CommandError {
     NotEnoughMoney(PathId),
     /// The player already holds a ticket, for the line with this ID.
     TicketHeld(PathId),
+    /// The player is on a ride.
+    Riding,
+    /// The player is on no ride.
+    NotRiding,
+    /// The player holds no ticket.
+    NoTicket,
+    /// The ride on the line with this ID goes between two bodies.
+    BetweenBodies(PathId),
+    /// No vehicle of the line with this ID has a free seat within [`MOST_WAIT`].
+    NoDeparture(PathId),
+    /// The ship stands at a site that is no settlement, or that the world no longer has.
+    NotAtSettlement,
+    /// The ship has no module in this bay, counted from 0, and it is not the first empty one that
+    /// a module can be put in.
+    NoSuchBay(u32),
+    /// No pack has a module kind with this ID.
+    NoSuchModuleKind(String),
+    /// The bay has a module of this kind already.
+    AlreadyFitted(String),
+    /// A refit would put these two next to each other, the first in front, and they have no
+    /// joint there.
+    NoJoint { front: String, rear: String },
+    /// The player cannot pay for a module of this kind, also with what they get for the old one.
+    CannotPayFor(String),
+    /// The player would have more money than the game can count.
+    TooMuchMoney,
 }
 
 /// Why no game starts.
@@ -328,6 +427,45 @@ impl fmt::Display for CommandError {
             Self::NotAboard => f.write_str("the player is not aboard the ship"),
             Self::NoShip => f.write_str("there is no ship"),
             Self::NotInSystem(id) => write!(f, "{id} is in another system than the ship"),
+            Self::NoJumpDrive => f.write_str("the ship has no jump drive"),
+            // The map's own text speaks of the player's system, and a jump measures from the ship's.
+            Self::Map(MapError::NotOnMap) => {
+                f.write_str("the system that the ship is in is not on the map")
+            }
+            Self::Map(error) => error.fmt(f),
+            Self::OffTheMap(id) => {
+                write!(
+                    f,
+                    "{id} is in no system on the map of the realm of the ship"
+                )
+            }
+            Self::OutOfRange {
+                body,
+                distance: LightYears(distance),
+                range: LightYears(range),
+            } => write!(
+                f,
+                "{body} is {distance:.2} light years away, and the drive reaches {range}"
+            ),
+            Self::TooLittleFuel {
+                needed,
+                there,
+                ready,
+            } => {
+                write!(
+                    f,
+                    "the jump needs {needed} units of fuel, and the tank has {there}"
+                )?;
+                match ready {
+                    Some(_) => Ok(()),
+                    None => f.write_str(", and never holds so many"),
+                }
+            }
+            Self::NothingInReach {
+                reach: LightYears(reach),
+            } => {
+                write!(f, "no other system is within {reach} light years")
+            }
             Self::AlreadyThere(id) => write!(f, "the ship is already at {id}"),
             Self::TooFarFromShip => write!(f, "the ship is more than {SHIP_REACH} m away"),
             Self::NoSuchSite(id) => write!(f, "{id} is no site of the body that the ship is at"),
@@ -345,6 +483,29 @@ impl fmt::Display for CommandError {
             Self::NoSeats(id) => write!(f, "{id} has no seats"),
             Self::NotEnoughMoney(id) => write!(f, "the player cannot pay the fare of {id}"),
             Self::TicketHeld(id) => write!(f, "the player already holds a ticket for {id}"),
+            Self::Riding => f.write_str("the player is on a ride"),
+            Self::NotRiding => f.write_str("the player is on no ride"),
+            Self::NoTicket => f.write_str("the player holds no ticket"),
+            Self::BetweenBodies(id) => write!(f, "the ride on {id} goes between two bodies"),
+            Self::NoDeparture(id) => {
+                let days = MOST_WAIT.0 / GameTime::DAY.0;
+                write!(
+                    f,
+                    "no vehicle of {id} has a free seat within {days} standard days"
+                )
+            }
+            Self::NotAtSettlement => f.write_str("the ship is at no settlement"),
+            Self::NoSuchBay(bay) => write!(f, "the ship has no bay {bay} to change"),
+            Self::NoSuchModuleKind(id) => write!(f, "no module kind has the ID {}", shown(id)),
+            Self::AlreadyFitted(id) => write!(f, "the bay has the module {id} already"),
+            Self::NoJoint { front, rear } => {
+                write!(
+                    f,
+                    "the module {rear} does not join behind the module {front}"
+                )
+            }
+            Self::CannotPayFor(id) => write!(f, "the player cannot pay for the module {id}"),
+            Self::TooMuchMoney => f.write_str("the player cannot hold that much money"),
         }
     }
 }
@@ -412,6 +573,7 @@ impl Core {
         let state = State::new(seed, id, position);
         Ok(Self {
             live: Live::new(state.player()),
+            track: None,
             state,
             setting,
             generators,
@@ -454,22 +616,39 @@ impl Core {
                     }
                     // Nor this: the command would have the outcome at once.
                     PlayerFact::Consulted { market } => core.consult(&market).map(drop),
+                    // Not by the command, which would wait for the departure: the waits before
+                    // this fact did that. The departure has to be now.
+                    PlayerFact::Boarded { .. } => core.boarding().and_then(|found| {
+                        if found.departure.time != now {
+                            return Err(CommandError::NoDeparture(found.departure.line));
+                        }
+                        core.board(found)
+                    }),
+                    // The fact does not have the bay and the module of the command.
+                    PlayerFact::Refitted { ref modules, .. } => {
+                        core.refit_to(modules).and_then(|(bay, module)| {
+                            core.apply(Command::Refit { bay, module }).map(drop)
+                        })
+                    }
+                    // The replay makes this itself, as what is due: one found here is not.
+                    PlayerFact::Arrived => Err(CommandError::NotRiding),
                     // Nor these: their wait is applied already, as that of a sleep. The
                     // rest is checked as by the command.
                     PlayerFact::TookOff { .. } => core.departure().and_then(|(to, found)| {
                         if !core.state.waited(ship::SEQUENCE) {
                             return Err(CommandError::NoShip);
                         }
-                        let done = core.state.take_off(to, Some(found));
+                        let fact = PlayerFact::TookOff { to };
+                        let done = core.state.act_on_ship(fact, Some(found));
                         core.live.follow(core.state.player());
                         done
                     }),
                     PlayerFact::Jumped { ref to, .. } => {
-                        core.course(&to.body, core.time()).and_then(|(to, fuel)| {
+                        core.course(&to.body, true).and_then(|(plan, to, fuel)| {
                             if !core.state.aboard() {
                                 return Err(CommandError::NotAboard);
                             }
-                            if !core.state.waited(jump::IN_SYSTEM) {
+                            if !core.state.waited(plan.time) {
                                 return Err(CommandError::NoShip);
                             }
                             let done = core.state.act(PlayerFact::Jumped { to, fuel }, None);
@@ -478,7 +657,7 @@ impl Core {
                         })
                     }
                     PlayerFact::SetDown { ref site, .. } => {
-                        core.arrival(site).and_then(|(position, fuel)| {
+                        core.arrival(site, true).and_then(|(position, fuel)| {
                             if !core.state.waited(ship::SEQUENCE) {
                                 return Err(CommandError::NoShip);
                             }
@@ -556,6 +735,13 @@ impl Core {
             };
             core.run_due(ticked, to);
             ticked = to;
+            if core.state.arrival_due() {
+                // A game splits a wait at the arrival, so a clock past it here is that of no game.
+                if core.state.ride().map(|ride| ride.arrival) != Some(core.time()) {
+                    return Err(wrong(at));
+                }
+                core.arrive();
+            }
             for made in &core.facts()[at..] {
                 if facts.get(at) != Some(made) {
                     return Err(wrong(at));
@@ -563,6 +749,8 @@ impl Core {
                 at += 1;
             }
         }
+        // The waits of a ride moved its vehicle.
+        core.follow();
         Ok(core)
     }
 
@@ -610,6 +798,21 @@ impl Core {
         {
             return Err(CommandError::InTheAir(item.clone()));
         }
+        // Before anything is worked out or a time passes. Their facts are refused too.
+        if matches!(
+            command,
+            Command::Teleport { .. }
+                | Command::Take { .. }
+                | Command::Drop { .. }
+                | Command::ConsultNarrator { .. }
+                | Command::UseAnomaly
+                | Command::Sleep { .. }
+                | Command::TakeOff
+                | Command::BuyTicket { .. }
+                | Command::Board
+        ) {
+            self.state.on_foot()?;
+        }
         // What a player aboard the ship is not near.
         if self.state.aboard()
             && matches!(
@@ -622,8 +825,8 @@ impl Core {
         {
             return Err(CommandError::Aboard);
         }
-        // The outcome of a consult, if this command brings one.
-        let mut outcome = None;
+        // What became due in a time that this command lets pass.
+        let mut outcome = Vec::new();
         let event = match command {
             Command::Teleport { to } => {
                 check_place(&self.world(), &to, self.state.aboard())?;
@@ -701,7 +904,8 @@ impl Core {
                 if self.dead() {
                     return Ok(outcome.into_iter().chain([passed]).collect());
                 }
-                self.state.take_off(to, Some(found))?;
+                let fact = PlayerFact::TookOff { to };
+                self.state.act_on_ship(fact, Some(found))?;
                 self.live.stop();
                 self.live.follow(self.state.player());
                 let events = [passed, Event::TookOff];
@@ -711,8 +915,8 @@ impl Core {
                 if !self.state.aboard() {
                     return Err(CommandError::NotAboard);
                 }
-                let (to, fuel) = self.course(&body, self.after_a_jump()?)?;
-                outcome = self.wait(jump::IN_SYSTEM)?;
+                let (plan, to, fuel) = self.course(&body, false)?;
+                outcome = self.wait(plan.time)?;
                 let passed = Event::TimePassed { now: self.time() };
                 debug_assert!(!self.dead(), "nothing harms a player aboard (ADR 0022)");
                 self.state.act(PlayerFact::Jumped { to, fuel }, None)?;
@@ -722,7 +926,7 @@ impl Core {
                 return Ok(outcome.into_iter().chain(events).collect());
             }
             Command::Land { site } => {
-                let (position, fuel) = self.arrival(&site)?;
+                let (position, fuel) = self.arrival(&site, false)?;
                 outcome = self.wait(ship::SEQUENCE)?;
                 let fact = PlayerFact::SetDown {
                     site: site.clone(),
@@ -750,12 +954,34 @@ impl Core {
                 self.state.act(fact, None)?;
                 Event::TicketBought { line, to }
             }
+            Command::Refit { bay, module } => {
+                let found = self.refit(bay, &module)?;
+                self.state.act_on_ship(found.fact, Some(found.ship))?;
+                Event::Refitted
+            }
+            Command::Board => {
+                let found = self.boarding()?;
+                // No wait of 0 where the departure is now.
+                let wait = found.departure.time.0 - self.time().0;
+                if wait > 0 {
+                    outcome = self.wait(GameTime(wait))?;
+                    let passed = Event::TimePassed { now: self.time() };
+                    outcome.push(passed);
+                    if self.dead() {
+                        return Ok(outcome);
+                    }
+                }
+                let line = found.departure.line.clone();
+                self.board(found)?;
+                let to = self.state.ride().expect("boarded").to.clone();
+                Event::Boarded { line, to }
+            }
             Command::UseAnomaly => {
                 let to = self.other_anomaly()?;
                 return self.apply(Command::Teleport { to });
             }
         };
-        self.live.follow(self.state.player());
+        self.follow();
         Ok(outcome.into_iter().chain([event]).collect())
     }
 
@@ -781,7 +1007,11 @@ impl Core {
             }
         }
         // Last, as it reads the sites about the player: a live step asks each time.
-        if harm != Harm::default() && world.in_building(&player.position) {
+        // A ride goes through what stands on its way, which protects nobody.
+        if harm != Harm::default()
+            && self.state.ride().is_none()
+            && world.in_building(&player.position)
+        {
             return Harm::default();
         }
         harm
@@ -806,17 +1036,36 @@ impl Core {
         done.expect("a living player, and a harm of an environment");
     }
 
-    fn dead(&self) -> bool {
+    pub(crate) fn dead(&self) -> bool {
         self.state.life().dead(self.time())
+    }
+
+    /// Lets `duration` pass, at most [`MOST_WAIT`], as [`Core::pass`] does, or changes nothing.
+    /// The arrival of a ride splits it: the time up to that, the arrival, and the rest.
+    fn wait(&mut self, duration: GameTime) -> Result<Vec<Event>, CommandError> {
+        let from = self.time();
+        let ends = from.0.checked_add(duration.0).is_some();
+        if ends && duration > MOST_WAIT {
+            return Err(CommandError::WaitTooLong);
+        }
+        // Not before a wait that is refused for its end: that would leave the arrival behind.
+        let arrival = self.state.ride().filter(|_| ends).map(|ride| ride.arrival);
+        let first = arrival.and_then(|arrival| arrival.0.checked_sub(from.0));
+        let Some(first) = first.filter(|first| *first <= duration.0) else {
+            return Ok(self.pass(duration)?.into_iter().collect());
+        };
+        let mut events: Vec<Event> = self.pass(GameTime(first))?.into_iter().collect();
+        events.extend(self.arrive());
+        if first < duration.0 && !self.dead() {
+            events.extend(self.pass(GameTime(duration.0 - first))?);
+        }
+        Ok(events)
     }
 
     /// Lets `duration` pass, or what of it the player lives, and runs what is due in that, or
     /// changes nothing.
-    fn wait(&mut self, duration: GameTime) -> Result<Option<Event>, CommandError> {
+    fn pass(&mut self, duration: GameTime) -> Result<Option<Event>, CommandError> {
         let ends = self.time().0.checked_add(duration.0).is_some();
-        if ends && duration > MOST_WAIT {
-            return Err(CommandError::WaitTooLong);
-        }
         // A throw or another pack can have changed the harm since the last `endured`. Not
         // before a wait that is refused for its end: that would leave the fact behind.
         if ends {
@@ -831,6 +1080,65 @@ impl Core {
         };
         self.state.act(PlayerFact::Waited { duration }, None)?;
         Ok(self.run_due(from, self.time()))
+    }
+
+    /// Puts the player on the ride of `found`, which is the departure that is there now.
+    fn board(&mut self, found: Boarding) -> Result<(), CommandError> {
+        let to = self.ticket().ok_or(CommandError::NoTicket)?.to;
+        let Boarding {
+            departure,
+            arrival,
+            place,
+        } = found;
+        let fact = PlayerFact::Boarded {
+            line: departure.line,
+            vehicle: departure.vehicle,
+            to,
+            arrival,
+            place,
+        };
+        self.state.act(fact, None)?;
+        self.live.stop();
+        self.set_off();
+        Ok(())
+    }
+
+    /// Makes the fact `arrived` of the ride, unless the player died on the way.
+    fn arrive(&mut self) -> Option<Event> {
+        let to = self.state.ride()?.to.clone();
+        self.state.act(PlayerFact::Arrived, None).ok()?;
+        self.track = None;
+        // The place alone, not `follow`: in a live step the `Threw` of an item that landed is still
+        // to come, and the stored player carries it until then.
+        self.live.player.position = self.state.player().position.clone();
+        Some(Event::Arrived { to })
+    }
+
+    /// Takes up the way of the vehicle of the ride, if the player is on one: after a boarding,
+    /// and after a load, whose world may no longer have it.
+    fn set_off(&mut self) {
+        let body = &self.state.player().position.body;
+        // shortcut: an error of a generator leaves the player where they boarded until they
+        // arrive; give it to the caller if a generator can fail for a setting that loaded.
+        self.track = self.state.ride().and_then(|ride| {
+            let track = self.world().track(body, &ride.line, ride.vehicle);
+            track.ok().flatten()
+        });
+        self.follow();
+    }
+
+    /// Where the vehicle of the ride is at `time`: where the player boarded, if it has no way.
+    fn vehicle_place(&self, time: GameTime) -> Position {
+        let place = self.track.as_ref().and_then(|track| track.at(time));
+        place.unwrap_or_else(|| self.state.player().position.clone())
+    }
+
+    /// Takes the stored player into the live level. On a ride they are where the vehicle is now.
+    fn follow(&mut self) {
+        self.live.follow(self.state.player());
+        if self.state.ride().is_some() {
+            self.live.player.position = self.vehicle_place(self.time());
+        }
     }
 
     /// Where the anomaly that the player is at leads to.
@@ -928,7 +1236,8 @@ impl Core {
     /// step into another region it is measured along that one's. A `direction` of length 1 is as
     /// fast as the player walks, a shorter one is slower, and a longer one is no faster. If one
     /// of the three numbers is not finite, the player stands still. The input stays until the
-    /// next call, also after a teleport. Aboard the ship no step moves the player by it.
+    /// next call, also after a teleport. Aboard the ship and on a ride no step moves the player
+    /// by it.
     pub fn set_move_input(&mut self, direction: [f64; 2], heading: f64) {
         self.live.set_move_input(direction, heading);
     }
@@ -967,8 +1276,8 @@ impl Core {
     }
 
     /// In the next step that is not refused the player jumps, if they are on the ground then.
-    /// In the air it does nothing, and it is not kept for the landing. Aboard the ship nobody
-    /// jumps: that step takes the jump, and nothing comes of it.
+    /// In the air it does nothing, and it is not kept for the landing. Aboard the ship and on a
+    /// ride nobody jumps: that step takes the jump, and nothing comes of it.
     pub fn jump(&mut self) {
         self.live.jump();
     }
@@ -978,8 +1287,8 @@ impl Core {
     /// above their horizon. Both are any finite number. This is input and no fact: the live
     /// steps move the item, and the one in which it lands writes [`PlayerFact::Threw`]. Until
     /// then it is not in [`Player::carried`], but a save has it as carried. Refused with `Dead`,
-    /// `InTheAir`, `Aboard`, `NotCarried`, `NoAim`, `NoSuchPlace`, `Lookup` where a drop would
-    /// be, and with `Lacks` or `NoSuchBody` as a step on foot.
+    /// `InTheAir`, `Riding`, `Aboard`, `NotCarried`, `NoAim`, `NoSuchPlace`, `Lookup` where a drop
+    /// would be, and with `Lacks` or `NoSuchBody` as a step on foot.
     pub fn throw(&mut self, item: PathId, heading: f64, pitch: f64) -> Result<(), CommandError> {
         if self.dead() {
             return Err(CommandError::Dead);
@@ -987,6 +1296,7 @@ impl Core {
         if self.live.flight(&item).is_some() {
             return Err(CommandError::InTheAir(item));
         }
+        self.state.on_foot()?;
         if self.state.aboard() {
             return Err(CommandError::Aboard);
         }
@@ -1008,15 +1318,16 @@ impl Core {
     /// clock moves 24 time units, and says what happened in it, or changes nothing. Aboard the
     /// ship it flies the ship, and the player with it, by the input of
     /// [`Core::set_flight_input`]; the ship holds still over a body that is gone, or has no
-    /// `gm`, and without thrust (ADR 0020). It is refused with `Dead` where the player is dead,
-    /// with `EndOfTime` at the
-    /// end of time, with `Lacks` for a player on foot on a body without `gm`, with `NoSuchBody`
-    /// for one on foot on a body that is gone or has no regions, with `Lookup` where the ground
-    /// cannot be told, and with `NoSuchPlace` where it leads to no place or, aboard, to a
-    /// velocity that is no number. The next command, a save, a [`Core::pump`] with an outcome,
-    /// or a step that reaches a whole game hour or the end of the time for an answer, or in which
-    /// a thrown item lands, the player dies or what harms them changes, makes facts of all the
-    /// steps before it. Such a step then runs what is due, writes where each item lies, and
+    /// `gm`, and without thrust (ADR 0020). On a ride it takes the player along with the vehicle,
+    /// and they walk and hop nowhere. It is refused with `Dead` where the player is dead, with
+    /// `EndOfTime` at the end of time, with `Lacks` for a player on foot on a body without `gm`,
+    /// with `NoSuchBody` for one on foot on a body that is gone or has no regions (neither of the
+    /// two on a ride), with `Lookup` where the ground cannot be told, and with `NoSuchPlace` where
+    /// it leads to no place or, aboard, to a velocity that is no number. The
+    /// next command, a save, a [`Core::pump`] with an outcome, or a step that reaches a whole game
+    /// hour, the end of the time for an answer or the arrival of a ride, or in which a thrown item
+    /// lands, the player dies or what harms them changes, makes facts of all the steps before it.
+    /// Such a step then runs what is due, makes the arrival, writes where each item lies, and
     /// writes `endured` where the harm has changed.
     pub fn step(&mut self) -> Result<Vec<Event>, CommandError> {
         if self.dead() {
@@ -1025,19 +1336,30 @@ impl Core {
         let now = self.time();
         let aboard = self.state.ship().filter(|_| self.state.aboard());
         let aboard = aboard.map(|(id, ship)| self.mass_and_thrust(id, ship));
+        let riding = self.state.ride().is_some();
+        // At the end of time the step is refused.
+        let ride = riding.then(|| self.vehicle_place(GameTime(now.0.saturating_add(live::STEP))));
         let world = World::new(&self.setting, &self.generators, self.state.seed());
-        let (landed, threw) = self.live.step(&world, now, aboard)?;
-        let harm = self.harm(&world);
+        let (landed, threw) = self.live.step(&world, now, aboard, ride)?;
+        let mut harm = self.harm(&world);
         let to = self.time();
         let consult = self.state.consult();
         let is_late = consult.is_some_and(|consult| consult.deadline <= to);
-        let is_due = is_late || to.0 / GameTime::HOUR.0 > now.0 / GameTime::HOUR.0;
-        let mut outcome = None;
+        let arrives = self.state.ride().is_some_and(|ride| ride.arrival <= to);
+        let is_due = is_late || arrives || to.0 / GameTime::HOUR.0 > now.0 / GameTime::HOUR.0;
+        let mut outcome = Vec::new();
         let mut down = Vec::new();
         // The step in which the player dies goes into the log.
         if is_due || !threw.is_empty() || self.dead() {
-            self.live.commit(&mut self.state);
-            outcome = self.run_due(now, to);
+            if arrives {
+                // The steps since the last commit are a wait, which the arrival splits.
+                let passed = self.live.take_time();
+                outcome = self.wait(passed)?;
+                harm = self.harm(&self.world());
+            } else {
+                self.live.commit(&mut self.state);
+                outcome.extend(self.run_due(now, to));
+            }
             // Behind what was due: a replay and a load know a step by the move before that.
             for fact in threw {
                 if let PlayerFact::Threw { item, .. } = &fact {
@@ -1046,7 +1368,7 @@ impl Core {
                 let done = self.state.act(fact, None);
                 done.expect("an item in the air is carried");
             }
-            self.live.follow(self.state.player());
+            self.follow();
         }
         self.endure(harm);
         let landed = landed.then_some(Event::Landed);
@@ -1203,7 +1525,7 @@ impl Core {
         Market::of(record, self.state.markets().get(id))
     }
 
-    fn now(&self) -> Now<'_> {
+    pub(crate) fn now(&self) -> Now<'_> {
         Now {
             time: self.time(),
             evaluations: &self.evaluations,
@@ -1379,10 +1701,11 @@ impl Core {
         bytes: &[u8],
     ) -> Result<(Self, LoadReport), LoadError> {
         let (state, report) = save::read(&setting, &generators, bytes)?;
-        let core = Self {
+        let mut core = Self {
             setting,
             generators,
             live: Live::new(state.player()),
+            track: None,
             state,
             evaluations: Cell::new(0),
             ticks: 0,
@@ -1390,6 +1713,7 @@ impl Core {
             provider: None,
             asked: None,
         };
+        core.set_off();
         Ok((core, report))
     }
 }
@@ -1504,6 +1828,41 @@ mod tests {
         assert_eq!(read(&core), before);
     }
 
+    /// ADR 0020, D32. No game and no save reaches so much money, so the test puts the balance
+    /// there itself, with a purchase of nothing.
+    #[test]
+    fn a_refit_that_would_bring_more_money_than_can_be_counted_is_refused() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/saves/v1-refit");
+        let setting = Setting::load(&root.join("setting.toml"));
+        let setting = setting.unwrap_or_else(|e| panic!("{e}"));
+        // The tank brings 30.
+        for (balance, fits) in [(u64::MAX - 30, true), (u64::MAX - 29, false)] {
+            let mut core = Core::new_game(setting.clone(), 7).unwrap();
+            let to = core.ship().unwrap().unwrap().position;
+            core.command(Command::Teleport { to }).unwrap();
+            let line: PathId = "auth:/rim/lode/pebble/loop".parse().unwrap();
+            let bought = PlayerFact::Bought {
+                to: line.clone(),
+                line,
+                price: 0,
+                balance,
+            };
+            core.state.act(bought, None).unwrap();
+            let sold = core.command(Command::Refit {
+                bay: 1,
+                module: String::new(),
+            });
+            if fits {
+                assert_eq!(sold, Ok(vec![Event::Refitted]));
+                assert_eq!(core.money(), u64::MAX);
+            } else {
+                assert_eq!(sold, Err(CommandError::TooMuchMoney));
+                assert_eq!(core.money(), balance);
+                assert_eq!(core.ship().unwrap().unwrap().modules.len(), 3);
+            }
+        }
+    }
+
     /// A2 of issue 292. No command opens a consult aboard, and a take-off takes longer than the
     /// time for an answer. So the test sets the take-off itself, which takes no time.
     #[test]
@@ -1527,7 +1886,8 @@ mod tests {
         let to = core.ship().unwrap().unwrap().position;
         core.command(Command::Teleport { to }).unwrap();
         let (to, ship) = core.departure().unwrap();
-        core.state.take_off(to, Some(ship)).unwrap();
+        let fact = PlayerFact::TookOff { to };
+        core.state.act_on_ship(fact, Some(ship)).unwrap();
         let seq = core.facts().len();
 
         let body = "auth:/rim/lode/pebble-2".parse().unwrap();

@@ -203,6 +203,8 @@ The research team decided this for #297. The tests that are named here without a
   `crates/core/src/generators/galaxy.rs`. The bound is on places: an authored system without a
   body is on the map, and nobody can jump to it. Rejected: refusing a missing position; accepting
   a cell without a system; ignoring a position that is far off.
+  - The loader holds the first jump of the starting ship against D5 and against these places
+    ([ADR 0020](0020-ships-flight-and-the-drive.md), D40).
   - Implementer: the loader looks at these positions only when it has found nothing else that
     cannot be used, so that the size of a cell is one that `galaxy` takes (the same test in
     `packs.rs`).

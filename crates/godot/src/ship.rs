@@ -1,7 +1,13 @@
 //! The ship and its flight.
 
 use godot::prelude::*;
-use palimpsest_core::{command::Command, flight::Input, record::RecordType};
+use palimpsest_core::{
+    command::Command,
+    flight::Input,
+    lookup::{EntityKind, LookupError},
+    record::RecordType,
+    ship::SHIP_REACH,
+};
 
 use crate::{
     Core,
@@ -39,18 +45,36 @@ impl Core {
         }))
     }
 
+    /// Whether the player, while not aboard, is within `SHIP_REACH` of the core of the ship: a
+    /// `bool`. Whether they can take off there `take_off` says: this looks neither at a ride nor at
+    /// the weight of the ship.
+    #[func]
+    fn at_ship(&self) -> Variant {
+        // From `nearby`, which is kept until the game changes, and not from `Core::ship` (see
+        // `aboard`).
+        answer(self.game.flight().and_then(|flight| {
+            let near = self.game.nearby(SHIP_REACH)?;
+            let ship = near.iter().any(|it| matches!(it.kind, EntityKind::Ship));
+            Ok::<_, LookupError>(flight.is_none() && ship)
+        }))
+    }
+
     /// Where the ship can land: an `Array[Dictionary]` in the order of the IDs. Each has the path
-    /// ID `id`, the `kind` as `nearby` gives it, the `name`, and the `position`, three
-    /// coordinates on the body of the ship.
+    /// ID `id`, the `kind` as `nearby` gives it, the `name`, the `position`, three coordinates
+    /// on the body of the ship, and the `distance` to it from the player, in metres in a straight
+    /// line.
     #[func]
     fn landing_sites(&self) -> Variant {
         answer(self.game.landing_sites().map(|sites| {
+            let here = self.game.player().position.coordinates;
             let sites = sites.iter().map(|site| {
+                let apart = [0, 1, 2].map(|k| site.position.coordinates[k] - here[k]);
                 vdict! {
                     "id" => site.id.as_str(),
                     "kind" => kind(&site.kind).as_str(),
                     "name" => self.name(RecordType::Site, site.id.as_str()),
                     "position" => &PackedFloat64Array::from(site.position.coordinates),
+                    "distance" => apart.iter().map(|part| part * part).sum::<f64>().sqrt(),
                 }
             });
             sites.collect::<Array<VarDictionary>>()

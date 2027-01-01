@@ -13,7 +13,7 @@ use crate::{
     lookup::{LookupError, dot, is_step, unit},
     path_id::PathId,
     system::{Bodies, system_of},
-    transport::{Line, Timetable, body_path, seats_taken},
+    transport::{Line, Timetable, body_path, first_free},
 };
 
 /// The most stops that the lines of one plan name, each as often as a line names it.
@@ -347,20 +347,12 @@ impl Core {
                         continue;
                     }
                     // The first vehicle with a free seat. A later one is nowhere earlier.
-                    let departure = table
-                        .starts(first, way.arrival)
-                        .take_while(|time| *time <= deadline)
-                        .find(|&time| seats_taken(seed, line, first, time) < line.capacity);
+                    let departure = first_free(seed, line, table, first, way.arrival, deadline);
                     let Some(departure) = departure else {
                         continue;
                     };
                     // The stops that this vehicle still comes to before it turns round.
-                    let turn = if first < table.legs / 2 {
-                        table.legs / 2
-                    } else {
-                        table.legs
-                    };
-                    for on in first..turn {
+                    for on in first..table.turn(first) {
                         let stop = number(&line.stops[table.ends(on).1]);
                         let ride = (on - first + 1).checked_mul(table.leg);
                         let arrival = ride.and_then(|ride| departure.checked_add(ride));
