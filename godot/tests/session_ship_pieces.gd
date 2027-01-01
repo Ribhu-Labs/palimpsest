@@ -59,6 +59,7 @@ func _initialize() -> void:
 	_hold_the_layout()
 	_hold_the_modules("at the start", FIRST)
 	await _change_the_modules()
+	await _show_files()
 	await _load_a_ship_with_kinds_that_are_gone()
 	if _failed:
 		quit(1)
@@ -117,6 +118,66 @@ func _change_the_modules() -> void:
 	await process_frame
 	_hold_the_modules("changed back", FIRST)
 	_see_the_node_where_the_core_has_it("changed back")
+
+
+## A file for a module kind is its module, without a name on it, and the others stay boxes. A file for
+## `module` is every module that has none of its own.
+func _show_files() -> void:
+	var pieces := "user://dock/first/pack/pieces/"
+	# A triangle each, and where its box then is from the place of the module.
+	var engine := _glb(PackedVector3Array([Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(0, 1, 0.5)]))
+	var of_engine := AABB(Vector3(0, 0.5, 0), Vector3(1, 1, 0.5))
+	var any := _glb(PackedVector3Array([Vector3(0, 0, 0), Vector3(0, 0, 1), Vector3(0.5, 1, 0)]))
+	var of_any := AABB(Vector3(0, 0.5, 0), Vector3(0.5, 1, 1))
+	_write(pieces + "module/engine.glb", engine)
+	await _show_the_game_anew()
+	_hold_files("a file for the engine", [null, null, of_engine])
+	_write(pieces + "module.glb", any)
+	await _show_the_game_anew()
+	_hold_files("and a file for every module", [of_any, of_any, of_engine])
+	for file: String in ["module/engine.glb", "module.glb"]:
+		DirAccess.remove_absolute(pieces + file)
+	await _show_the_game_anew()
+	_hold_the_modules("without the files again", FIRST)
+
+
+func _show_the_game_anew() -> void:
+	_scene.start(_scene.core)
+	await process_frame
+	await process_frame
+
+
+## `files` has for each module of the first ship the box of its file, or `null` where it is a box of
+## the kit.
+func _hold_files(when: String, files: Array) -> void:
+	_expect(when + ": no file was refused", _readout("Pieces"), "")
+	var node: Node3D = _scene.nodes.get(SHIP)
+	if node == null or node.get_child_count() != files.size():
+		_expect(when + ": the ship has its modules", false, true)
+		return
+	for i: int in files.size():
+		var child: Node3D = node.get_child(i)
+		var what := "%s: %s" % [when, FIRST[i][0]]
+		_expect(what + " is at its place", child.position, FIRST[i][2])
+		_expect(what + ": the names on it", _labels(child).size(), int(files[i] == null))
+		if files[i] != null:
+			var box: AABB = files[i]
+			_expect(what + " is its file", _box_of(child).is_equal_approx(box), true)
+
+
+## A binary glTF 2.0 file of one triangle, whose node is half a metre up.
+func _glb(corners: PackedVector3Array) -> PackedByteArray:
+	var data := corners.to_byte_array()
+	var text := JSON.stringify({
+		"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0, "translation": [0, 0.5, 0]}],
+		"meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+		"accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}],
+		"bufferViews": [{"buffer": 0, "byteLength": data.size()}], "buffers": [{"byteLength": data.size()}],
+	}).to_utf8_buffer()
+	while text.size() % 4 != 0:
+		text.append(32)
+	var head := PackedInt32Array([0x46546C67, 2, 28 + text.size() + data.size(), text.size(), 0x4E4F534A]).to_byte_array()
+	return head + text + PackedInt32Array([data.size(), 0x004E4942]).to_byte_array() + data
 
 
 ## A save can name a module kind that no pack has now: that module has no box, and a ship of which
