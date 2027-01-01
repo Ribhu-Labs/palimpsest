@@ -7736,3 +7736,168 @@ fn the_demo_ship_jumps_from_the_demos_system_to_a_generated_star_and_back() {
     let replayed = replay(&DEMO, 7, core.facts()).unwrap();
     assert_eq!(replayed.state_hash(), core.state_hash());
 }
+
+/// An empty tank fills in 10 standard days.
+const FULL: u64 = 10 * GameTime::DAY.0;
+
+/// What a tank of `capacity` that held `fuel` has `time` units later (ADR 0020, D38).
+fn filled(fuel: u32, capacity: u32, time: u64) -> u32 {
+    let more = u128::from(time) * u128::from(capacity) / u128::from(FULL);
+    let all = u128::from(fuel) + more;
+    all.min(u128::from(capacity.max(fuel))) as u32
+}
+
+/// [`far_records`] without generated systems, so that any tank and range load.
+fn lone_records(tank: u32, range: f64) -> String {
+    far_records(tank, Some(range)).replacen("system_grid = 16\n", "", 1)
+}
+
+/// The last second before a unit is there, and the one at which it is. The tank fills while the
+/// player does nothing, and the plan says when it has what a jump needs.
+#[test]
+fn an_empty_tank_gets_each_unit_at_its_time_and_is_full_after_10_days() {
+    let systems = system_at("near", 13.0) + &system_at("far", 13.5);
+    let setting = setting_of("fill-units", &(far_records(13, Some(20.0)) + &systems));
+    let mut core = in_flight(&setting, 7);
+    let never = CommandError::TooLittleFuel {
+        needed: 14,
+        there: 13,
+        ready: None,
+    };
+    no_jump(&mut core, &rock("far"), never);
+    jump_to(&mut core, "auth:/rim/near/rock");
+    assert_eq!(wren(&core).fuel, 0);
+    let empty = core.time().0;
+    // The time at which unit k is there: 10 days in 13 parts, which do not divide them.
+    let at = |k: u32| empty + (u64::from(k) * FULL).div_ceil(13);
+    let back = MOONS[0];
+    let short = |there| CommandError::TooLittleFuel {
+        needed: 13,
+        there,
+        ready: Some(GameTime(at(13))),
+    };
+    no_jump(&mut core, &id(back), short(0));
+    for k in 1..=13 {
+        let units = at(k) - 1 - core.time().0;
+        wait(&mut core, units);
+        assert_eq!(wren(&core).fuel, k - 1, "{k}");
+        no_jump(&mut core, &id(back), short(k - 1));
+        wait(&mut core, 1);
+        assert_eq!(wren(&core).fuel, k, "{k}");
+    }
+    assert_eq!(core.time().0, empty + FULL);
+    wait(&mut core, FULL);
+    assert_eq!(wren(&core).fuel, 13);
+    jump_to(&mut core, back);
+    assert_eq!(wren(&core).fuel, 0);
+}
+
+/// A jump takes from the tank what its distance gives, whether the tank is full or filling, and
+/// the tank does not fill in a jump. One inside a system takes nothing.
+#[test]
+fn a_jump_takes_its_fuel_from_a_filling_tank_and_the_tank_does_not_fill_in_it() {
+    let records = far_records(40, Some(20.0)) + &system_at("near", 20.0);
+    let setting = setting_of("fill-in-jump", &records);
+    let mut core = in_flight(&setting, 7);
+    jump_to(&mut core, "auth:/rim/near/rock");
+    jump_to(&mut core, MOONS[0]);
+    assert_eq!(wren(&core).fuel, 0);
+    // 100 hours give 16 units and two thirds of one.
+    wait(&mut core, 100 * GameTime::HOUR.0);
+    assert_eq!(wren(&core).fuel, 16);
+    jump_to(&mut core, MOONS[1]);
+    assert_eq!(wren(&core).fuel, 16);
+    // The 2 units of the third that had started are lost with the fact.
+    wait(&mut core, 30 * GameTime::HOUR.0);
+    assert_eq!(wren(&core).fuel, 21);
+    jump_to(&mut core, "auth:/rim/near/rock");
+    assert_eq!(wren(&core).fuel, 1);
+    let replayed = replay(&setting, 7, core.facts()).unwrap();
+    assert_eq!(replayed.ship().unwrap(), core.ship().unwrap());
+}
+
+/// What the fuel is after waits and jumps, by a model: the fuel of the last jump and the time
+/// since it.
+#[test]
+fn the_fuel_follows_from_the_last_jump_and_the_time_since() {
+    // Where the ship can be, and how far along one line from Lode.
+    const PLACES: [(&str, f64); 4] = [
+        ("auth:/rim/lode/pebble", 0.0),
+        ("auth:/rim/lode/pebble-2", 0.0),
+        ("auth:/rim/a/rock", 3.0),
+        ("auth:/rim/b/rock", 13.0),
+    ];
+    let tank = prop_oneof![0..60_u32, Just(u32::MAX), any::<u32>()];
+    // A wait, or a jump to one of the places.
+    let part = prop_oneof![1..=4 * GameTime::DAY.0, 0..200 * GameTime::HOUR.0];
+    let act = prop_oneof![part.prop_map(Err), (0..4_usize).prop_map(Ok)];
+    let acts = vec(act, 0..20);
+    proptest!(ProptestConfig::with_cases(64), |(tank in tank, acts in acts)| {
+        let systems = system_at("a", 3.0) + &system_at("b", 13.0);
+        let setting = setting_of("fill-model", &(lone_records(tank, 100.0) + &systems));
+        let mut core = in_flight(&setting, 7);
+        let (mut fuel, mut since, mut here) = (tank, 0, 0);
+        for act in acts {
+            let now = core.time().0;
+            match act {
+                Err(units) => wait(&mut core, units),
+                Ok(there) if there == here => {}
+                Ok(there) => {
+                    let had = filled(fuel, tank, now - since);
+                    let cost = (PLACES[there].1 - PLACES[here].1).abs().ceil() as u32;
+                    let command = Command::JumpTo { body: id(PLACES[there].0) };
+                    if had < cost {
+                        let refused = core.command(command);
+                        let refused_for_fuel = matches!(
+                            refused,
+                            Err(CommandError::TooLittleFuel { needed, there, .. })
+                                if needed == cost && there == had
+                        );
+                        prop_assert!(refused_for_fuel, "{:?}", refused);
+                        prop_assert_eq!(core.time().0, now);
+                    } else {
+                        prop_assert!(core.command(command).is_ok());
+                        (fuel, since, here) = (had - cost, core.time().0, there);
+                    }
+                }
+            }
+            let expected = filled(fuel, tank, core.time().0 - since);
+            prop_assert_eq!(wren(&core).fuel, expected);
+        }
+        let replayed = replay(&setting, 7, core.facts()).unwrap();
+        prop_assert_eq!(replayed.state_hash(), core.state_hash());
+        prop_assert_eq!(replayed.ship().unwrap(), core.ship().unwrap());
+    });
+}
+
+/// A clock near the end of time: nothing runs over, and a time that the clock cannot count to is
+/// not given.
+#[test]
+fn a_tank_near_the_end_of_time_is_full_and_gives_no_time_that_the_clock_cannot_count_to() {
+    let records = far_records(13, Some(20.0)) + &system_at("near", 13.0);
+    let setting = setting_of("fill-end", &records);
+    // A jump takes 90 hours, and the tank 240 to fill: the jump ends 100 hours before the end.
+    let mut core = in_flight(&setting, 7);
+    let jump = 90 * GameTime::HOUR.0;
+    let starts = u64::MAX - 100 * GameTime::HOUR.0 - jump;
+    core = at_the_time(&setting, &mut core, starts);
+    jump_to(&mut core, "auth:/rim/near/rock");
+    assert_eq!(wren(&core).fuel, 0);
+    let never = CommandError::TooLittleFuel {
+        needed: 13,
+        there: 0,
+        ready: None,
+    };
+    no_jump(&mut core, &id(MOONS[0]), never);
+    wait(&mut core, 100 * GameTime::HOUR.0);
+    assert_eq!(core.time().0, u64::MAX);
+    assert_eq!(wren(&core).fuel, 5);
+    assert_eq!(core.jump_plan(&id(MOONS[0])), Err(CommandError::EndOfTime));
+
+    // The largest tank that there is, over the whole of time.
+    let setting = setting_of("fill-largest", &(lone_records(u32::MAX, 20.0) + &system_at("near", 13.0)));
+    let mut core = in_flight(&setting, 7);
+    jump_to(&mut core, "auth:/rim/near/rock");
+    let core = at_the_time(&setting, &mut core, u64::MAX);
+    assert_eq!(wren(&core).fuel, u32::MAX);
+}

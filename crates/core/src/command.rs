@@ -639,7 +639,7 @@ impl Core {
                         })
                     }
                     PlayerFact::SetDown { ref site, .. } => {
-                        core.arrival(site).and_then(|(position, fuel)| {
+                        core.arrival(site, true).and_then(|(position, fuel)| {
                             if !core.state.waited(ship::SEQUENCE) {
                                 return Err(CommandError::NoShip);
                             }
@@ -904,7 +904,7 @@ impl Core {
                 return Ok(outcome.into_iter().chain(events).collect());
             }
             Command::Land { site } => {
-                let (position, fuel) = self.arrival(&site)?;
+                let (position, fuel) = self.arrival(&site, false)?;
                 outcome = self.wait(ship::SEQUENCE)?;
                 let fact = PlayerFact::SetDown {
                     site: site.clone(),

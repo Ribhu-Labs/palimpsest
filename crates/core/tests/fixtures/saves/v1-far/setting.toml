@@ -1,0 +1,4 @@
+# The setting of the sample save golden/saves/v1-far.jsonl: that of v1-generated.jsonl, and a pack
+# that puts Lode on the map and gives the ship a jump drive (docs/adr/0006-save-format.md, D15).
+id = "sample"
+packs = ["../v1/pack", "../v1-ship/pack", "../v1-generated/pack", "pack"]

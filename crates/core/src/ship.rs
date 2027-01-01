@@ -130,6 +130,7 @@ impl Core {
         };
         let kinds = self.kinds(&ship.modules);
         let flight::Ship { mass, thrust } = self.weigh(&id, kinds.iter().flatten());
+        let fuel = self.fuel_at(&ship, self.time());
         let (position, site) = match ship.place {
             ShipPlace::Flown => (self.player().position.clone(), None),
             ShipPlace::Landed { site, position } => (position, Some(site)),
@@ -138,7 +139,7 @@ impl Core {
             id,
             position,
             site,
-            fuel: ship.fuel,
+            fuel,
             mass,
             thrust,
             fuel_capacity: fuel_capacity(&kinds),
@@ -146,6 +147,27 @@ impl Core {
             layout: layout(&kinds),
             modules: ship.modules,
         }))
+    }
+
+    /// What the tanks of the ship have at `time`, which is not before the last fact that holds
+    /// their fuel.
+    pub(crate) fn fuel_at(&self, ship: &StoredShip, time: GameTime) -> u32 {
+        let since = time.0.saturating_sub(self.state().fuelled().0);
+        filled(ship.fuel, fuel_capacity(&self.kinds(&ship.modules)), since)
+    }
+
+    /// When the tanks of the ship have `needed` units, which they do not have now: never if
+    /// they cannot hold so much, or if the clock cannot count so far.
+    pub(crate) fn fuel_ready(&self, ship: &StoredShip, needed: u32) -> Option<GameTime> {
+        let capacity = fuel_capacity(&self.kinds(&ship.modules));
+        if needed > capacity {
+            return None;
+        }
+        // At most `REFILL`, as `needed` is at most the capacity.
+        let more = u128::from(needed.saturating_sub(ship.fuel));
+        let time = (more * u128::from(REFILL)).div_ceil(u128::from(capacity));
+        let since = self.state().fuelled().0;
+        since.checked_add(u64::try_from(time).ok()?).map(GameTime)
     }
 
     /// What [`Command::Refit`](crate::command::Command::Refit) with these would give now, or why
@@ -398,9 +420,14 @@ impl Core {
         Ok((to, (id, ship)))
     }
 
-    /// Where a landing at `site` now would put the ship, and the fuel that it would have left;
-    /// or why there can be none.
-    pub(crate) fn arrival(&self, site: &PathId) -> Result<(Position, u32), CommandError> {
+    /// Where a landing at `site` would put the ship, and the fuel that it would have then; or why
+    /// there can be none. The landing starts now, or, for a replay, which has let its time pass
+    /// already, it ends now.
+    pub(crate) fn arrival(
+        &self,
+        site: &PathId,
+        replayed: bool,
+    ) -> Result<(Position, u32), CommandError> {
         if !self.state().aboard() {
             return Err(CommandError::NotAboard);
         }
@@ -411,7 +438,12 @@ impl Core {
         let position = position.filter(|position| position.body == *body);
         let position = position.ok_or_else(|| CommandError::NoSuchSite(site.clone()))?;
         self.can_lift(&id, &ship, body)?;
-        Ok((position, ship.fuel))
+        let lands = match replayed {
+            true => self.time(),
+            false => GameTime(self.time().0.saturating_add(SEQUENCE.0)),
+        };
+        let fuel = self.fuel_at(&ship, lands);
+        Ok((position, fuel))
     }
 
     /// What the ship is to its motion. A module that no pack has now weighs and pushes nothing,
@@ -449,6 +481,17 @@ impl Core {
             Err(CommandError::TooHeavy(body.clone()))
         }
     }
+}
+
+/// An empty tank fills in this long (ADR 0020, D38).
+const REFILL: u64 = 10 * GameTime::DAY.0;
+
+/// What tanks of `capacity` that held `fuel` have `time` units later. More than they can hold
+/// stays as it is.
+fn filled(fuel: u32, capacity: u32, time: u64) -> u32 {
+    let more = u128::from(time) * u128::from(capacity) / u128::from(REFILL);
+    let all = (u128::from(fuel) + more).min(u128::from(capacity.max(fuel)));
+    u32::try_from(all).expect("it is at most a number of 32 bits")
 }
 
 /// What the tanks of these modules hold together, in units of fuel.

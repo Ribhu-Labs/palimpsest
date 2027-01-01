@@ -81,12 +81,13 @@ impl Core {
         };
         let arrives = starts.0.checked_add(plan.time.0).map(GameTime);
         let arrives = arrives.ok_or(CommandError::EndOfTime)?;
-        let there = ship.fuel;
+        // The tank does not fill in the jump: the fuel is taken at its start.
+        let there = self.fuel_at(&ship, starts);
         let left = there.checked_sub(plan.fuel);
-        let left = left.ok_or(CommandError::TooLittleFuel {
+        let left = left.ok_or_else(|| CommandError::TooLittleFuel {
             needed: plan.fuel,
             there,
-            ready: None,
+            ready: self.fuel_ready(&ship, plan.fuel),
         })?;
         // The places of two systems are not in one frame, so no line leads from one to the other.
         let up = inside.then(|| towards(bodies, body, &here.body, arrives));
