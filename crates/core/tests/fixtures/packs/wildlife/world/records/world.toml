@@ -1,0 +1,70 @@
+# A small planet with wildlife, whose regions are about 1.6 km wide, a moon with none, and
+# generated systems. Of the two generated species slots of the planet, a pack's record takes the
+# place of the second, and a pack adds one species more.
+[[realm]]
+id = "auth:/rim"
+name = "Rim"
+system_grid = 4
+
+[[system]]
+id = "auth:/rim/lode"
+name = "Lode"
+
+[[body]]
+id = "auth:/rim/lode/anvil"
+name = "Anvil"
+kind = "planet"
+radius = 100_000.0
+region_grid = 100
+gm = 9.81e10
+
+[body.environment]
+pressure = 60_000.0
+oxygen = 0.21
+temperature = 285.0
+radiation = 0.0
+toxicity = 0.0
+
+[[body]]
+id = "auth:/rim/lode/pebble"
+name = "Pebble"
+kind = "moon"
+radius = 50_000.0
+region_grid = 50
+gm = 1.0e10
+
+[[generator_params]]
+id = "species"
+params.species = 2
+
+[[player]]
+id = "auth:/rim/player"
+body = "auth:/rim/lode/anvil"
+position = [100_000.0, 0.0, 0.0]
+
+[[species]]
+id = "auth:/rim/lode/anvil/species-2"
+body_plan = "quadruped"
+size = 1.2
+diet = "plants"
+behaviour = "herd"
+speed = 6.0
+density = 200.0
+biomes = [
+  "equatorial-lowland", "equatorial-highland", "temperate-lowland",
+  "temperate-highland", "polar-lowland", "polar-highland",
+]
+proportions = [0.4, 0.5, 0.3]
+colour = 0x886644
+
+[[species]]
+id = "auth:/rim/lode/anvil/bounder"
+body_plan = "biped"
+size = 0.6
+diet = "both"
+behaviour = "grazer"
+speed = 0.0
+density = 40.0
+biomes = ["equatorial-lowland"]
+proportions = [0.5, 0.5, 0.5]
+colour = 0x3366aa

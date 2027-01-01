@@ -37,4 +37,4 @@ pub mod sky;
 pub mod system;
 pub mod transport;
 pub mod trip;
-mod wildlife;
+pub mod wildlife;
