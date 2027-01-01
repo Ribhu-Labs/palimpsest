@@ -407,7 +407,7 @@ func _choose_a_system_short_of_fuel(column: int) -> void:
 	var by := "%s, short of fuel" % _by(column)
 	await _open_jump(column)
 	var said := await _mark_row(column, "Gulf,")
-	var want := "Gulf, 9.80 ly: the jump needs 10 units of fuel, and the tank has 8, which it has after a wait of 1 d 12:5"
+	var want := "Gulf, 9.80 ly: the jump needs 10 units of fuel, and the tank has 8; it has 10 after a wait of 1 d 12:5"
 	_expect("%s: the row: %s" % [by, said], said.begins_with(want.replace(" ", "")), true)
 	var reason: Variant = _scene.core.jump_plan(GULF)
 	await _see_a_refusal(column, by, str(reason))

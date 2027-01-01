@@ -518,7 +518,8 @@ notes in #306, each with the same mark for the points of that Issue's implemente
     choosing it, as choosing a body that the core refuses, opens the page again on its first list
     with the reason in its first rows, and the line `Refused` has it too.
   - **Too little fuel.** The core's reason says what the jump takes and what the tank has. Where the
-    tank will have enough, the binding adds how long a wait that is, up to the next minute. Aboard
+    tank will have enough, the binding adds how long a wait brings it to what the jump needs, up
+    to the next minute. Aboard
     the client has no control for `wait` (D8); the page of sleeping passes time there too (read).
   - **A jump** that was done puts up the cover of D13, by the same code (read), and passes the
     game time that it takes.

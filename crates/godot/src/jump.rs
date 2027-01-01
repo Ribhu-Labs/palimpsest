@@ -83,7 +83,8 @@ impl Core {
 
     /// What a jump of the ship to the body with this path ID takes: a `Dictionary` with the
     /// `time` in time units and the `fuel` in units of the tank. For too little fuel that the tank
-    /// will have, the reason also says how long a wait that is, which the core's text leaves out.
+    /// will have, the reason also says how long a wait brings it there, which the core's text leaves
+    /// out.
     #[func]
     fn jump_plan(&self, body: GString) -> Variant {
         answer(path_id(&body).and_then(|body| {
@@ -108,7 +109,9 @@ impl Core {
     fn why(&self, error: &CommandError) -> String {
         let mut why = error.to_string();
         if let CommandError::TooLittleFuel {
-            ready: Some(ready), ..
+            needed,
+            ready: Some(ready),
+            ..
         } = error
         {
             // Up to the next minute, so that a wait of what is said is long enough.
@@ -116,7 +119,7 @@ impl Core {
             let minutes = wait.div_ceil(60 * GameTime::SECOND.0);
             let (days, hours) = (minutes / 1440, minutes / 60 % 24);
             why += &format!(
-                ", which it has after a wait of {days} d {hours:02}:{:02}",
+                "; it has {needed} after a wait of {days} d {hours:02}:{:02}",
                 minutes % 60
             );
         }
