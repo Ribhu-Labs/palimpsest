@@ -21,8 +21,8 @@ impl Core {
     /// The other systems of the player's realm that are at most `FARTHER` times the jump range of
     /// the ship from the player's and have a body to jump to, nearest first: an
     /// `Array[Dictionary]`, each with the path ID `id`, the `name`, the `distance` in light years
-    /// and the path ID `body` of one of its bodies, for `jump_plan`. Without a jump drive there is
-    /// none to ask for.
+    /// and the path ID `body` of one of its bodies, for `jump_plan`. Without a jump drive the answer
+    /// is the core's reason, a `String`, as where the map gives no systems.
     // shortcut: every system's bodies are generated at each opening, and each row planned: 0.33 s
     // for 1,760 systems at a range of 100 light years, 16 ms for the demo's 73 (debug library, one
     // aarch64 core). Keep the list while the ship stays if a ship gets such a range.
@@ -82,8 +82,8 @@ impl Core {
     }
 
     /// What a jump of the ship to the body with this path ID takes: a `Dictionary` with the
-    /// `time` in time units and the `fuel` in units of the tank. For too little fuel the reason
-    /// also says how long a wait gets the tank there, which the core's text leaves out.
+    /// `time` in time units and the `fuel` in units of the tank. For too little fuel that the tank
+    /// will have, the reason also says how long a wait that is, which the core's text leaves out.
     #[func]
     fn jump_plan(&self, body: GString) -> Variant {
         answer(path_id(&body).and_then(|body| {
