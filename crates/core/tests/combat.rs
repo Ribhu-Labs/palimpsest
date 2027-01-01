@@ -10,7 +10,7 @@ use palimpsest_core::{
     fact::{Cause, Fact, FactKind, MacroFact, PlayerFact, Position},
     frame::Frame,
     generators::{Body, SiteKind},
-    lookup::{Entity, EntityKind},
+    lookup::{Entity, EntityKind, LookupError},
     path_id::PathId,
     region::Region,
     setting::Setting,
@@ -186,6 +186,31 @@ fn a_blow_does_not_reach_farther_than_its_weapon() {
         let events = attack(&mut core, weapon, &grazer.position);
         assert_eq!(!events.is_empty(), reaches, "{gap}: {events:?}");
     }
+    // Beside the grazer, whose position is farther from the player than the pick reaches, and
+    // whose surface is not.
+    let mut core = game();
+    let pick = fetch(&mut core, PICK);
+    let mut beside = grazer.position.clone();
+    let [x, y, z] = unit(beside.coordinates);
+    let level = unit([y, -x, 0.0 * z]);
+    beside.coordinates = [0, 1, 2].map(|k| beside.coordinates[k] + 2.7 * level[k]);
+    let beside = core.ground(&beside).unwrap().unwrap();
+    go(&mut core, &beside);
+    assert!(apart(&beside, &grazer.position) > 2.5);
+    let events = attack(&mut core, Some(&pick), &grazer.position);
+    assert_eq!(events, killed(&grazer.id));
+    // A weapon without `reach` has 2 m.
+    let setting = changed(&[("reach = 2.5\n", "")]);
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let pick = fetch(&mut core, PICK);
+    for (gap, reaches) in [(2.05, false), (1.95, true)] {
+        go(
+            &mut core,
+            &raised(&grazer.position, gap + 2.0 * MIDDLE - EYES),
+        );
+        let events = attack(&mut core, Some(&pick), &grazer.position);
+        assert_eq!(!events.is_empty(), reaches, "{gap}: {events:?}");
+    }
 }
 
 #[test]
@@ -247,6 +272,12 @@ fn a_step_resolves_one_attack_and_a_later_call_takes_the_place_of_one() {
     }
     assert_eq!(core.step(), Ok(hit(&grazer.id)));
     assert_eq!(core.step(), Ok(vec![]));
+    // Without a weapon a grazer lives through a blow, and the pick kills it.
+    let pick = fetch(&mut core, PICK);
+    go(&mut core, &grazer.position);
+    assert_eq!(core.attack(None, heading, pitch), Ok(()));
+    assert_eq!(core.attack(Some(pick), heading, pitch), Ok(()));
+    assert_eq!(core.step(), Ok(killed(&grazer.id)));
 }
 
 #[test]
@@ -440,6 +471,23 @@ fn an_attack_is_refused_where_no_step_on_foot_is_taken() {
         field: "gm",
     };
     refused(&mut core, None, error);
+}
+
+/// On the demo's planet a place this near the centre has more regions about it than a query
+/// reads. The attack refuses that step, and is gone.
+#[test]
+fn an_attack_that_cannot_be_resolved_refuses_one_step_and_no_more() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let demo = Setting::load(&root.join("settings/demo/setting.toml"));
+    let demo = demo.unwrap_or_else(|error| panic!("{error}"));
+    let mut core = Core::new_game(demo, 7).unwrap();
+    let body = core.player().position.body.clone();
+    let coordinates = [1.0, 0.0, 0.0];
+    go(&mut core, &Position { body, coordinates });
+    assert_eq!(core.attack(None, 0.0, 0.0), Ok(()));
+    let refused = core.step();
+    assert_eq!(refused, Err(CommandError::Lookup(LookupError::TooWide)));
+    assert_eq!(core.step(), Ok(vec![]));
 }
 
 /// A teleport takes any finite place. An attack there can refuse its step, and no later one.

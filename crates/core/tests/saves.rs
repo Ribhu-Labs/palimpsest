@@ -9030,8 +9030,9 @@ mod kill {
         refused(&[(0, killed(animal_without, r#""ranged":false"#))], NO_KILL);
         for target in [
             RESIDENT,
-            // No number of an animal.
+            // No number of an animal, and no herd.
             "gen:/rim/lode/pebble/r0-3-3/herd-grazer/01",
+            "gen:/rim/lode/pebble/r0-3-3/site-0/1",
             "auth:/rim/lode/pebble/r0-3-3/herd-grazer/1",
         ] {
             refused(
