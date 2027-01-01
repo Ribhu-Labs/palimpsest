@@ -538,10 +538,12 @@ is marked "Implementer" was settled while building.
   ([ADR 0008](0008-live-level-and-gravity.md), D8).
 - **C5. An outcome is the fact `killed`, which is the player's.** It holds `target`, `weapon` (the
   ID of the carried item, absent without one), `ranged`, `position` (where the target was) and, of
-  an animal only, `left`, the count that its herd has left. The step that kills writes it, behind
-  what was due and behind the items that landed. The step in which the player dies kills nothing,
-  and a player who is aboard or riding makes none. A step says `Hit` or `Killed`. There is no loot
-  and no meat. `a_kill_is_a_fact_of_the_player_with_the_place_and_the_count_left`,
+  an animal only, `left`, the count that its herd has left at the time of the fact. The step that
+  kills writes it, behind what was due and behind the items that landed. The step in which the
+  player dies kills nothing, and a player who is aboard or riding makes none. A step says `Hit` or
+  `Killed`. There is no loot and no meat.
+  `a_kill_is_a_fact_of_the_player_with_the_place_and_the_count_left`,
+  `a_kill_counts_what_the_herd_has_at_the_end_of_its_step`,
   `a_kill_comes_behind_what_was_due_and_behind_what_landed` and
   `the_step_in_which_the_player_dies_kills_nothing` in `crates/core/tests/combat.rs`.
 - **C6. The living animals of a herd are the lowest `count` numbers that have not been killed.**
