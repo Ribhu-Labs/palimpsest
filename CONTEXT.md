@@ -88,7 +88,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | harm | What an environment takes from the health of a player: a lack of oxygen, temperature, radiation and toxins. A carried item whose item kind protects against it, a building (but not on a ride), and the ship while the player is aboard keep it off. The fact `endured` says from when on what harms ([ADR 0022](docs/adr/0022-life-wildlife-and-combat.md), E1 to E3). |
 | death | The player with no health left, which only a harm brings. After it only a load goes on ([ADR 0022](docs/adr/0022-life-wildlife-and-combat.md), E5). |
 | touch | A player fact that changes an individual entity's state. Looking is not a touch. Only the player touches. |
-| promotion | Copying a touched entity's full state into the save, so that no change of a generator or a pack can change it. The kill of a resident copies their home, work and shift; an animal has no identity beyond its number, so a kill of one promotes its herd ([ADR 0022](docs/adr/0022-life-wildlife-and-combat.md), C6 and C7). |
+| promotion | Copying a touched entity's full state into the save, so that no change of a generator or a pack can change it. The kill of a resident copies their home, work and shift. A kill of an animal promotes nothing: a herd is a population, which is macro state, and its `herd` line is stored macro state ([ADR 0022](docs/adr/0022-life-wildlife-and-combat.md), C6 and C7). |
 | compaction | Merging aged minor facts not caused by the player into summaries, to bound save growth. |
 | derived consequence | A result computed from facts by a rule when needed, never stored. |
 

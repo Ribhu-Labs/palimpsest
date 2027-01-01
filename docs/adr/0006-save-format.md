@@ -68,11 +68,13 @@ the ship. Its D2 has one exception, which D8 here names: `LoadError::Differs` lo
 - **D3. Promotion.** The first fact that changes an entity copies its whole state into the saved
   layer, and from then on the layers below do not count for it. For an item that is its kind and its
   place. A resident is promoted by the kill: the `dead` line under their ID has their home, work and
-  shift as the kill found them. An animal has no identity of its own beyond its number (#310), so
-  what a kill of an animal promotes is its herd, whose line has the count left and the time; the
-  number is in the fact ([ADR 0022](0022-life-wildlife-and-combat.md), C6 and C7). A query promotes
-  nothing. Implementer: only a take can be the first fact of an item, because a drop needs an item
-  that was taken. An authored item is promoted like a generated one.
+  shift as the kill found them. A kill of an animal promotes nothing. An animal has no identity of
+  its own beyond its number (#310), which the fact holds, and a herd is a population, which
+  `VISION.md`, "Who changes what", lists as macro state: the `herd` line is stored macro state, as
+  the line of a changed market is, with the count that the last kill left and its time
+  ([ADR 0022](0022-life-wildlife-and-combat.md), C6 and C7). A query promotes nothing. Implementer:
+  only a take can be the first fact of an item, because a drop needs an item that was taken. An
+  authored item is promoted like a generated one.
 - **D4. Format 1 is JSON Lines:** one JSON value on each line, written with `serde_json` and
   its `float_roundtrip`.
   - Golden data is append-only by line, and the base gate compares it by line. A binary format
@@ -552,8 +554,8 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
 
 - **W1. Another version of a generator is a line of the report and no error:** its name and both
   versions. A generator that only one side has is such a line too, with no version on the other
-  side. What was promoted and what was killed come from the save, and all else from the
-  generators that are here.
+  side. What was promoted, who was killed and what the `herd` lines have come from the save, and
+  all else from the generators that are here, also how many a hunted herd has by now.
 - **W2. A promoted item stays where it is.** If what it was dropped in or landed in is gone, it is
   at the same place in the nearest thing around it that is left, and the report says so (W7).
 - **W3. The packs are compared by ID, version and content hash** (D14). The report names a pack

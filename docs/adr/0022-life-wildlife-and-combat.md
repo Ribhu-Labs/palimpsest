@@ -517,6 +517,7 @@ The research team decided for #310 what follows, but for the points marked "Impl
   `a_target_is_whole_again_once_the_player_has_walked_away` and `a_save_and_a_drop_end_no_wound`
   in `crates/core/tests/combat.rs`, and `a_save_in_the_middle_of_a_fight_loads_with_every_target_whole`
   and `a_use_a_consult_a_ticket_and_a_refit_end_no_wound` in `crates/core/tests/saves.rs`.
+  It is live state, as the time of live steps is ([ADR 0008](0008-live-level-and-gravity.md), D8).
 - **C5. An outcome is the fact `killed`, which is the player's.** It holds `target`, `weapon` (the
   ID of the carried item, absent without one), `ranged`, `position` (where the target was) and, of
   an animal only, `left`, the count that its herd has left. The step that kills writes it, behind
@@ -527,13 +528,16 @@ The research team decided for #310 what follows, but for the points marked "Impl
   `the_step_in_which_the_player_dies_kills_nothing` in `crates/core/tests/combat.rs`.
 - **C6. The living animals of a herd are the lowest `count` numbers that have not been killed.**
   The killed numbers follow from the `killed` facts and are rebuilt by a load.
-  - An animal has no identity of its own beyond its number (#310). So what a kill of an animal
-    promotes ([ADR 0006](0006-save-format.md), D3) is its herd, whose line has the count and the
-    time.
+  - An animal has no identity of its own beyond its number (#310), and a kill of one promotes
+    neither it nor its herd ([ADR 0006](0006-save-format.md), D3). A herd is a population, which
+    `VISION.md`, "Who changes what", lists as macro state, and its line is stored macro state, as
+    that of a changed market is.
   - A herd that was hunted has the save line `herd` under its ID, with the `count` that the last
     kill left and its `time`. From then on the count is the smaller of the count of W7 and
     `count + floor(time since the kill × mean / 360 standard days)`, where `mean` is the whole
-    number that W7 makes the count from, 2^56 at most. A herd at zero stays at zero.
+    number that W7 makes the count from, 2^56 at most. A herd at zero stays at zero. The count of
+    W7 and `mean` follow from the generators and packs of the world that the game is in, so a
+    change of one can change how many a hunted herd has.
     Implementer: the period.
     `the_living_animals_of_a_herd_are_the_lowest_numbers_that_were_not_killed`,
     `a_hunted_herd_grows_by_its_mean_count_in_360_days_up_to_the_count_of_the_season` and
@@ -559,10 +563,11 @@ The research team decided for #310 what follows, but for the points marked "Impl
     where the `resident` generator or a pack has changed since the kill, whoever that ID then stands
     for is dead, though their home, work and shift can be others than the line has. Where it stands
     for nobody, the line stays, and whoever a later change puts there is dead. A replay takes the
-    state from the world, so in such a world it can give another line (read), or refuse the kill
+    state from the world, so in such a world it can give another line, or refuse the kill
     (C8). `no_generator_and_no_pack_changes_what_the_save_holds_of_a_dead_resident`,
-    `a_dead_id_stays_dead_with_another_resident_generator` and
-    `a_dead_id_that_stands_for_nobody_stays_in_the_save_and_stays_dead` there.
+    `a_dead_id_stays_dead_with_another_resident_generator`,
+    `a_dead_id_that_stands_for_nobody_stays_in_the_save_and_stays_dead` and
+    `a_replay_in_a_changed_world_can_write_another_state_of_a_dead_resident` there.
 - **C8. What a load refuses, from the log alone** ([ADR 0006](0006-save-format.md), D13): a second
   `killed` of one target; a kill in a herd at zero; a kill at the time of the one before it in the
   herd whose `left` is not one less; a `left` above what any herd holds or grows back; a weapon that
