@@ -83,6 +83,9 @@ pub struct RefitPlan {
     pub thrust: f64,
     pub fuel_capacity: u32,
     pub jump_range: Option<f64>,
+    /// How far the drive jumps then from a full tank, in light years: the smaller of the range and
+    /// of one light year for each unit of fuel that the tanks hold. `None` without a drive.
+    pub reach: Option<f64>,
     /// Whether the ship could then take off from the body that it stands on.
     pub can_take_off: bool,
 }
@@ -130,6 +133,8 @@ impl Core {
         };
         let kinds = self.kinds(&ship.modules);
         let flight::Ship { mass, thrust } = self.weigh(&id, kinds.iter().flatten());
+        let capacity = fuel_capacity(&kinds);
+        let fuel = self.fuel_at(&ship, capacity, self.time());
         let (position, site) = match ship.place {
             ShipPlace::Flown => (self.player().position.clone(), None),
             ShipPlace::Landed { site, position } => (position, Some(site)),
@@ -138,14 +143,42 @@ impl Core {
             id,
             position,
             site,
-            fuel: ship.fuel,
+            fuel,
             mass,
             thrust,
-            fuel_capacity: fuel_capacity(&kinds),
+            fuel_capacity: capacity,
             jump_range: jump_range(&kinds),
             layout: layout(&kinds),
             modules: ship.modules,
         }))
+    }
+
+    /// Whether the site with this ID is a settlement now.
+    fn settlement(&self, site: &PathId) -> Result<bool, LookupError> {
+        let found = self.world().entity(site, self.now())?;
+        let settlement = EntityKind::Site(SiteKind::Settlement);
+        Ok(found.is_some_and(|found| found.kind == settlement))
+    }
+
+    /// What the tanks of the ship, which hold `capacity` together, have at `time`, which is not
+    /// before the last fact that holds their fuel.
+    pub(crate) fn fuel_at(&self, ship: &StoredShip, capacity: u32, time: GameTime) -> u32 {
+        let since = time.0.saturating_sub(self.state().fuelled().0);
+        filled(ship.fuel, capacity, since)
+    }
+
+    /// When the tanks of the ship have `needed` units, which they do not have now: never if
+    /// they cannot hold so much, or if the clock cannot count so far.
+    pub(crate) fn fuel_ready(&self, ship: &StoredShip, needed: u32) -> Option<GameTime> {
+        let capacity = fuel_capacity(&self.kinds(&ship.modules));
+        if needed > capacity {
+            return None;
+        }
+        // At most `REFILL`, as `needed` is at most the capacity.
+        let more = u128::from(needed.saturating_sub(ship.fuel));
+        let time = (more * u128::from(REFILL)).div_ceil(u128::from(capacity));
+        let since = self.state().fuelled().0;
+        since.checked_add(u64::try_from(time).ok()?).map(GameTime)
     }
 
     /// What [`Command::Refit`](crate::command::Command::Refit) with these would give now, or why
@@ -155,7 +188,7 @@ impl Core {
     }
 
     /// The module kinds with these IDs. `None` for one that no pack has now.
-    fn kinds(&self, modules: &[String]) -> Vec<Option<ModuleKind>> {
+    pub(crate) fn kinds(&self, modules: &[String]) -> Vec<Option<ModuleKind>> {
         let kinds = modules.iter().map(|id| self.setting().module_kind(id));
         kinds.collect()
     }
@@ -177,10 +210,7 @@ impl Core {
         if !within(&position, &self.player().position, SHIP_REACH) {
             return Err(CommandError::TooFarFromShip);
         }
-        let found = self.world().entity(&site, self.now());
-        let found = found.map_err(LookupError::from)?;
-        let settlement = EntityKind::Site(SiteKind::Settlement);
-        if found.is_none_or(|found| found.kind != settlement) {
+        if !self.settlement(&site)? {
             return Err(CommandError::NotAtSettlement);
         }
 
@@ -255,6 +285,7 @@ impl Core {
             thrust,
             fuel_capacity: fuel,
             jump_range: jump_range(&kinds),
+            reach: jump_range(&kinds).map(|range| reach(range, fuel)),
             can_take_off: self.can_lift(&id, &new, &position.body).is_ok(),
         };
         let fact = PlayerFact::Refitted {
@@ -398,9 +429,14 @@ impl Core {
         Ok((to, (id, ship)))
     }
 
-    /// Where a landing at `site` now would put the ship, and the fuel that it would have left;
-    /// or why there can be none.
-    pub(crate) fn arrival(&self, site: &PathId) -> Result<(Position, u32), CommandError> {
+    /// Where a landing at `site` would put the ship, and the fuel that it would have then; or why
+    /// there can be none. The landing starts now, or, for a replay, which has let its time pass
+    /// already, it ends now.
+    pub(crate) fn arrival(
+        &self,
+        site: &PathId,
+        replayed: bool,
+    ) -> Result<(Position, u32), CommandError> {
         if !self.state().aboard() {
             return Err(CommandError::NotAboard);
         }
@@ -411,7 +447,17 @@ impl Core {
         let position = position.filter(|position| position.body == *body);
         let position = position.ok_or_else(|| CommandError::NoSuchSite(site.clone()))?;
         self.can_lift(&id, &ship, body)?;
-        Ok((position, ship.fuel))
+        let lands = match replayed {
+            true => self.time(),
+            false => GameTime(self.time().0.saturating_add(SEQUENCE.0)),
+        };
+        let capacity = fuel_capacity(&self.kinds(&ship.modules));
+        let mut fuel = self.fuel_at(&ship, capacity, lands);
+        // A landing at a settlement fills the tank.
+        if self.settlement(site)? {
+            fuel = fuel.max(capacity);
+        }
+        Ok((position, fuel))
     }
 
     /// What the ship is to its motion. A module that no pack has now weighs and pushes nothing,
@@ -451,14 +497,31 @@ impl Core {
     }
 }
 
+/// An empty tank fills in this long (ADR 0020, D38).
+const REFILL: u64 = 10 * GameTime::DAY.0;
+
+/// What tanks of `capacity` that held `fuel` have `time` units later. More than they can hold
+/// stays as it is.
+fn filled(fuel: u32, capacity: u32, time: u64) -> u32 {
+    let more = u128::from(time) * u128::from(capacity) / u128::from(REFILL);
+    let all = (u128::from(fuel) + more).min(u128::from(capacity.max(fuel)));
+    u32::try_from(all).expect("it is at most a number of 32 bits")
+}
+
+/// How far a drive of `range` jumps from a full tank of `capacity`: a light year takes a unit.
+pub(crate) fn reach(range: f64, capacity: u32) -> f64 {
+    let full = f64::from(capacity);
+    if range < full { range } else { full }
+}
+
 /// What the tanks of these modules hold together, in units of fuel.
-fn fuel_capacity(kinds: &[Option<ModuleKind>]) -> u32 {
+pub(crate) fn fuel_capacity(kinds: &[Option<ModuleKind>]) -> u32 {
     let tanks = kinds.iter().flatten().filter_map(|kind| kind.fuel_capacity);
     tanks.fold(0, u32::saturating_add)
 }
 
 /// The longest jump range of these modules.
-fn jump_range(kinds: &[Option<ModuleKind>]) -> Option<f64> {
+pub(crate) fn jump_range(kinds: &[Option<ModuleKind>]) -> Option<f64> {
     let ranges = kinds.iter().flatten().filter_map(|kind| kind.jump_range);
     // By comparing, as in `live`: `f64::max` is banned in the core.
     ranges.reduce(|a, b| if b > a { b } else { a })

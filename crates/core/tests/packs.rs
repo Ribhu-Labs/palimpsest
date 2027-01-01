@@ -1279,7 +1279,7 @@ system_grid = 10 # optional
 [[system]]
 id = 'auth:/rim/lode'
 name = 'Lode' # required
-position = [1.0e16, 2.0e16, -3.0e15] # optional
+position = [1.0e16, 2.0e16, -3.0e15] # required
 [[body]]
 id = 'auth:/rim/lode/anvil'
 name = 'Anvil' # required
@@ -1421,7 +1421,7 @@ price = 900 # required
 size = [1, 2, 1] # required
 joins = ['front'] # required
 thrust = 600_000.0 # optional
-fuel_capacity = 60 # optional
+fuel_capacity = 60
 jump_range = 100.0 # optional
 [[line]]
 id = 'auth:/rim/lode/tram'
@@ -4370,4 +4370,286 @@ fn the_packs_set_the_seats_and_the_fare_of_generated_lines() {
         // Three seats for each of the two huts of a line.
         assert_eq!((line.capacity, line.fare), (6, 0), "{}", line.id);
     }
+}
+
+// The first jump (Issue 308, R3 as replaced, and A5).
+
+/// What the first jump of a ship is checked against: its system, its drive and tank, the realm,
+/// and what else there is.
+struct Start<'a> {
+    /// The system of the ship, and the `position` that its record has.
+    home: &'a str,
+    position: Option<[f64; 3]>,
+    range: Option<f64>,
+    tank: u32,
+    grid: Option<u32>,
+    cell_size: f64,
+    more: &'a str,
+}
+
+const CELL_SIZE: f64 = 5.0e16;
+
+impl Default for Start<'_> {
+    fn default() -> Self {
+        Self {
+            home: "home",
+            // A corner of four cells in the middle of the lattice.
+            position: Some([8.0 * CELL_SIZE, 8.0 * CELL_SIZE, 0.0]),
+            range: Some(20.0),
+            tank: 40,
+            grid: Some(16),
+            cell_size: CELL_SIZE,
+            more: "",
+        }
+    }
+}
+
+impl Start<'_> {
+    fn records(&self) -> String {
+        let Self {
+            home,
+            position,
+            range,
+            tank,
+            grid,
+            cell_size,
+            more,
+        } = self;
+        let grid = grid.map_or(String::new(), |grid| format!("system_grid = {grid}\n"));
+        let position = position.map_or(String::new(), |at| format!("position = {at:?}\n"));
+        let range = range.map_or(String::new(), |range| format!("jump_range = {range:?}\n"));
+        format!(
+            "[[realm]]\nid = 'auth:/rim'\nname = 'Rim'\n{grid}\
+             [[system]]\nid = 'auth:/rim/{home}'\nname = 'Home'\n{position}\
+             [[body]]\nid = 'auth:/rim/{home}/rock'\nname = 'Rock'\nkind = 'moon'\n\
+             radius = 500_000.0\nregion_grid = 5\ngm = 2.25e6\n\
+             [[site]]\nid = 'auth:/rim/{home}/rock/r0-3-3/camp'\nname = 'Camp'\nkind = 'ruin'\n\
+             position = [0.5, 0.5]\n\
+             [[ship]]\nid = 'auth:/rim/tern'\nname = 'Tern'\n\
+             site = 'auth:/rim/{home}/rock/r0-3-3/camp'\nposition = [-20.0, 0.0]\n\
+             mass = 1_000.0\nbays = 2\nmodules = ['tank', 'drive']\n\
+             [[module_kind]]\nid = 'tank'\nname = 'Tank'\nrole = 'fuel-tank'\nmass = 500.0\n\
+             price = 1\nsize = [1, 1, 1]\njoins = ['back']\nfuel_capacity = {tank}\n\
+             [[module_kind]]\nid = 'drive'\nname = 'Drive'\nrole = 'jump-drive'\nmass = 500.0\n\
+             price = 1\nsize = [1, 1, 1]\njoins = ['front']\n{range}\
+             [[generator_params]]\nid = 'galaxy'\nparams.cell_size = {cell_size:?}\n{more}"
+        )
+    }
+
+    fn loads(&self, dir: &Path) {
+        let records = self.records();
+        load_records(dir, &records).unwrap_or_else(|e| panic!("{e}\n{records}"));
+    }
+
+    /// Checks that the loader has this one thing to say, of this field, and says this.
+    fn refused(&self, dir: &Path, field: &str, says: &str) {
+        let records = self.records();
+        let record = match field {
+            "modules" => r#"ship "auth:/rim/tern""#.to_owned(),
+            _ => format!(r#"system "auth:/rim/{}""#, self.home),
+        };
+        let (place, message) = only_problem(load_records(dir, &records));
+        assert_eq!(
+            place,
+            ["pack", "records/a.toml", &record, field],
+            "{records}"
+        );
+        assert!(message.contains(says), "{message}\n{records}");
+    }
+}
+
+/// A system of a pack at this place, with these bodies.
+fn neighbour(name: &str, position: Option<[f64; 3]>, bodies: &str) -> String {
+    let position = position.map_or(String::new(), |at| format!("position = {at:?}\n"));
+    format!("[[system]]\nid = 'auth:/rim/{name}'\nname = 'Near'\n{position}{bodies}")
+}
+
+fn moon(system: &str, gm: &str) -> String {
+    format!(
+        "[[body]]\nid = 'auth:/rim/{system}/rock'\nname = 'Rock'\nkind = 'moon'\n\
+         radius = 500_000.0\n{gm}"
+    )
+}
+
+const SHORT: &str = "and the first jump needs 12.05";
+const OFF_THE_MAP: &str = "is missing, so that the starting system is not on the map";
+const NOTHING: &str = "no other system is within 20 light years of the start for every seed";
+
+#[test]
+fn a_ship_whose_reach_is_below_the_distance_of_neighbouring_cells_is_refused_at_load() {
+    let dir = scratch("first-jump-reach");
+    Start::default().loads(&dir);
+    // A tank too small, and a range: 2.28 cells are 12.0498 light years.
+    for tank in [0, 12] {
+        let small = Start {
+            tank,
+            ..Start::default()
+        };
+        small.refused(&dir, "modules", SHORT);
+    }
+    Start {
+        tank: 13,
+        ..Start::default()
+    }
+    .loads(&dir);
+    let short = |range| Start {
+        range: Some(range),
+        ..Start::default()
+    };
+    short(12.04).refused(&dir, "modules", SHORT);
+    short(12.05).loads(&dir);
+    // Cells too large for 20 light years: 2.28 of 8.3e16 m are more.
+    let cells = |cell_size: f64| Start {
+        cell_size,
+        position: Some([8.0 * cell_size, 8.0 * cell_size, 0.0]),
+        ..Start::default()
+    };
+    cells(8.2e16).loads(&dir);
+    cells(8.4e16).refused(&dir, "modules", "the first jump needs 20.");
+}
+
+#[test]
+fn a_starting_system_that_is_not_on_the_map_is_refused_at_load() {
+    let dir = scratch("first-jump-map");
+    Start {
+        position: None,
+        ..Start::default()
+    }
+    .refused(&dir, "position", OFF_THE_MAP);
+    // At a slot it has the place of its cell.
+    Start {
+        home: "s8-8",
+        position: None,
+        ..Start::default()
+    }
+    .loads(&dir);
+}
+
+/// The reach counts to the farthest place that the generator can give a system of a cell.
+#[test]
+fn a_start_from_which_some_seed_has_no_other_system_in_reach_is_refused_at_load() {
+    let dir = scratch("first-jump-outside");
+    // `cells` outside the lattice, level with the middle of a cell of its first column. The
+    // farthest place in that cell is 0.8 cells further along x, 0.3 along y and 0.1 up.
+    let outside = |cells: f64| Start {
+        position: Some([-cells * CELL_SIZE, 8.5 * CELL_SIZE, 0.0]),
+        ..Start::default()
+    };
+    // 20 light years are 3.7843 cells: sqrt((2.97 + 0.8)^2 + 0.3^2 + 0.1^2) is 3.7832.
+    outside(2.97).loads(&dir);
+    outside(2.98).refused(&dir, "position", NOTHING);
+    outside(4.0).refused(&dir, "position", NOTHING);
+    // The same from above, and from past the last column.
+    for (at, loads) in [
+        ([8.5, 8.5, 3.6], true),
+        ([8.5, 8.5, 3.7], false),
+        ([18.97, 8.5, 0.0], true),
+        ([18.98, 8.5, 0.0], false),
+        ([8.5, -2.97, 0.0], true),
+        ([8.5, -2.98, 0.0], false),
+    ] {
+        let start = Start {
+            position: Some(at.map(|x: f64| x * CELL_SIZE)),
+            ..Start::default()
+        };
+        if loads {
+            start.loads(&dir);
+        } else {
+            start.refused(&dir, "position", NOTHING);
+        }
+    }
+    // A start at a slot counts at the place in its cell that is farthest from the others.
+    Start {
+        home: "s8-8",
+        position: None,
+        ..Start::default()
+    }
+    .loads(&dir);
+}
+
+/// An authored system counts at its place, and only with a body that a ship can jump to.
+#[test]
+fn a_start_whose_only_neighbours_have_no_body_to_jump_to_is_refused_at_load() {
+    let dir = scratch("first-jump-neighbours");
+    const GM: &str = "gm = 1.0\n";
+    // The one cell of the lattice is that of the start, so only packs give neighbours.
+    let alone = |more: &str| {
+        Start {
+            home: "s0-0",
+            position: None,
+            grid: Some(1),
+            more: "",
+            ..Start::default()
+        }
+        .records()
+            + more
+    };
+    let found = |more: String| load_records(&dir, &alone(&more)).map(drop);
+    let refused = |more: String| {
+        let (place, message) = only_problem(load_records(&dir, &alone(&more)));
+        let record = r#"system "auth:/rim/s0-0""#;
+        assert_eq!(
+            place,
+            ["pack", "records/a.toml", record, "position"],
+            "{more}"
+        );
+        assert!(message.contains(NOTHING), "{message}");
+    };
+    let near = Some([CELL_SIZE, CELL_SIZE, 0.0]);
+    refused(String::new());
+    refused(neighbour("near", near, ""));
+    // Without `gm` no ship can jump to it.
+    refused(neighbour("near", near, &moon("near", "")));
+    found(neighbour("near", near, &moon("near", GM))).unwrap_or_else(|e| panic!("{e}"));
+    // Out of reach, without a place, and in another realm.
+    let far = Some([10.0 * CELL_SIZE, 0.0, 0.0]);
+    refused(neighbour("near", far, &moon("near", GM)));
+    refused(neighbour("near", None, &moon("near", GM)));
+    let other = "[[realm]]\nid = 'auth:/other'\nname = 'Other'\n\
+                 [[system]]\nid = 'auth:/other/near'\nname = 'Near'\nposition = [1.0, 1.0, 0.0]\n\
+                 [[body]]\nid = 'auth:/other/near/rock'\nname = 'Rock'\nkind = 'moon'\n\
+                 radius = 500_000.0\ngm = 1.0\n";
+    refused(other.to_owned());
+
+    // All other cells replaced by systems without a body, which one with a body at a slot changes:
+    // without a position it counts in its cell.
+    let replaced = |bodies: &str| {
+        let more = neighbour("s1-0", None, bodies)
+            + &neighbour("s0-1", None, "")
+            + &neighbour("s1-1", None, "");
+        let start = Start {
+            home: "s0-0",
+            position: None,
+            grid: Some(2),
+            ..Start::default()
+        };
+        load_records(&dir, &(start.records() + &more))
+    };
+    let (place, message) = only_problem(replaced(""));
+    assert_eq!(place[3], "position");
+    assert!(message.contains(NOTHING), "{message}");
+    replaced(&moon("s1-0", GM)).unwrap_or_else(|e| panic!("{e}"));
+}
+
+/// A ship without a jump drive, and a realm without generated systems, are not checked.
+#[test]
+fn a_ship_without_a_drive_or_in_a_realm_without_generated_systems_is_not_checked() {
+    let dir = scratch("first-jump-unchecked");
+    let hopeless = Start {
+        position: None,
+        tank: 0,
+        ..Start::default()
+    };
+    Start {
+        range: None,
+        ..hopeless
+    }
+    .loads(&dir);
+    Start {
+        grid: None,
+        position: None,
+        tank: 0,
+        ..Start::default()
+    }
+    .loads(&dir);
 }

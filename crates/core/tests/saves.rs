@@ -4411,6 +4411,7 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
                 Err(CommandError::AlreadyThere(id(MOON)))
             };
             assert_eq!(core.jump_plan(&id(MOON)).map(|plan| plan.time), to_pebble);
+            assert_eq!(core.jump_goals(), Err(CommandError::NoJumpDrive));
 
             // A provider has nothing for a game that was loaded.
             let before = text(&core);
@@ -4897,15 +4898,16 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
             let to_planet = match (has_body, at_the_ship) {
                 (false, _) => Err(CommandError::NoSuchBody(planet.clone())),
                 (true, true) => Ok(IN_SYSTEM),
-                (true, false) => Err(CommandError::NotInSystem(planet.clone())),
+                (true, false) => Err(CommandError::NoJumpDrive),
             };
             assert_eq!(core.jump_plan(&planet).map(|plan| plan.time), to_planet);
             let to_pebble = if at_the_ship {
-                Err(CommandError::NotInSystem(id(MOON)))
+                Err(CommandError::NoJumpDrive)
             } else {
                 Err(CommandError::AlreadyThere(id(MOON)))
             };
             assert_eq!(core.jump_plan(&id(MOON)).map(|plan| plan.time), to_pebble);
+            assert_eq!(core.jump_goals(), Err(CommandError::NoJumpDrive));
 
             // A provider has nothing for a game that was loaded.
             let before = text(&core);
@@ -7405,9 +7407,10 @@ fn a_load_refuses_a_refit_that_cannot_be() {
     assert_refit_refused(&save, &facts, &aboard);
 }
 
-/// A jump takes the fuel that the refit before it left, and no other.
+/// A jump after a refit has not used fuel that the refit left without the wait for that. It can
+/// have more: the tanks of changed packs can have filled since.
 #[test]
-fn a_load_refuses_a_jump_with_another_fuel_than_a_refit_left() {
+fn a_load_refuses_a_jump_with_less_fuel_than_a_refit_left_and_no_wait_for_it() {
     let core = refit_session();
     let save = text(&core);
     let at = core.player().position.clone();
@@ -7425,10 +7428,48 @@ fn a_load_refuses_a_jump_with_another_fuel_than_a_refit_left() {
             PlayerFact::Jumped { to: there, fuel },
         ]
     };
-    assert_refit_follows(&save, &jumped(7));
-    for fuel in [6, 8, 40] {
-        assert_refit_refused(&save, &jumped(fuel), CANNOT);
+    for fuel in [7, 8, 40] {
+        assert_refit_follows(&save, &jumped(fuel));
     }
+    assert_refit_refused(&save, &jumped(6), CANNOT);
+}
+
+/// Why more fuel follows (Issue 308): under packs that made the tank larger it fills faster. The
+/// game is played under them from a save made before, and the load takes it under either packs,
+/// as the log does not say what a tank holds. A replay has the packs, and refuses it.
+#[test]
+fn a_jump_with_more_fuel_than_a_refit_left_loads_where_changed_packs_filled_the_tank() {
+    let mut core = at_the_ship();
+    // So that the refit is not at the start of the game.
+    wait(&mut core, GameTime::DAY.0);
+    refit(&mut core, 0, "drive").unwrap();
+    assert_eq!(core.ship().unwrap().unwrap().fuel, 40);
+    let saved = text(&core);
+
+    let larger = REFIT_PACK.replace("fuel_capacity = 40", "fuel_capacity = 1_000");
+    assert_ne!(larger, REFIT_PACK);
+    let packs: [(&str, &[(&str, &str)]); 2] = [
+        (MANIFEST, &[("world.toml", PACK)]),
+        (REFIT_MANIFEST, &[("refit.toml", &larger)]),
+    ];
+    let larger = setting_of_packs("larger-tank", &packs);
+    let load = |setting: &Setting, save: &str| {
+        let load = Core::load(setting.clone(), save.as_bytes());
+        load.unwrap_or_else(|e| panic!("{e}: {save}")).0
+    };
+    let mut core = load(&larger, &saved);
+    core.command(Command::TakeOff).unwrap();
+    wait(&mut core, GameTime::DAY.0);
+    jump(&mut core, OTHER_MOON).unwrap();
+    let fuel = core.ship().unwrap().unwrap().fuel;
+    // The tank fills from the refit: 24.5 hours of 10 days give 102 of 1000 units.
+    assert_eq!(fuel, 40 + 102);
+
+    let saved = text(&core);
+    assert_eq!(text(&load(&larger, &saved)), saved);
+    let small = load(&WITH_REFIT, &saved);
+    assert_eq!(small.ship().unwrap().unwrap().fuel, fuel);
+    assert!(Core::replay(WITH_REFIT.clone(), 7, small.facts()).is_err());
 }
 
 /// R5 of Issue 299: where a refit is the first fact of money, the player had before it no more
@@ -7478,15 +7519,20 @@ fn a_load_holds_a_jump_against_the_jump_or_the_landing_before_it() {
         position: dock,
         fuel: 39,
     };
-    let after_a_landing = [
-        waited(SEQUENCE),
-        landed,
-        waited(SEQUENCE),
-        PlayerFact::TookOff { to: up.clone() },
-        between(),
-        jumped(OTHER_MOON, 40),
-    ];
-    assert_refit_refused(&save, &after_a_landing, CANNOT);
+    let after_a_landing = |fuel| {
+        [
+            waited(SEQUENCE),
+            landed.clone(),
+            waited(SEQUENCE),
+            PlayerFact::TookOff { to: up.clone() },
+            between(),
+            jumped(OTHER_MOON, fuel),
+        ]
+    };
+    // The tank can have filled since the landing.
+    assert_refit_follows(&save, &after_a_landing(40));
+    // A unit that is gone took a jump between systems, which takes more than 12 hours.
+    assert_refit_refused(&save, &after_a_landing(38), CANNOT);
 }
 
 /// R4 of Issue 299: a jump before the first refit of a log is not held against the fuel of the
@@ -8282,4 +8328,280 @@ proptest! {
             prop_assert_eq!(load(&core).state_hash(), core.state_hash());
         }
     }
+}
+
+// The fuel of a jump or of a landing against the log before it (Issue 308, R4).
+
+#[test]
+fn a_load_holds_the_fuel_that_a_jump_used_against_the_wait_for_it() {
+    let mut core = at_the_ship();
+    let dock = core.ship().unwrap().unwrap().position;
+    core.command(Command::TakeOff).unwrap();
+    let save = text(&core);
+    let up = core.player().position.clone();
+    let landed = |fuel| PlayerFact::SetDown {
+        site: id(DOCK),
+        position: dock.clone(),
+        fuel,
+    };
+    let jumps = |wait: u64, fuel| {
+        [
+            waited(SEQUENCE),
+            landed(39),
+            waited(SEQUENCE),
+            PlayerFact::TookOff { to: up.clone() },
+            waited(GameTime(wait)),
+            PlayerFact::Jumped {
+                to: Position {
+                    body: id(OTHER_MOON),
+                    ..up.clone()
+                },
+                fuel,
+            },
+        ]
+    };
+    // A jump that takes k units is more than k - 1 light years long, which takes this long.
+    for (used, least) in [(1, 12 * HOUR), (5, 36 * HOUR), (39, 240 * HOUR)] {
+        assert_refit_follows(&save, &jumps(least, 39 - used));
+        assert_refit_refused(&save, &jumps(least - 1, 39 - used), CANNOT);
+    }
+    // None taken, and more than before: the tank can have filled.
+    for fuel in [39, 40, u32::MAX] {
+        assert_refit_follows(&save, &jumps(2 * HOUR, fuel));
+    }
+}
+
+#[test]
+fn a_load_refuses_more_fuel_without_time_and_a_landing_that_took_fuel() {
+    let mut core = at_the_ship();
+    let dock = core.ship().unwrap().unwrap().position;
+    core.command(Command::TakeOff).unwrap();
+    let save = text(&core);
+    let up = core.player().position.clone();
+    let jumped = |body: &str, fuel| PlayerFact::Jumped {
+        to: Position {
+            body: id(body),
+            ..up.clone()
+        },
+        fuel,
+    };
+    let twice = |wait: u64, then| {
+        [
+            waited(GameTime(2 * HOUR)),
+            jumped(OTHER_MOON, 39),
+            waited(GameTime(wait)),
+            jumped(MOON, then),
+        ]
+    };
+    assert_refit_refused(&save, &twice(2 * HOUR, 40), CANNOT);
+    assert_refit_follows(&save, &twice(2 * HOUR + 1, 41));
+    let landed = |fuel| PlayerFact::SetDown {
+        site: id(DOCK),
+        position: dock.clone(),
+        fuel,
+    };
+    let lands = |fuel| {
+        [
+            waited(SEQUENCE),
+            landed(39),
+            waited(SEQUENCE),
+            PlayerFact::TookOff { to: up.clone() },
+            waited(SEQUENCE),
+            landed(fuel),
+        ]
+    };
+    assert_refit_follows(&save, &lands(39));
+    assert_refit_follows(&save, &lands(40));
+    assert_refit_refused(&save, &lands(38), CANNOT);
+}
+
+/// The ship's line, which has 40, is not held against a jump that left 39 once a landing behind it
+/// holds the fuel.
+#[test]
+fn a_load_holds_the_ships_line_against_a_jump_only_until_a_landing_holds_the_fuel() {
+    let mut core = at_the_ship();
+    core.command(Command::TakeOff).unwrap();
+    let save = text(&core);
+    let over = Position {
+        body: id(OTHER_MOON),
+        ..core.player().position.clone()
+    };
+    let jumped = [
+        waited(GameTime(2 * HOUR)),
+        PlayerFact::Jumped {
+            to: over.clone(),
+            fuel: 39,
+        },
+    ];
+    assert_refit_refused(&save, &jumped, CANNOT);
+    let landed = [
+        waited(SEQUENCE),
+        PlayerFact::SetDown {
+            site: id(YARD),
+            position: over,
+            fuel: 39,
+        },
+    ];
+    assert_refit_follows(&save, &[jumped, landed].concat());
+}
+
+/// [`SAMPLE`] with a ship with a jump drive, a system of packs on the map and generated systems:
+/// the packs of the sample save with generated systems, and one more.
+static WITH_FAR: LazyLock<Setting> = LazyLock::new(|| {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-far/setting.toml"));
+    setting.unwrap_or_else(|e| panic!("{e}"))
+});
+
+const NEAR_STAR: &str = "gen:/rim/s8-8/star";
+
+/// The session that made `golden/saves/v1-far.jsonl`: a new game, a take-off, a jump to the star
+/// of a generated system, a wait of 30 hours there, a jump back to the other moon, a landing at
+/// its yard, a take-off, a jump inside Lode and a wait of an hour.
+fn far_session() -> Core {
+    let mut core = Core::new_game(WITH_FAR.clone(), 7).unwrap();
+    take_off(&mut core);
+    jump(&mut core, NEAR_STAR).unwrap();
+    wait(&mut core, 30 * HOUR);
+    jump(&mut core, OTHER_MOON).unwrap();
+    land(&mut core, YARD).unwrap();
+    take_off(&mut core);
+    jump(&mut core, MOON).unwrap();
+    wait(&mut core, HOUR);
+    core
+}
+
+/// The sample save of format 1 with a jump between systems.
+const FAR_GOLDEN: &str = include_str!("../../../golden/saves/v1-far.jsonl");
+
+/// A3 of Issue 308, and AGENTS.md, rule 7.
+#[test]
+fn the_sample_save_with_a_jump_between_systems_loads_and_is_written_back() {
+    let load = Core::load(WITH_FAR.clone(), FAR_GOLDEN.as_bytes());
+    let (core, report) = load.unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(report.differences, with_added(FAR_GOLDEN, vec![]));
+    assert_eq!(text(&core), written_now(FAR_GOLDEN));
+    let jumps = core.facts().iter().filter_map(|fact| match fact.kind() {
+        FactKind::Player(PlayerFact::Jumped { to, fuel }) => Some((to.body.clone(), *fuel)),
+        _ => None,
+    });
+    let expected = [(id(NEAR_STAR), 37), (id(OTHER_MOON), 37), (id(MOON), 37)];
+    assert_eq!(jumps.collect::<Vec<_>>(), expected);
+}
+
+/// As `the_session_makes_the_sample_save`.
+#[test]
+fn the_session_makes_the_sample_save_with_a_jump_between_systems() {
+    let core = far_session();
+    assert_eq!(text(&core), written_now(FAR_GOLDEN));
+    let replayed = Core::replay(WITH_FAR.clone(), 7, core.facts()).unwrap();
+    assert_eq!(text(&replayed), written_now(FAR_GOLDEN));
+}
+
+/// A3: the game that loads is the game that was saved, in the system that the ship jumped to,
+/// with the tank as it fills.
+#[test]
+fn a_game_saved_in_another_system_loads_there_and_fills_on_as_the_one_played() {
+    let mut core = Core::new_game(WITH_FAR.clone(), 7).unwrap();
+    take_off(&mut core);
+    jump(&mut core, NEAR_STAR).unwrap();
+    wait(&mut core, 5 * HOUR);
+    let saved = text(&core);
+    let load = Core::load(WITH_FAR.clone(), saved.as_bytes());
+    let (mut loaded, report) = load.unwrap_or_else(|e| panic!("{e}: {saved}"));
+    assert_eq!(report.differences, []);
+    assert_eq!(text(&loaded), saved);
+    assert_eq!(loaded.player().position.body, id(NEAR_STAR));
+    for units in [0, 60 * HOUR] {
+        wait(&mut core, units);
+        wait(&mut loaded, units);
+        assert_eq!(loaded.ship().unwrap(), core.ship().unwrap());
+        assert_eq!(loaded.state_hash(), core.state_hash());
+    }
+}
+
+/// A change of one fact of a played log, by a number.
+fn changed(kind: &PlayerFact, what: usize, by: u64) -> PlayerFact {
+    let bodies = [MOON, OTHER_MOON, NEAR_STAR, "auth:/rim/lode/ember"];
+    let mut kind = kind.clone();
+    let small = u32::try_from(by % 41).unwrap();
+    let scaled = |position: &mut Position| {
+        position.coordinates = position.coordinates.map(|x| x * (1.0 + by as f64 * 1.0e-9));
+    };
+    match &mut kind {
+        PlayerFact::Waited { duration } => {
+            let by = by % (4 * GameTime::DAY.0);
+            duration.0 = if what.is_multiple_of(2) {
+                duration.0.saturating_sub(by)
+            } else {
+                duration.0 + by
+            };
+        }
+        PlayerFact::Jumped { to, fuel } => match what % 4 {
+            0 => *fuel = fuel.saturating_sub(small),
+            1 => *fuel += small,
+            2 => to.body = id(bodies[(by % 4) as usize]),
+            _ => scaled(to),
+        },
+        PlayerFact::SetDown { position, fuel, .. } => match what % 4 {
+            0 => *fuel = fuel.saturating_sub(small),
+            1 => *fuel += small,
+            2 => position.body = id(bodies[(by % 4) as usize]),
+            _ => scaled(position),
+        },
+        PlayerFact::TookOff { to } => match what % 2 {
+            0 => to.body = id(bodies[(by % 4) as usize]),
+            _ => scaled(to),
+        },
+        _ => {}
+    }
+    kind
+}
+
+/// R4: where the load refuses a changed log, the replay refuses it too, so that no log replays
+/// that cannot be loaded, and the log as it was played does both.
+#[test]
+fn a_replay_refuses_what_a_load_refuses_of_a_changed_log_of_jumps() {
+    let core = far_session();
+    let saved = text(&core);
+    assert!(Core::load(WITH_FAR.clone(), saved.as_bytes()).is_ok());
+    let facts = core.facts().to_vec();
+    assert!(Core::replay(WITH_FAR.clone(), 7, &facts).is_ok());
+    let lines: Vec<_> = saved.lines().collect();
+    let change = (
+        0..facts.len(),
+        0..8_usize,
+        1..u64::from(u32::MAX),
+        any::<bool>(),
+    );
+    proptest!(ProptestConfig::with_cases(512), |((at, what, by, of_time) in change)| {
+        let fact = &facts[at];
+        let FactKind::Player(kind) = fact.kind() else {
+            panic!("the session has no fact of the world: {fact:?}")
+        };
+        let (time, kind) = if of_time {
+            let by = by % (4 * GameTime::DAY.0);
+            let time = if what.is_multiple_of(2) {
+                fact.time().0.saturating_sub(by)
+            } else {
+                fact.time().0 + by
+            };
+            (GameTime(time), kind.clone())
+        } else {
+            (fact.time(), changed(kind, what, by))
+        };
+        let was = format!("{{\"fact\":{{\"seq\":{at},");
+        let line = fact_line(at, time.0, &kind);
+        let mut log = lines.clone();
+        let found = log.iter_mut().find(|l| l.starts_with(&was)).unwrap();
+        *found = &line;
+        let changed_save = log.join("\n") + "\n";
+        let mut changed_log = facts.clone();
+        changed_log[at] = Fact::by_player(fact.seq(), time, kind);
+        let loaded = Core::load(WITH_FAR.clone(), changed_save.as_bytes()).map(drop);
+        if let Err(LoadError::Line { .. }) = loaded {
+            let replayed = Core::replay(WITH_FAR.clone(), 7, &changed_log).map(drop);
+            prop_assert!(replayed.is_err(), "{:?} {:?}", loaded, changed_log[at]);
+        }
+    });
 }

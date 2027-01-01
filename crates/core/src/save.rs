@@ -399,10 +399,10 @@ pub(crate) fn read(
     // The ship's line is the ship at the end. A take-off or a refit promotes the ship with it, and
     // what a fact says of the ship counts from that fact on: no check of a fact takes from the line
     // what a later fact could have changed (ADR 0006, D13). The fuel is unknown until the first
-    // fact that holds it, and a later rule of the fuel is to be checked against this.
+    // fact that holds it, and `follow` holds a later one against it.
     let mut fuel: Option<u32> = None;
-    // A jump while the fuel was unknown, by its line and what it says. Without a refit behind it
-    // the fuel of the ship's line is what the ship had.
+    // A jump that is the only fact so far that holds the fuel, by its line and what it says.
+    // While no later fact holds the fuel, the ship's line has that of the jump.
     let mut unchecked_jump: Option<(usize, u32)> = None;
     // Where the ship was refitted before the log said where the player was: at the start.
     let mut refit_at_the_start: Option<Position> = None;
@@ -535,12 +535,13 @@ pub(crate) fn read(
                 can_follow.map_err(|message| wrong(line, message))?;
                 match kind {
                     PlayerFact::Jumped { fuel: said, .. } => {
-                        if fuel.is_none() {
-                            unchecked_jump = Some((line, said));
-                        }
+                        unchecked_jump = fuel.is_none().then_some((line, said));
                         fuel = Some(said);
                     }
-                    PlayerFact::SetDown { fuel: said, .. } => fuel = Some(said),
+                    PlayerFact::SetDown { fuel: said, .. } => {
+                        fuel = Some(said);
+                        unchecked_jump = None;
+                    }
                     PlayerFact::Refitted {
                         fuel: said,
                         ref position,
@@ -892,12 +893,18 @@ fn follow(
             if !state.aboard() {
                 return Err(CommandError::NotAboard.to_string());
             }
-            // To another body than the log has the ship at, with the fuel that the ship had: a
-            // jump inside a system takes none. Which system a body is in is the world's, and is
-            // not asked.
+            // To another body than the log has the ship at. Which system a body is in is the
+            // world's, and so is what the tanks hold; the log shows how long the jump and the
+            // filling before it had (ADR 0020, D38).
             let here = last_place.as_ref().is_some_and(|last| last.body == to.body);
-            let held = fuel.is_none_or(|had| had == *left);
-            if !state.waited(jump::IN_SYSTEM) || here || !held {
+            let follows = fuel.is_none_or(|had| match had.checked_sub(*left) {
+                // More than then: the tank has filled, before a jump that took this long at least.
+                None => state.time().0 - state.fuelled().0 > jump::IN_SYSTEM.0,
+                Some(0) => true,
+                // Units that are gone: a jump between systems, long enough for them.
+                Some(used) => state.waited(jump::least_time(used)),
+            });
+            if !state.waited(jump::IN_SYSTEM) || here || !follows {
                 return Err(CANNOT_FOLLOW.into());
             }
             to
@@ -917,12 +924,18 @@ fn follow(
                 Err(CANNOT_FOLLOW.into())
             };
         }
-        PlayerFact::SetDown { site, position, .. } => {
+        PlayerFact::SetDown {
+            site,
+            position,
+            fuel: left,
+        } => {
             if !state.aboard() {
                 return Err(CommandError::NotAboard.to_string());
             }
             let body = last_place.as_ref().map(|last| &last.body);
-            if !state.waited(SEQUENCE) || body.is_some_and(|body| *body != position.body) {
+            // A landing takes no fuel.
+            let lost = fuel.is_some_and(|had| *left < had);
+            if !state.waited(SEQUENCE) || body.is_some_and(|body| *body != position.body) || lost {
                 return Err(CANNOT_FOLLOW.into());
             }
             check_site(site, position)?;

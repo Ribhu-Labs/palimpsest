@@ -234,8 +234,8 @@ pub enum PlayerFact {
     /// `fuel` left. The time of the jump passed in the `Waited` before it.
     Jumped { to: Position, fuel: u32 },
     /// The player landed the ship at `site`. It stands at `position` since the time of the fact,
-    /// with `fuel` left, and so does the player. The time of the landing passed in the `Waited`
-    /// before it.
+    /// with `fuel` in its tanks, and so does the player. The time of the landing passed in the
+    /// `Waited` before it.
     SetDown {
         site: PathId,
         position: Position,
@@ -420,6 +420,9 @@ pub(crate) struct State {
     narrated: BTreeMap<PathId, GameTime>,
     /// It follows from the facts too: `condition` would else look over the whole log.
     life: Life,
+    /// The time of the last fact that holds the fuel of the ship, or the start of the game. The
+    /// tank refills from then on.
+    fuelled: GameTime,
 }
 
 impl State {
@@ -444,6 +447,7 @@ impl State {
             consult: None,
             narrated: BTreeMap::new(),
             life: Life::default(),
+            fuelled: GameTime::default(),
         }
     }
 
@@ -602,6 +606,7 @@ impl State {
             PlayerFact::Jumped { to, fuel } => {
                 let (_, ship) = self.ship.as_mut().ok_or(CommandError::NoShip)?;
                 ship.fuel = *fuel;
+                self.fuelled = time;
                 self.player.position = to.clone();
             }
             PlayerFact::SetDown {
@@ -615,6 +620,7 @@ impl State {
                     position: position.clone(),
                 };
                 ship.fuel = *fuel;
+                self.fuelled = time;
                 self.player.position = position.clone();
             }
             PlayerFact::Bought {
@@ -672,6 +678,7 @@ impl State {
                 };
                 ship.modules.clone_from(modules);
                 ship.fuel = *fuel;
+                self.fuelled = time;
                 let ticket = self.purse.take().and_then(|purse| purse.ticket);
                 self.purse = Some(StoredPurse {
                     balance: *balance,
@@ -715,6 +722,10 @@ impl State {
             Some(_) => Err(CommandError::Riding),
             None => Ok(()),
         }
+    }
+
+    pub fn fuelled(&self) -> GameTime {
+        self.fuelled
     }
 
     pub fn ride(&self) -> Option<&StoredRide> {

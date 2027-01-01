@@ -12,8 +12,8 @@ use crate::{
     environment::Environment,
     fact::{Fact, FactKind, MacroFact, Place, Player, PlayerFact, Position, State, StoredItem},
     flight::Input,
+    galaxy_map::{LightYears, MapError},
     generators::{GenerateError, GeneratorSet},
-    jump,
     life::{self, Condition, Harm, LEAST_SLEEP},
     live::{self, Live},
     lookup::{
@@ -122,13 +122,17 @@ pub enum Command {
     /// [`Command::UseAnomaly`] and [`Core::throw`] are refused with `Aboard`. An item that was
     /// thrown before flies on, and until it lands it is refused as `InTheAir`.
     TakeOff,
-    /// Jumps with the drive to the body with this ID, another one of the system that the ship is
-    /// in. The jump takes [`jump::IN_SYSTEM`](crate::jump::IN_SYSTEM) of game time, with its
-    /// ticks and outcomes as a wait, and no fuel. The ship arrives at rest, on the line to the
-    /// body that it left (ADR 0020, D26, also for where that line cannot be told), at the arrival
-    /// radius, or at the floor of a flown ship there where that is higher
-    /// ([`flight`](crate::flight)). Refused with `NotAboard`, `NoSuchBody`, `AlreadyThere`,
-    /// `NotInSystem`, `Lacks`, `NoSuchPlace`, `Lookup`, `EndOfTime`.
+    /// Jumps with the drive to another body. One of the system that the ship is in takes
+    /// [`jump::IN_SYSTEM`](crate::jump::IN_SYSTEM) of game time and no fuel, and needs no jump
+    /// drive. One of another system needs a drive whose range reaches it, and takes time and fuel
+    /// by the distance (ADR 0020, D36). [`Core::jump_plan`] says what it takes. The time passes
+    /// with its ticks and outcomes as in a wait. The ship arrives at rest: in its system on the
+    /// line to the body that it left (D26, also for where that line cannot be told), in another
+    /// over the same place of the goal as it was over that body (D37); at the arrival radius, or
+    /// at the floor of a flown ship there where that is higher ([`flight`](crate::flight)).
+    /// Refused with `NotAboard`, `NoShip`, `NoSuchBody`, `AlreadyThere`, `NoJumpDrive`, `Map`,
+    /// `OffTheMap`, `OutOfRange`, `Lacks`, `TooLittleFuel`, `NoSuchPlace`, `Lookup` or
+    /// `EndOfTime`.
     JumpTo { body: PathId },
     /// Lands the ship, with the player aboard, at `site`, which is one of the body that the
     /// ship is at: lets 30 game minutes pass, and puts ship and player on the ground 50 m from
@@ -273,8 +277,35 @@ pub enum CommandError {
     Aboard,
     /// The player is not aboard the ship.
     NotAboard,
-    /// The body with this ID is not in the system that the ship is in.
+    /// No call gives this since a jump can go to another system, and why it cannot is one of
+    /// [`NoJumpDrive`](Self::NoJumpDrive), [`Map`](Self::Map),
+    /// [`OffTheMap`](Self::OffTheMap), [`OutOfRange`](Self::OutOfRange) and
+    /// [`TooLittleFuel`](Self::TooLittleFuel).
     NotInSystem(PathId),
+    /// The drive is asked for another system, and no module of the ship has a jump range.
+    NoJumpDrive,
+    /// The map has no answer. [`MapError::NotOnMap`] is that the system that the ship is in has
+    /// no place in its realm.
+    Map(MapError),
+    /// The body with this ID is in a system that is not on the map of the realm that the ship
+    /// is in.
+    OffTheMap(PathId),
+    /// The system of `body` is `distance` from that of the ship, more than its jump range.
+    OutOfRange {
+        body: PathId,
+        distance: LightYears,
+        range: LightYears,
+    },
+    /// The jump takes `needed` units of fuel and the tank has `there`. `ready` is the time at
+    /// which it has them, if it ever does.
+    TooLittleFuel {
+        needed: u32,
+        there: u32,
+        ready: Option<GameTime>,
+    },
+    /// No system with a body to jump to is within `reach` light years of that of the ship: the
+    /// range of the drive, or less where a full tank does not take it so far.
+    NothingInReach { reach: LightYears },
     /// The ship is at the body with this ID.
     AlreadyThere(PathId),
     /// The game has no ship.
@@ -396,6 +427,45 @@ impl fmt::Display for CommandError {
             Self::NotAboard => f.write_str("the player is not aboard the ship"),
             Self::NoShip => f.write_str("there is no ship"),
             Self::NotInSystem(id) => write!(f, "{id} is in another system than the ship"),
+            Self::NoJumpDrive => f.write_str("the ship has no jump drive"),
+            // The map's own text speaks of the player's system, and a jump measures from the ship's.
+            Self::Map(MapError::NotOnMap) => {
+                f.write_str("the system that the ship is in is not on the map")
+            }
+            Self::Map(error) => error.fmt(f),
+            Self::OffTheMap(id) => {
+                write!(
+                    f,
+                    "{id} is in no system on the map of the realm of the ship"
+                )
+            }
+            Self::OutOfRange {
+                body,
+                distance: LightYears(distance),
+                range: LightYears(range),
+            } => write!(
+                f,
+                "{body} is {distance:.2} light years away, and the drive reaches {range}"
+            ),
+            Self::TooLittleFuel {
+                needed,
+                there,
+                ready,
+            } => {
+                write!(
+                    f,
+                    "the jump needs {needed} units of fuel, and the tank has {there}"
+                )?;
+                match ready {
+                    Some(_) => Ok(()),
+                    None => f.write_str(", and never holds so many"),
+                }
+            }
+            Self::NothingInReach {
+                reach: LightYears(reach),
+            } => {
+                write!(f, "no other system is within {reach} light years")
+            }
             Self::AlreadyThere(id) => write!(f, "the ship is already at {id}"),
             Self::TooFarFromShip => write!(f, "the ship is more than {SHIP_REACH} m away"),
             Self::NoSuchSite(id) => write!(f, "{id} is no site of the body that the ship is at"),
@@ -574,11 +644,11 @@ impl Core {
                         done
                     }),
                     PlayerFact::Jumped { ref to, .. } => {
-                        core.course(&to.body, core.time()).and_then(|(to, fuel)| {
+                        core.course(&to.body, true).and_then(|(plan, to, fuel)| {
                             if !core.state.aboard() {
                                 return Err(CommandError::NotAboard);
                             }
-                            if !core.state.waited(jump::IN_SYSTEM) {
+                            if !core.state.waited(plan.time) {
                                 return Err(CommandError::NoShip);
                             }
                             let done = core.state.act(PlayerFact::Jumped { to, fuel }, None);
@@ -587,7 +657,7 @@ impl Core {
                         })
                     }
                     PlayerFact::SetDown { ref site, .. } => {
-                        core.arrival(site).and_then(|(position, fuel)| {
+                        core.arrival(site, true).and_then(|(position, fuel)| {
                             if !core.state.waited(ship::SEQUENCE) {
                                 return Err(CommandError::NoShip);
                             }
@@ -845,8 +915,8 @@ impl Core {
                 if !self.state.aboard() {
                     return Err(CommandError::NotAboard);
                 }
-                let (to, fuel) = self.course(&body, self.after_a_jump()?)?;
-                outcome = self.wait(jump::IN_SYSTEM)?;
+                let (plan, to, fuel) = self.course(&body, false)?;
+                outcome = self.wait(plan.time)?;
                 let passed = Event::TimePassed { now: self.time() };
                 debug_assert!(!self.dead(), "nothing harms a player aboard (ADR 0022)");
                 self.state.act(PlayerFact::Jumped { to, fuel }, None)?;
@@ -856,7 +926,7 @@ impl Core {
                 return Ok(outcome.into_iter().chain(events).collect());
             }
             Command::Land { site } => {
-                let (position, fuel) = self.arrival(&site)?;
+                let (position, fuel) = self.arrival(&site, false)?;
                 outcome = self.wait(ship::SEQUENCE)?;
                 let fact = PlayerFact::SetDown {
                     site: site.clone(),
