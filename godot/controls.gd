@@ -1,10 +1,9 @@
 ## Which mode reads which action, and when an action that is held counts
 ## (docs/adr/0016-client-rendering-and-floating-origin.md, D8). A control belongs to other actions
 ## in other modes, so the scripts of the client read the input through this: an action of another mode
-## reads as not pressed.
+## reads as not pressed. `main.gd` says which mode it is.
 extends RefCounted
 
-## No script reads the actions of flight yet: the core does not know flight.
 enum Mode { FOOT, FLIGHT, PANEL }
 
 const ACTIONS: Dictionary[Mode, Array] = {

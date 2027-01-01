@@ -1,0 +1,27 @@
+[[item_kind]]
+id = "crate"
+name = "Crate"
+
+# Both within reach of where the ship stands, at [0, 40] of the site.
+[[item]]
+id = "auth:/dock/home/slip/r0-32-32/berth/crate"
+kind = "crate"
+position = [0.0, 41.0]
+
+[[item]]
+id = "auth:/dock/home/slip/r0-32-32/berth/spare"
+kind = "crate"
+position = [0.0, 38.5]
+
+# Its site has its centre 40 m from the ship.
+[[market]]
+id = "auth:/dock/home/slip/r0-32-32/berth/market"
+good = "crate"
+stock = 10
+target_stock = 10
+capacity = 20
+production_per_tick = 0
+consumption_per_tick = 0
+base_price = 100
+min_price = 50
+max_price = 200
