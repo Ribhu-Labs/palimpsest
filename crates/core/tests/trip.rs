@@ -5,15 +5,15 @@ use std::path::Path;
 
 use palimpsest_core::{
     clock::GameTime,
-    command::{Command, Core, MOST_WAIT},
-    fact::Position,
+    command::{Command, CommandError, Core, Event, MOST_WAIT},
+    fact::{Fact, FactKind, Player, Position},
     frame::Frame,
     generators::GeneratorSet,
-    lookup::EntityKind,
-    path_id::PathId,
+    lookup::{EntityKind, within},
+    path_id::{Layer, PathId},
     region::Region,
     setting::Setting,
-    transport::Departure,
+    transport::{Departure, STOP_REACH, Ticket},
     trip::{MOST_STOPS, MOST_WAYS, Trip, TripError},
 };
 use proptest::prelude::*;
@@ -65,11 +65,16 @@ fn line(slot: &str, stops: &[&str], numbers: [u32; 4]) -> String {
 
 /// The demo with the ball, and these records in place of its lines.
 fn demo_with(records: &str) -> Setting {
+    demo_with_ball("", records)
+}
+
+/// [`demo_with`], with these fields of the ball too.
+fn demo_with_ball(fields: &str, records: &str) -> Setting {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let path = root.join("settings/demo/setting.toml");
     let ball = format!(
         "[[body]]\nid = '{BALL}'\nname = 'Ball'\nkind = 'moon'\nradius = {RADIUS:?}\n\
-         region_grid = 1\n"
+         region_grid = 1\n{fields}"
     );
     let text = format!("{ball}{records}");
     let setting = Setting::load_with_text(&path, "demo", "records/transport.toml", &text);
@@ -1392,4 +1397,610 @@ fn of_two_generated_lines_that_are_as_good_the_one_whose_id_comes_first_is_ridde
         Some(first_id),
         "not {lower_slot}: {trip:?}"
     );
+}
+
+// -- sim-first: one command makes the trip ------------------------------------
+
+fn travel(core: &mut Core, to: &PathId) -> Result<Vec<Event>, CommandError> {
+    core.command(Command::Travel { to: to.clone() })
+}
+
+/// One command of a trip by hand. Says whether the player lives.
+fn part(core: &mut Core, events: &mut Vec<Event>, command: Command) -> bool {
+    let done = core.command(command);
+    events.extend(done.unwrap_or_else(|e| panic!("{e}")));
+    !core.condition().dead
+}
+
+/// What a player does for the legs of a plan, one command after another, for as long as they live:
+/// for a walk they let its time pass and are then at its end, and for a ride they buy a ticket if
+/// they hold none, wait to its departure, board, and wait until they are there. Before each walk
+/// they step to `outdoors`, if any.
+fn by_hand(core: &mut Core, plan: &Trip, outdoors: Option<&Position>) -> Vec<Event> {
+    let mut events = Vec::new();
+    let wait = |units| Command::Wait {
+        duration: GameTime(units),
+    };
+    for leg in &plan.legs {
+        let lives = match &leg.line {
+            None => {
+                if let Some(to) = outdoors {
+                    part(core, &mut events, Command::Teleport { to: to.clone() });
+                }
+                let walk = leg.arrival.0 - leg.departure.0;
+                (walk == 0 || part(core, &mut events, wait(walk))) && {
+                    let to = centre(core, &leg.to);
+                    part(core, &mut events, Command::Teleport { to })
+                }
+            }
+            Some(line) => {
+                if core.ticket().is_none() {
+                    let (line, to) = (line.clone(), leg.to.clone());
+                    part(core, &mut events, Command::BuyTicket { line, to });
+                }
+                let early = leg.departure.0 - core.time().0;
+                (early == 0 || part(core, &mut events, wait(early)))
+                    && part(core, &mut events, Command::Board)
+                    && core.ride().is_none_or(|ride| {
+                        let left = ride.arrival.0 - core.time().0;
+                        part(core, &mut events, wait(left))
+                    })
+            }
+        };
+        if !lives {
+            break;
+        }
+    }
+    events
+}
+
+/// What a command can change of a game, as the core says it.
+#[derive(Debug, PartialEq)]
+struct Seen {
+    facts: Vec<Fact>,
+    hash: String,
+    save: Vec<u8>,
+    time: GameTime,
+    player: Player,
+    money: u64,
+    ticket: Option<Ticket>,
+    ticks: u64,
+}
+
+fn seen(core: &Core) -> Seen {
+    Seen {
+        facts: core.facts().to_vec(),
+        hash: core.state_hash(),
+        save: core.save().unwrap(),
+        time: core.time(),
+        player: core.player().clone(),
+        money: core.money(),
+        ticket: core.ticket(),
+        ticks: core.macro_ticks(),
+    }
+}
+
+/// Makes the trip to a site by `Travel` in one of two games that are alike, and by hand in the
+/// other, and gives the one of `Travel`. Both say and leave the same.
+fn travel_as_by_hand(game: impl Fn() -> Core, to: &PathId) -> Core {
+    let (mut travelled, mut walked) = (game(), game());
+    let plan = walked.trip(to).unwrap_or_else(|e| panic!("{e}"));
+    let events = travel(&mut travelled, to).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(events, by_hand(&mut walked, &plan, None));
+    assert_eq!(seen(&travelled), seen(&walked));
+    assert_replayed_and_loaded(&travelled);
+    travelled
+}
+
+/// The facts of a trip are those of its commands, so a replay and a load need nothing new.
+fn assert_replayed_and_loaded(core: &Core) {
+    let setting = core.setting().clone();
+    let replayed = Core::replay(setting.clone(), SEED, core.facts());
+    let replayed = replayed.unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(replayed.state_hash(), core.state_hash());
+    let loaded = Core::load(setting, &core.save().unwrap());
+    let (loaded, _) = loaded.unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(loaded.state_hash(), core.state_hash());
+}
+
+/// [`any_network`], where a line can also come to a stop that it has named before.
+fn any_network_with_loops() -> impl Strategy<Value = Network> {
+    let more = prop::collection::vec(prop::collection::vec(0..3_usize, 0..=2), 5);
+    (any_network(), more).prop_map(|(mut network, more)| {
+        for (line, more) in network.lines.iter_mut().zip(more) {
+            line.stops.extend(more);
+            line.stops.dedup();
+        }
+        network
+    })
+}
+
+proptest! {
+    /// A2 of issue 300: on small random networks, also where a line names a stop twice, `Travel`
+    /// and the trip by hand say the same and leave the same game.
+    #[test]
+    fn travel_leaves_the_game_of_the_trip_by_hand(network in any_network_with_loops()) {
+        let records = records(&network);
+        let game = || game_of(&network, &records);
+        let to = stop(&goal(&network));
+        let (mut travelled, mut walked) = (game(), game());
+        let plan = walked.trip(&to).unwrap_or_else(|e| panic!("{e}"));
+        if plan.legs.is_empty() {
+            prop_assert_eq!(travel(&mut travelled, &to), Err(CommandError::AtDestination(to)));
+        } else {
+            let events = travel(&mut travelled, &to).unwrap_or_else(|e| panic!("{e}"));
+            prop_assert_eq!(events, by_hand(&mut walked, &plan, None));
+        }
+        prop_assert_eq!(seen(&travelled), seen(&walked));
+    }
+}
+
+/// The lines and the sites that the generators make are travelled as those of a pack are.
+#[test]
+fn travel_rides_a_generated_line_to_a_generated_site_as_by_hand() {
+    let planet = id("auth:/corrowan/dassery/tannerow");
+    let setting = demo_with("");
+    let core = Core::new_game(setting.clone(), SEED).unwrap();
+    let ports = core.ports(&planet).unwrap();
+    let mut generated = ports.iter().filter(|port| port.site.layer() == Layer::Gen);
+    let (from, to) = (
+        &generated.next().unwrap().site,
+        &generated.next().unwrap().site,
+    );
+    let game = || {
+        let mut core = Core::new_game(setting.clone(), SEED).unwrap();
+        let at = centre(&core, from);
+        teleport(&mut core, at);
+        core
+    };
+    let plan = game().trip(to).unwrap();
+    let mut lines = plan.legs.iter().filter_map(|leg| leg.line.as_ref());
+    assert!(lines.any(|line| line.layer() == Layer::Gen), "{plan:?}");
+    let core = travel_as_by_hand(game, to);
+    assert!(within(
+        &core.player().position,
+        &centre(&core, to),
+        STOP_REACH
+    ));
+}
+
+/// A4 of issue 300: the macro ticks of the hours that the trip covers ran, each once and in order.
+#[test]
+fn the_macro_ticks_that_a_trip_covers_run_in_order() {
+    const HOUR: u64 = GameTime::HOUR.0;
+    let records = [three_stops(), line("slow", &["a", "b"], [150, 1, ROOM, 1])].concat();
+    let core = travel_as_by_hand(|| game_at(&records, "a"), &stop("b"));
+    assert_eq!(core.time(), GameTime(150 * MINUTE));
+    let ticked = core.facts().iter();
+    let ticked = ticked.filter(|fact| matches!(fact.kind(), FactKind::Macro(_)));
+    let ticked = ticked.map(|fact| fact.time().0);
+    assert_eq!(ticked.collect::<Vec<_>>(), [HOUR, 2 * HOUR]);
+    assert_eq!(core.macro_ticks(), 2);
+    assert!(
+        core.facts().is_sorted_by_key(Fact::time),
+        "{:?}",
+        core.facts()
+    );
+}
+
+// -- sim-first: what is refused -----------------------------------------------
+
+/// A3 of issue 300: the command refuses with this, and changes nothing.
+fn assert_refused(core: &mut Core, to: &PathId, error: CommandError) {
+    let before = seen(core);
+    assert_eq!(travel(core, to), Err(error));
+    assert_eq!(seen(core), before);
+}
+
+/// Sites and two lines of one ride each, from `a` to `b` and from `b` to `c`, with these fares,
+/// and where the player starts, 100 m before `a`.
+fn two_rides(fares: [u32; 2]) -> String {
+    [
+        three_stops(),
+        site("home", -100.0, 0.0),
+        line("first", &["a", "b"], [10, 1, ROOM, fares[0]]),
+        line("second", &["b", "c"], [10, 1, ROOM, fares[1]]),
+    ]
+    .concat()
+}
+
+/// Fields of a body on which the radiation takes this many points of health in an hour, and
+/// nothing else harms.
+fn radiation(points: u32) -> String {
+    format!(
+        "environment.pressure = 101_325.0\nenvironment.oxygen = 0.21\n\
+         environment.temperature = 280.0\nenvironment.radiation = {:e}\n\
+         environment.toxicity = 0.0\n",
+        f64::from(points + 1) * 1.0e-5
+    )
+}
+
+/// A game on a ball with this radiation, with the player at the site with this name.
+fn harmed(points: u32, records: &str, at: &str) -> Core {
+    let setting = demo_with_ball(&radiation(points), records);
+    let mut core = Core::new_game(setting, SEED).unwrap_or_else(|e| panic!("{e}"));
+    let to = centre(&core, &stop(at));
+    teleport(&mut core, to);
+    core
+}
+
+#[test]
+fn a_trip_that_the_plan_refuses_is_refused_with_its_reason() {
+    let records = two_rides([1, 1]);
+    let mut core = game_at(&records, "a");
+    let nowhere = stop("nowhere");
+    let refused = CommandError::Trip(TripError::NoSuchSite(nowhere.clone()));
+    assert_eq!(refused.to_string(), format!("no site has the ID {nowhere}"));
+    assert_refused(&mut core, &nowhere, refused);
+    // On the demo's planet no walk and no line leads to the ball.
+    let home = Core::new_game(demo_with(&records), SEED).unwrap();
+    let mut core = home;
+    let refused = CommandError::Trip(TripError::NoWay(stop("b")));
+    assert_refused(&mut core, &stop("b"), refused);
+}
+
+#[test]
+fn a_trip_to_where_the_player_is_is_refused() {
+    let mut core = game_at(&two_rides([1, 1]), "a");
+    let error = CommandError::AtDestination(stop("a"));
+    assert_refused(&mut core, &stop("a"), error);
+}
+
+#[test]
+fn a_trip_is_refused_aboard_on_a_ride_and_to_the_dead() {
+    let records = two_rides([1, 1]);
+    let mut core = Core::new_game(demo_with(&records), SEED).unwrap();
+    let to = core.ship().unwrap().unwrap().position;
+    teleport(&mut core, to);
+    core.command(Command::TakeOff).unwrap();
+    assert_refused(&mut core, &stop("b"), CommandError::Aboard);
+
+    let mut core = game_at(&records, "a");
+    let (line, to) = (id(&format!("{BALL}/first")), stop("b"));
+    core.command(Command::BuyTicket { line, to }).unwrap();
+    core.command(Command::Board).unwrap();
+    assert_refused(&mut core, &stop("c"), CommandError::Riding);
+
+    let mut core = harmed(1_000, &records, "a");
+    wait(&mut core, GameTime::HOUR.0);
+    assert!(core.condition().dead);
+    assert_refused(&mut core, &stop("c"), CommandError::Dead);
+}
+
+/// The fares of all rides together are asked for before anything changes, also where the player
+/// would die before the ride that they cannot pay.
+#[test]
+fn a_trip_that_costs_more_than_the_player_has_is_refused_before_it_starts() {
+    let records = two_rides([60_000, 60_000]);
+    let second = CommandError::NotEnoughMoney(id(&format!("{BALL}/second")));
+    let mut core = game_at(&records, "home");
+    assert_eq!(core.money(), 100_000);
+    assert_refused(&mut core, &stop("c"), second.clone());
+    let mut core = harmed(1_000, &records, "home");
+    assert_refused(&mut core, &stop("c"), second);
+    // Just enough for both.
+    let records = two_rides([60_000, 40_000]);
+    let core = travel_as_by_hand(|| game_at(&records, "home"), &stop("c"));
+    assert_eq!(core.money(), 0);
+}
+
+/// A game in which the player holds a ticket of the first line, and stands at home again.
+fn with_ticket(records: &str) -> Core {
+    let mut core = game_at(records, "a");
+    let (line, to) = (id(&format!("{BALL}/first")), stop("b"));
+    core.command(Command::BuyTicket { line, to }).unwrap();
+    let to = centre(&core, &stop("home"));
+    teleport(&mut core, to);
+    core
+}
+
+#[test]
+fn a_held_ticket_for_the_first_ride_is_used_and_not_paid_again() {
+    let records = two_rides([60_000, 40_000]);
+    let core = travel_as_by_hand(|| with_ticket(&records), &stop("c"));
+    assert_eq!((core.money(), core.ticket()), (0, None));
+    // One more than the player has left.
+    let mut core = with_ticket(&two_rides([60_000, 40_001]));
+    let error = CommandError::NotEnoughMoney(id(&format!("{BALL}/second")));
+    assert_refused(&mut core, &stop("c"), error);
+}
+
+#[test]
+fn a_held_ticket_for_another_ride_refuses_a_trip_that_rides() {
+    // A ticket of the first line, and the first ride of the trip is the second.
+    let mut core = with_ticket(&two_rides([1, 1]));
+    let to = centre(&core, &stop("b"));
+    teleport(&mut core, to);
+    let held = CommandError::TicketHeld(id(&format!("{BALL}/first")));
+    assert_refused(&mut core, &stop("c"), held);
+
+    // The line of the ticket, to another stop. The walk to the stop is not made.
+    let records = [three_stops(), site("home", -100.0, 0.0), through(1)].concat();
+    let mut core = game_at(&records, "a");
+    let line = id(&format!("{BALL}/through"));
+    let to = stop("c");
+    let ticket = Command::BuyTicket {
+        line: line.clone(),
+        to,
+    };
+    core.command(ticket).unwrap();
+    let to = centre(&core, &stop("home"));
+    teleport(&mut core, to);
+    assert_refused(&mut core, &stop("b"), CommandError::TicketHeld(line));
+
+    // The stop of the ticket, on another line.
+    let [slow, quick] = pair([("slow", 20, 1), ("quick", 10, 1)]);
+    let mut core = game_at(&[three_stops(), slow, quick].concat(), "a");
+    let line = id(&format!("{BALL}/slow"));
+    let ticket = Command::BuyTicket {
+        line: line.clone(),
+        to: stop("b"),
+    };
+    core.command(ticket).unwrap();
+    assert_refused(&mut core, &stop("b"), CommandError::TicketHeld(line));
+}
+
+#[test]
+fn a_trip_that_only_walks_keeps_the_ticket() {
+    let records = [two_rides([1, 1]), site("shed", -200.0, 0.0)].concat();
+    let core = travel_as_by_hand(|| with_ticket(&records), &stop("shed"));
+    assert!(core.ticket().is_some());
+}
+
+/// `Board` takes no ride between two bodies, so no trip with one starts.
+#[test]
+fn a_trip_whose_ride_board_refuses_is_refused_before_it_starts() {
+    let pad = "auth:/corrowan/dassery/pellerby/r0-1-1/pad";
+    let door = "auth:/corrowan/dassery/pellerby/r0-1-1/door";
+    let site_of = |id: &str, along: f64| {
+        format!("[[site]]\nid = '{id}'\nname = 'x'\nkind = 'wild'\nposition = [{along}, 0.5]\n")
+    };
+    let records = [
+        site("a", 0.0, 0.0),
+        site_of(pad, 0.5),
+        site_of(door, 0.5001),
+        format!(
+            "[[line]]\nid = '{SYSTEM}/hop'\nname = 'Hop'\nkind = 'shuttle'\nstops = ['{pad}', \
+             '{}']\nminutes = 30\nvehicles = 1\ncapacity = {ROOM}\nfare = 9\n",
+            stop("a")
+        ),
+    ]
+    .concat();
+    let mut core = game_at(&records, "a");
+    let to = centre(&core, &id(door));
+    teleport(&mut core, to);
+    assert!(core.trip(&stop("a")).unwrap().legs.len() == 2);
+    let error = CommandError::BetweenBodies(id(&format!("{SYSTEM}/hop")));
+    assert_refused(&mut core, &stop("a"), error);
+}
+
+/// The plan takes the first departure, which rides by a stop on another body, and `Board` takes
+/// none such: the one that it does take goes straight and is an hour later.
+#[test]
+fn a_trip_whose_ride_board_would_make_later_than_planned_is_refused() {
+    let pad = "auth:/corrowan/dassery/pellerby/r0-1-1/pad";
+    let stops: Vec<_> = [stop("a"), id(pad), stop("c"), stop("a"), stop("c")]
+        .iter()
+        .map(|id| format!("'{id}'"))
+        .collect();
+    let records = [
+        three_stops(),
+        format!("[[site]]\nid = '{pad}'\nname = 'Pad'\nkind = 'wild'\nposition = [0.5, 0.5]\n"),
+        format!(
+            "[[line]]\nid = '{SYSTEM}/round'\nname = 'Round'\nkind = 'shuttle'\nstops = [{}]\n\
+             minutes = 30\nvehicles = 1\ncapacity = {ROOM}\nfare = 9\n",
+            stops.join(", ")
+        ),
+    ]
+    .concat();
+    let mut core = game_at(&records, "a");
+    let planned = core.trip(&stop("c")).unwrap();
+    assert_eq!(legs(&planned), [("round", "a", "c", 0, 60 * MINUTE)]);
+    let error = CommandError::BetweenBodies(id(&format!("{SYSTEM}/round")));
+    assert_refused(&mut core, &stop("c"), error);
+}
+
+/// A plan sets out from the place below a player in the air, and a ticket is not sold up there.
+#[test]
+fn a_trip_that_starts_with_a_ride_is_refused_above_the_stop_as_the_ticket_is() {
+    let mut core = game_at(&two_rides([1, 1]), "a");
+    let mut up = core.player().position.clone();
+    up.coordinates = up.coordinates.map(|x| x * (1.0 + 20.0 / RADIUS));
+    teleport(&mut core, up);
+    let error = CommandError::NotAtStop(id(&format!("{BALL}/first")));
+    assert_refused(&mut core, &stop("b"), error);
+}
+
+// -- sim-first: on the way ----------------------------------------------------
+
+/// Health lasts 100 hours over the points, and the trip takes 40 minutes: a walk of 10, a wait
+/// of 10 for the vehicle, a ride of 10 and a walk of 10.
+#[test]
+fn a_trip_ends_where_the_player_dies() {
+    let records = [
+        three_stops(),
+        site("home", -100.0, 0.0),
+        site("work", 10_100.0, 0.0),
+        line("bus", &["a", "b"], [10, 1, ROOM, 1]),
+    ]
+    .concat();
+    // Where the player is then: at a site, on the ride, or with the ticket in hand.
+    for (points, site, riding, ticket) in [
+        (1_000, Some("home"), false, false),
+        (400, Some("a"), false, true),
+        (220, None, true, false),
+        (170, Some("b"), false, false),
+    ] {
+        let core = travel_as_by_hand(|| harmed(points, &records, "home"), &stop("work"));
+        assert!(core.condition().dead, "{points}");
+        assert_eq!(core.ride().is_some(), riding, "{points}");
+        assert_eq!(core.ticket().is_some(), ticket, "{points}");
+        if let Some(site) = site {
+            assert_eq!(
+                core.player().position,
+                centre(&core, &stop(site)),
+                "{points}"
+            );
+        }
+    }
+    let core = travel_as_by_hand(|| harmed(100, &records, "home"), &stop("work"));
+    assert!(!core.condition().dead);
+}
+
+/// A walk of a trip takes the harm of the body, also where it starts in a building. By hand, the
+/// player who steps out of the building and walks from there is harmed as much.
+#[test]
+fn a_building_does_not_protect_the_walk_of_a_trip() {
+    let hut = |at: &str| {
+        format!(
+            "[[building]]\nid = '{}/hut'\nkind = 'workshop'\nposition = [0.0, 0.0]\n\
+             footprint = [30.0, 30.0]\n",
+            stop(at)
+        )
+    };
+    let records = [
+        three_stops(),
+        site("home", -100.0, 0.0),
+        site("work", 10_100.0, 0.0),
+        site("yard", -100.0, 100.0),
+        hut("home"),
+        hut("a"),
+        line("bus", &["a", "b"], [10, 1, ROOM, 1]),
+    ]
+    .concat();
+    let game = || harmed(60, &records, "home");
+    let (mut travelled, mut walked) = (game(), game());
+    assert_eq!(travelled.condition().radiation, 0);
+    let plan = walked.trip(&stop("work")).unwrap();
+    travel(&mut travelled, &stop("work")).unwrap();
+    let outdoors = centre(&walked, &stop("yard"));
+    by_hand(&mut walked, &plan, Some(&outdoors));
+    assert_eq!(seen(&travelled), seen(&walked));
+    assert_eq!(travelled.condition(), walked.condition());
+    // 10 minutes of walk, ride and walk each, and the wait in the hut at `a` takes nothing.
+    assert_eq!(travelled.condition().health, 100 - 30);
+    assert_replayed_and_loaded(&travelled);
+}
+
+/// A walk of no time, to a site at the same place, is no wait.
+#[test]
+fn a_walk_of_no_time_is_no_wait() {
+    let records = [
+        three_stops(),
+        site("twin", 10_000.0, 0.0),
+        line("bus", &["a", "b"], [10, 1, ROOM, 1]),
+    ]
+    .concat();
+    let game = || game_at(&records, "a");
+    let plan = game().trip(&stop("twin")).unwrap();
+    assert_eq!(legs(&plan)[1], ("", "b", "twin", 36_000, 36_000));
+    travel_as_by_hand(game, &stop("twin"));
+}
+
+/// A line names `a` twice, or has a second stop within reach of `a`. `Board` takes the first
+/// departure that gets there, the plan the one that it can walk to and that gets there first, so
+/// `Travel` waits to that one.
+#[test]
+fn travel_waits_to_the_departure_of_the_plan_where_board_would_take_an_earlier_one() {
+    // A leg is 10 minutes. The vehicles are 15 minutes apart, and at 14 the next one from `a`
+    // goes by `b` to `c`, and the one after it goes there straight.
+    const LEG: u64 = 10 * MINUTE;
+    let records = [
+        three_stops(),
+        line("loop", &["a", "b", "a", "c"], [10, 4, ROOM, 1]),
+    ]
+    .concat();
+    let game = || {
+        let mut core = game_at(&records, "a");
+        wait(&mut core, LEG * 14 / 10);
+        core
+    };
+    let mut core = game();
+    let (ridden, to) = (id(&format!("{BALL}/loop")), stop("c"));
+    core.command(Command::BuyTicket { line: ridden, to })
+        .unwrap();
+    let first = core.boarding().unwrap();
+    assert_eq!(first.departure.time.0, LEG * 15 / 10);
+    assert_eq!(first.arrival.0, LEG * 45 / 10);
+
+    let core = travel_as_by_hand(game, &stop("c"));
+    assert_eq!(core.time().0, LEG * 3);
+
+    // `d` is 4 m from `a`, and the vehicle that leaves it at once is gone before a walk gets
+    // there. `Board` takes it from `a`, and it is at `c` as early as the next from `a`.
+    let records = [
+        three_stops(),
+        site("d", 4.0, 0.0),
+        line("near", &["d", "a", "c"], [10, 1, ROOM, 1]),
+    ]
+    .concat();
+    let game = || game_at(&records, "a");
+    let mut core = game();
+    let (ridden, to) = (id(&format!("{BALL}/near")), stop("c"));
+    core.command(Command::BuyTicket { line: ridden, to })
+        .unwrap();
+    assert_eq!(core.boarding().unwrap().departure.time.0, 0);
+
+    let core = travel_as_by_hand(game, &stop("c"));
+    assert_eq!(core.time().0, LEG * 2);
+}
+
+/// A body of low gravity, on which a walk of 4.5 m takes longer than a ride of a minute. No
+/// ticket is sold to a stop within 5 m, so the plan has no such ride.
+#[test]
+fn a_trip_plans_no_ride_to_a_stop_within_reach_of_where_it_is_boarded() {
+    let low = "auth:/corrowan/dassery/low";
+    let at = |name: &str| format!("{low}/r0-0-0/{name}");
+    let site_of = |name: &str, metres: f64| {
+        let along = 0.5 + (metres / RADIUS) / std::f64::consts::FRAC_PI_2;
+        format!(
+            "[[site]]\nid = '{}'\nname = 'x'\nkind = 'wild'\nposition = [{along}, 0.5]\n",
+            at(name)
+        )
+    };
+    let line_to = |slot: &str, to: &str| {
+        format!(
+            "[[line]]\nid = '{low}/{slot}'\nname = 'x'\nkind = 'tram'\nstops = ['{}', '{}']\n\
+             minutes = 1\nvehicles = 1\ncapacity = {ROOM}\nfare = 1\n",
+            at("x"),
+            at(to)
+        )
+    };
+    let records = [
+        format!(
+            "[[body]]\nid = '{low}'\nname = 'Low'\nkind = 'moon'\nradius = {RADIUS:?}\n\
+             region_grid = 1\ngm = {:?}\n",
+            0.5 * RADIUS * RADIUS
+        ),
+        site("a", 0.0, 0.0),
+        site_of("x", 0.0),
+        site_of("y", 4.5),
+        site_of("z", 6.0),
+        line_to("short", "y"),
+        line_to("long", "z"),
+    ]
+    .concat();
+    let game = || {
+        let mut core = game_at(&records, "a");
+        let to = centre(&core, &id(&at("x")));
+        teleport(&mut core, to);
+        core
+    };
+    let core = game();
+    let ridden = |to: &str| {
+        let plan = core.trip(&id(&at(to))).unwrap();
+        plan.legs
+            .iter()
+            .map(|leg| leg.line.is_some())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ridden("y"), [false]);
+    assert_eq!(ridden("z"), [true]);
+    for to in ["y", "z"] {
+        let (mut travelled, mut walked) = (game(), game());
+        let plan = walked.trip(&id(&at(to))).unwrap();
+        travel(&mut travelled, &id(&at(to))).unwrap_or_else(|e| panic!("{to}: {e}"));
+        by_hand(&mut walked, &plan, None);
+        assert_eq!(seen(&travelled), seen(&walked), "{to}");
+    }
 }

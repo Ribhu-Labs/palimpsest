@@ -1,0 +1,96 @@
+# One body that harms nobody, two lines with a walk between them, and a market, so that the time of
+# a trip changes the world. No ship.
+
+[[realm]]
+id = "auth:/rim"
+name = "Rim"
+
+[[system]]
+id = "auth:/rim/way"
+name = "Way"
+
+[[body]]
+id = "auth:/rim/way/slate"
+name = "Slate"
+kind = "moon"
+radius = 1_000_000.0
+region_grid = 1
+
+[[generator_params]]
+id = "region"
+params.settlement = 0.0
+
+# Money for two fares.
+[[player]]
+id = "auth:/rim/player"
+body = "auth:/rim/way/slate"
+position = [1_000_000.0, 0.0, 0.0]
+money = 100
+
+# Where the trip starts, about 400 m from the first stop.
+[[site]]
+id = "auth:/rim/way/slate/r0-0-0/home"
+name = "Home"
+kind = "wild"
+position = [0.4997, 0.5]
+
+[[site]]
+id = "auth:/rim/way/slate/r0-0-0/quay"
+name = "Quay"
+kind = "wild"
+position = [0.5, 0.5]
+
+[[site]]
+id = "auth:/rim/way/slate/r0-0-0/cross"
+name = "Cross"
+kind = "wild"
+position = [0.52, 0.5]
+
+# About 300 m from the cross: the change of lines is a walk.
+[[site]]
+id = "auth:/rim/way/slate/r0-0-0/yard"
+name = "Yard"
+kind = "wild"
+position = [0.52, 0.5002]
+
+[[site]]
+id = "auth:/rim/way/slate/r0-0-0/mill"
+name = "Mill"
+kind = "wild"
+position = [0.52, 0.52]
+
+[[line]]
+id = "auth:/rim/way/slate/coast"
+name = "Coast"
+kind = "tram"
+stops = ["auth:/rim/way/slate/r0-0-0/quay", "auth:/rim/way/slate/r0-0-0/cross"]
+minutes = 20
+vehicles = 1
+capacity = 20
+fare = 7
+
+[[line]]
+id = "auth:/rim/way/slate/hill"
+name = "Hill"
+kind = "bus"
+stops = ["auth:/rim/way/slate/r0-0-0/yard", "auth:/rim/way/slate/r0-0-0/mill"]
+minutes = 25
+vehicles = 2
+capacity = 20
+fare = 5
+
+[[item_kind]]
+id = "meal"
+name = "Meal"
+
+[[market]]
+id = "auth:/rim/way/slate/r0-0-0/quay/market"
+good = "meal"
+stock = 400
+target_stock = 500
+capacity = 1000
+production_per_tick = 2
+consumption_per_tick = 5
+base_price = 12
+min_price = 3
+max_price = 100

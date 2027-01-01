@@ -9,11 +9,12 @@ use std::{
 use crate::{
     clock::GameTime,
     command::{Core, MOST_WAIT},
+    fact::Position,
     live::{STEP, walk_speed},
-    lookup::{LookupError, dot, is_step, unit},
+    lookup::{LookupError, dot, is_step, unit, within},
     path_id::PathId,
     system::{Bodies, system_of},
-    transport::{Line, Timetable, body_path, first_free},
+    transport::{Line, STOP_REACH, Timetable, body_path, first_free},
 };
 
 /// The most stops that the lines of one plan name, each as often as a line names it.
@@ -40,6 +41,8 @@ struct Place {
 struct Node {
     site: PathId,
     place: Place,
+    /// Its centre on the ground, which is where a ticket is asked for.
+    centre: Position,
 }
 
 /// A walk, or a ride on the line with this number, to the node with this number. Both are
@@ -257,10 +260,17 @@ impl Core {
             }
         }
         places.entry(to.clone()).or_insert(goal);
-        let nodes: Vec<Node> = places
-            .into_iter()
-            .map(|(site, place)| Node { site, place })
-            .collect();
+        let mut nodes = Vec::with_capacity(places.len());
+        for (site, place) in places {
+            let ground = world.ground(&place.body).map_err(LookupError::from)?;
+            let centre = ground.expect("a place has a body with regions");
+            let centre = centre.at(place.direction);
+            nodes.push(Node {
+                site,
+                place,
+                centre,
+            });
+        }
         let number = |site: &PathId| nodes.binary_search_by(|node| node.site.cmp(site)).ok();
         let goal = number(to).expect("put among the nodes");
 
@@ -354,6 +364,11 @@ impl Core {
                     // The stops that this vehicle still comes to before it turns round.
                     for on in first..table.turn(first) {
                         let stop = number(&line.stops[table.ends(on).1]);
+                        // No ticket is sold to a stop within reach of the boarding place.
+                        let near = |n: usize| within(&here.centre, &nodes[n].centre, STOP_REACH);
+                        if stop.is_some_and(near) {
+                            continue;
+                        }
                         let ride = (on - first + 1).checked_mul(table.leg);
                         let arrival = ride.and_then(|ride| departure.checked_add(ride));
                         if let (Some(node), Some(arrival)) = (stop, arrival) {
