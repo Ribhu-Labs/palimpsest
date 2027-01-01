@@ -589,6 +589,12 @@ pub(crate) fn read(
     let Some((position, state)) = start else {
         return Err(LoadError::NoPlayer);
     };
+    // A ride stays on its body. While `last_place` is `None`, the player's line says where they
+    // boarded.
+    let by_the_ride = last_place.is_some()
+        || state
+            .ride()
+            .is_none_or(|ride| ride.place.body == position.body);
     let consult = state.consult();
     let is_late = consult.is_some_and(|consult| consult.deadline <= state.time());
     for (what, same) in [
@@ -597,7 +603,7 @@ pub(crate) fn read(
         ("arrival of the ride", !state.arrival_due()),
         (
             "place of the player",
-            last_place.is_none_or(|place| place == position),
+            by_the_ride && last_place.is_none_or(|place| place == position),
         ),
         ("items", *state.items() == items),
         ("markets", *state.markets() == markets),

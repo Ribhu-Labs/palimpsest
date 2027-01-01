@@ -202,9 +202,9 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   - a take of an item that the player carries, and a drop or a throw of one that they do not
     carry;
   - a drop where the log does not have the player: at another place than the last move, drop,
-    take-off, jump or landing before it, or, with no move, take-off or landing in the log, than the
-    place in the player's line. For this last one the error names the place of the player and no
-    line;
+    take-off, jump, landing or arrival before it, or, with no move, take-off, landing or arrival in
+    the log, than the place in the player's line. For this last one the error names the place of
+    the player and no line;
   - a move, a take-off, a jump or a landing to the centre of a body, a drop or a throw there, or a
     player's line with that place.
     Where a thrown item landed is no place of the player
@@ -224,11 +224,14 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   - of a player on a ride, a move, a take, a drop, a consult, a sleep, a take-off, a purchase and
     a boarding; a boarding without a ticket to that stop of that line, with an arrival that is not
     after its time, with a vehicle that no line can have, or with the place of arrival at the
-    centre of a body or on another one than the log has the player on; an `arrived` of a player who
-    does not ride, or at another time than the arrival; and any other fact of the player once the
-    clock has reached the arrival, also at the end of the log
+    centre of a body or on another one than the log has the player on (where no fact says where
+    they were, that is the body in their line, and the error names the place of the player and no
+    line); an `arrived` of a player who does not ride, or at another time than the arrival; and any
+    other fact of the player once the clock has reached the arrival, also at the end of the log
     ([ADR 0021](0021-transport-network-and-fast-travel.md), D33 to D37;
-    `a_load_refuses_a_ride_that_cannot_be` in `crates/core/tests/saves.rs`);
+    `a_load_refuses_a_ride_that_cannot_be` and
+    `a_load_holds_the_player_of_a_log_without_a_move_to_the_body_of_the_ride` in
+    `crates/core/tests/saves.rs`);
   - a purchase after which the price and the balance together are not what the player had: the
     balance before it, or, at the first one, an amount that a `player` record can give; and a
     purchase while a ticket is held. A line of the purse that the facts do not lead to, one of

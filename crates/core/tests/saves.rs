@@ -5957,6 +5957,38 @@ fn the_state_hash_covers_the_ride() {
     assert_ne!(halt.state_hash(), end.state_hash());
 }
 
+/// With no move in the log, the player's line says where they were when they boarded, and a ride
+/// stays on its body. After the arrival the line is held to the place of that.
+#[test]
+fn a_load_holds_the_player_of_a_log_without_a_move_to_the_body_of_the_ride() {
+    let mut core = with_ticket(&WITH_RIDE);
+    board(&mut core);
+    let riding = text(&core);
+    let left = left(&core);
+    wait(&mut core, left);
+    for save in [riding, text(&core)] {
+        // Without the move to the camp, which is the first fact.
+        let mut unmoved: String = save
+            .split_inclusive('\n')
+            .filter(|line| !line.contains(r#""moved""#))
+            .collect();
+        for seq in 1..save.lines().count() {
+            let (was, now) = (format!("\"seq\":{seq},"), format!("\"seq\":{},", seq - 1));
+            unmoved = unmoved.replace(&was, &now);
+        }
+        assert!(!unmoved.contains(r#""moved""#), "{unmoved}");
+        Core::load(WITH_RIDE.clone(), unmoved.as_bytes()).unwrap_or_else(|e| panic!("{e}"));
+
+        let was = r#""kind":"player","state":{"position":{"body":"auth:/rim/lode/pebble""#;
+        assert!(unmoved.contains(was), "{unmoved}");
+        let elsewhere = unmoved.replace(was, &was.replace("auth:/rim/lode/pebble", OTHER_MOON));
+        match Core::load(WITH_RIDE.clone(), elsewhere.as_bytes()).err() {
+            Some(LoadError::Facts { what }) => assert_eq!(what, "place of the player"),
+            other => panic!("{other:?}: {elsewhere}"),
+        }
+    }
+}
+
 /// The ride setting with the ship of its sample save too.
 static RIDE_AND_SHIP: LazyLock<Setting> = LazyLock::new(|| {
     let packs: [(&str, &[(&str, &str)]); 3] = [
