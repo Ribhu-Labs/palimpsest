@@ -7,11 +7,12 @@ extends "res://tests/client_session.gd"
 const PagedPanel := preload("res://panel.gd")
 
 const SETTING := "res://tests/fixtures/ride/setting.toml"
-## With one line more, to the moon, that no trip can take.
+## With a line more to the moon, that no trip can take, and a mole that a trip of two rides gets to.
 const NO_WAY := "res://tests/fixtures/ride/no_way/setting.toml"
 const SLIP := "auth:/dock/home/slip"
 const BERTH := "auth:/dock/home/slip/r0-32-32/berth"
 const JETTY := "auth:/dock/home/slip/r0-32-32/jetty"
+const MOLE := "auth:/dock/home/slip/r0-32-32/mole"
 const PIER := "auth:/dock/home/slip/r0-32-32/pier"
 const WHARF := "auth:/dock/home/slip/r0-32-32/wharf"
 const MINUTE := 60 * Core.SECOND
@@ -102,6 +103,7 @@ func _initialize() -> void:
 	await _skip_a_ride(0, "Ferry to Jetty", "Jetty", 4)
 	await _have_too_little_money()
 	await _ride_a_generated_line()
+	await _buy_by_each_row_of_a_trip()
 	await _show_why_there_is_no_answer()
 	if _failed:
 		quit(1)
@@ -418,6 +420,32 @@ func _ride_a_generated_line() -> void:
 	_expect("what the panel of the ride showed", _wrong.slice(0, 3), [] as Array[String])
 
 
+## The trip from the berth to the mole is a ride on the tram, a walk and a ride on the barge, and the
+## name of the mole is longer than a row. Each row of the trip buys the ticket of the tram.
+func _buy_by_each_row_of_a_trip() -> void:
+	var setting := ProjectSettings.globalize_path(NO_WAY)
+	_scene.start(Core.new_game(setting, 1))
+	await _frames(2)
+	await _open_trips(0)
+	var at := _row_with("To Mole")
+	var count := _row_with("To Wharf") - at
+	_see_a_plan(at, MOLE, "Mole at the far end of the old basin")
+	var plan: Dictionary = _scene.core.trip(MOLE)
+	var legs: Array[Dictionary] = plan["legs"]
+	var names: Array = legs.map(func(leg: Dictionary) -> String: return leg["name"])
+	_expect("to the mole: two rides with a walk between them", names, ["Tram", "", "Barge"])
+	_expect("the trip takes more rows than its heading and two for each leg: %d" % count, count > 1 + 2 * legs.size(), true)
+	await _tap(0, "panel")
+	for row: int in count:
+		_scene.start(Core.new_game(setting, 1))
+		await _frames(2)
+		await _open_trips(0)
+		var text := _rows()[at + row]
+		await _choose_the_row(0, at + row)
+		var got: Array = [_scene.core.ticket(), _scene.core.money(), _readout("Refused")]
+		_expect("the row \"%s\" buys the first ride" % text, got, [{"name": "Tram", "to_name": "Wharf"}, 16, ""])
+
+
 ## A stop that the core has no plan to has the reason in the place of the trip.
 func _show_why_there_is_no_answer() -> void:
 	_scene.start(Core.new_game(ProjectSettings.globalize_path(NO_WAY), 1))
@@ -522,7 +550,12 @@ func _new_game() -> void:
 ## Opens the page of the trips, marks the first row that has `text` and chooses it.
 func _choose(column: int, text: String) -> void:
 	await _open_trips(column)
-	for i: int in _row_with(text):
+	await _choose_the_row(column, _row_with(text))
+
+
+## Marks the row that many rows below the first of the open page and chooses it.
+func _choose_the_row(column: int, row: int) -> void:
+	for i: int in row:
 		await _tap(column, "down")
 	await _tap(column, "choose")
 
