@@ -442,8 +442,9 @@ that in #320, each with the same mark for the points of that Issue's implementer
   - **The page** is among those of the panel just while the player is aboard, after the others, so
     that on foot the pages are as before. It lists what `Core::landing_sites` gives, the nearest
     first, by a distance that the binding gives, in a straight line from the ship. Implementer: a
-    site that no pack names has its kind and the last part of its ID in its row, because the whole ID
-    of a generated site is too long for one. Where there is no site, a line says so.
+    site that no pack names has its kind and the last part of its ID in its row, because the ID of a
+    generated site is long, and those of one region differ at its end only (read). Where there is no
+    site, a line says so.
   - **The cover** is a plain `ColorRect` with a line of text over the whole window, and no animation
     of the manoeuvre in milestone 2. It is up for a stated number of drawn frames (`FRAMES` in
     `godot/take_off.gd`), and the scene is made anew under it, so that no half-built frame is seen.
@@ -453,8 +454,9 @@ that in #320, each with the same mark for the points of that Issue's implementer
     that stopped (K4) stays stopped.
   - **The mark** says on foot that the player is near enough to the ship to take off in it. The
     binding answers that, by the core's `SHIP_REACH` (`at_ship` in `crates/godot/src/ship.rs`), and
-    the client measures nothing. Whether the ship can lift off there, only the take-off says.
-    Implementer: the mark stands where the panel of the flight is aboard (D12), and names no key.
+    the client measures nothing. Whether the ship can lift off there, only the take-off says (read).
+    Implementer: the mark stands where the panel of the flight is aboard (D12), and names no key
+    (read).
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
