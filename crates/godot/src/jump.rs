@@ -1,7 +1,11 @@
 //! The jumps of the ship, for the page that chooses one (ADR 0016, D15).
 
 use godot::prelude::*;
-use palimpsest_core::{command::Command, path_id::PathId};
+use palimpsest_core::{
+    clock::GameTime,
+    command::{Command, CommandError},
+    path_id::PathId,
+};
 
 use crate::{
     Core,
@@ -69,12 +73,13 @@ impl Core {
     }
 
     /// What a jump of the ship to the body with this path ID takes: a `Dictionary` with the
-    /// `time` in time units and the `fuel` in units of the tank.
+    /// `time` in time units and the `fuel` in units of the tank. For too little fuel the reason
+    /// also says how long a wait gets the tank there, which the core's text leaves out.
     #[func]
     fn jump_plan(&self, body: GString) -> Variant {
         answer(path_id(&body).and_then(|body| {
             let plan = self.game.jump_plan(&body);
-            let plan = plan.map_err(|error| error.to_string())?;
+            let plan = plan.map_err(|error| self.why(&error))?;
             Ok::<_, String>(vdict! {
                 "time" => plan.time.0.cast_signed(),
                 "fuel" => i64::from(plan.fuel),
@@ -90,6 +95,25 @@ impl Core {
 }
 
 impl Core {
+    /// The core's reason, and for a tank that will have enough, how long until then.
+    fn why(&self, error: &CommandError) -> String {
+        let mut why = error.to_string();
+        if let CommandError::TooLittleFuel {
+            ready: Some(ready), ..
+        } = error
+        {
+            // Up to the next minute, so that a wait of what is said is long enough.
+            let wait = ready.0.saturating_sub(self.game.time().0);
+            let minutes = wait.div_ceil(60 * GameTime::SECOND.0);
+            let (days, hours) = (minutes / 1440, minutes / 60 % 24);
+            why += &format!(
+                ", which it has after a wait of {days} d {hours:02}:{:02}",
+                minutes % 60
+            );
+        }
+        why
+    }
+
     /// The path ID of the system that the player is in.
     fn system_here(&self) -> Option<PathId> {
         let body = self.game.player().position.body.as_str();

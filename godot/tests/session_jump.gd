@@ -9,6 +9,8 @@ const JUMP := "res://tests/fixtures/jump/setting.toml"
 const HOME := "auth:/dock/home"
 const HOUR := 3600 * Core.SECOND
 const ROCK := "auth:/dock/lode/rock"
+const GULF := "auth:/dock/gulf/sun"
+const MINUTE := 60 * Core.SECOND
 
 
 func _initialize() -> void:
@@ -43,6 +45,9 @@ func _initialize() -> void:
 	for column: int in 2:
 		await _choose_a_refused_system(column)
 	await _jump_to(0, "Rock", ROCK, "Lode")
+	for column: int in 2:
+		await _choose_a_system_short_of_fuel(column)
+	await _wait_for_the_fuel(0)
 	if _failed:
 		quit(1)
 		return
@@ -238,6 +243,38 @@ func _choose_a_refused_system(column: int) -> void:
 		await _open_jump(column)
 		await _mark_row(column, name + ",")
 		await _see_a_refusal(column, "%s, %s" % [_by(column), name], reason)
+
+
+## From Lode, whose jump took 5 of the 13 units, Gulf takes 10. The core's reason says what there is,
+## and the page adds how long a wait gets the tank there: 2 units at 13 in 10 days.
+func _choose_a_system_short_of_fuel(column: int) -> void:
+	var by := "%s, short of fuel" % _by(column)
+	await _open_jump(column)
+	var said := await _mark_row(column, "Gulf,")
+	var want := "Gulf, 9.80 ly: the jump needs 10 units of fuel, and the tank has 8, which it has after a wait of 1 d 12:5"
+	_expect("%s: the row: %s" % [by, said], said.begins_with(want.replace(" ", "")), true)
+	var reason: Variant = _scene.core.jump_plan(GULF)
+	await _see_a_refusal(column, by, str(reason))
+
+
+## The wait that the row states is long enough, and two minutes less is not.
+func _wait_for_the_fuel(column: int) -> void:
+	var by := "%s, the wait" % _by(column)
+	var core := _scene.core
+	await _open_jump(column)
+	var said := await _mark_row(column, "Gulf,")
+	await _tap(column, "close")
+	var stated := said.get_slice("waitof", 1)
+	var wait := (stated.get_slice("d", 0).to_int() * 1440 + stated.get_slice("d", 1).get_slice(":", 0).to_int() * 60 + stated.get_slice(":", 1).to_int()) * MINUTE
+	_expect("%s: a wait is stated: %s" % [by, said], wait > 0, true)
+	_expect("%s: to two minutes before" % by, core.wait(wait - 2 * MINUTE), "ok")
+	_expect("%s: still too little" % by, core.jump_plan(GULF) is String, true)
+	_expect("%s: the rest" % by, core.wait(2 * MINUTE), "ok")
+	_expect("%s: enough" % by, core.jump_plan(GULF) is Dictionary, true)
+	await _open_jump(column)
+	said = await _mark_row(column, "Gulf,")
+	_expect("%s: the row then: %s" % [by, said], said.ends_with(",fuel10"), true)
+	await _tap(column, "close")
 
 
 ## Chooses the marked row, which is refused: the panel is open again on the page with the reason in
