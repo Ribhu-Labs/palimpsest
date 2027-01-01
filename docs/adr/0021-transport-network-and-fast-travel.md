@@ -5,13 +5,13 @@ timetables, fares and capacity, and fast travel over it. What it calls a station
 (D3). Later Issues of the network and of fast travel add their decisions to this record.
 
 The research team made these decisions under AGENTS.md rule 12, D1 to D11 in #277, D12 to
-D16 in #284, D17 to D20 in #289, D21 to D25 in #295 and D26 to D30 in #285. The points marked
-"implementer" were left open there and settled while building it.
-The words "line", "stop", "vehicle", "departure", "trip", "purse" and "ticket" are in
+D16 in #284, D17 to D20 in #289, D21 to D25 in #295, D26 to D30 in #285 and D31 to D38 in
+#293. The points marked "implementer" were left open there and settled while building it.
+The words "line", "stop", "vehicle", "departure", "trip", "purse", "ticket" and "ride" are in
 [CONTEXT.md](../../CONTEXT.md). The code is in `crates/core/src/transport.rs`, that of D12 to
 D16 in `crates/core/src/trip.rs`, and the generators of D17 and D21 in `port.rs` and `line.rs`
 of `crates/core/src/generators/`. A test named here without a file is in
-`crates/core/tests/transport.rs` for D1 to D11, D17 to D23 and D26 to D30, and in
+`crates/core/tests/transport.rs` for D1 to D11, D17 to D23 and D26 to D38, and in
 `crates/core/tests/trip.rs` for D12 to D16, D24 and D25.
 
 ## Decisions
@@ -260,8 +260,8 @@ of `crates/core/src/generators/`. A test named here without a file is in
   record says (`money`, none if left out) until a fact changes it
   (`the_player_has_the_money_of_their_record`). From then on the save has it, in a line `purse`
   with the ticket that the player holds, if any
-  ([ADR 0006](0006-save-format.md), D5). The line is planned whole: a ride is to take the ticket
-  out of it, and a sale to change the balance, with no other field.
+  ([ADR 0006](0006-save-format.md), D5). The line is planned whole: a ride takes the ticket
+  out of it (D33), and a sale is to change the balance, with no other field.
   - Implementer: a fare of nothing writes the line too, as it gives a ticket
     (`a_ticket_for_nothing_is_saved` in `crates/core/tests/saves.rs`). The balance is a 64-bit
     number, so that sales can take it past what one record gives.
@@ -279,8 +279,8 @@ of `crates/core/src/generators/`. A test named here without a file is in
     as milestone 2 has no trading to earn it by. That comes with milestone 3.
 - **D28. A ticket is sold to a player at a stop of the line: within `STOP_REACH` of the centre of
   its site,** the distance at which an anomaly is used
-  (`a_ticket_is_sold_within_5_m_of_the_centre_of_a_stop_and_not_farther`). The ride (#293) is to
-  take the same distance. The trip planner is unchanged (D13): the demo's player starts within this
+  (`a_ticket_is_sold_within_5_m_of_the_centre_of_a_stop_and_not_farther`). `Board` takes the
+  same distance (D31). The trip planner is unchanged (D13): the demo's player starts within this
   distance of the first stop, and the first plan of the demo still walks there and misses the
   departure at time 0.
 - **D29. A refused purchase changes nothing.** It is refused if the player holds a ticket, the
@@ -292,9 +292,90 @@ of `crates/core/src/generators/`. A test named here without a file is in
     (`of_two_stops_within_reach_neither_is_a_destination`);
   - for a line without seats (D14).
 - **D30. Implementer: a ticket to a stop on another body is sold**
-  (`a_ticket_to_a_stop_on_another_body_is_sold`). The ride of #293 stays on a body, so such a
+  (`a_ticket_to_a_stop_on_another_body_is_sold`). A ride stays on a body (D34), so such a
   ticket is of no use until a ride goes between bodies (#305), and no other can be bought while
   it is held.
+
+- **D31. `Command::Board` works at any time at a stop of the ticket's line.** It lets time pass,
+  as a wait does, to the first departure from now on, now included, that goes towards the
+  ticket's destination with a free seat, and boards exactly then
+  (`board_lets_time_pass_to_the_departure_and_boards_there`,
+  `board_makes_no_wait_where_the_departure_is_now`). A vehicle that is full or goes the other way
+  is let go (`a_full_departure_is_let_go_and_the_next_one_with_a_free_seat_taken`,
+  `a_ride_takes_the_vehicle_that_goes_towards_its_destination`). Waiting to that departure first
+  and boarding then gives the same facts
+  (`waiting_to_the_departure_and_boarding_is_as_boarding_alone`). No vehicle stays at a stop, and
+  the timetable is that of D5.
+  - A window in which a vehicle could be boarded would be a few seconds of play, which nobody
+    who waits with the key would hit.
+  - Rejected: a stay at each stop, which changes the timetable that the acceptance test of B11
+    holds; and boarding early with the fact at once, which binds the player to a ride that has
+    not begun.
+  - What would change it: vehicles that visibly stand at their stops, which the owner would have
+    to want, as it changes that test. `Board` works with it.
+- **D32. One function chooses the departure for `Board` and for the trip plan** (`first_free` in
+  `transport.rs`; `a_trip_takes_the_departure_that_board_would`). Implementer: where a line
+  names a stop twice and two of its departures lead to the destination, `Board` takes the earlier
+  one (`of_two_departures_to_the_destination_the_earlier_one_is_taken`).
+- **D33. The fact `boarded`, made at the departure, holds the line, the vehicle, the
+  destination, the time of arrival and the place of arrival,** and uses up the ticket. The fact
+  `arrived` is the player's too and holds nothing: the place is in `boarded`. A save has these
+  facts and no line of the ride, and the state hash has the ride only while there is one, as with
+  an open consult ([ADR 0006](0006-save-format.md), D5).
+- **D34. What `Board` refuses, and each refusal changes nothing**
+  (`what_cannot_be_boarded_is_refused_and_changes_nothing`, and for a dead player
+  `a_death_on_the_way_makes_no_arrival`): a dead player; one who rides
+  already or is aboard the ship; no ticket; no stop of the line within `STOP_REACH`; the
+  destination within it; no departure with a free seat at most `MOST_WAIT` away
+  (`a_departure_is_taken_within_the_longest_wait_and_not_later`); a ride with a leg between two
+  bodies (`a_leg_between_two_bodies_is_not_ridden`); and, where the packs have changed since the
+  ticket was bought, a line or stop that is gone, or a line without seats
+  (`each_call_has_an_answer_on_a_ride_in_a_changed_world` in `crates/core/tests/saves.rs`). A
+  player who dies in the wait boards nothing (`a_death_in_the_wait_boards_nothing`).
+  - `Core::boarding` gives the departure and the arrival that `Board` would give now, or why it
+    refuses, and `Core::ride` the ride with the place of the vehicle, which is the player's.
+- **D35. What the player cannot do on a ride is refused with `Riding`**
+  (`what_a_rider_cannot_do_is_refused_and_changes_nothing`):
+
+  | Command | On a ride | Why |
+  | --- | --- | --- |
+  | `Teleport`, `UseAnomaly` | refused | it would leave the vehicle and the ride behind |
+  | `Take`, `Drop`, a throw | refused | there is no state for a thing on a moving vehicle |
+  | `ConsultNarrator`, `BuyTicket` | refused | the player is on their way, and deals with no market or stop |
+  | `Sleep` | refused | a sleep over the arrival would be two waits with `arrived` between, and a load asks for one wait before a sleep |
+  | `TakeOff` | refused | the ship is not on the vehicle |
+  | `Board` | refused | they ride already |
+  | `JumpTo`, `Land` | `NotAboard` | they are for the player aboard, and a ride is on foot |
+  | `Wait` | works | it is how the ride is skipped |
+  | `Use` | works | the item is with the player |
+
+  Walking, hopping and the flight input move nobody on a ride, and `Core::pump` gives an open
+  consult its answer as anywhere (`a_consult_gets_its_answer_on_a_ride`). An item that was thrown
+  before the boarding flies on and lands
+  (`a_rider_uses_what_they_carry_and_what_they_threw_before_comes_down`). The core has no combat.
+  A command that a later Issue adds says here what a ride does to it.
+- **D36. A ride moves nobody in the log.** A live step on it only passes time, so its commit is a
+  wait and no move. Where the player is follows from the timetable and the game time (D1,
+  `a_live_step_on_a_ride_only_passes_time_and_moves_the_player_with_the_vehicle`), and is never
+  stored: the stored place stays that of the boarding until the arrival. Where the world no
+  longer has the line or the vehicle, the player stays there until they arrive.
+  - The harm on a ride is that of the body, less what carried items keep off. What stands on the
+    way protects nobody (`a_rider_takes_the_harm_of_the_body_also_in_a_building`), else stepping
+    and waiting would differ. A player who dies on the way does not arrive
+    (`a_death_on_the_way_makes_no_arrival`).
+- **D37. The arrival splits the time that passes over it:** a wait, the ticks, `arrived`, a wait
+  (`a_wait_over_the_arrival_is_split_there`). A live step can pass the arrival by up to 23 time
+  units, as it can pass a macro tick ([ADR 0010](0010-macro-tick-and-market.md)), and makes the
+  same facts (`a_live_step_that_passes_the_arrival_makes_it`). So `arrived` is at the time of the
+  timetable. A tick of that time comes before it
+  (`the_ticks_of_an_hour_come_before_the_arrival_at_it`), and so does the fallback of a consult
+  with that deadline (`an_open_consult_ends_at_its_deadline_on_a_ride`).
+  - Implementer: what harms the player changes at the arrival, also for a step that passes it
+    (`a_rider_who_arrives_just_in_time_lives_and_the_wait_goes_on`,
+    `a_ride_harms_the_same_whether_the_player_waits_or_steps`).
+- **D38. A trip that is asked for on a ride is planned as on foot from where the vehicle is.**
+  Implementer (`a_trip_asked_on_a_ride_is_planned_from_the_vehicle`): the Issue that needs
+  another answer decides it.
 
 ## The demo
 
@@ -333,3 +414,24 @@ settlement or ship of a pack. It relies on:
 - with its seed and the defaults of the generators, two ports or more, the first and the last
   of them far enough apart that a ride arrives before a walk, so that the plan between them
   rides a generated line. A ship that the autopilot flies (#313) is not in its setting.
+
+## What the acceptance test of B12 relies on
+
+`crates/core/tests/acceptance/b12_ride.rs` changes only by the owner's decision once it is on
+`main`. Its setting is that of the sample save with a ride
+(`crates/core/tests/fixtures/saves/v1-ride/`), whose files do not change
+([ADR 0006](0006-save-format.md), D15): a moon that harms nobody, a line of three stops, and no
+market and no ship. It relies on:
+
+- the fields of a line, site, body and player record;
+- `Core::line`, `Core::departures`, `Core::entity` of a site, `Core::money`, `Core::ticket`,
+  `Core::ride`, `Core::player`, `Core::time`, `Core::step`, `Core::save`, `Core::load`,
+  `Core::replay` and `Core::state_hash`;
+- the commands `Teleport`, `BuyTicket`, `Wait` and `Board`, with `STOP_REACH`;
+- an arrival at the departure plus `minutes` for each leg, which live steps reach exactly, and a
+  player who is within `STOP_REACH` of the centre of the destination then;
+- a line with the fields it has today running to its timetable: a later Issue that lets a line
+  stop, or a ride end early, does so for a line that asks for it.
+
+It takes a departure with a free seat from `Core::departures`, waits to it and boards exactly
+then, and asserts nothing about boarding before or after a departure.

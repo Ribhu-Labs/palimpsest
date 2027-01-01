@@ -24,6 +24,7 @@ use crate::{
     path_id::{Layer, MOST_SEGMENT, PathId, is_segment},
     setting::Setting,
     ship::{SEQUENCE, SHIP_REACH},
+    transport::MOST_VEHICLES,
 };
 
 /// The format that this version writes, and the only one that it reads.
@@ -507,6 +508,9 @@ pub(crate) fn read(
         let fact = match cause {
             Cause::Player => {
                 let kind: PlayerFact = kind_of(line, text)?;
+                if state.arrival_due() && kind != PlayerFact::Arrived {
+                    return Err(cannot_follow());
+                }
                 let item_kind = match &kind {
                     PlayerFact::Took { item } => {
                         let kind = items.get(item).map(|item| item.item_kind.as_str());
@@ -544,7 +548,8 @@ pub(crate) fn read(
             }
             Cause::Narrator => {
                 let NarratorKind::NarratorShift(proposal) = kind_of(line, text)?;
-                let consult = consult.filter(|_| late.is_none() && is_due);
+                // Nor does a shift come before the `arrived` that is due: a game makes that first.
+                let consult = consult.filter(|_| late.is_none() && is_due && !state.arrival_due());
                 let consult = consult.ok_or_else(cannot_follow)?;
                 let accepted = narrator::validate(proposal, &consult, state, now);
                 let accepted = accepted.map_err(|error| wrong(line, error.to_string()))?;
@@ -585,14 +590,21 @@ pub(crate) fn read(
     let Some((position, state)) = start else {
         return Err(LoadError::NoPlayer);
     };
+    // A ride stays on its body. While `last_place` is `None`, the player's line says where they
+    // boarded.
+    let by_the_ride = last_place.is_some()
+        || state
+            .ride()
+            .is_none_or(|ride| ride.place.body == position.body);
     let consult = state.consult();
     let is_late = consult.is_some_and(|consult| consult.deadline <= state.time());
     for (what, same) in [
         ("time", state.time() == saved_time),
         ("outcome of the last consult", !is_late),
+        ("arrival of the ride", !state.arrival_due()),
         (
             "place of the player",
-            last_place.is_none_or(|place| place == position),
+            by_the_ride && last_place.is_none_or(|place| place == position),
         ),
         ("items", *state.items() == items),
         ("markets", *state.markets() == markets),
@@ -725,11 +737,11 @@ fn differences(saved: &Header, here: &Header) -> Vec<Difference> {
 
 const CANNOT_FOLLOW: &str = "the fact cannot follow those before it";
 
-/// Refuses a fact whose place is not what the facts before it lead to, and what a player aboard
-/// the ship, or one on the ground, cannot do. In a game `Core::command` takes these from the
-/// state, so [`State::act`] does not check them. What a command works out from the world is not
-/// checked: ADR 0006, D13. `last_place` is where the log has the player, from its first move,
-/// drop, take-off or landing on.
+/// Refuses a fact whose place is not what the facts before it lead to, a ride that no game can
+/// have, and what a player aboard the ship, or one on the ground, cannot do. In a game
+/// `Core::command` takes these from the state, so [`State::act`] does not check them. What a
+/// command works out from the world is not checked: ADR 0006, D13. `last_place` is where the log
+/// has the player, from its first move, drop, take-off, landing or arrival on.
 fn follow(
     last_place: &mut Option<Position>,
     state: &State,
@@ -742,6 +754,7 @@ fn follow(
                 | PlayerFact::Dropped { .. }
                 | PlayerFact::Consulted { .. }
                 | PlayerFact::Bought { .. }
+                | PlayerFact::Boarded { .. }
         )
     {
         return Err(CommandError::Aboard.to_string());
@@ -779,6 +792,28 @@ fn follow(
         | PlayerFact::Used { .. }
         | PlayerFact::Slept
         | PlayerFact::Endured { .. } => return Ok(()),
+        // Which vehicle left when, and where it goes, is the world's, and is not asked. A ride
+        // takes time, and stays on its body. The player does not move until it arrives.
+        PlayerFact::Boarded {
+            vehicle,
+            arrival,
+            place,
+            ..
+        } => {
+            let elsewhere = last_place.as_ref().is_some_and(|l| l.body != place.body);
+            if *arrival <= state.time() || *vehicle >= MOST_VEHICLES || elsewhere {
+                return Err(CANNOT_FOLLOW.into());
+            }
+            return check_centre(place);
+        }
+        PlayerFact::Arrived => {
+            let ride = state.ride();
+            let ride = ride.ok_or_else(|| CommandError::NotRiding.to_string())?;
+            if ride.arrival != state.time() {
+                return Err(CANNOT_FOLLOW.into());
+            }
+            &ride.place
+        }
         PlayerFact::TookOff { to } => {
             if state.aboard() {
                 return Err(CommandError::Aboard.to_string());

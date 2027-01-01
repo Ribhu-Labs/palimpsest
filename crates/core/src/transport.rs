@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     clock::GameTime,
-    command::{CommandError, Core},
+    command::{CommandError, Core, MOST_WAIT},
     determinism::{Rng, child_seed},
     fact::Position,
     generators::{Content, GenerateError, GeneratorSet, LinePort, Params, Site, SiteKind},
@@ -35,6 +35,32 @@ pub const STOP_REACH: f64 = 5.0;
 pub struct Ticket {
     pub line: PathId,
     pub to: PathId,
+}
+
+/// What [`Command::Board`](crate::command::Command::Board) would do now.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Boarding {
+    /// The departure that it takes. Its `to` is the next stop.
+    pub departure: Departure,
+    /// When the vehicle reaches the destination of the ticket.
+    pub arrival: GameTime,
+    /// Where the destination is.
+    pub place: Position,
+}
+
+/// The ride that the player is on.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct Ride {
+    pub line: PathId,
+    /// The number of the vehicle on the line, from 0.
+    pub vehicle: u32,
+    /// The stop that the player leaves the vehicle at.
+    pub to: PathId,
+    pub arrival: GameTime,
+    /// Where the vehicle is now, which is where the player is.
+    pub position: Position,
 }
 
 /// A line, as the packs together give it, or as the generator `line` makes it. The units are
@@ -131,6 +157,33 @@ impl Core {
             .map_or_else(start, |purse| purse.balance)
     }
 
+    /// The departure and the arrival that [`Command::Board`](crate::command::Command::Board)
+    /// would give now, or why it would refuse.
+    pub fn boarding(&self) -> Result<Boarding, CommandError> {
+        if self.condition().dead {
+            return Err(CommandError::Dead);
+        }
+        self.state().on_foot()?;
+        if self.state().aboard() {
+            return Err(CommandError::Aboard);
+        }
+        let ticket = self.ticket().ok_or(CommandError::NoTicket)?;
+        self.world()
+            .boarding_at(&self.player().position, &ticket, self.time().0)
+    }
+
+    /// The ride that the player is on, if any.
+    pub fn ride(&self) -> Option<Ride> {
+        let ride = self.state().ride()?;
+        Some(Ride {
+            line: ride.line.clone(),
+            vehicle: ride.vehicle,
+            to: ride.to.clone(),
+            arrival: ride.arrival,
+            position: self.player().position.clone(),
+        })
+    }
+
     /// The ticket that the player holds, if any.
     pub fn ticket(&self) -> Option<Ticket> {
         self.state().purse()?.ticket.clone()
@@ -165,21 +218,17 @@ impl Core {
             .chain(generated.into_iter().flatten())
         {
             let table = Timetable::of(&line);
-            let (headway, cycle) = (table.headway, table.cycle());
             for leg in 0..table.legs {
                 let (from, to) = table.ends(leg);
                 if line.stops[from] != *stop {
                     continue;
                 }
-                let offset = leg * table.leg;
-                found.extend(table.starts(leg, now).take(count).map(|time| Departure {
-                    line: line.id.clone(),
-                    // Below the vehicles of the line, which are a `u32`.
-                    vehicle: ((time % cycle + cycle - offset) % cycle / headway) as u32,
-                    time: GameTime(time),
-                    to: line.stops[to].clone(),
-                    seats_taken: seats_taken(seed, &line, leg, time),
-                }));
+                found.extend(
+                    table
+                        .starts(leg, now)
+                        .take(count)
+                        .map(|time| departure(seed, &line, &table, leg, to, time)),
+                );
             }
         }
         found.sort_by(|a, b| (a.time, &a.line, &a.to).cmp(&(b.time, &b.line, &b.to)));
@@ -245,6 +294,40 @@ pub(crate) fn seats_taken(seed: u64, line: &Line, leg: u64, time: u64) -> u32 {
     rng.below(u64::from(line.capacity) + 1) as u32
 }
 
+/// The departure of `leg` at `time`, which goes to the stop in the place `to` of the line.
+fn departure(
+    seed: u64,
+    line: &Line,
+    table: &Timetable,
+    leg: u64,
+    to: usize,
+    time: u64,
+) -> Departure {
+    Departure {
+        line: line.id.clone(),
+        vehicle: table.vehicle(leg, time),
+        time: GameTime(time),
+        to: line.stops[to].clone(),
+        seats_taken: seats_taken(seed, line, leg, time),
+    }
+}
+
+/// The first time from `from` up to `deadline` at which a vehicle with a free seat starts this
+/// leg: the departure that the trip planner and `Board` both take.
+pub(crate) fn first_free(
+    seed: u64,
+    line: &Line,
+    table: &Timetable,
+    leg: u64,
+    from: u64,
+    deadline: u64,
+) -> Option<u64> {
+    table
+        .starts(leg, from)
+        .take_while(|time| *time <= deadline)
+        .find(|&time| seats_taken(seed, line, leg, time) < line.capacity)
+}
+
 /// The timetable of a line. All times are in time units.
 pub(crate) struct Timetable {
     /// How long each leg takes.
@@ -285,6 +368,22 @@ impl Timetable {
         } else {
             (legs - leg, legs - leg - 1)
         }
+    }
+
+    /// The first leg that a vehicle which starts `leg` does not make before it turns round.
+    pub(crate) fn turn(&self, leg: u64) -> u64 {
+        if leg < self.legs / 2 {
+            self.legs / 2
+        } else {
+            self.legs
+        }
+    }
+
+    /// The number of the vehicle that starts `leg` at `time`, which is one of `starts`.
+    fn vehicle(&self, leg: u64, time: u64) -> u32 {
+        let cycle = self.cycle();
+        // Below the vehicles of the line, which are a `u32`.
+        ((time % cycle + cycle - leg * self.leg) % cycle / self.headway) as u32
     }
 
     /// The times from `from` on at which a vehicle starts this leg, in order.
@@ -333,8 +432,97 @@ fn great_circle(from: &Site, to: &Site, part: f64) -> [f64; 3] {
     [0, 1, 2].map(|k| a[k] * cos + towards[k] * sin)
 }
 
+/// What of a line is about a player who stands at one of its stops.
+struct AtStop {
+    line: Line,
+    /// Of the body that the player is on.
+    ground: Ground,
+    /// The stops of the line that are on it, in their places.
+    stops: Vec<Option<Site>>,
+    /// Which of them the player is at.
+    near: Vec<bool>,
+}
+
+/// The way of one vehicle over one body, so that a ride need not ask the world for its line
+/// again in each live step.
+pub(crate) struct Track {
+    table: Timetable,
+    ground: Ground,
+    stops: Vec<Option<Site>>,
+    number: u32,
+}
+
+impl Track {
+    /// Where the vehicle is at `time`. `None` on a leg that is not on this body.
+    pub(crate) fn at(&self, time: GameTime) -> Option<Position> {
+        place_on(&self.ground, &self.stops, &self.table, self.number, time)
+    }
+}
+
+/// Where the vehicle with this number is at `time`, if it is between two stops on this ground.
+/// `stops` are what `World::stops_on` gives.
+fn place_on(
+    ground: &Ground,
+    stops: &[Option<Site>],
+    table: &Timetable,
+    number: u32,
+    time: GameTime,
+) -> Option<Position> {
+    let (from, to, part) = table.way(number, time);
+    let (from, to) = (stops[from].as_ref()?, stops[to].as_ref()?);
+    Some(ground.at(great_circle(from, to, part)))
+}
+
 /// The lines of a world, and their vehicles as entities: those on a body are in the world there.
 impl World<'_> {
+    /// The line with this ID and what of it is about a player at `here`, who has its stop `to`
+    /// to go to, or why they cannot set out: no such line or stop, no stop of it in reach, or
+    /// `to` itself in reach, or no seats.
+    fn at_stop(&self, here: &Position, line: &PathId, to: &PathId) -> Result<AtStop, CommandError> {
+        let found = self.line(line).map_err(LookupError::from)?;
+        let found = found.ok_or_else(|| CommandError::NoSuchLine(line.clone()))?;
+        if !found.stops.contains(to) {
+            return Err(CommandError::NoSuchStop(to.clone()));
+        }
+        let ground = self.ground(&here.body).map_err(LookupError::from)?;
+        let mut stops = Vec::with_capacity(found.stops.len());
+        let mut near = Vec::with_capacity(found.stops.len());
+        for stop in &found.stops {
+            let site = match &ground {
+                Some(ground) => self.stop_on(ground, stop).map_err(LookupError::from)?,
+                None => None,
+            };
+            near.push(
+                ground
+                    .as_ref()
+                    .zip(site.as_ref())
+                    .is_some_and(|(g, s)| within(&g.at(s.direction), here, STOP_REACH)),
+            );
+            stops.push(site);
+        }
+        let ground = match ground {
+            Some(ground) if near.contains(&true) => ground,
+            _ => return Err(CommandError::NotAtStop(line.clone())),
+        };
+        if found
+            .stops
+            .iter()
+            .zip(&near)
+            .any(|(stop, near)| *near && stop == to)
+        {
+            return Err(CommandError::AtDestination(to.clone()));
+        }
+        if found.capacity == 0 {
+            return Err(CommandError::NoSeats(line.clone()));
+        }
+        Ok(AtStop {
+            line: found,
+            ground,
+            stops,
+            near,
+        })
+    }
+
     /// The fare of `line`, if a player at `here` can buy a ticket of it to its stop `to`,
     /// whatever their money and the ticket that they hold.
     pub(crate) fn fare_at(
@@ -343,31 +531,85 @@ impl World<'_> {
         line: &PathId,
         to: &PathId,
     ) -> Result<u32, CommandError> {
-        let found = self.line(line).map_err(LookupError::from)?;
-        let found = found.ok_or_else(|| CommandError::NoSuchLine(line.clone()))?;
-        if !found.stops.contains(to) {
-            return Err(CommandError::NoSuchStop(to.clone()));
-        }
-        let (mut at_a_stop, mut at_to) = (false, false);
-        if let Some(ground) = self.ground(&here.body).map_err(LookupError::from)? {
-            for stop in &found.stops {
-                let site = self.stop_on(&ground, stop).map_err(LookupError::from)?;
-                if site.is_some_and(|s| within(&ground.at(s.direction), here, STOP_REACH)) {
-                    at_a_stop = true;
-                    at_to |= stop == to;
-                }
+        Ok(self.at_stop(here, line, to)?.line.fare)
+    }
+
+    /// What a player at `here` who holds `ticket` boards at `now` or after it.
+    pub(crate) fn boarding_at(
+        &self,
+        here: &Position,
+        ticket: &Ticket,
+        now: u64,
+    ) -> Result<Boarding, CommandError> {
+        let Ticket { line, to } = ticket;
+        let AtStop {
+            line: found,
+            ground,
+            stops,
+            near,
+        } = self.at_stop(here, line, to)?;
+        let table = Timetable::of(&found);
+        let deadline = now.saturating_add(MOST_WAIT.0);
+        // Of the departure that is taken: its time, the legs of the ride, its leg and the place
+        // of the destination in the stops.
+        let mut taken: Option<(u64, u64, u64, usize)> = None;
+        let mut between = false;
+        for first in (0..table.legs).filter(|&leg| near[table.ends(leg).0]) {
+            let mut on = first..table.turn(first);
+            let Some(last) = on.find(|&leg| found.stops[table.ends(leg).1] == *to) else {
+                continue;
+            };
+            let mut ridden = (first..=last).map(|leg| table.ends(leg));
+            if !ridden.all(|(a, b)| [a, b].iter().all(|&k| is_on(&ground, &found.stops[k]))) {
+                between = true;
+                continue;
+            }
+            let Some(time) = first_free(self.seed, &found, &table, first, now, deadline) else {
+                continue;
+            };
+            let this = (time, last - first + 1, first, table.ends(last).1);
+            if taken.is_none_or(|taken| this < taken) {
+                taken = Some(this);
             }
         }
-        if !at_a_stop {
-            return Err(CommandError::NotAtStop(line.clone()));
-        }
-        if at_to {
-            return Err(CommandError::AtDestination(to.clone()));
-        }
-        if found.capacity == 0 {
-            return Err(CommandError::NoSeats(line.clone()));
-        }
-        Ok(found.fare)
+        let Some((time, legs, first, end)) = taken else {
+            return Err(if between {
+                CommandError::BetweenBodies(line.clone())
+            } else {
+                CommandError::NoDeparture(line.clone())
+            });
+        };
+        let site = stops[end].as_ref();
+        let site = site.ok_or_else(|| CommandError::NoSuchStop(to.clone()))?;
+        let ride = legs.checked_mul(table.leg);
+        let arrival = ride.and_then(|ride| time.checked_add(ride));
+        let next = table.ends(first).1;
+        Ok(Boarding {
+            departure: departure(self.seed, &found, &table, first, next, time),
+            arrival: GameTime(arrival.ok_or(CommandError::EndOfTime)?),
+            place: ground.at(site.direction),
+        })
+    }
+
+    /// The way of the vehicle with this number of a line over the body of this ID. `None` where
+    /// the world has no such line or vehicle, or no leg of the line is on that body.
+    pub(crate) fn track(
+        &self,
+        body: &PathId,
+        line: &PathId,
+        number: u32,
+    ) -> Result<Option<Track>, GenerateError> {
+        let line = self.line(line)?.filter(|line| number < line.vehicles);
+        let Some((line, ground)) = line.zip(self.ground(body)?) else {
+            return Ok(None);
+        };
+        let stops = self.stops_on(&ground, &line)?;
+        Ok(stops.map(|stops| Track {
+            table: Timetable::of(&line),
+            ground,
+            stops,
+            number,
+        }))
     }
 
     /// The ports of a body as [`Core::ports`] has them, each with its site.
@@ -551,15 +793,15 @@ impl World<'_> {
         number: u32,
         time: GameTime,
     ) -> Result<Option<Entity>, GenerateError> {
-        let (from, to, part) = Timetable::of(line).way(number, time);
-        let (Some(from), Some(to)) = (&stops[from], &stops[to]) else {
+        let table = Timetable::of(line);
+        let Some(position) = place_on(ground, stops, &table, number, time) else {
             return Ok(None);
         };
         Ok(Some(Entity {
             id: line.id.child(&format!("vehicle-{number}"))?,
             kind: EntityKind::Vehicle(line.kind),
             parent: line.id.clone(),
-            position: ground.at(great_circle(from, to, part)),
+            position,
             direction: None,
         }))
     }

@@ -106,9 +106,11 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
 
   A `Moved` says where the player is since its time (ADR 0005, D13), which is true only at the
   end of the steps. Both are written also when the player ends where they began. That costs one
-  fact and makes D11 hold.
-- **D10. When.** Before a command does anything, in a step that reaches a whole game hour or the
-  deadline of a consult, or in which a thrown item lands
+  fact and makes D11 hold. On a ride the commit is the `Waited` alone
+  ([ADR 0021](0021-transport-network-and-fast-travel.md), D36).
+- **D10. When.** Before a command does anything, in a step that reaches a whole game hour, the
+  deadline of a consult or the arrival of a ride
+  ([ADR 0021](0021-transport-network-and-fast-travel.md), D37), or in which a thrown item lands
   ([ADR 0022](0022-life-wildlife-and-combat.md), T4), in a step in which what harms the player
   changes or they die (E3 and E5 there), in a `Core::pump` that finds the answer to the open one,
   and for a save. `Core::facts` shows the log as the last commit left it. A command that fails leaves the
@@ -144,6 +146,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   falling of D3 and D4, are for a player on foot, and so is D14: over a body without `gm` the ship
   holds still (ADR 0020, D22). A ship also flies at a body without regions, where nobody walks (D27
   there).
+- **On a ride a step takes the player along with the vehicle.** D2 to D4 and D14 are not for
+  them ([ADR 0021](0021-transport-network-and-fast-travel.md), D36).
 - **Implementer: a step to no place is refused** with `NoSuchPlace`, and changes nothing. A
   teleport takes any finite coordinates, and a pack nearly any radius, `gm` and ground, so a step
   can lead to a number that is not finite, or to the centre of the body. For example it is
