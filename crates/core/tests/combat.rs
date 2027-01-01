@@ -82,6 +82,16 @@ fn apart(a: &Position, b: &Position) -> f64 {
     dot(off, off).sqrt()
 }
 
+/// `position`, `by` metres to one side of it along the horizon.
+fn beside(position: &Position, by: f64) -> Position {
+    let [x, y, _] = unit(position.coordinates);
+    let level = unit([y, -x, 0.0]);
+    Position {
+        body: position.body.clone(),
+        coordinates: [0, 1, 2].map(|k| position.coordinates[k] + by * level[k]),
+    }
+}
+
 /// The animals near the player, the nearest first.
 fn animals(core: &Core) -> Vec<Entity> {
     let here = core.player().position.clone();
@@ -156,6 +166,93 @@ fn a_grazer_takes_six_blows_without_a_weapon() {
     );
 }
 
+/// C3: the health of an animal is rounded up, here 61 for a size of 1.21, and a blow without a
+/// weapon takes 10 of it.
+#[test]
+fn an_animal_has_its_health_rounded_up() {
+    let mut core = Core::new_game(changed(&[("size = 1.2", "size = 1.21")]), 7).unwrap();
+    let grazer = animals(&core).swap_remove(0);
+    go(&mut core, &grazer.position);
+    for _ in 0..6 {
+        assert_eq!(attack(&mut core, None, &grazer.position), hit(&grazer.id));
+    }
+    assert_eq!(
+        attack(&mut core, None, &grazer.position),
+        killed(&grazer.id)
+    );
+}
+
+/// C3: the ball of an animal is as wide as its species' size. So a large one is hit from where
+/// its position is farther from the player than the reach and the height of the eyes.
+#[test]
+fn a_large_animal_is_hit_from_beside_it_though_its_position_is_out_of_reach() {
+    // 100 is the largest size that a pack can give. The pick does not kill that one at once.
+    for (size, by, kills) in [("12.0", 6.0, true), ("100.0", 20.0, false)] {
+        let size = format!("size = {size}");
+        let few = ("density = 2_000.0", "density = 20.0");
+        let mut core = Core::new_game(changed(&[("size = 1.2", &size), few]), 7).unwrap();
+        let pick = fetch(&mut core, PICK);
+        let animal = animals(&core).swap_remove(0);
+        go(&mut core, &beside(&animal.position, by));
+        assert_eq!(core.attack(Some(pick), 0.0, 0.0), Ok(()));
+        let blow = if kills { killed } else { hit };
+        assert_eq!(core.step(), Ok(blow(&animal.id)), "{size}");
+    }
+}
+
+/// C3: each animal is a ball of the size of its own species, and has that one's health.
+#[test]
+fn an_animal_has_the_health_of_its_own_species() {
+    let other = "[[species]]\nid = \"auth:/rim/lode/pebble/big\"\nbody_plan = \"quadruped\"\n\
+                 size = 2.4\ndiet = \"plants\"\nbehaviour = \"herd\"\nspeed = 0.0\n\
+                 density = 2_000.0\nbiomes = [\"equatorial-lowland\", \"equatorial-highland\", \
+                 \"temperate-lowland\", \"temperate-highland\", \"polar-lowland\", \
+                 \"polar-highland\"]\nproportions = [0.4, 0.5, 0.3]\ncolour = 0\n\n\
+                 [[item_kind]]\nid = \"stud-driver\"";
+    let setting = changed(&[("[[item_kind]]\nid = \"stud-driver\"", other)]);
+    // 60 of health for the grazer of 1.2 m and 120 for the other, at 10 a blow.
+    for (slot, blows) in [("herd-grazer", 6), ("herd-big", 12)] {
+        let mut core = Core::new_game(setting.clone(), 7).unwrap();
+        let mut found = animals(&core).into_iter();
+        let animal = found.find(|one| one.parent.slot() == slot).expect(slot);
+        go(&mut core, &animal.position);
+        for _ in 1..blows {
+            assert_eq!(attack(&mut core, None, &animal.position), hit(&animal.id));
+        }
+        assert_eq!(
+            attack(&mut core, None, &animal.position),
+            killed(&animal.id)
+        );
+    }
+}
+
+/// C3: the eye is where the player is before the step that resolves the attack, not where that
+/// step takes them.
+#[test]
+fn a_blow_is_struck_from_where_the_player_is_before_the_step() {
+    let mut core = game();
+    let pick = fetch(&mut core, PICK);
+    let grazer = animals(&core).swap_remove(0);
+    go(&mut core, &beside(&grazer.position, 3.2));
+    // The pick reaches 2.5 m from the eye to the surface of the ball.
+    let centre = raised(&grazer.position, MIDDLE);
+    let reaches = |at: &Position| apart(&raised(at, EYES), &centre) - MIDDLE <= 2.5;
+    let heading = aim(&core, &grazer.position).0;
+    core.set_move_input([0.0, 1.0], heading);
+    let mut came_into_reach_in_a_step = false;
+    for _ in 0..40 {
+        let before = core.player().position.clone();
+        assert_eq!(core.attack(Some(pick.clone()), 0.0, 0.0), Ok(()));
+        let events = core.step().unwrap();
+        assert_eq!(!events.is_empty(), reaches(&before), "{before:?}");
+        if !events.is_empty() {
+            break;
+        }
+        came_into_reach_in_a_step |= reaches(&core.player().position);
+    }
+    assert!(came_into_reach_in_a_step);
+}
+
 #[test]
 fn close_up_a_weapon_hits_the_nearest_target_wherever_the_aim_is() {
     let mut core = game();
@@ -190,10 +287,7 @@ fn a_blow_does_not_reach_farther_than_its_weapon() {
     // whose surface is not.
     let mut core = game();
     let pick = fetch(&mut core, PICK);
-    let mut beside = grazer.position.clone();
-    let [x, y, z] = unit(beside.coordinates);
-    let level = unit([y, -x, 0.0 * z]);
-    beside.coordinates = [0, 1, 2].map(|k| beside.coordinates[k] + 2.7 * level[k]);
+    let beside = beside(&grazer.position, 2.7);
     let beside = core.ground(&beside).unwrap().unwrap();
     go(&mut core, &beside);
     assert!(apart(&beside, &grazer.position) > 2.5);
@@ -321,7 +415,7 @@ fn a_weapon_that_is_not_carried_at_the_step_hits_nothing() {
 /// C4 of ADR 0022: a save, which commits the steps, and a command that neither moves the player
 /// nor passes time end no wound.
 #[test]
-fn a_save_and_a_drop_end_no_wound() {
+fn a_save_a_drop_and_a_take_end_no_wound() {
     let mut core = game();
     let lamp = fetch(&mut core, LAMP);
     let grazer = animals(&core).swap_remove(0);
@@ -330,14 +424,34 @@ fn a_save_and_a_drop_end_no_wound() {
         assert_eq!(attack(&mut core, None, &grazer.position), hit(&grazer.id));
     }
     core.save().unwrap();
-    core.command(Command::Drop { item: lamp }).unwrap();
-    for _ in 0..2 {
-        assert_eq!(attack(&mut core, None, &grazer.position), hit(&grazer.id));
-    }
+    core.command(Command::Drop { item: lamp.clone() }).unwrap();
+    assert_eq!(attack(&mut core, None, &grazer.position), hit(&grazer.id));
+    core.command(Command::Take { item: lamp }).unwrap();
+    assert_eq!(attack(&mut core, None, &grazer.position), hit(&grazer.id));
     assert_eq!(
         attack(&mut core, None, &grazer.position),
         killed(&grazer.id)
     );
+}
+
+/// C4 of ADR 0022: a refused command changes nothing, neither the wounds nor the attack that no
+/// step has resolved.
+#[test]
+fn a_refused_command_ends_no_fight() {
+    let (mut core, grazer) = by_a_grazer();
+    for _ in 0..3 {
+        assert_eq!(attack(&mut core, None, &grazer.position), hit(&grazer.id));
+    }
+    let refused = Command::Wait {
+        duration: GameTime(MOST_WAIT.0 + 1),
+    };
+    assert!(core.command(refused.clone()).is_err());
+    for _ in 0..2 {
+        assert_eq!(attack(&mut core, None, &grazer.position), hit(&grazer.id));
+    }
+    assert_eq!(core.attack(None, 0.0, 0.0), Ok(()));
+    assert!(core.command(refused).is_err());
+    assert_eq!(core.step(), Ok(killed(&grazer.id)));
 }
 
 #[test]
@@ -400,6 +514,44 @@ fn a_target_is_whole_again_once_the_player_has_walked_away() {
         };
         assert_eq!(third, expected, "{steps} steps each way");
     }
+}
+
+/// C4 of ADR 0022: the 300 m count from where the player was who hit, not from where the target
+/// is.
+#[test]
+fn a_wound_stays_while_the_player_is_within_300_m_of_where_they_hit_from() {
+    let weak = (
+        "damage = 1_000\nreach = 250.0",
+        "damage = 40\nreach = 250.0",
+    );
+    let mut core = Core::new_game(changed(&[weak]), 7).unwrap();
+    let stud = fetch(&mut core, STUD);
+    let grazer = animals(&core).swap_remove(0);
+    go(&mut core, &beside(&grazer.position, 25.0));
+    // The first shot takes 40 of 60, and a second kills.
+    assert_eq!(
+        attack(&mut core, Some(&stud), &grazer.position),
+        hit(&grazer.id)
+    );
+    let from = core.player().position.clone();
+    let heading = aim(&core, &grazer.position).0;
+    // 285 m straight on away from the grazer, at 3.4 m/s, and back.
+    for forward in [-1.0, 1.0] {
+        core.set_move_input([0.0, forward], heading);
+        for _ in 0..5_029 {
+            core.step().unwrap();
+        }
+        if forward < 0.0 {
+            let here = core.player().position.clone();
+            assert!(apart(&here, &from) < 300.0);
+            assert!(apart(&here, &grazer.position) > 300.0);
+        }
+    }
+    core.set_move_input([0.0, 0.0], 0.0);
+    assert_eq!(
+        attack(&mut core, Some(&stud), &grazer.position),
+        killed(&grazer.id)
+    );
 }
 
 fn refused(core: &mut Core, item: Option<&str>, error: CommandError) {

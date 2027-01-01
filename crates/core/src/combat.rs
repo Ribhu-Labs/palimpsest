@@ -302,7 +302,12 @@ mod tests {
         };
         // At 250 the first hit and the target are over 300 m away, and the last hit is not. At
         // -320 it is the other way about.
-        for (end, kept) in [(250.0, true), (-320.0, false)] {
+        for (end, kept) in [
+            (250.0, true),
+            (-320.0, false),
+            (300.0, true),
+            (300.01, false),
+        ] {
             let mut wounds = Wounds::default();
             for from in [-100.0, 0.0] {
                 assert!(!wounds.hurt(&target, 1, &at(from)));
@@ -310,6 +315,16 @@ mod tests {
             wounds.keep_near(&at(end));
             assert_eq!(wounds.0.contains_key(&target.id), kept, "{end}");
         }
+    }
+
+    /// C3 of ADR 0022: the numbers of a resident as a target, and of the eyes of the player.
+    #[test]
+    fn a_resident_is_a_ball_of_1_8_m_with_100_of_health_and_the_eyes_are_at_1_7_m() {
+        let stood = ball("a", [10.0, 0.0, 0.0], 0.0);
+        let target = Target::resident(stood.id, &stood.position);
+        let found = (target.radius, target.centre, target.health);
+        assert_eq!(found, (0.9, [10.9, 0.0, 0.0], 100));
+        assert_eq!(eyes(&stood.position), [11.7, 0.0, 0.0]);
     }
 
     #[test]
