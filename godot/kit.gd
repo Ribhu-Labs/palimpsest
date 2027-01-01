@@ -1,6 +1,7 @@
 ## The pieces of the client itself, made of boxes. A piece has an ID, which is a kind of entity as
-## `Core.nearby` gives it, or a part of an animal as `Core.entity_kinds` lists it, or the part before
-## the `/` of either, for all of those. A file of a pack goes before them (`pieces.gd`).
+## `Core.nearby` gives it, or a part of an animal or a module kind of a ship as `Core.entity_kinds`
+## lists it, or the part before the `/` of any of them, for all of those. A file of a pack goes
+## before them (`pieces.gd`).
 
 const Palette := preload("res://palette.gd")
 

@@ -23,7 +23,7 @@ kind builds its row, and adds here what it decides itself. What the client shows
 
   | Kind | Code or file | Form and limits | The core reports | Until a file exists |
   | --- | --- | --- | --- | --- |
-  | Module of a ship | file | a rigid `.glb`, inside the box of its record | kind, place, direction; the box of each module kind | one box of the record's size |
+  | Module of a ship | file | a rigid `.glb`, inside the box of its record | kind, place, direction; the box of each module kind | a box of the record's size, with its name (D2) |
   | Vehicle of the transport network | file | one rigid piece per kind | kind, place, direction | boxes |
   | Drone | file | one rigid piece per kind, like a vehicle | kind, place, direction (#316, R2) | the kit's box (#327) |
   | Stop of the transport network, and landing place | code | a flat mark made by the client | the place, and for a stop the name of its line | the same |
@@ -51,6 +51,21 @@ kind builds its row, and adds here what it decides itself. What the client shows
     the texts of the world; a later Issue can make one of these a piece and so give it an ID.
 - **D2. Modules of ships are pieces from the start.** The shape of a module is what the player buys and
   builds, so it is worth a design. Nothing waits for it, because a labelled box stands in (#312).
+  `godot/tests/session_ship_pieces.gd` holds what follows, but where a point says otherwise.
+  - A module's place and size come from the records of #272 through the core (`ShipState::layout`), and
+    the client holds no table of modules.
+  - The ID of a module's piece follows the scheme of
+    [pieces.md](../pieces.md#modules-of-ships), with the module kind after the slash.
+  - A box carries the module's name, so a person can tell an engine from a tank without an asset. A file
+    has no name on it.
+  - The whole ship turns as one (D10; `godot/tests/session_ship_turn.gd`). It is one node, whose
+    children are its modules, and it is made anew when the modules that the core gives are others.
+  - Implementer: the origin of a module is the middle of its base, as for every other piece
+    (`ModulePlace` in `crates/core/src/ship.rs`).
+  - Implementer: a box of the kit is shorter than its module along the ship by `SEAM` of `godot/kit.gd`,
+    so that two in a row can be told apart.
+  - Implementer: a module whose kind no pack has now has no box, and a ship with no module to show is
+    the plain box.
 - **D3. No ship has an inside to walk in during milestone 2.** Aboard means flying there (#283), so
   nobody would stand inside.
 - **D4. A file stays rigid, and the check stays as it is.** No skin, no animation, no image, no extension
@@ -79,6 +94,9 @@ kind builds its row, and adds here what it decides itself. What the client shows
     most triangles and says that the box is the `size` of the kind's record, and the session of the pieces
     takes the box from the core; how it does that is #312's. One fixed box for a group of IDs, as `LIMITS`
     has it, cannot do this, because #272 gives each module kind a `size` of its own.
+    Implementer (#312): the session takes the box of `module/<kind>` from `module_boxes` of the binding.
+    The box of the row is one cell, for `module.glb`, which is for every module kind: a record gives at
+    least one cell each way (`Kind::Cells` in `crates/core/src/record.rs`).
   - No work order for a kind before its row is on `main`: whoever makes the file could not know its limits.
 - **D7. The core reports the kinds that a setting can have,** so that a file for a kind that does not exist
   can be refused, and no misspelt name is merged and never seen. #280 builds it.
@@ -86,6 +104,8 @@ kind builds its row, and adds here what it decides itself. What the client shows
     setting ([ADR 0021](0021-transport-network-and-fast-travel.md), D22), also for one whose world
     can have no generated line. The binding calls each of them `other` until #318 names the kinds
     of vehicles, so no file for one is taken yet.
+  - Implementer (#312): a module is no entity of the core. The binding adds `module/<kind>` for each
+    module kind of the setting (`godot/tests/session_pieces.gd` holds it).
 - **D8. 64 MiB for all pieces, and scripts as their source, stay.**
   - On 2026-12-26 `main` at `e161406` had no `.glb` (`git ls-tree -r --name-only`). The one made so far, the
     locker of the open PR #205, has 52,932 bytes at `a5282d1` (`git cat-file -s`). More than a thousand
@@ -172,4 +192,6 @@ at the end of the run of milestone 2, and that Issue starts from here.
 
 - Nothing was built or run for D1 to D9 but the two `git` commands of D8. No file of a new kind was
   made for them or tried.
-- That a `Label3D` draws in the headless Godot of CI. #312, which shows the labels of modules, checks it.
+- A `Label3D` in the headless Godot of CI, which draws nothing: `godot/tests/session_ship_pieces.gd`
+  checks its text and place and that it is visible in the scene. That it is drawn was seen in frames of a
+  software renderer (#312), and not on a display.

@@ -2,9 +2,9 @@
 //! no game state is kept outside the core (AGENTS.md, rule 2;
 //! `docs/adr/0015-godot-binding-and-headless-tests.md`, D8). Each area has a module with its
 //! methods in a secondary `#[godot_api]` block, and what areas share is in `shared`, with the
-//! `Game` that keeps what is near the player until the game next changes. The binding is tested in
-//! Godot, `godot/tests/`, but for three questions, which the tests at the end of this file, of
-//! `save.rs` and of `shared.rs` hold (D7 there).
+//! `Game` that keeps what is near the player, and what `ship` gave, until the game next changes. The
+//! binding is tested in Godot, `godot/tests/`, but for three questions, which the tests at the end
+//! of this file, of `save.rs` and of `shared.rs` hold (D7 there).
 
 mod entities;
 mod market;

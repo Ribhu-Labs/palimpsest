@@ -234,7 +234,7 @@ fn coordinates(position: &PackedFloat64Array) -> Result<[f64; 3], String> {
     three.map_err(|_| format!("a position has three coordinates, not {}", numbers.len()))
 }
 
-/// The kept answer of `nearby` beside the core's own. A test here names no Godot type
+/// The kept answers of `nearby` and `ship` beside the core's own. A test here names no Godot type
 /// (ADR 0015, D7).
 #[cfg(test)]
 mod tests {

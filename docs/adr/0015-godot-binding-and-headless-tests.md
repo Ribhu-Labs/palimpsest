@@ -166,14 +166,14 @@ what #134 added, it means run by the implementer of #134.
   - The other (#392): that a FIFO in the place of a file of a save makes nothing wait is held by
     the Rust tests at the end of `crates/godot/src/save.rs`, which give each case a time limit.
     They call functions that take no Godot type.
-  - The third (#384): that what the binding keeps of `nearby` answers as the core does is held by
-    the Rust tests at the end of `crates/godot/src/shared.rs`. They use a type that takes no Godot
-    type.
+  - The third (#384): that what the binding keeps of `nearby`, and of `ship` (#312), answers as the
+    core does is held by the Rust tests at the end of `crates/godot/src/shared.rs`. They use a type
+    that takes no Godot type.
 - **D8. The binding's shape.** One Godot class, `Core`, which owns one game. Each method
   calls the core's public API and converts values. Beside the game it keeps only how many differences
   the load that made it found ([ADR 0016](0016-client-rendering-and-floating-origin.md), D9) and,
   until the game next changes, what is near the player (ADR 0016, "Fewer calls of `nearby` and
-  `sky`"). GDScript
+  `sky`") and what `ship` gave. GDScript
   keeps none that a save needs (AGENTS.md, rule 2). How a script tells that a call worked,
   and how it holds the game, are decisions of the research team (#120), made before an
   acceptance test rests on them, and so are the four warnings set to error and what they leave

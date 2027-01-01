@@ -10,6 +10,7 @@ const Pieces := preload("res://pieces.gd")
 
 const PACKS := "res://../packs"
 ## The box that a piece has to be in, by the part of its kind before the `/`, and its most triangles.
+## `module/<kind>` has the box of its record instead.
 const LIMITS: Dictionary[String, Array] = {
 	"animal": [Vector3(-0.5, -0.5, -0.5), Vector3(0.5, 0.5, 0.5), 500],
 	"site": [Vector3(-2, -0.5, -2), Vector3(2, 0.1, 2), 2000],
