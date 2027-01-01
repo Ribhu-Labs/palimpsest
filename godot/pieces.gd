@@ -66,17 +66,24 @@ func make(kind: String) -> Node3D:
 	return _pieces[path].instantiate() if path != "" else Kit.make(kind)
 
 
-## A ship of these modules, as the `layout` of `Core.ship` gives them: each at its place. The node
-## has the layout that it was made from as its metadata `layout`, by which the caller sees a change.
+## A ship of these modules, as the `layout` of `Core.ship` gives them: each at its place. A module
+## whose kind no pack has now has no size and no node, and a ship with none to show is the plain box.
+## The node has the layout that it was made from as its metadata `layout`, by which the caller sees a
+## change.
 func make_ship(layout: Array) -> Node3D:
 	var ship := Node3D.new()
-	ship.set_meta("layout", layout)
 	for module: Dictionary in layout:
 		var size: Vector3 = module["size"]
+		if size == Vector3.ZERO:
+			continue
 		var name: String = module["name"]
 		var piece := Kit.module(size, name)
 		piece.position = module["place"]
 		ship.add_child(piece)
+	if ship.get_child_count() == 0:
+		ship.free()
+		ship = make("ship")
+	ship.set_meta("layout", layout)
 	return ship
 
 

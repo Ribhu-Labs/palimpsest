@@ -40,6 +40,11 @@ const SECOND: Array[Array] = [
 	["module/engine", "Wide engine", Vector3(0, 0, 1.5), Vector3(6, 3, 3)],
 	["module/cockpit", "Cockpit", Vector3(0, 0, -1.5), Vector3(3, 3, 3)],
 ]
+## The same for the first ship where no pack has its tank, which then takes no room in the row.
+const WITHOUT_TANK: Array[Array] = [
+	["module/cockpit", "Cockpit", Vector3(0, 0, 1.5), Vector3(3, 3, 3)],
+	["module/engine", "Wide engine", Vector3(0, 0, -1.5), Vector3(6, 3, 3)],
+]
 
 
 func _initialize() -> void:
@@ -54,6 +59,7 @@ func _initialize() -> void:
 	_hold_the_layout()
 	_hold_the_modules("at the start", FIRST)
 	await _change_the_modules()
+	await _load_a_ship_with_kinds_that_are_gone()
 	if _failed:
 		quit(1)
 		return
@@ -111,6 +117,31 @@ func _change_the_modules() -> void:
 	await process_frame
 	_hold_the_modules("changed back", FIRST)
 	_see_the_node_where_the_core_has_it("changed back")
+
+
+## A save can name a module kind that no pack has now: that module has no box, and a ship of which
+## nothing can be shown keeps the plain box.
+func _load_a_ship_with_kinds_that_are_gone() -> void:
+	var save := ProjectSettings.globalize_path("user://dock/skiff.jsonl")
+	_expect("off", _scene.core.take_off(), "ok")
+	_expect("saved", _scene.core.save(save), "ok")
+	await _load(_world("no-tank", ["cockpit"], ["cockpit", "engine"]), save)
+	_hold_the_modules("without the tank", WITHOUT_TANK)
+	await _load(_world("none", [], []), save)
+	var node: Node3D = _scene.nodes.get(SHIP)
+	if node == null:
+		_expect("with no kind left the ship has a node", false, true)
+		return
+	_expect("with no kind left: one part and no name", [node.find_children("*", "MeshInstance3D", true, false).size(), _labels(node).size()], [1, 0])
+	_expect("with no kind left: the plain box", _box_of(node).is_equal_approx(AABB(Vector3(-0.5, 0, -0.5), Vector3.ONE)), true)
+	await process_frame
+	_expect("with no kind left the node is kept", _scene.nodes.get(SHIP) == node, true)
+
+
+func _load(setting: String, save: String) -> void:
+	_scene.start(Core.load(ProjectSettings.globalize_path(setting), save))
+	await process_frame
+	await process_frame
 
 
 func _ids(node: Node3D) -> Array:
