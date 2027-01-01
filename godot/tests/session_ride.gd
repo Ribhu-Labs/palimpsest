@@ -405,8 +405,8 @@ func _row_with(text: String) -> int:
 	return 0
 
 
-## On a ride the keys and buttons of play send nothing, which the core would refuse, but the view
-## turns and the panel opens.
+## On a ride the keys and buttons of the ship and of an anomaly send nothing, which the core would
+## refuse, but the view turns and the panel opens.
 func _send_nothing_of_play() -> void:
 	for column: int in 2:
 		await _tap(column, "ship")
