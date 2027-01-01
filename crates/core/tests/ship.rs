@@ -1,5 +1,6 @@
 //! Which way an entity faces (Issue 303, ADR 0018): the ship has a direction, landed and flown,
-//! and nothing else has one.
+//! and nothing else that is near on the demo's planet has one. That of an animal is held in
+//! `wildlife.rs`.
 
 use std::{fs, path::Path, process};
 
@@ -261,7 +262,7 @@ proptest! {
 
 /// Buildings, lockers and residents get no direction in milestone 2, and vehicles none yet.
 #[test]
-fn nothing_but_the_ship_has_a_direction() {
+fn of_what_is_near_on_the_demos_planet_only_the_ship_has_a_direction() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../settings/demo/setting.toml");
     let setting = Setting::load(&path).unwrap_or_else(|e| panic!("{e}"));
     let mut core = Core::new_game(setting, 1).unwrap_or_else(|e| panic!("{e}"));

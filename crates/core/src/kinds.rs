@@ -12,8 +12,9 @@ impl Setting {
     /// Every kind that an entity of this setting can have, whether or not the world of a game
     /// has one: the sites, the buildings, the container, the item kinds of the packs in the
     /// order of their IDs, the resident, the vehicle of each kind of line that the packs have or
-    /// that the generator `line` makes, and the ship, if they have one. Those of `line` are
-    /// listed for every setting, also for one whose world can have no generated line.
+    /// that the generator `line` makes, the animal, if something can live on a body of the
+    /// packs or in a realm with generated systems, and the ship, if they have one. Those of
+    /// `line` are listed for every setting, also for one whose world can have no generated line.
     pub fn entity_kinds(&self) -> Vec<EntityKind> {
         let items = self.records(RecordType::ItemKind);
         let sites = SITE_KINDS.into_iter().map(EntityKind::Site);
@@ -28,10 +29,15 @@ impl Setting {
             made || lines.iter().any(|line| line.kind == *kind)
         });
         let rest = [EntityKind::Resident].into_iter();
+        let mut bodies = self.records(RecordType::Body);
+        let mut realms = self.records(RecordType::Realm);
+        let wildlife = bodies.any(|(id, _)| self.habitat(id).is_some())
+            || realms.any(|(id, _)| self.system_grid(id).is_some());
         fixed
             .chain(items)
             .chain(rest)
             .chain(vehicles.map(EntityKind::Vehicle))
+            .chain(wildlife.then_some(EntityKind::Animal))
             .chain(self.ship().map(|_| EntityKind::Ship))
             .collect()
     }
@@ -54,6 +60,7 @@ const _: fn(EntityKind) = |kind| match kind {
     | EntityKind::Item(_)
     | EntityKind::Resident
     | EntityKind::Ship
+    | EntityKind::Animal
     | EntityKind::Vehicle(
         LineKind::Tram | LineKind::Train | LineKind::Bus | LineKind::Shuttle | LineKind::Ferry,
     ) => {}

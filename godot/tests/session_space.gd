@@ -238,6 +238,24 @@ func _hold_bodies_of_a_generated_system() -> void:
 	await process_frame
 	_see_the_globe("just above the height over a generated planet", radius, Basis(), false)
 
+	# The generated bodies above have the radius that the seed gives. For the largest that `system`
+	# gives, the ship is put as far from its own planet as from such a body, and `space.gd` is told
+	# that radius. The star is
+	# seen from 2 percent above it, where a flown ship has its floor, and the planet from just above
+	# the height.
+	var space := _scene.get_node("Features/Space")
+	for largest: Array in [["star", 9.43e8, 1.02 * 9.43e8], ["planet", 8.0e6, 8.0e6 + HIGH + 100.0]]:
+		var kind: String = largest[0]
+		var its_radius: float = largest[1]
+		var from_centre: float = largest[2]
+		await _move_to(SLIP, PackedFloat64Array([from_centre, 0.0, 0.0]))
+		_scene.set_process(false)
+		var told: Dictionary = space.get("flight")
+		told.merge({"kind": kind, "body": "largest " + kind, "radius": its_radius}, true)
+		space.call("show_lines")
+		_see_the_globe("the largest generated " + kind, its_radius, Basis(), false)
+		_scene.set_process(true)
+
 
 ## From high up the horizon is below the level, so a star that is below the level there still lights
 ## what is seen. The sky is that of space where the globe is, and that of a day below it.

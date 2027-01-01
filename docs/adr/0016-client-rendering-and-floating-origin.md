@@ -88,7 +88,8 @@ same mark for the points of that Issue's implementer.
     ([ADR 0018](0018-assets-of-milestone-2.md), D10).
   - Every entity gets a node, also one of a kind that the client does not know. `EntityKind` can
     gain kinds. The binding calls such a kind `other`, and it is shown as a plain box. Today a
-    vehicle of a line ([ADR 0021](0021-transport-network-and-fast-travel.md), D8) is such a kind.
+    vehicle of a line ([ADR 0021](0021-transport-network-and-fast-travel.md), D8) and an animal
+    ([ADR 0022](0022-life-wildlife-and-combat.md), W8) are such kinds.
     The ship has the kind `ship` (#302), and the kit has nothing for it yet, so it is a plain box
     too (`kind` in `crates/godot/src/shared.rs`).
 - **D4. The terrain** is one mesh of the ground on a grid around the origin (`Core.ground`). High
@@ -363,8 +364,9 @@ same mark for the points of that Issue's implementer.
     - Implementer: also above the radius, because a pack can give hills that go deeper than 6,000 m,
       and a sphere of the radius would then have the camera inside it.
     - The floor of a flown ship is 2 percent of the radius above the ground (ADR 0020, D7). So on a
-      body of more than 300 km in radius a flown ship stays above 6,000 m over hills as the demo's,
-      and shows the globe only: the demo's Tannerow has its floor at 78 km (worked out).
+      body of more than 300 km in radius a flown ship stays above 6,000 m over ground that is not
+      below the radius, and shows the globe there. Over ground that lies below the radius that bound
+      is larger, by 50 times the depth. The demo's Tannerow has its floor at 78 km (worked out).
     - The pieces of the ground need no rule. A node is made within 200 m and freed beyond 250 m
       (D3), so none of the ground has one from 6,000 m up.
     - shortcut: one height both ways, so a ship that cruises at it over hills makes the patch again
@@ -404,7 +406,11 @@ same mark for the points of that Issue's implementer.
     it is seen from the height of the ship, which is below the level: what that horizon hides of the
     star, it hides of the ground in sight too (implementer; worked out for a sphere). At a star,
     which `Core.sky` leaves out, the light comes from straight below. Where the globe stands for the
-    ground, the background is space black (implementer).
+    ground, the background is space black (implementer). So by day the sky changes at the switch
+    from blue to black in one frame, together with the ground (read). That is accepted
+    (implementer): only a ship on a small body flies through that height (the point on the floor,
+    above, says how small), and on a larger one the change comes with a take-off or a landing, which
+    is a jump anyway. How it looks is the owner's to judge (#311, A5).
   - **The camera** is 8 m behind the ship and 2 m above it along the way that it looks, which is
     that of the ship (D12). The ship is the plain box of D3.
 - **D12. Flying** (#317). `godot/flight.gd` reads the thrust, turning, rolling and assistance of
