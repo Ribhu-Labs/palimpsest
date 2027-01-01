@@ -2,7 +2,7 @@
 //! setting is that of the sample save `golden/saves/v1-kill.jsonl`: a moon of 1500 m with
 //! grazers that stand, and two weapons in the camp that kill with one hit.
 
-use std::{num::NonZeroU32, path::Path, sync::LazyLock};
+use std::{f64::consts::FRAC_PI_2, num::NonZeroU32, path::Path, sync::LazyLock};
 
 use palimpsest_core::{
     clock::GameTime,
@@ -1041,4 +1041,208 @@ fn the_state_hash_covers_what_was_killed() {
     let (first, second) = (after(&resident), after(&other));
     assert_ne!(first.0, second.0);
     assert_ne!(first.1, second.1);
+}
+
+/// The wildlife setting, with a bow, a knife and a pole in a camp where its player starts: the
+/// pole hits the nearest target as far as 100 m off, and does not kill with one blow. Its species
+/// walk, on the planet of the pack and on a generated one, and both have settlements.
+fn armed_wildlife() -> Setting {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/packs/wildlife");
+    let mut text = include_str!("fixtures/packs/wildlife/world/records/world.toml").to_owned();
+    for (kind, damage, reach, ranged) in [
+        ("bow", 1_000, "100.0", true),
+        ("knife", 1_000, "2.5", false),
+        ("pole", 10, "100.0", false),
+    ] {
+        text += &format!(
+            "\n[[item_kind]]\nid = \"{kind}\"\nname = \"{kind}\"\ndamage = {damage}\n\
+             reach = {reach}\nranged = {ranged}\n\
+             \n[[item]]\nid = \"{ARMOURY}/{kind}\"\nkind = \"{kind}\"\nposition = [1.0, 1.0]\n"
+        );
+    }
+    // The ground of the generated planet harms whoever has no suit.
+    text += &format!(
+        "\n[[item_kind]]\nid = \"suit\"\nname = \"Suit\"\n\
+         protects = [\"oxygen\", \"temperature\", \"radiation\", \"toxins\"]\n\
+         \n[[item]]\nid = \"{ARMOURY}/suit\"\nkind = \"suit\"\nposition = [1.0, 1.0]\n"
+    );
+    text += &format!(
+        "\n[[site]]\nid = \"{ARMOURY}\"\nname = \"Armoury\"\nkind = \"wild\"\n\
+         position = [0.5, 0.5]\n"
+    );
+    let path = fixtures.join("setting.toml");
+    let setting = Setting::load_with_text(&path, "world", "records/world.toml", &text);
+    setting.unwrap_or_else(|error| panic!("{error}"))
+}
+
+const ARMOURY: &str = "auth:/rim/lode/anvil/r0-50-50/armoury";
+
+/// Whether the target at `position` is the only one `within` metres of there. Takes the player there.
+fn alone(core: &mut Core, position: &Position, within: f64) -> bool {
+    go(core, position);
+    let near = core.nearby(within).unwrap().into_iter();
+    let target = |kind| matches!(kind, EntityKind::Animal | EntityKind::Resident);
+    near.filter(|one| target(one.kind.clone())).count() == 1
+}
+
+/// An animal near the player that has moved in a minute, and is alone.
+fn a_mover(core: &mut Core) -> Entity {
+    let from = core.player().position.clone();
+    for _ in 0..60 {
+        go(core, &from);
+        let before = animals(core);
+        wait(core, 60 * GameTime::SECOND.0);
+        for one in animals(core) {
+            let moved = before
+                .iter()
+                .any(|old| old.id == one.id && old.position != one.position);
+            if moved && alone(core, &one.position, 15.0) {
+                return one;
+            }
+        }
+    }
+    panic!("no animal walks alone");
+}
+
+/// A resident on the way between their home and their work, who is alone, of a settlement near
+/// the region of the player.
+fn a_walker(core: &mut Core) -> Entity {
+    let region = core.region(&core.player().position).unwrap();
+    let (body, slot) = region.as_str().rsplit_once('/').unwrap();
+    let mut parts = slot.split('-').map(str::to_owned);
+    let face = parts.next().unwrap();
+    let [i, j] = [(); 2].map(|()| parts.next().unwrap().parse::<i64>().unwrap());
+    let off = (-8..=8).flat_map(|di| (-8..=8).map(move |dj| (di, dj)));
+    for (di, dj) in off {
+        let region = id(&format!("{body}/{face}-{}-{}", i + di, j + dj));
+        let sites = core.contents(&region).unwrap().into_iter();
+        for site in sites.filter(|site| site.kind == EntityKind::Site(SiteKind::Settlement)) {
+            // Every five minutes of game time, through a day and a night.
+            for _ in 0..288 {
+                for one in core.contents(&site.id).unwrap() {
+                    if one.kind == EntityKind::Resident && alone(core, &one.position, 5.0) {
+                        return one;
+                    }
+                }
+                wait(core, GameTime::HOUR.0 / 12);
+            }
+        }
+    }
+    panic!("nobody walks near {region}");
+}
+
+/// Attacks straight down and takes the step.
+fn down(core: &mut Core, weapon: Option<&PathId>) -> Vec<Event> {
+    core.attack(weapon.cloned(), 0.0, -FRAC_PI_2).unwrap();
+    core.step().unwrap()
+}
+
+fn kills(core: &Core) -> usize {
+    let kill = |fact: &&Fact| matches!(fact.kind(), FactKind::Player(PlayerFact::Killed { .. }));
+    core.facts().iter().filter(kill).count()
+}
+
+/// How many animals the herd of `target` has, if it is an animal.
+fn of_herd(core: &Core, target: &Entity) -> Option<u64> {
+    let animal = target.kind == EntityKind::Animal;
+    animal.then(|| {
+        let herds = core.herds(&region_of(&target.parent)).unwrap();
+        herds
+            .iter()
+            .find(|herd| herd.id == target.parent)
+            .unwrap()
+            .count
+    })
+}
+
+/// The game of `core`, saved and loaded.
+fn copy(setting: &Setting, core: &mut Core) -> Core {
+    let saved = core.save().unwrap();
+    Core::load(setting.clone(), &saved).unwrap().0
+}
+
+/// A4 of Issue 310: a save in the middle of a fight loads with the target whole, and no fact of
+/// the fight. The fight is that of a copy of the game.
+fn a_load_makes_whole(setting: &Setting, core: &mut Core, pole: &PathId, target: &Entity) {
+    let mut fight = copy(setting, core);
+    go(&mut fight, &target.position);
+    for _ in 0..3 {
+        assert_eq!(down(&mut fight, Some(pole)), hit(&target.id));
+    }
+    let mut again = copy(setting, &mut fight);
+    assert_eq!(kills(&again), kills(core));
+    let (first, left) = until_killed(&mut fight, Some(pole));
+    let (second, whole) = until_killed(&mut again, Some(pole));
+    assert_eq!((&first, &second, whole), (&target.id, &target.id, left + 3));
+}
+
+/// R1, R2, A1, A3, A4 and A5 of Issue 310 for targets that walk: an animal, and a resident on
+/// their way, on a planet of a pack and on a generated one, each shot and each stabbed.
+#[test]
+fn targets_that_walk_are_shot_and_stabbed_on_a_body_of_a_pack_and_on_a_generated_one() {
+    let setting = armed_wildlife();
+    let mut core = Core::new_game(setting.clone(), 7).unwrap();
+    fetch(&mut core, &format!("{ARMOURY}/suit"));
+    let [bow, knife, pole] =
+        ["bow", "knife", "pole"].map(|kind| fetch(&mut core, &format!("{ARMOURY}/{kind}")));
+    let planet = Position {
+        body: id("gen:/rim/s1-3/planet-2"),
+        coordinates: [1_000.0, 12.0, 9.0],
+    };
+    let planet = core.ground(&planet).unwrap().unwrap();
+    let mut dead = Vec::new();
+    for generated in [false, true] {
+        if generated {
+            go(&mut core, &planet);
+        }
+        for (weapon, is_shot) in [(&bow, true), (&knife, false)] {
+            for walks in [a_mover, a_walker] {
+                let target = walks(&mut core);
+                // A5: looking, and a fight that a load ends, write nothing of an animal or a
+                // resident.
+                if dead.is_empty() {
+                    let saved = String::from_utf8(core.save().unwrap()).unwrap();
+                    assert!(!saved.contains("\"herd\"") && !saved.contains("\"dead\""));
+                    assert_eq!(kills(&core), 0);
+                }
+                a_load_makes_whole(&setting, &mut core, &pole, &target);
+                // Out of reach of any blow, the shot goes down to where they are at the end of
+                // its step, which a copy of the game tells.
+                let from = if is_shot {
+                    let mut probe = copy(&setting, &mut core);
+                    probe.step().unwrap();
+                    raised(&entity(&probe, &target.id).position, 10.0)
+                } else {
+                    target.position.clone()
+                };
+                go(&mut core, &from);
+                let before = of_herd(&core, &target);
+                assert_eq!(down(&mut core, Some(weapon)), killed(&target.id));
+                assert_eq!(core.entity(&target.id), Ok(None));
+                assert_eq!(of_herd(&core, &target), before.map(|count| count - 1));
+                dead.push(target);
+            }
+        }
+    }
+    let saved = core.save().unwrap();
+    let (mut loaded, report) = Core::load(setting.clone(), &saved).unwrap();
+    assert_eq!(report.differences, []);
+    assert_eq!(loaded.save().unwrap(), saved);
+    assert_eq!(loaded.state_hash(), core.state_hash());
+    let again = Core::replay(setting.clone(), 7, loaded.facts()).unwrap();
+    assert_eq!(again.state_hash(), core.state_hash());
+    let lines = String::from_utf8(saved).unwrap();
+    assert_eq!(lines.matches("\"kind\":\"dead\"").count(), 4);
+    // A1: the dead stay dead for 30 days, and a herd has its count again after 360.
+    wait(&mut loaded, 30 * GameTime::DAY.0);
+    for one in &dead {
+        assert_eq!(loaded.entity(&one.id), Ok(None), "{}", one.id);
+    }
+    wait(&mut loaded, 330 * GameTime::DAY.0);
+    let mut whole = Core::new_game(setting, 7).unwrap();
+    wait(&mut whole, loaded.time().0);
+    for animal in dead.iter().filter(|one| one.kind == EntityKind::Animal) {
+        let region = region_of(&animal.parent);
+        assert_eq!(loaded.herds(&region), whole.herds(&region), "{region}");
+    }
 }
