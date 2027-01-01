@@ -6,7 +6,7 @@ use palimpsest_core::{
     flight::Input,
     lookup::{EntityKind, LookupError},
     record::RecordType,
-    ship::SHIP_REACH,
+    ship::{CELL, SHIP_REACH},
 };
 
 use crate::{
@@ -27,6 +27,12 @@ impl Core {
     /// three coordinates like those of `player_position`, where it stands or flies, the path ID
     /// of the `site` where it stands, which is empty while it is flown, its `modules`, the IDs of
     /// their kinds in the order of the bays, and its `fuel`. Empty if the game has no ship.
+    ///
+    /// Its `layout` is an `Array[Dictionary]` with each module in that order: its `kind`, as
+    /// `entity_kinds` lists it, its `name`, and its `place` and `size`, both `Vector3`s in metres
+    /// along the axes of the node of the ship, whose +X is the ship's left, +Y up and +Z forward.
+    /// The `place` is the middle of its base from the place of the ship. A module whose kind no
+    /// pack has now has the size zero.
     #[func]
     fn ship(&self) -> Variant {
         answer(self.game.ship().map(|ship| {
@@ -34,12 +40,22 @@ impl Core {
                 return VarDictionary::new();
             };
             let modules = ship.modules.iter().map(GString::from);
+            let layout = ship.modules.iter().zip(&ship.layout).map(|(id, module)| {
+                let [right, forward, up] = module.offset.map(|metres| metres as f32);
+                vdict! {
+                    "kind" => module_kind(id).as_str(),
+                    "name" => self.name(RecordType::ModuleKind, id),
+                    "place" => Vector3::new(-right, up, forward),
+                    "size" => size(module.size),
+                }
+            });
             vdict! {
                 "id" => ship.id.as_str(),
                 "body" => ship.position.body.as_str(),
                 "position" => &PackedFloat64Array::from(ship.position.coordinates),
                 "site" => ship.site.as_ref().map_or("", |site| site.as_str()),
                 "modules" => &modules.collect::<PackedStringArray>(),
+                "layout" => &layout.collect::<Array<VarDictionary>>(),
                 "fuel" => ship.fuel,
             }
         }))
@@ -135,4 +151,16 @@ impl Core {
             Ok(found)
         }))
     }
+}
+
+/// The kind of a piece for the module kind with this ID.
+pub(crate) fn module_kind(id: &str) -> String {
+    format!("module/{id}")
+}
+
+/// A size in cells along a ship's right, forward and up as one in metres along the axes of its
+/// node.
+fn size(cells: [u32; 3]) -> Vector3 {
+    let [right, forward, up] = cells.map(|cells| (CELL * f64::from(cells)) as f32);
+    Vector3::new(right, up, forward)
 }
