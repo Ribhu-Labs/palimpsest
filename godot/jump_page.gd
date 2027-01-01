@@ -55,8 +55,7 @@ func choose(row: int) -> bool:
 		"jump":
 			var cover: TakeOff = main.get_node("Features/TakeOff")
 			var answer := main.core.jump_to(ask[1])
-			# Not for an empty answer: that stops the game.
-			if answer != "ok" and answer != "":
+			if answer != "ok":
 				_open_again(answer)
 			# After the panel opened, which clears the line `Refused`.
 			return cover.done(answer, "JUMPING")
