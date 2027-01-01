@@ -1,4 +1,5 @@
-## The player on foot: looking, walking, jumping, taking, dropping and waiting.
+## The player on foot: looking, walking, jumping, taking, dropping and waiting. On a ride they look,
+## and the wait skips to the arrival (`controls.gd` says which keys count there).
 extends "res://main.gd".Feature
 
 const Main := preload("res://main.gd")
@@ -26,8 +27,12 @@ func act(delta: float) -> bool:
 		var item := first_id(main.core.carried())
 		if item != "" and not main.check_answer("Refused", main.core.drop(item)):
 			return false
-	if main.controls.just_pressed("wait") and not main.check_answer("Refused", main.core.wait(HOUR)):
-		return false
+	if main.controls.just_pressed("wait"):
+		var ride: Dictionary = main.core.ride()
+		# shortcut: the core refuses a wait over 30 standard days, so a ride with more than that left
+		# is not skipped; wait in parts when a pack has such a line.
+		var units: int = ride.get("left", HOUR)
+		return main.check_answer("Refused", main.core.wait(units))
 	return true
 
 

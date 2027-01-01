@@ -74,8 +74,8 @@ impl Core {
         boxes.collect()
     }
 
-    /// Whether the player, while not aboard, is within `SHIP_REACH` of the core of the ship: a
-    /// `bool`. Whether they can take off there `take_off` says: this looks neither at a ride nor at
+    /// Whether the player, while not aboard and on no ride, is within `SHIP_REACH` of the core of
+    /// the ship: a `bool`. Whether they can take off there `take_off` says: this does not look at
     /// the weight of the ship.
     #[func]
     fn at_ship(&self) -> Variant {
@@ -84,7 +84,7 @@ impl Core {
         answer(self.game.flight().and_then(|flight| {
             let near = self.game.nearby(SHIP_REACH)?;
             let ship = near.iter().any(|it| matches!(it.kind, EntityKind::Ship));
-            Ok::<_, LookupError>(flight.is_none() && ship)
+            Ok::<_, LookupError>(flight.is_none() && self.game.ride().is_none() && ship)
         }))
     }
 
