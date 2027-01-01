@@ -32,6 +32,8 @@ const PIECES: Dictionary[String, Array] = {
 	"item": [
 		[Palette.SAFETY_ORANGE, Vector3(0.3, 0.4, 0.3), Vector3(0, 0.2, 0)],
 	],
+	# A module of a ship of one cell. A ship in the game shows its modules by `module`.
+	"module": [[Palette.LIGHT_GREY, Vector3(3, 3, 3 - SEAM), Vector3(0, 1.5, 0)]],
 	# A person of 1.8 m in work clothes, with the front at +Z.
 	"resident": [
 		[Palette.GRAPHITE, Vector3(0.32, 0.86, 0.22), Vector3(0, 0.43, 0)],

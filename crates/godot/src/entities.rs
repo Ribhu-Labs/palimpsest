@@ -4,24 +4,29 @@ use godot::prelude::*;
 use palimpsest_core::{
     command::{self, Command},
     lookup::{Entity, EntityKind},
+    record::RecordType,
 };
 
 use crate::{
     Core,
     shared::{answer, kind, path_id},
+    ship::module_kind,
     wildlife,
 };
 
 #[godot_api(secondary)]
 impl Core {
     /// Every kind that an entity of the setting can have, as `nearby` gives it, and after them
-    /// the parts of the body plans, if something can live there.
+    /// the parts of the body plans, if something can live there, and the module kinds of the
+    /// setting as `ship` gives them.
     #[func]
     fn entity_kinds(&self) -> PackedStringArray {
         let kinds = self.game.setting().entity_kinds();
         let lives = kinds.contains(&EntityKind::Animal);
         let parts = lives.then(wildlife::parts).into_iter().flatten();
-        let kinds = kinds.iter().map(kind).chain(parts);
+        let modules = self.game.setting().records(RecordType::ModuleKind);
+        let modules = modules.map(|(id, _)| module_kind(id));
+        let kinds = kinds.iter().map(kind).chain(parts).chain(modules);
         kinds.map(|it| GString::from(&it)).collect()
     }
 

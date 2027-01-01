@@ -17,13 +17,14 @@ const LIMITS: Dictionary[String, Array] = {
 	"container": [Vector3(-0.7, -0.1, -0.7), Vector3(0.7, 1.2, 0.7), 1000],
 	"item": [Vector3(-0.3, -0.05, -0.3), Vector3(0.3, 0.6, 0.3), 500],
 	"resident": [Vector3(-0.5, -0.05, -0.5), Vector3(0.5, 1.9, 0.5), 2000],
+	"module": [Vector3(-1.5, 0, -1.5), Vector3(1.5, 3, 1.5), 3000],
 }
 ## The same numbers for the cases at the limits, typed from the table in `docs/pieces.md` and in its
 ## order, so that a change of `LIMITS` alone is seen.
 const TABLE: Dictionary[String, Array] = {
 	"animal": [0.5, -0.5, 0.5, 500], "site": [2, -0.5, 0.1, 2000], "building": [4.5, -0.5, 6, 5000],
 	"container": [0.7, -0.1, 1.2, 1000], "item": [0.3, -0.05, 0.6, 500],
-	"resident": [0.5, -0.05, 1.9, 2000],
+	"resident": [0.5, -0.05, 1.9, 2000], "module": [1.5, 0, 3, 3000],
 }
 ## How far outside of its box a corner can be, in metres: a number is rounded when a node moves it.
 const SLACK := 0.001
@@ -356,6 +357,9 @@ func _find_faults() -> void:
 		"animal": "", "animal/quadruped-limb": "", "animal/winged-wing": "",
 		"animal/quadruped-wing": UNLISTED, "animal/biped-tail": UNLISTED, "animal/serpent-trunk": UNLISTED,
 		"beast/biped-limb": "the client has no such kind",
+		# The module kinds of the demo, also one that its ship does not have.
+		"module": "", "module/engine": "", "module/heavy-engine": "",
+		"module/warp-core": UNLISTED, "module/engine/nozzle": "the client has no such kind",
 	}
 	# The corners of a part are about its middle, and those of `good` above its place.
 	var corners_of_a_part: Array[Vector3] = []
