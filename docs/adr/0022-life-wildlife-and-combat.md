@@ -515,7 +515,7 @@ The research team decided for #310 what follows, but for the points marked "Impl
   end no wound. `a_command_that_moves_the_player_or_passes_time_ends_the_wounds`,
   `a_target_is_whole_again_once_the_player_has_walked_away` and `a_save_and_a_drop_end_no_wound`
   in `crates/core/tests/combat.rs`, and `a_save_in_the_middle_of_a_fight_loads_with_every_target_whole`
-  in `crates/core/tests/saves.rs`.
+  and `a_use_a_consult_a_ticket_and_a_refit_end_no_wound` in `crates/core/tests/saves.rs`.
 - **C5. An outcome is the fact `killed`, which is the player's.** It holds `target`, `weapon` (the
   ID of the carried item, absent without one), `ranged`, `position` (where the target was) and, of
   an animal only, `left`, the count that its herd has left. The step that kills writes it, behind
