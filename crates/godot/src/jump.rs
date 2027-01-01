@@ -30,7 +30,10 @@ impl Core {
             // Before the map is asked, as `Core::jump_goals` has it.
             let range = ship.and_then(|ship| ship.jump_range);
             let range = range.ok_or_else(|| CommandError::NoJumpDrive.to_string())?;
+            // The map reads only so many cells. Where the farther ones are too many, the systems in
+            // the range are listed alone.
             let near = self.game.systems_near(FARTHER * range);
+            let near = near.or_else(|_| self.game.systems_near(range));
             near.map_err(|error| error.to_string())
         });
         answer(systems.map(|systems| {

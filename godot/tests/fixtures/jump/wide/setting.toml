@@ -1,0 +1,5 @@
+# The world of the jump fixture with cells so small that the map reads the range of the ship, and not
+# 1.25 times the range, for godot/tests/session_jump.gd. No narrator.toml is to be beside this file
+# (ADR 0016, M6).
+id = "dock"
+packs = ["../../ship/pack", "../pack", "pack"]

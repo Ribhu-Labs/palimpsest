@@ -8,6 +8,8 @@ extends "res://tests/session_take_off.gd"
 const JUMP := "res://tests/fixtures/jump/setting.toml"
 ## The ship fixture itself, whose ship has no jump drive.
 const NO_DRIVE := "res://tests/fixtures/ship/setting.toml"
+## With cells so small that the map reads the range of the ship and not 1.25 times the range.
+const WIDE := "res://tests/fixtures/jump/wide/setting.toml"
 const HOME := "auth:/dock/home"
 const HOUR := 3600 * Core.SECOND
 const ROCK := "auth:/dock/lode/rock"
@@ -54,6 +56,7 @@ func _initialize() -> void:
 	await _jump_to_a_generated_system(1)
 	await _save_and_load_in_the_other_system(1)
 	await _fly_without_a_drive()
+	await _list_where_the_farther_cells_are_too_many()
 	if _failed:
 		quit(1)
 		return
@@ -288,6 +291,20 @@ func _fly_without_a_drive() -> void:
 	_expect("without a drive: and no other line", _lines().size(), want.size())
 	await _tap(0, "close")
 	await _jump_to(0, "Anvil", ANVIL)
+
+
+## Where the map does not read so far as 1.25 times the range, the page has the systems in the range
+## and not the map's reason.
+func _list_where_the_farther_cells_are_too_many() -> void:
+	_scene.start(Core.new_game(ProjectSettings.globalize_path(WIDE), 1))
+	await _frames(2)
+	await _take_off_to_jump(0)
+	await _open_jump(0)
+	var want: Array[String] = ["Systems:", "Lode, 4.90 ly: 1 d 17:24, fuel 5"]
+	var at := _lines().find("Systems:")
+	_see_the_lines("with small cells", at, want)
+	_expect("with small cells: and no other system", _lines().size(), at + want.size())
+	await _tap(0, "close")
 
 
 ## Presses the key or the button on a pad for two steps.
