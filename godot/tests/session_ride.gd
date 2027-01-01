@@ -39,6 +39,8 @@ const CONTROLS: Dictionary[String, Array] = {
 	"ship": [KEY_B, JOY_BUTTON_DPAD_UP],
 	"anomaly": [KEY_U, JOY_BUTTON_RIGHT_STICK],
 	"wait": [KEY_T, JOY_BUTTON_Y],
+	"save": [KEY_F5, JOY_BUTTON_START],
+	"load": [KEY_F9, JOY_BUTTON_BACK],
 }
 ## The time between two departures at a stop: both legs of a line, a game minute each.
 const HEADWAY := 2 * 60 * Core.SECOND
@@ -249,6 +251,8 @@ func _ride_in_real_time() -> void:
 	_expect("the ride used the ticket up", core.ticket().is_empty(), true)
 	_expect("it is a ride to the wharf", core.ride().get("to", ""), WHARF)
 	await _send_nothing_of_play()
+	await _save_and_load_on_the_ride()
+	core = _scene.core
 	var aboard := core.time()
 	var seen := _panels
 	var frames := 0
@@ -264,6 +268,30 @@ func _ride_in_real_time() -> void:
 	await _open_trips(0)
 	_expect("with the fare gone", _rows()[0], "Money: 16")
 	await _tap(0, "panel")
+
+
+## A save made on a ride loads as that ride: the same line and stop, and the time that was left then,
+## less the steps that have run since the load.
+func _save_and_load_on_the_ride() -> void:
+	var before := _scene.core
+	await _tap(0, "save")
+	var setting := ProjectSettings.globalize_path(SETTING)
+	var read: Variant = Core.load(setting, ProjectSettings.globalize_path(_scene.save_file))
+	_expect("a save was written on the ride", read is Core, true)
+	if read is not Core:
+		return
+	var saved: Core = read
+	var ride: Dictionary = saved.ride()
+	_expect("it is on the ride", ride.get("to", ""), WHARF)
+	await _frames(10)
+	await _tap(0, "load")
+	var core := _scene.core
+	_expect("the save loaded in place of the game", core != before, true)
+	var since := core.time() - saved.time()
+	_expect("the clock went back to the save: %d units after it" % since, since >= 0 and since <= 10 * STEP, true)
+	var now: Dictionary = core.ride()
+	var left: int = now.get("left", 0)
+	_expect("still on the ride, with the time that was left", [now.get("line"), now.get("to"), left + since], [ride.get("line"), ride.get("to"), ride.get("left")])
 
 
 ## On every drawn frame: the panel of the ride is there just on a ride, with the line, the stop
