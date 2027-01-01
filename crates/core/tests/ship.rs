@@ -264,6 +264,25 @@ proptest! {
     }
 }
 
+proptest! {
+    /// Issue 318: the landing place of a site is where a landing puts the ship.
+    #[test]
+    fn the_landing_place_of_a_site_is_where_a_landing_puts_the_ship(
+        spot in anywhere(),
+        radius in 1_500.0..1.0e7_f64,
+    ) {
+        let mut core = beside_the_ship(setting("landing", radius, spot, [0.0, 0.0], true));
+        let yard = id(&site(spot, "yard"));
+        let place = core.landing_place(&yard).unwrap().expect("a site has a landing place");
+        core.command(Command::TakeOff).unwrap();
+        core.command(Command::Land { site: yard }).unwrap();
+        prop_assert_eq!(entity(&core, &id(SHIP)).position, place);
+        for none in [site(spot, "nowhere"), BODY.to_owned()] {
+            prop_assert_eq!(core.landing_place(&id(&none)).unwrap(), None);
+        }
+    }
+}
+
 /// Buildings, lockers and residents get no direction in milestone 2.
 #[test]
 fn of_what_is_near_on_the_demos_planet_only_the_ship_and_the_vehicles_have_a_direction() {

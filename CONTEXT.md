@@ -41,6 +41,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | jump | The drive taking the ship to another body, in game time and with the player aboard ([ADR 0020](docs/adr/0020-ships-flight-and-the-drive.md), D24). The command is `JumpTo`. `Core::jump()` is the player's hop, another thing with the same name. |
 | fuel | What the tanks of the ship hold, in whole units. A jump between systems takes one for each light year, and the tanks fill by themselves ([ADR 0020](docs/adr/0020-ships-flight-and-the-drive.md), D36 and D38). |
 | landed | The ship standing at a site, with nobody aboard ([ADR 0020](docs/adr/0020-ships-flight-and-the-drive.md), D13). Not the event `Landed`, which is the player coming down from a jump or a fall. |
+| landing place | Where a landing at a site puts the ship (`Core::landing_place`). |
 | bay | A place for one module of a ship, counted from 0 at the front. A ship's record says how many it has, and they are filled from the front without a gap ([ADR 0020](docs/adr/0020-ships-flight-and-the-drive.md), D30). |
 | refit | Putting a module in a bay of the landed ship, or taking one out, at a settlement, for the prices of the module kinds. The command is `Refit` ([ADR 0020](docs/adr/0020-ships-flight-and-the-drive.md), D30 to D34). |
 | module | A part of a ship, in one of its bays. What a module is, such as an engine, is its module kind: a definition that a `module_kind` record gives, with a plain name as its ID. |

@@ -1508,6 +1508,59 @@ fn every_query_of_a_line_gives_a_generated_one() {
     assert_eq!(trip.legs[0].line.as_ref(), Some(&line.id));
 }
 
+// -- the lines of a stop (issue 318) --------------------------------------------
+
+#[test]
+fn the_lines_of_a_stop_are_all_that_stop_there_in_the_order_of_their_ids() {
+    // The records are in another order than the IDs. One line has a stop on the moon, and one has
+    // its first stop twice.
+    let up = line_text(SYSTEM, "up", &[STOPS[0], PAD], [5, 1, 4]);
+    let far = line_text(PLANET, "far", &STOPS[1..3], [5, 1, 4]);
+    let round = [STOPS[0], STOPS[1], STOPS[0]];
+    let round = line_text(PLANET, "loop", &round, [5, 1, 4]);
+    let core = game(&format!("{up}{far}{round}"));
+    let at = |stop: &str| -> Vec<PathId> {
+        let lines = core.lines_at(&id(stop)).unwrap().into_iter();
+        lines.map(|line| line.id).collect()
+    };
+    let up = id(&format!("{SYSTEM}/up"));
+    let [far, round] = ["far", "loop"].map(|slot| id(&format!("{PLANET}/{slot}")));
+    assert_eq!(at(STOPS[0]), [round.clone(), up.clone()]);
+    assert_eq!(at(STOPS[1]), [far.clone(), round]);
+    assert_eq!(at(STOPS[2]), [far]);
+    assert_eq!(at(PAD), [up]);
+    // A site without a line, no site, and no body.
+    for none in [
+        STOPS[3],
+        "auth:/corrowan/dassery/tannerow/r2-1100-960/nowhere",
+        "auth:/corrowan/dassery/nothing/r2-1100-960/stop-a",
+    ] {
+        assert_eq!(at(none), Vec::<PathId>::new(), "{none}");
+    }
+}
+
+/// Generated lines stop there too, after those of the packs, although the pack's ID here comes
+/// after theirs.
+#[test]
+fn the_lines_of_a_stop_are_those_of_packs_and_then_the_generated_ones_of_its_body() {
+    let sites: Vec<_> = CAMPS.iter().map(|(site, _)| *site).collect();
+    let [camp, yard] = ["r0-0-0/camp", "r1-0-0/yard"].map(|site| format!("{KNOT}/{site}"));
+    let own = line_text(KNOT, "zz", &[&camp, &yard], [5, 1, 4]);
+    let records = format!("{}{own}", camps(&CAMPS));
+    let setting = knot_setting(1, 0.0, &sites, 31, &records);
+    let core = Core::new_game(setting, SEED).unwrap_or_else(|e| panic!("{e}"));
+    let generated = knot_lines(&core);
+    assert_eq!(generated.len(), 2);
+    let own = core.line(&id(&format!("{KNOT}/zz"))).unwrap();
+    let [hub, port] = [0, 1].map(|stop| generated[0].stops[stop].clone());
+    // The hub has every generated line, and the pack's line stops at two of the three camps.
+    for stop in [&hub, &port, &generated[1].stops[1]] {
+        let mut expected = vec![own.clone(), generated[0].clone(), generated[1].clone()];
+        expected.retain(|line| line.stops.contains(stop));
+        assert_eq!(core.lines_at(stop).unwrap(), expected, "{stop}");
+    }
+}
+
 #[test]
 fn a_body_with_one_port_or_none_has_no_line() {
     for settlements in [&[("r0-0-0/camp", 3)][..], &[]] {

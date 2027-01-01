@@ -203,6 +203,20 @@ impl Core {
         Ok(ports.into_iter().map(|(port, _)| port).collect())
     }
 
+    /// The lines that stop at the site with this ID: those of packs in the order of their IDs, and
+    /// then the generated ones of its body in that of their port slots. Empty for a site without a
+    /// line, and for an ID that is no stop.
+    pub fn lines_at(&self, stop: &PathId) -> Result<Vec<Line>, GenerateError> {
+        let world = self.world();
+        // Generated lines stop only on their own body.
+        let generated = match world.bodies().id_at(body_path(stop)) {
+            Ok(body) => world.generated_lines(&body)?,
+            Err(_) => Vec::new(),
+        };
+        let lines = world.lines_of_packs().chain(generated);
+        Ok(lines.filter(|line| line.stops.contains(stop)).collect())
+    }
+
     /// The next `count` departures at a stop, from now on, over all lines, in the order of their
     /// times, then of their lines and then of the stops that they go to. At most
     /// [`MOST_DEPARTURES`]. The generated lines are not among them where a generator fails.
