@@ -18,7 +18,8 @@ with #206, where "read" is the research team's. [Pieces from a pack](#pieces-fro
 M8, came with #41, with the number of differences in D9 and the new keys of D8. The table of the
 controls by mode in D8 and its rules are the research team's decision in #279. D10 is the
 research team's decision in #296, but for the points marked "implementer" there and its last one,
-which is #412's.
+which is #412's. D11 is the research team's decision in #311, but for the points marked
+"implementer" there, which are that Issue's.
 
 ## Decisions
 
@@ -56,9 +57,11 @@ which is #412's.
     place (`Frame::over`, #302), whatever the origin, so they turn as the ship moves.
   - Implementer: +X is east, +Y is up and -Z is north. These are right-handed as Godot's axes
     are, and a camera that nobody turned looks along -Z, which is north.
-  - Implementer: the camera is 1.7 m above the player's place.
+  - Implementer: the camera is 1.7 m above the player's place on foot. Aboard it is behind the
+    ship (D11).
   - The origin moves to the player when the player is on another body, in another region, or more
-    than 1,024 m from it. Implementer: the first two are one comparison, of the path IDs that
+    than 1,024 m from it, and when the globe takes the place of the ground or gives it back (D11).
+    Implementer: the first two are one comparison, of the path IDs that
     `region` gives, because the path in the ID of a region, after its layer, starts with that of
     its body, and no two bodies of a game have the same path, as there is no generated system at
     the path of a pack's system. It cannot see a player in no region, because
@@ -87,7 +90,8 @@ which is #412's.
     ([ADR 0022](0022-life-wildlife-and-combat.md), W8) are such kinds.
     The ship has the kind `ship` (#302), and the kit has nothing for it yet, so it is a plain box
     too (`kind` in `crates/godot/src/shared.rs`).
-- **D4. The terrain** is one mesh of the ground on a grid around the origin (`Core.ground`).
+- **D4. The terrain** is one mesh of the ground on a grid around the origin (`Core.ground`). High
+  above the ground there is none (D11).
   Implementer:
   - The grid has 89 lines each way, so 7,921 places. They are 32 m apart up to 1,056 m from the
     origin, farther than the player gets from it, and then each gap is 1.5 times the one before,
@@ -116,7 +120,8 @@ which is #412's.
     top of that: 3.3 ms in the debug build and 3.1 ms in a release build (run before #302, one
     patch each).
   - Where one place of the grid has no ground that a number of Godot reaches, there is no patch.
-- **D5. The sky,** on every frame, from `Core.sky`.
+- **D5. The sky,** on every frame, from `Core.sky`. Aboard, the light, the lamp, the background and
+  the size of a disc differ (D11).
   - A `DirectionalLight3D` shines along the way from the star. Implementer: it fades out while
     the star is less than about 6 degrees up, and is off below the horizon, or it would light the
     underside of things through the ground. The star is the first body of the kind `star`. A
@@ -312,7 +317,7 @@ which is #412's.
     While the player is aboard there, the binding answers (#302): its view stands over the ship
     (D2), its ground is empty and its sky is that of `Core::sky`. The client's lines `Ground`,
     `Near`, `Sky` and `Step` are then empty (`_answer_at_a_star` in
-    `godot/tests/session_ship_binding.gd`). What else it shows there is not verified.
+    `godot/tests/session_ship_binding.gd`). D11 has what else it shows there.
 - **D10. The condition of the player** (#296) is on a small panel in the lower right
   (`godot/vitals.gd`), dressed like the overlay. The condition and what is carried are what the
   core gives in the frame ([ADR 0022](0022-life-wildlife-and-combat.md)): the client keeps no
@@ -339,6 +344,73 @@ which is #412's.
     holds it.
     `Core::save` still writes a dead game (`a_dead_player_can_only_load` in
     `crates/core/tests/life.rs`).
+- **D11. Aboard the ship** (#311). `godot/space.gd` is the feature (D1) that shows it, and shows
+  nothing on foot. The origin is a place on the body as on foot (D2): the core's place of the ship is
+  the player's ([ADR 0020](0020-ships-flight-and-the-drive.md)). The client asks the core where the
+  ship is on every frame and computes no orbit and no motion. `godot/tests/session_space.gd` holds
+  what follows, but where a point says otherwise. Of the depth, the camera and how round the sphere
+  is it holds bounds, not the numbers.
+  - **The globe and the ground.** The body below is one sphere of its radius where the ship is more
+    than 6,000 m above both the ground under it and the radius (`HIGH` in `godot/space.gd`), and at
+    any height at a body without regions, such as a star, which has no ground. There the terrain has
+    no mesh and the core is not asked for it (read, `_move_origin` in `godot/main.gd`). Below, the
+    ground is drawn as on foot. Both change in the same frame.
+    - Implementer: from 6,000 m a region of 3 km, which the generator `system` makes, is seen under
+      less than 0.5 radians. A take-off puts the ship at least a tenth of the radius above the
+      radius ([ADR 0020](0020-ships-flight-and-the-drive.md), D8), which is 20 km on the smallest
+      generated body. So with the hills of the demo a take-off from a generated body shows the globe.
+    - Implementer: also above the radius, because a pack can give hills that go deeper than 6,000 m,
+      and a sphere of the radius would then have the camera inside it.
+    - The floor of a flown ship is 2 percent of the radius above the ground (ADR 0020, D7). So on a
+      body of more than 300 km in radius a flown ship stays above 6,000 m over ground that is not
+      below the radius, and shows the globe there. Over ground that lies below the radius that bound
+      is larger, by 50 times the depth. The demo's Tannerow has its floor at 78 km (worked out).
+    - The pieces of the ground need no rule. A node is made within 200 m and freed beyond 250 m
+      (D3), so none of the ground has one from 6,000 m up.
+    - shortcut: one height both ways, so a ship that cruises at it over hills makes the patch again
+      at each crossing (D4 has what a patch takes). A second height would end that.
+  - **Depth** (implementer). The globe is not drawn where the body is. It is made smaller and nearer
+    in one measure about the camera, which leaves the picture the same, so that the farthest point
+    of it that is seen is 15,000 m from the camera (`FARTHEST`): nearer than the discs, at any
+    height and for a body of any radius. Only a disc of more than 14 degrees in radius reaches as
+    near (worked out). So the camera keeps its depth settings, near 0.05 m, which is Godot's own,
+    and far 30 km (D5). The largest radii that the generator `system` gives are 8,000 km for a
+    planet (`LARGEST_RADIUS`) and 943,000 km for a star (1.5 Suns). The nearest point is then at
+    15,000 m times the square root of h / (h + 2R), for the radius R and the camera h above the
+    sphere: about 1,500 m for a ship at its floor, 2 percent of R above the ground (ADR 0020, D7),
+    and 290 m at 6,000 m over the largest planet, where no ship flies, and only a teleport puts one
+    (worked out). A second camera with a depth of its own, and a far end beyond the body, were not
+    tried.
+    - Frames of authored bodies of those two radii were drawn by the software renderer llvmpipe of
+      Mesa 25.2.8 (LLVM 20.1.2), with the compatibility renderer. Over the planet they are on foot,
+      at 200 m and at 5,990 m, where the patch is drawn, and at 6,010 m and the arrival radius,
+      where the globe is; at the star, at its arrival radius. The three lower heights are under the
+      floor there, 160 km, and the frames were made with the live steps stopped. In each frame that
+      shows the globe, only the edge of the picture cuts it off, its outline is smooth and nothing
+      shows through it, and where the ship and the globe overlap, the ship is in front (seen, by the
+      implementer of #311).
+    - Some kilometres up, below the height of the globe, the patch of D4 ends before the horizon and
+      is seen as a square (seen, at 5,990 m).
+  - The sphere has 256 segments and 128 rings. Its poles are on the up of the view, so one is at or
+    near the point under the ship, and the rings are what is near. It is lit as the ground is, in its
+    colour; a star is not lit and is warm white. It casts no shadow and takes none. Its centre is
+    what `player_place` gives from twice the origin less what it gives from the origin, so no method
+    of the binding was added. It is placed anew on every frame, also because at a body without
+    regions the axes turn as the ship moves (D2).
+  - **The other bodies** are the discs of D5, never less than 3 pixels of the window across
+    (`LEAST_PIXELS` in `godot/sky.gd`; implementer). The globe hides a disc behind it, being drawn
+    nearer than the discs (worked out; Depth has the limit).
+  - **The sky.** The lamp is off. The light of the star fades by its elevation above the horizon as
+    it is seen from the height of the ship, which is below the level: what that horizon hides of the
+    star, it hides of the ground in sight too (implementer; worked out for a sphere). At a star,
+    which `Core.sky` leaves out, the light comes from straight below. Where the globe stands for the
+    ground, the background is space black (implementer). So by day the sky changes at the switch
+    from blue to black in one frame, together with the ground (read). That is accepted
+    (implementer): only a ship on a small body flies through that height (the point on the floor,
+    above, says how small), and on a larger one the change comes with a take-off or a landing, which
+    is a jump anyway. How it looks is the owner's to judge (#311, A5).
+  - **The camera** is 8 m behind the ship and 2 m above it along the way that it looks, which the
+    keys of looking turn as on foot (K1). The ship is the plain box of D3.
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
@@ -623,7 +695,8 @@ action against its tables, so an action without a control on a pad fails it. It 
 `ui_accept` and `ui_cancel` too, because `README.md` names them.
 `session_world.gd` stops the scene's live steps, so that it can compare exactly.
 `godot/tests/session_ship_turn.gd` holds which way the node of the ship is turned
-([ADR 0018](0018-assets-of-milestone-2.md), D10).
+([ADR 0018](0018-assets-of-milestone-2.md), D10). `godot/tests/session_space.gd` plays the player
+aboard, in the setting `godot/tests/fixtures/ship/`, and holds D11.
 
 `godot/tests/session_controls.gd` holds the actions of each mode in D8, that within one mode no control
 belongs to two of them but for the one exception, that an action of another mode does not count, and
@@ -747,3 +820,5 @@ beside them.
   program has the focus. A session makes the events itself, and those do not pass the filter for
   the focus.
 - How the keys, a pad, the walk and the stop at a move of the origin feel to a person (A15).
+- How space looks on a display (#311, A5: the owner's to judge), and the globe with a graphics
+  card.

@@ -583,7 +583,8 @@ pub(crate) fn read(
             }
             Cause::Narrator => {
                 let NarratorKind::NarratorShift(proposal) = kind_of(line, text)?;
-                let consult = consult.filter(|_| late.is_none() && is_due);
+                // Nor does a shift come before the `arrived` that is due: a game makes that first.
+                let consult = consult.filter(|_| late.is_none() && is_due && !state.arrival_due());
                 let consult = consult.ok_or_else(cannot_follow)?;
                 let accepted = narrator::validate(proposal, &consult, state, now);
                 let accepted = accepted.map_err(|error| wrong(line, error.to_string()))?;

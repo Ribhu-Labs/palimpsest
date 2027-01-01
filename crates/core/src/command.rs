@@ -666,6 +666,10 @@ impl Core {
             core.run_due(ticked, to);
             ticked = to;
             if core.state.arrival_due() {
+                // A game splits a wait at the arrival, so a clock past it here is that of no game.
+                if core.state.ride().map(|ride| ride.arrival) != Some(core.time()) {
+                    return Err(wrong(at));
+                }
                 core.arrive();
             }
             for made in &core.facts()[at..] {

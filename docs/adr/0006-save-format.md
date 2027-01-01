@@ -80,9 +80,9 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   `golden/saves/v1-throw.jsonl`, those of a ship, a take-off and a landing, which are in
   `golden/saves/v1-ship.jsonl`, that of an `endured`, which is in
   `golden/saves/v1-endured.jsonl`, that of a jump, which is in `golden/saves/v1-jump.jsonl`,
-  those of a purse and a purchase, which are in `golden/saves/v1-ticket.jsonl`, that of a
-  boarding, which is in `golden/saves/v1-ride.jsonl`, and that of a refit, which is in
-  `golden/saves/v1-refit.jsonl`.
+  those of a purse and a purchase, which are in `golden/saves/v1-ticket.jsonl`, those of a
+  boarding and an arrival, which are in `golden/saves/v1-ride.jsonl`, and that of a refit, which is
+  in `golden/saves/v1-refit.jsonl`.
   1. The header: `format`, the ID of the `setting`, the `seed`, the `time`, the version of each
      of the `generators`, and of each of the `packs` in load order its `id`, `version` and
      content `hash` (D14).
@@ -115,7 +115,7 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   and never adds a line to `v1.jsonl` (R15). `v1-market.jsonl` (#32), `v1-narrator.jsonl` (#33),
   `v1-use.jsonl` (#278), `v1-throw.jsonl` (#281), `v1-ship.jsonl` (#283), `v1-endured.jsonl`
   (#286), `v1-jump.jsonl` (#292), `v1-ticket.jsonl` (#285), `v1-ride.jsonl` (#293) and
-  `v1-refit.jsonl` (#299) are such files. No sample has an `arrived`: the save of a ride has to be on the ride.
+  `v1-refit.jsonl` (#299) are such files.
 - **D8. `Core::save()` gives bytes,** and `Core::load(setting, bytes)` gives the game and a load
   report. The caller decides where the bytes live. Neither calls the narrator. Implementer:
   - The report says what differs between the save and the world that it is loaded into
@@ -171,11 +171,12 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   has the ship in flight at a body without regions. The core made that file. The session of
   `golden/saves/v1-ticket.jsonl` is there too (#285): a move to the camp, a ticket bought there,
   and a wait. The core made that file. The session of `golden/saves/v1-ride.jsonl` is there too
-  (#293): a move to the camp, a ticket bought there, a wait, a boarding, a wait of a third of the
-  ride and ten live steps. The core made that file. The session of `golden/saves/v1-refit.jsonl`
-  is there too (#299): a move to the ship, a jump drive put in, a take-off, a jump to the other
-  moon, a landing there, and there the drive replaced by a tank and the engine by a heavier one.
-  The core made that file.
+  (#293): a move to the camp, a ticket bought there, a wait, a boarding, the ride waited away, the
+  arrival, a short wait, a ticket back to the camp, a wait, a boarding, a wait of a third of that
+  ride and ten live steps. So the save is on a ride and holds an arrival too. The core made that
+  file. The session of `golden/saves/v1-refit.jsonl` is there too (#299): a move to the ship, a
+  jump drive put in, a take-off, a jump to the other moon, a landing there, and there the drive
+  replaced by a tank and the engine by a heavier one. The core made that file.
 - **D10. Severity** medium, for the reasons in #27.
 - **D11. A replay checks a take and a drop as the game does** (R8). `Core::replay` turns each move,
   take, drop and purchase into its command and does what the command does. It applies a wait itself,
@@ -242,12 +243,15 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
     that is not after its time, with a vehicle that no line can have, or with the place of arrival at the
     centre of a body or on another one than the log has the player on (where no fact says where
     they were and no refit has them by the ship, that is the body in their line, and the error
-    names the place of the player and no line); an `arrived` of a player who does not ride, or at another time than the arrival; and any
-    other fact of the player once the clock has reached the arrival, also at the end of the log
+    names the place of the player and no line); an `arrived` of a player who does not ride, or at
+    another time than the arrival; and any other fact of the player, or a shift of the narrator,
+    once the clock has reached the arrival, also at the end of the log
     ([ADR 0021](0021-transport-network-and-fast-travel.md), D33 to D37;
     `a_load_refuses_a_ride_that_cannot_be` and
     `a_load_holds_the_player_of_a_log_without_a_move_to_the_body_of_the_ride` in
-    `crates/core/tests/saves.rs`);
+    `crates/core/tests/saves.rs`, and for the shift
+    `a_shift_between_the_wait_and_the_arrival_is_refused_by_a_load_and_a_replay` in
+    `crates/core/tests/transport.rs`);
   - a purchase after which the price and the balance together are not what the player had: the
     balance before it, or, at the first one, an amount that a `player` record can give; and a
     purchase while a ticket is held. A line of the purse that the facts do not lead to, one of

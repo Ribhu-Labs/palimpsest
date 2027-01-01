@@ -1,4 +1,4 @@
-[gd_scene load_steps=15 format=3]
+[gd_scene load_steps=16 format=3]
 
 [ext_resource type="Script" path="res://main.gd" id="1"]
 [ext_resource type="Script" path="res://terrain.gd" id="2"]
@@ -13,6 +13,7 @@
 [ext_resource type="Script" path="res://saves.gd" id="12"]
 [ext_resource type="Script" path="res://vitals.gd" id="13"]
 [ext_resource type="Script" path="res://sleep.gd" id="14"]
+[ext_resource type="Script" path="res://space.gd" id="15"]
 
 [sub_resource type="Environment" id="5"]
 background_mode = 1
@@ -37,6 +38,9 @@ script = ExtResource("9")
 
 [node name="Anomaly" type="Node" parent="Features"]
 script = ExtResource("10")
+
+[node name="Space" type="Node" parent="Features"]
+script = ExtResource("15")
 
 [node name="Camera" type="Camera3D" parent="."]
 far = 30000.0
