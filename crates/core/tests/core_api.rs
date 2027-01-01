@@ -7901,3 +7901,50 @@ fn a_tank_near_the_end_of_time_is_full_and_gives_no_time_that_the_clock_cannot_c
     let core = at_the_time(&setting, &mut core, u64::MAX);
     assert_eq!(wren(&core).fuel, u32::MAX);
 }
+
+/// A settlement and a site of another kind on the second moon of [`far_records`].
+const YARD_AND_PIT: &str = "
+[[site]]
+id = 'auth:/rim/lode/pebble-2/r0-3-3/yard'
+name = 'Yard'
+kind = 'settlement'
+position = [0.5, 0.5]
+[[site]]
+id = 'auth:/rim/lode/pebble-2/r0-2-2/pit'
+name = 'Pit'
+kind = 'wild'
+position = [0.5, 0.5]
+";
+
+/// A landing at a settlement fills the tank, and its fact holds that. Elsewhere it does not, and
+/// the fact holds what the tank has when the ship is down.
+#[test]
+fn a_landing_at_a_settlement_fills_the_tank_and_one_elsewhere_does_not() {
+    let records = far_records(40, Some(20.0)) + &system_at("near", 20.0) + YARD_AND_PIT;
+    let setting = setting_of("fill-landing", &records);
+    for (site, settlement) in [
+        ("auth:/rim/lode/pebble-2/r0-3-3/yard", true),
+        ("auth:/rim/lode/pebble-2/r0-2-2/pit", false),
+    ] {
+        let mut core = in_flight(&setting, 7);
+        jump_to(&mut core, "auth:/rim/near/rock");
+        jump_to(&mut core, MOONS[0]);
+        jump_to(&mut core, MOONS[1]);
+        let found = core.landing_sites().unwrap();
+        assert!(found.iter().any(|found| found.id == id(site)), "{found:?}");
+        // A unit comes in 6 hours: the second one comes while the ship lands.
+        wait(&mut core, 12 * GameTime::HOUR.0 - GameTime::HOUR.0 / 4);
+        assert_eq!(wren(&core).fuel, 1);
+        land(&mut core, site);
+        let expected = if settlement { 40 } else { filled(0, 40, 12 * GameTime::HOUR.0 + GameTime::HOUR.0 / 4) };
+        assert_eq!(wren(&core).fuel, expected, "{site}");
+        let Some(FactKind::Player(PlayerFact::SetDown { fuel, .. })) =
+            core.facts().last().map(Fact::kind)
+        else {
+            panic!("{:?}", core.facts())
+        };
+        assert_eq!(*fuel, expected, "{site}");
+        let replayed = replay(&setting, 7, core.facts()).unwrap();
+        assert_eq!(replayed.ship().unwrap(), core.ship().unwrap());
+    }
+}

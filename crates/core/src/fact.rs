@@ -234,8 +234,8 @@ pub enum PlayerFact {
     /// `fuel` left. The time of the jump passed in the `Waited` before it.
     Jumped { to: Position, fuel: u32 },
     /// The player landed the ship at `site`. It stands at `position` since the time of the fact,
-    /// with `fuel` left, and so does the player. The time of the landing passed in the `Waited`
-    /// before it.
+    /// with `fuel` in its tanks, and so does the player. The time of the landing passed in the
+    /// `Waited` before it.
     SetDown {
         site: PathId,
         position: Position,

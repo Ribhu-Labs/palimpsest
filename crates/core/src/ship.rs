@@ -149,6 +149,13 @@ impl Core {
         }))
     }
 
+    /// Whether the site with this ID is a settlement now.
+    fn settlement(&self, site: &PathId) -> Result<bool, LookupError> {
+        let found = self.world().entity(site, self.now())?;
+        let settlement = EntityKind::Site(SiteKind::Settlement);
+        Ok(found.is_some_and(|found| found.kind == settlement))
+    }
+
     /// What the tanks of the ship have at `time`, which is not before the last fact that holds
     /// their fuel.
     pub(crate) fn fuel_at(&self, ship: &StoredShip, time: GameTime) -> u32 {
@@ -199,10 +206,7 @@ impl Core {
         if !within(&position, &self.player().position, SHIP_REACH) {
             return Err(CommandError::TooFarFromShip);
         }
-        let found = self.world().entity(&site, self.now());
-        let found = found.map_err(LookupError::from)?;
-        let settlement = EntityKind::Site(SiteKind::Settlement);
-        if found.is_none_or(|found| found.kind != settlement) {
+        if !self.settlement(&site)? {
             return Err(CommandError::NotAtSettlement);
         }
 
@@ -442,7 +446,11 @@ impl Core {
             true => self.time(),
             false => GameTime(self.time().0.saturating_add(SEQUENCE.0)),
         };
-        let fuel = self.fuel_at(&ship, lands);
+        let mut fuel = self.fuel_at(&ship, lands);
+        // A landing at a settlement fills the tank.
+        if self.settlement(site)? {
+            fuel = fuel.max(fuel_capacity(&self.kinds(&ship.modules)));
+        }
         Ok((position, fuel))
     }
 
