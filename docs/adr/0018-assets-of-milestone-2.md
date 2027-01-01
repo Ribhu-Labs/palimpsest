@@ -103,9 +103,11 @@ kind builds its row, and adds here what it decides itself. What the client shows
 - **D10. The direction of an entity** (#303). An entity that faces somewhere has a direction in the
   core, a unit quaternion in the axes of its body (`Entity::direction` in `crates/core/src/lookup.rs`).
   The binding gives it as `turn`, in the axes of the view, and the client gives that to the node and
-  keeps none. An entity without one is shown as before. Today only the ship has one; the Issues that
-  show vehicles and animals fill the same field, and buildings, lockers and residents get none in
-  milestone 2 (`nothing_but_the_ship_has_a_direction` in `crates/core/tests/ship.rs`).
+  keeps none. An entity without one is shown as before. The ship and the animals have one
+  (`an_animal_faces_level_along_the_way_that_it_goes` in `crates/core/tests/wildlife.rs`). Vehicles
+  have none yet: the Issue that shows them fills the same field. Buildings, lockers and residents
+  get none in milestone 2 (`of_what_is_near_on_the_demos_planet_only_the_ship_has_a_direction` in
+  `crates/core/tests/ship.rs`).
   - The ship's is its attitude while it is flown. Landed, it stands upright on the plane of its site.
   - Implementer: the site gives its top, and where it stands gives the rule for its nose: that of a
     ship that is level there ([ADR 0020](0020-ships-flight-and-the-drive.md), D20), which it is

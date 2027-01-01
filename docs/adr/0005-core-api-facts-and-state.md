@@ -180,8 +180,9 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
     up the ID and item kind alone ([ADR 0022](0022-life-wildlife-and-combat.md), D8), the ID, stock
     and price of each stored market ([ADR 0010](0010-macro-tick-and-market.md), P12), and the
     percentage of each shift by the ID of its market ([ADR 0011](0011-narrator-interface.md)). It
-    leaves out the fact log, that a consult is open, which only the log says, and what the header of
-    a save says of the format, the setting and the generators. The log is stored too, but it says
+    leaves out the fact log, the fields that [ADR 0006](0006-save-format.md), "Consequences", says
+    follow from the facts, and what the header of a save says of the format, the setting and the
+    generators. The log is stored too, but it says
     how the state came about: a move and then a wait end at the same hash as the wait and then the
     move, and their logs differ. #26 asks that two waits end at the same hash as one that is as
     long. Since D13 their logs are the same too, if no fact of a rule or of the narrator comes
@@ -261,10 +262,12 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
 
 ## What a query gives
 
-- **Seven kinds of entity:** sites, buildings, containers, items, residents, vehicles and the ship
-  ([ADR 0020](0020-ships-flight-and-the-drive.md), D11), each with its ID, kind and position, and the
-  ship with its direction ([ADR 0018](0018-assets-of-milestone-2.md), D10). For any other ID `entity` gives `None`, also for that of a body, a
-  region, a market or the player, which exist. The player and a market have queries of their own
+- **Eight kinds of entity:** sites, buildings, containers, items, residents, vehicles, the ship
+  ([ADR 0020](0020-ships-flight-and-the-drive.md), D11) and animals
+  ([ADR 0022](0022-life-wildlife-and-combat.md), W8), each with its ID, kind and position, and the
+  ship and an animal with their direction ([ADR 0018](0018-assets-of-milestone-2.md), D10). For
+  any other ID `entity` gives `None`, also for that of a body, a
+  region, a herd, a market or the player, which exist. The player and a market have queries of their own
   (`Core::player`, and `Core::market` of [ADR 0010](0010-macro-tick-and-market.md), P11), and
   `sky::position` says where a body is ([ADR 0007](0007-frames-and-celestial-motion.md), D4). Where a
   resident is follows from the game time ([ADR 0009](0009-lazy-resident-schedules.md)), and so
@@ -287,7 +290,8 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
   the neighbours of the player's region, because no list of neighbours is right for every
   radius. A property test compares it with every entity of a small moon.
 - **It reads at most 1,000 regions,** and else gives the error `TooWide`, because an answer
-  that leaves things out looks like a right one. On the demo planet that allowed a radius
+  that leaves things out looks like a right one. The animals are bounded in another way
+  ([ADR 0022](0022-life-wildlife-and-combat.md), W9). On the demo planet that allowed a radius
   between 26 and 46 km at the 62 places tried (run). A pack chooses the size of a region, and
   the time a query takes grows with their number.
 - **`Core::setting` gives the setting** that the game was made with or loaded into, as a
@@ -298,7 +302,7 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
   `Setting::body` know the bodies of packs alone (#290).
 - **`Core::sky`, `Core::body` and `Core::system` go through one resolver of bodies** (#275),
   `Bodies` in `crates/core/src/system.rs`, and so do the lookup, the live step, the schedule and
-  the commands, `Core::environment`, `Core::species`, `biome` and `trip` (#379), and `Core::ports`
+  the commands, `Core::environment`, `Core::species`, `biome` and `trip` (#379), `Core::herds`, and `Core::ports`
   (#289). The bodies
   of generated systems come in there (#290, [ADR 0019](0019-generated-systems.md), D16). `Setting` still reads a body of a pack from its
   record, in its checks at the load and in `Setting::body`, `sites`, `environment` and
@@ -354,8 +358,9 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
 
 - A new command, fact, cause, event or kind of entity is a new variant. A `match` outside the
   core needs an arm for the ones to come.
-- Every state field that a later Issue adds goes into `State::hash`. Nothing but a test and
-  review sees one that is missing.
+- Every state field that a later Issue adds goes into `State::hash`, except one that follows from
+  the facts: [ADR 0006](0006-save-format.md), "Consequences", names those. Nothing but a test and
+  review sees that a field of `State` is missing from the hash.
 - `nearby` reads every authored site of the player's body, whatever the radius, because a pack
   can put a thing any distance from the centre of its site. With thousands of authored sites
   that needs an index.

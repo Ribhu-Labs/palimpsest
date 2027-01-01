@@ -682,3 +682,48 @@ fn a_ship_jumps_to_the_recorded_places() {
     assert_eq!(hash_of_facts(&core), (639, "23396f4f5042ce5f".to_owned()));
     assert_eq!(core.state_hash(), "ec7782435a56acda");
 }
+
+/// Issue 304: the herds and the animals of the fixture `wildlife`, on a body of the pack and on a
+/// generated one, at the start and later in a game.
+#[test]
+fn animals_are_counted_and_placed_as_recorded() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("packs/wildlife/setting.toml"));
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let mut hasher = ContentHasher::default();
+    let mut animals = 0;
+    for units in [1, 1_234_567] {
+        let mut core = Core::new_game(setting.clone(), 7).unwrap();
+        let duration = GameTime(units);
+        core.command(Command::Wait { duration }).unwrap();
+        for body in ["auth:/rim/lode/anvil", "gen:/rim/s1-3/planet-2"] {
+            let body: PathId = body.parse().unwrap();
+            for direction in [[1.0, 0.012, 0.009], [0.0, 0.0, 1.0], [1.0, -1.0, 1.0]] {
+                let above = Position {
+                    body: body.clone(),
+                    coordinates: direction.map(|x| x * 1_000.0),
+                };
+                let to = core.ground(&above).unwrap().unwrap();
+                core.command(Command::Teleport { to: to.clone() }).unwrap();
+                let herds = core.herds(&core.region(&to).unwrap()).unwrap();
+                hasher.len(herds.len());
+                for herd in herds {
+                    hasher.str(herd.id.as_str());
+                    hasher.u64(herd.count);
+                }
+                for one in core.nearby(300.0).unwrap() {
+                    let Some(turn) = one.direction else { continue };
+                    animals += 1;
+                    hasher.str(one.id.as_str());
+                    for x in one.position.coordinates.iter().chain(&turn) {
+                        hasher.f64(*x).unwrap();
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(
+        (animals, hasher.finish()),
+        (301, "5f3bee16193c2546".to_owned())
+    );
+}

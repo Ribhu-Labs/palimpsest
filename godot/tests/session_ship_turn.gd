@@ -1,8 +1,8 @@
 ## The ship is shown facing where it faces (ADR 0018, "The direction of an entity"): the +Z of its
 ## node, where a piece has its front, points where the nose of the ship points, its +Y away from the
-## body, and no other node is turned. This script works out both ways from the places of things, and
-## takes neither from the binding's rotation. The ship stands beside a pole, so that the axes of the
-## view turn by half a turn when the player crosses it.
+## body, and no other node of its world is turned. This script works out both ways from the places
+## of things, and takes neither from the binding's rotation. The ship stands beside a pole, so that
+## the axes of the view turn by half a turn when the player crosses it.
 extends "res://tests/client_session.gd"
 
 ## A pack that this session writes, with no `narrator.toml` beside its setting. The site lies 22 m
