@@ -461,8 +461,9 @@ points of that Issue's implementer.
     live step runs: a take-off or a landing passes its own 30 game minutes and no more. What is held
     as it lifts counts only after it was let go of, by the rule of a change of mode (D8), and a game
     that stopped (K4) stays stopped.
-  - **The mark** says, while the player is not aboard and on no ride, that they are near enough to
-    the ship to take off in it. The binding answers that, by the core's `SHIP_REACH` (`at_ship` in
+  - **The mark** says, while the player is not aboard and on no ride (that it says nothing on a
+    ride, `godot/tests/session_ride.gd` holds), that they are near enough to the ship to take off
+    in it. The binding answers that, by the core's `SHIP_REACH` (`at_ship` in
     `crates/godot/src/ship.rs`), and the client measures nothing. Whether they can take off there, only
     the take-off says (read): the mark does not look at the weight of the ship.
     Implementer: the mark stands where the panel of the flight is aboard (D12), and names no key
@@ -476,30 +477,32 @@ points of that Issue's implementer.
   - **The page** has the money of the player and the next 4 departures at the stop, each with its
     time, line, next stop and fare. For each other stop of the lines there it has the trip of
     `Core::trip`: fare and risk, and each walk and ride with when it starts and ends, or the reason
-    why the core has no plan. The client computes none of it. That the risk shown is the core's is
-    read, not held by the session, as the core gives 0 for every trip (`godot/trips_page.gd`).
-    Implementer: a stop that no pack names has its region and slot in its row, and a text longer
-    than a row takes more rows.
-  - **Buying.** Choosing a departure buys a ticket for one ride on its line to that next stop.
-    Choosing a row of a trip buys the ticket of its first ride: a walk before it is not bought.
+    why the core has no plan. A line that leaves too rarely to be among a stop's 1,000 next
+    departures gets none (read, `crates/godot/src/transport.rs`). The client computes none of it
+    (read). That the risk shown is the core's is read too, as the core gives 0 for every trip
+    (`godot/trips_page.gd`). Implementer: a stop that no pack names has its region and slot in its
+    row, and a text longer than a row takes more rows.
+  - **Buying.** Choosing a departure buys the ticket to that next stop on its line. Choosing any row
+    of a trip buys the ticket of its first ride: a walk before it is not bought.
   - **Boarding.** With a ticket the first row says when the vehicle would leave and arrive
     (`Core::boarding`), or why the player cannot board. Choosing it boards: time passes to the
     departure.
-  - **A refusal.** Implementer: no row is greyed. Where the core refuses a choice, the panel opens
-    again on this page with the reason in its first rows, and the line `Refused` has it too.
+  - **A refusal.** Implementer: no row is greyed (read). Where the core refuses a choice, the panel
+    opens again on this page with the reason in its first rows, and the line `Refused` has it too.
   - **On a ride** a panel in the place of that of the flight (D12) has the line, the stop that the
-    ride goes to and the time left, all as the core gives them on every drawn frame: the client
-    keeps nothing of how far the ride is. Implementer: the names are asked once a ride, as the core
-    works a generated line out anew for its name (read, `godot/ride.gd`).
-  - **The mode** of a ride (D8) sends no command of play but the wait, which asks for the time that
-    is left, so the ride is skipped to its arrival. The core refuses a wait of more than 30 standard
-    days, so a ride with more than that left is not skipped (read, `godot/walk.gd`). The pages of the
-    panel send what they send anywhere, and the core says what a ride refuses (read).
-  - **What a ride costs a frame** (run at 5fe86ba, before the client built animals from parts:
-    headless, nothing rendered, one aarch64 core): on a generated line of the demo the origin moves
-    (D2) 69 times in 1,500 frames, and each of those frames makes new ground. It takes 153 to 165 ms
-    with the debug library, which the client opens with today, and 7.3 to 7.8 ms with a release one.
-    Nothing here changes how the ground is made.
+    ride goes to and the time left, all as the core gives them on every drawn frame. The client
+    keeps nothing of how far the ride is (read, `godot/ride.gd`). Implementer: the names are asked
+    once a ride, as the core works a generated line out anew for its name (read, `godot/ride.gd`).
+  - **The mode** of a ride (D8, whose actions `godot/tests/session_controls.gd` holds) sends no
+    command of play but the wait, which asks for the time that is left, so the ride is skipped to
+    its arrival. The core refuses a wait of more than 30 standard days, so a ride with more than
+    that left is not skipped (read, `godot/walk.gd`). The pages of the panel send what they send
+    anywhere, and the core says what a ride refuses (read).
+  - **What a ride costs a frame** (run at eabf4e1: headless, nothing rendered, one aarch64 core):
+    on a generated line of the demo the origin moves (D2) 69 times in 1,500 frames, and each of
+    those frames makes new ground. It takes 152 to 164 ms with the debug library, which the client
+    opens with today, and 7.3 to 8.0 ms with a release one. Nothing here changes how the ground is
+    made.
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
