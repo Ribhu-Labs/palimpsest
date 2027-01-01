@@ -9,7 +9,7 @@ use std::{
 use crate::{
     clock::GameTime,
     determinism::{Rng, child_seed},
-    fact::{Position, StoredHerd},
+    fact::{Position, StoredHerd, StoredResident},
     lookup::{dot, length, plane_at, unit, within},
     path_id::{Layer, PathId},
     wildlife::{MOST_IN_A_HERD, regrown},
@@ -23,16 +23,28 @@ pub(crate) struct Kills {
     pub herds: BTreeMap<PathId, StoredHerd>,
     /// By herd, the numbers of the animals that were killed.
     pub numbers: BTreeMap<PathId, BTreeSet<u64>>,
-    /// The residents who were killed.
-    pub dead: BTreeSet<PathId>,
+    /// The residents who were killed, each as the kill found them.
+    pub dead: BTreeMap<PathId, StoredResident>,
 }
 
 impl Kills {
     /// Adds the kill of `target` at `time`, which left its herd with `left` animals, or changes
-    /// nothing and says no where no game can have made it after the kills before it (C8).
-    pub fn add(&mut self, target: &PathId, left: Option<u64>, time: GameTime) -> bool {
+    /// nothing and says no where no game can have made it after the kills before it (C8). A kill
+    /// of a resident takes a copy of `resident`, and of an animal there is nothing to copy.
+    pub fn add(
+        &mut self,
+        target: &PathId,
+        left: Option<u64>,
+        time: GameTime,
+        resident: Option<StoredResident>,
+    ) -> bool {
         let (Some((herd, k)), Some(left)) = (herd_of(target), left) else {
-            return herd_of(target).is_none() && left.is_none() && self.dead.insert(target.clone());
+            let first = herd_of(target).is_none() && !self.dead.contains_key(target);
+            let Some(resident) = resident.filter(|_| first && left.is_none()) else {
+                return false;
+            };
+            self.dead.insert(target.clone(), resident);
+            return true;
         };
         if (self.numbers.get(&herd)).is_some_and(|killed| killed.contains(&k)) {
             return false;

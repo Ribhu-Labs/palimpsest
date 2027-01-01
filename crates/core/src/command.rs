@@ -11,7 +11,10 @@ use crate::{
     clock::GameTime,
     combat::{self, Attack, Target, UNARMED, Weapon},
     environment::Environment,
-    fact::{Fact, FactKind, MacroFact, Place, Player, PlayerFact, Position, State, StoredItem},
+    fact::{
+        Fact, FactKind, Found, MacroFact, Place, Player, PlayerFact, Position, State, StoredItem,
+        StoredResident,
+    },
     flight::Input,
     galaxy_map::{LightYears, MapError},
     generators::{GenerateError, GeneratorSet},
@@ -246,6 +249,8 @@ struct Blow {
     damage: u32,
     /// The fact, if this kills the target.
     death: PlayerFact,
+    /// What the death would copy into the save: the target, if it is a resident.
+    resident: Option<StoredResident>,
 }
 
 /// Why a command or a live step did nothing, or why [`Core::gravity`] has no answer.
@@ -697,8 +702,13 @@ impl Core {
                         })
                     }
                     // Nor this: how the fight went is not in the log.
-                    PlayerFact::Killed { .. } => {
-                        (core.check_kill(&kind)).and_then(|()| core.state.act(kind, None))
+                    PlayerFact::Killed { ref target, .. } => {
+                        let target = target.clone();
+                        (core.check_kill(&kind)).and_then(|()| {
+                            let resident = core.world().resident(&target);
+                            let resident = resident.map_err(LookupError::from)?;
+                            core.state.act(kind, resident.map(Found::Resident))
+                        })
                     }
                     // Nor this: how it flew is not in the log. What it lies in is checked
                     // against the world, as for a drop.
@@ -915,7 +925,7 @@ impl Core {
                     return Err(CommandError::OutOfReach(item));
                 }
                 let fact = PlayerFact::Took { item: item.clone() };
-                self.state.act(fact, Some(&kind))?;
+                self.state.act(fact, Some(Found::Item(&kind)))?;
                 Event::ItemTaken { item }
             }
             Command::Drop { item } => {
@@ -1446,10 +1456,15 @@ impl Core {
             position: target.position.clone(),
             left,
         };
+        let resident = match left {
+            None => world.resident(&target.id).map_err(LookupError::from)?,
+            Some(_) => None,
+        };
         Ok(Some(Blow {
             target,
             damage: weapon.damage,
             death,
+            resident,
         }))
     }
 
@@ -1560,7 +1575,7 @@ impl Core {
             let from = &self.live.player.position;
             if self.live.wounds.hurt(&blow.target, blow.damage, from) {
                 let target = blow.target.id;
-                death = Some((blow.death, Event::Killed { target }));
+                death = Some((blow.death, blow.resident, Event::Killed { target }));
             } else {
                 let target = blow.target.id;
                 struck = Some(Event::Hit { target });
@@ -1585,8 +1600,8 @@ impl Core {
                 let done = self.state.act(fact, None);
                 done.expect("an item in the air is carried");
             }
-            if let Some((fact, event)) = death {
-                let done = self.state.act(fact, None);
+            if let Some((fact, resident, event)) = death {
+                let done = self.state.act(fact, resident.map(Found::Resident));
                 done.expect("a living target, and a weapon that the player carries");
                 struck = Some(event);
             }

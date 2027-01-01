@@ -12,9 +12,9 @@ use crate::{
     clock::GameTime,
     command::{CommandError, REACH, in_reach},
     fact::{
-        Cause, ChangedMarket, Fact, FactKind, MacroFact, Place, PlayerFact, Position, ShipPlace,
-        State, StoredDemand, StoredHerd, StoredItem, StoredMarket, StoredPurse, StoredShip,
-        UsedItem,
+        Cause, ChangedMarket, Fact, FactKind, Found, MacroFact, Place, PlayerFact, Position,
+        ShipPlace, State, StoredDemand, StoredHerd, StoredItem, StoredMarket, StoredPurse,
+        StoredResident, StoredShip, UsedItem,
     },
     generators::{GenerateError, GeneratorSet},
     jump,
@@ -229,11 +229,6 @@ struct PlayerState {
     position: Position,
 }
 
-/// The state in the line of a killed resident: nothing, as the ID says who is dead.
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DeadState {}
-
 /// The state of any entity, to write it.
 #[derive(Serialize)]
 #[serde(untagged)]
@@ -242,7 +237,7 @@ enum AnyState<'a> {
     Market(&'a StoredMarket),
     Demand(&'a StoredDemand),
     Herd(&'a StoredHerd),
-    Dead(DeadState),
+    Dead(&'a StoredResident),
     Used(&'a UsedItem),
     Ship(&'a StoredShip),
     Player(PlayerState),
@@ -313,7 +308,7 @@ pub(crate) fn write(
     let herds = kills.herds.iter();
     entities.extend(herds.map(|(id, herd)| (id, HERD, AnyState::Herd(herd))));
     let dead = kills.dead.iter();
-    entities.extend(dead.map(|id| (id, DEAD, AnyState::Dead(DeadState {}))));
+    entities.extend(dead.map(|(id, resident)| (id, DEAD, AnyState::Dead(resident))));
     let used = state.used().iter();
     entities.extend(used.map(|(id, used)| (id, USED, AnyState::Used(used))));
     let ship = state.ship().into_iter();
@@ -401,7 +396,7 @@ pub(crate) fn read(
     let mut demand = BTreeMap::new();
     let mut used = BTreeMap::new();
     let mut herds = BTreeMap::new();
-    let mut dead = BTreeSet::new();
+    let mut dead = BTreeMap::new();
     let mut ship: Option<(PathId, StoredShip)> = None;
     let mut purse = None;
     // A tick of a rule can come next for the whole hours after the first of these and up to the
@@ -492,8 +487,8 @@ pub(crate) fn read(
                         herds.insert(id.clone(), herd);
                     }
                     DEAD => {
-                        let DeadState {} = state_of(line, text)?;
-                        dead.insert(id.clone());
+                        let resident: StoredResident = state_of(line, text)?;
+                        dead.insert(id.clone(), resident);
                     }
                     DEMAND => {
                         let shift: StoredDemand = state_of(line, text)?;
@@ -548,11 +543,17 @@ pub(crate) fn read(
                 if state.arrival_due() && kind != PlayerFact::Arrived {
                     return Err(cannot_follow());
                 }
-                let item_kind = match &kind {
+                // What the fact does not say of what it touches, its entity line has.
+                let found = match &kind {
                     PlayerFact::Took { item } => {
                         let kind = items.get(item).map(|item| item.item_kind.as_str());
                         // Of an item that the player used up later, its `used` line has it.
-                        kind.or_else(|| used.get(item).map(|item| item.item_kind.as_str()))
+                        let kind =
+                            kind.or_else(|| used.get(item).map(|item| item.item_kind.as_str()));
+                        kind.map(Found::Item)
+                    }
+                    PlayerFact::Killed { target, .. } => {
+                        dead.get(target).cloned().map(Found::Resident)
                     }
                     _ => None,
                 };
@@ -596,7 +597,7 @@ pub(crate) fn read(
                         let found = state.ship().is_none().then(|| ship.clone()).flatten();
                         state.act_on_ship(kind.clone(), found)
                     }
-                    _ => state.act(kind.clone(), item_kind),
+                    _ => state.act(kind.clone(), found),
                 };
                 done.map_err(|error: CommandError| wrong(line, error.to_string()))?;
                 let now = state.time();

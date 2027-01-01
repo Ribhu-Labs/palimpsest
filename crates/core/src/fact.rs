@@ -58,6 +58,25 @@ pub(crate) struct StoredItem {
     pub place: Place,
 }
 
+/// The full state of a killed resident, as [`StoredItem`] is that of a promoted item: what the
+/// `resident` generator gave for them at the kill. No change of a generator or a pack changes it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StoredResident {
+    pub home: PathId,
+    pub work: PathId,
+    pub shift_start: u32,
+    pub shift_length: u32,
+}
+
+/// What a fact touches, of which the fact says only the ID, and the state takes a copy: the kind
+/// of the item that is taken, or the resident who is killed. A command asks the world for it, and
+/// a load the entity line.
+pub(crate) enum Found<'a> {
+    Item(&'a str),
+    Resident(StoredResident),
+}
+
 /// A promoted item that the player has used up: it is nowhere any more.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -492,7 +511,7 @@ impl State {
     /// Of a dead player it takes a move, a wait, an `endured` and the landing of a thrown item
     /// alone (ADR 0022, E5). Of a player on a ride it takes no move, take, drop, consult, sleep,
     /// take-off, purchase, boarding, refit or kill.
-    pub fn act(&mut self, kind: PlayerFact, item_kind: Option<&str>) -> Result<(), CommandError> {
+    pub fn act(&mut self, kind: PlayerFact, found: Option<Found>) -> Result<(), CommandError> {
         let time = self.time;
         let does = !matches!(
             kind,
@@ -535,7 +554,11 @@ impl State {
                     None if *ranged => return Err(CommandError::BadKill(target.clone())),
                     _ => {}
                 }
-                if !self.kills.add(target, *left, time) {
+                let resident = match found {
+                    Some(Found::Resident(resident)) => Some(resident),
+                    _ => None,
+                };
+                if !self.kills.add(target, *left, time, resident) {
                     return Err(CommandError::BadKill(target.clone()));
                 }
             }
@@ -570,16 +593,16 @@ impl State {
                 if self.used.contains_key(item) {
                     return Err(CommandError::NoSuchItem(item.clone()));
                 }
-                match (self.items.get_mut(item), item_kind) {
+                match (self.items.get_mut(item), found) {
                     (Some(stored), _) => stored.place = Place::Carried,
-                    (None, Some(item_kind)) => {
+                    (None, Some(Found::Item(item_kind))) => {
                         let stored = StoredItem {
                             item_kind: item_kind.to_owned(),
                             place: Place::Carried,
                         };
                         self.items.insert(item.clone(), stored);
                     }
-                    (None, None) => return Err(CommandError::NoSuchItem(item.clone())),
+                    (None, _) => return Err(CommandError::NoSuchItem(item.clone())),
                 }
                 self.player.carried.insert(item.clone());
             }
@@ -1060,7 +1083,7 @@ impl State {
             hasher.str("dead");
             hasher.len(dead.len());
         }
-        for id in dead {
+        for id in dead.keys() {
             hasher.str(id.as_str());
         }
         Ok(hasher.finish())

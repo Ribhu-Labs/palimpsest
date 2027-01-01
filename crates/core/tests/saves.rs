@@ -8770,7 +8770,7 @@ mod kill {
     const DEAD: &str = "gen:/rim/lode/pebble/r0-0-2/site-0/resident-1";
 
     /// A `resident` generator of another version, which swaps the home and the work of each
-    /// resident and moves their shift by 7 hours.
+    /// resident and moves the start of their shift.
     struct OtherResidents;
 
     impl Generator for OtherResidents {
@@ -8794,7 +8794,8 @@ mod kill {
             };
             for one in &mut residents {
                 std::mem::swap(&mut one.home, &mut one.work);
-                one.shift_start = (one.shift_start + 7) % 24;
+                // Another start between 5 and 14, so that the shift still ends on its day.
+                one.shift_start = 5 + (one.shift_start + 2) % 10;
             }
             Ok(Content::Resident(residents))
         }
@@ -8846,6 +8847,70 @@ mod kill {
         let replayed = Core::replay(nobody, 7, core.facts());
         let seq = at as u64;
         assert_eq!(replayed.err(), Some(ReplayError::Fact { seq }));
+    }
+
+    /// The line that the save must have of the resident with this ID: what the `resident`
+    /// generator gives for them, from the buildings of their site.
+    fn dead_line(core: &Core, resident: &PathId) -> String {
+        let site = id(resident.as_str().rsplit_once('/').unwrap().0);
+        let made = core.contents(&site).unwrap().into_iter();
+        let buildings = made.filter_map(|one| match one.kind {
+            EntityKind::Building(kind) => Some((one.id, kind)),
+            _ => None,
+        });
+        let params = Params::Resident {
+            buildings: buildings.collect(),
+            params: WITH_KILL.generator_params().resident.clone(),
+        };
+        let made = GeneratorSet::standard().generate(7, &site, &params);
+        let Ok(Content::Resident(residents)) = made else {
+            panic!("{made:?}");
+        };
+        let one = residents.into_iter().find(|one| one.id == *resident);
+        let one = one.expect("the resident");
+        format!(
+            r#"{{"entity":{{"id":"{resident}","kind":"dead","state":{{"home":"{}","work":"{}","shift_start":{},"shift_length":{}}}}}}}"#,
+            one.home, one.work, one.shift_start, one.shift_length
+        )
+    }
+
+    /// A game in which the player has just killed a resident, and the line that its save must
+    /// have of them.
+    fn after_a_murder() -> (Core, String) {
+        let mut core = game_of(&WITH_KILL);
+        fetch(&mut core, &id(PICK));
+        let target = to_a_resident(&mut core).expect("a resident").id;
+        let line = dead_line(&core, &target);
+        let killed = Event::Killed { target };
+        assert_eq!(strike(&mut core, Some(PICK)), [killed]);
+        (core, line)
+    }
+
+    /// R4 of Issue 310 and `VISION.md`, "Touch, promotion and history": a kill is a touch, so the
+    /// save takes a copy of all that the resident was.
+    #[test]
+    fn a_kill_writes_the_whole_state_of_the_resident_it_kills() {
+        let (core, line) = after_a_murder();
+        let saved = text(&core);
+        assert_eq!(lines_of(&saved, "dead"), [line]);
+        let (again, report) = Core::load(WITH_KILL.clone(), saved.as_bytes()).unwrap();
+        assert_eq!(report.differences, []);
+        assert_eq!(text(&again), saved);
+    }
+
+    /// "So that no change of a generator or a pack can change it."
+    #[test]
+    fn no_generator_and_no_pack_changes_what_the_save_holds_of_a_dead_resident() {
+        let (core, line) = after_a_murder();
+        let saved = text(&core);
+        let mut other = GeneratorSet::standard();
+        other.insert(Box::new(OtherResidents));
+        let (swapped, _) = Core::load_with(WITH_KILL.clone(), other, saved.as_bytes()).unwrap();
+        let none = "\n[[generator_params]]\nid = \"resident\"\nparams.residents = 0\n";
+        let (emptied, _) = Core::load(changed(&[], none), saved.as_bytes()).unwrap();
+        for core in [swapped, emptied] {
+            assert_eq!(lines_of(&text(&core), "dead"), [line.as_str()]);
+        }
     }
 
     #[test]
@@ -8973,11 +9038,32 @@ mod kill {
         format!(r#"{{"fact":{{"seq":{seq},"time":{time},"cause":"player","kind":{kind}}}}}"#)
     }
 
-    /// A save whose log has these facts, each with its time.
+    /// A line of a dead resident under this ID, with a home and a work that one can have.
+    fn state_line(id: &str) -> String {
+        let site = id.rsplit_once('/').unwrap().0;
+        format!(
+            r#"{{"entity":{{"id":"{id}","kind":"dead","state":{{"home":"{site}/house-0","work":"{site}/store-0","shift_start":8,"shift_length":8}}}}}}"#
+        ) + "\n"
+    }
+
+    /// A save with these entity lines behind that of the player, and whose log has these facts,
+    /// each with its time.
+    fn with_lines(lines: &str, facts: &[(u64, String)]) -> String {
+        let facts = facts.iter().enumerate();
+        let facts = facts.map(|(seq, (time, kind))| fact_line(seq, *time, kind) + "\n");
+        start_of_a_log() + lines + &facts.collect::<String>()
+    }
+
+    /// [`with_lines`] with the line of [`RESIDENT`] where a fact names them: a load takes a copy
+    /// of it for their kill.
     fn with_log(facts: &[(u64, String)]) -> String {
-        let lines = facts.iter().enumerate();
-        let lines = lines.map(|(seq, (time, kind))| fact_line(seq, *time, kind) + "\n");
-        start_of_a_log() + &lines.collect::<String>()
+        let named = facts.iter().any(|(_, kind)| kind.contains(RESIDENT));
+        let lines = if named {
+            state_line(RESIDENT)
+        } else {
+            String::new()
+        };
+        with_lines(&lines, facts)
     }
 
     /// A `killed` with these in place of what follows its target.
@@ -9002,19 +9088,23 @@ mod kill {
         Core::load(WITH_KILL.clone(), save.as_bytes()).err()
     }
 
-    /// The last of the facts is refused for this.
-    fn refused(facts: &[(u64, String)], message: &str) {
-        let save = with_log(facts);
-        match load_kill(&save) {
+    /// The last of the facts of this save is refused for this.
+    fn refused_in(save: &str, message: &str) {
+        match load_kill(save) {
             Some(LoadError::Line {
                 line,
                 message: found,
             }) => {
-                assert_eq!(line, facts.len() + 2, "{found}");
+                assert_eq!(line, save.lines().count(), "{found}");
                 assert!(found.contains(message), "{found}");
             }
             other => panic!("{other:?}: {save}"),
         }
+    }
+
+    /// The last of the facts is refused for this.
+    fn refused(facts: &[(u64, String)], message: &str) {
+        refused_in(&with_log(facts), message);
     }
 
     /// All of the facts can follow each other: the load gets as far as the lines, which do not
@@ -9057,7 +9147,7 @@ mod kill {
         refused(&second, NO_KILL);
         let resident = killed(RESIDENT, r#""ranged":false"#);
         refused(&[(0, resident.clone()), (0, resident.clone())], NO_KILL);
-        good(&[(0, resident)], "the dead");
+        assert_eq!(load_kill(&with_log(&[(0, resident)])), None);
         good(&[(0, animal("1", 5)), (0, animal("2", 4))], "herds");
     }
 
@@ -9111,8 +9201,10 @@ mod kill {
 
     #[test]
     fn a_load_refuses_a_count_for_what_is_no_animal_and_none_for_one() {
+        // With a line of a dead resident under its ID too, an animal is none.
         let animal_without = "gen:/rim/lode/pebble/r0-3-3/herd-grazer/1";
-        refused(&[(0, killed(animal_without, r#""ranged":false"#))], NO_KILL);
+        let fact = [(0, killed(animal_without, r#""ranged":false"#))];
+        refused_in(&with_lines(&state_line(animal_without), &fact), NO_KILL);
         for target in [
             RESIDENT,
             // No number of an animal, and no herd.
@@ -9150,10 +9242,21 @@ mod kill {
         let count: u64 = count.parse().unwrap();
         let more = format!("{before}\"count\":{},{after}", count + 1);
         assert_eq!(load_kill(&with_line_of(save, herd, &more)), facts("herds"));
-        assert_eq!(load_kill(&with_line_of(save, dead, "")), facts("the dead"));
-        let other = dead.replace("/resident-", "/resident-9");
+        // The state of a kill of a resident is that of their line: without one under their ID
+        // there is nothing to copy, as for a take of an item without a line.
+        let other = dead.replace("/resident-1\"", "/resident-91\"");
+        for by in ["", &other] {
+            let save = with_line_of(save, dead, by);
+            let error = load_kill(&save);
+            assert!(
+                matches!(&error, Some(LoadError::Line { message, .. }) if message.contains(NO_KILL)),
+                "{error:?}"
+            );
+        }
+        // Nobody killed the resident of a second line.
+        let both = format!("{dead}\n{other}");
         assert_eq!(
-            load_kill(&with_line_of(save, dead, &other)),
+            load_kill(&with_line_of(save, dead, &both)),
             facts("the dead")
         );
     }

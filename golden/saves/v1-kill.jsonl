@@ -3,7 +3,7 @@
 {"entity":{"id":"auth:/rim/lode/pebble/r0-3-3/site-1/pick","kind":"item","state":{"item_kind":"pick","place":"carried"}}}
 {"entity":{"id":"auth:/rim/lode/pebble/r0-3-3/site-1/stud-driver","kind":"item","state":{"item_kind":"stud-driver","place":"carried"}}}
 {"entity":{"id":"auth:/rim/player","kind":"player","state":{"position":{"body":"auth:/rim/lode/pebble","coordinates":[1167.3935882316862,-915.851096416846,-53.959852142238056]}}}}
-{"entity":{"id":"gen:/rim/lode/pebble/r0-0-2/site-0/resident-1","kind":"dead","state":{}}}
+{"entity":{"id":"gen:/rim/lode/pebble/r0-0-2/site-0/resident-1","kind":"dead","state":{"home":"gen:/rim/lode/pebble/r0-0-2/site-0/house-8","work":"gen:/rim/lode/pebble/r0-0-2/site-0/workshop-1","shift_start":6,"shift_length":7}}}
 {"entity":{"id":"gen:/rim/lode/pebble/r0-3-3/herd-grazer","kind":"herd","state":{"count":501,"time":48}}}
 {"fact":{"seq":0,"time":0,"cause":"player","kind":{"moved":{"to":{"body":"auth:/rim/lode/pebble","coordinates":[1395.3281469067877,452.40087623842936,454.4460280152822]}}}}}
 {"fact":{"seq":1,"time":0,"cause":"player","kind":{"took":{"item":"auth:/rim/lode/pebble/r0-3-3/site-1/stud-driver"}}}}
