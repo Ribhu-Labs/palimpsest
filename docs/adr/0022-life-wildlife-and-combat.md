@@ -535,13 +535,13 @@ The research team decided for #310 what follows, but for the points marked "Impl
   - A herd that was hunted has the save line `herd` under its ID, with the `count` that the last
     kill left and its `time`. From then on the count is the smaller of the count of W7 and
     `count + floor(time since the kill × mean / 360 standard days)`, where `mean` is the whole
-    number that W7 makes the count from, 2^56 at most. A herd at zero stays at zero. The count of
-    W7 and `mean` follow from the generators and packs of the world that the game is in, so a
-    change of one can change how many a hunted herd has.
+    number that W7 makes the count from, 2^56 at most. A herd at zero stays at zero.
     Implementer: the period.
     `the_living_animals_of_a_herd_are_the_lowest_numbers_that_were_not_killed`,
     `a_hunted_herd_grows_by_its_mean_count_in_360_days_up_to_the_count_of_the_season` and
     `a_herd_that_was_hunted_to_zero_stays_there` in `crates/core/tests/combat.rs`.
+  - The count of W7 and `mean` follow from the generators and packs of the world that the game is
+    in, so a change of one can change how many a hunted herd has.
   - A `killed` holds the place of the animal and the count left, and a replay compares both
     (C8). So a later change of how `wildlife.rs` computes a place or a count first needs a version
     of it, whose old value still gives the old answers, as AGENTS.md, rule 6, has it for a
