@@ -535,9 +535,11 @@ The research team decided for #310 what follows, but for the points marked "Impl
   - A `killed` holds the place of the animal and the count left, and a replay compares both
     (C8). So a later change of how `wildlife.rs` computes a place or a count first needs a version
     of it, whose old value still gives the old answers, as AGENTS.md, rule 6, has it for a
-    generator. No such version is built, because there is nothing yet to keep apart (#310, the
-    question of #304). A load keeps the dead numbers and the counts, and asks the world for
-    neither. #314 follows this.
+    generator. A replay compares where a killed resident was too, so a later change of how
+    `schedule.rs` or the walking speed gives a place needs a version first, as for `wildlife.rs`.
+    No such version is built, because there is nothing yet to keep apart (#310, the question of
+    #304). A load keeps the dead numbers and the counts, and asks the world for neither. #314
+    follows this.
 - **C7. A killed resident is gone.** They have the save line `dead` under their ID, with nothing
   in it. No query gives them and their schedule is not evaluated. There is no corpse, nobody takes
   their place, and killing them has no consequence until law and factions come, in milestone 3.
@@ -560,8 +562,8 @@ The research team decided for #310 what follows, but for the points marked "Impl
   one and `ranged` as it says. A load has no world, so it takes a `killed` without `left` of an ID
   that does not have the form of an animal's, and the `dead` line of it, as those of a resident; a
   replay refuses one whose ID is no resident's. The tests of `mod kill` in
-  `crates/core/tests/saves.rs`. A replay works the place and the count left out again, which is
-  why C6 asks for a version.
+  `crates/core/tests/saves.rs`. A replay works the place, of an animal or of a resident, and the
+  count left out again, which is why C6 asks for a version.
 - **C9. Herds, killed numbers and the dead are in the state hash only when there are any.**
 - **C10. There is no injury.** Nothing but the environment hurts the player (E1). #314 brings
   animals that do.
