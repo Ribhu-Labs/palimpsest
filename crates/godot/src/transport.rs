@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use godot::prelude::*;
 use palimpsest_core::{
+    command::Command,
     lookup::{EntityKind, LookupError},
     path_id::PathId,
     record::RecordType,
@@ -69,6 +70,27 @@ impl Core {
         }))
     }
 
+    /// The ticket that the player holds: a `Dictionary`, empty without one, with the `name` of its
+    /// line and the `to_name` of the stop that it goes to.
+    #[func]
+    fn ticket(&self) -> VarDictionary {
+        let Some(ticket) = self.game.ticket() else {
+            return VarDictionary::new();
+        };
+        vdict! {
+            "name" => self.line_name(&ticket.line).as_str(),
+            "to_name" => self.stop_name(&ticket.to).as_str(),
+        }
+    }
+
+    /// Buys a ticket for one ride on the line with this path ID to its stop `to`.
+    #[func]
+    fn buy_ticket(&mut self, line: GString, to: GString) -> GString {
+        let command =
+            path_id(&line).and_then(|line| path_id(&to).map(|to| Command::BuyTicket { line, to }));
+        self.act(command)
+    }
+
     /// The trip of the core's plan from here to the stop `to`: a `Dictionary` with the `fare` of
     /// its rides together, its `risk` in parts per thousand and its `legs` in order, each with the
     /// path ID `line`, which is empty for a walk, the line's `name`, the path ID `to` where it
@@ -84,7 +106,7 @@ impl Core {
                 let line = leg.line.as_ref();
                 vdict! {
                     "line" => line.map_or("", |id| id.as_str()),
-                    "name" => line.and_then(|id| self.game.line(id)).map_or_else(String::new, |line| line.name).as_str(),
+                    "name" => line.map_or_else(String::new, |id| self.line_name(id)).as_str(),
                     "to" => leg.to.as_str(),
                     "to_name" => self.stop_name(&leg.to).as_str(),
                     "departure" => leg.departure.0.cast_signed(),
@@ -117,6 +139,11 @@ impl Core {
         all.sort_by(|a, b| (a.time, &a.line, &a.to).cmp(&(b.time, &b.line, &b.to)));
         all.truncate(count);
         all
+    }
+
+    fn line_name(&self, id: &PathId) -> String {
+        let line = self.game.line(id);
+        line.map_or_else(|| id.to_string(), |line| line.name)
     }
 
     /// The name that a pack gives a stop, or else the region and the slot at the end of its ID:

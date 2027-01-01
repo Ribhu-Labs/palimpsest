@@ -40,6 +40,7 @@ func _initialize() -> void:
 	await _see_the_money_and_no_stop()
 	await _see_the_departures()
 	await _see_the_plans()
+	await _buy_a_ticket()
 	if _failed:
 		quit(1)
 		return
@@ -112,6 +113,51 @@ func _see_the_plans() -> void:
 	await _tap(0, "panel")
 	_expect("back to the berth", _scene.core.teleport(SLIP, _places["Berth"]), "ok")
 	await _frames(2)
+
+
+## Choosing a departure by key, and a row of a trip on the pad, buys the ticket: the fare leaves the
+## money that the page shows. A trip that starts with a walk buys its first ride.
+func _buy_a_ticket() -> void:
+	for column: int in 2:
+		_new_game()
+		await _frames(2)
+		var by := "by key" if column == 0 else "on the pad"
+		var ticket := "Ticket: Tram to Wharf"
+		var money := "Money: 16"
+		if column == 0:
+			await _choose(column, "0 d 00:02 Tram")
+		else:
+			_expect("to the wharf", _scene.core.teleport(SLIP, _places["Wharf"]), "ok")
+			await _choose(column, "  walk ")
+			ticket = "Ticket: Ferry to Pier"
+			money = "Money: 14"
+		_expect("%s: nothing is refused" % by, _readout("Refused"), "")
+		await _open_trips(column)
+		_expect("%s: the ticket" % by, _rows().has(ticket), true)
+		_expect("%s: the money without the fare" % by, _rows().has(money), true)
+		_see_the_page("%s, with a ticket" % by)
+		await _tap(column, "panel")
+	_new_game()
+	await _frames(2)
+
+
+## Another game of the setting in place of the one before.
+func _new_game() -> void:
+	_scene.start(Core.new_game(ProjectSettings.globalize_path(SETTING), 1))
+
+
+## Opens the page of the trips, marks the first row that starts with `text` and chooses it.
+func _choose(column: int, text: String) -> void:
+	await _open_trips(column)
+	var rows := _rows()
+	var at := -1
+	for i: int in rows.size():
+		if at < 0 and rows[i].begins_with(text):
+			at = i
+	_expect("a row starts with \"%s\"" % text, at >= 0, true)
+	for i: int in at:
+		await _tap(column, "down")
+	await _tap(column, "choose")
 
 
 ## The rows of the page from `at` are those of the plan that the core gives now. Gives the row after
@@ -208,8 +254,9 @@ func _control(column: int, name: String, pressed: bool) -> void:
 		var button := InputEventJoypadButton.new()
 		button.button_index = CONTROLS[name][1]
 		button.pressed = pressed
+		button.device = 1
 		event = button
-	event.device = column
+	# A key keeps the device that Godot gives a new one: its own `ui_down` hears no other.
 	_send(event)
 
 
