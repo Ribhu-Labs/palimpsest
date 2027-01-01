@@ -17,6 +17,7 @@ mod sky;
 mod travel;
 mod view;
 mod vitals;
+mod wildlife;
 
 use std::path::Path;
 

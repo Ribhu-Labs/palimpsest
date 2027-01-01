@@ -264,10 +264,14 @@ func _hydrate() -> void:
 	# The wider query can be refused alone. What it has is never less than `near`.
 	if around.is_empty():
 		around = near
+	# An animal is built from parts, so its node is not among these.
+	const Wildlife := preload("res://wildlife.gd")
+	var wildlife: Wildlife = $Wildlife
+	wildlife.show_animals(near, around)
 	for entity: Dictionary in near:
 		var id: String = entity["id"]
-		if not nodes.has(id):
-			var kind: String = entity["kind"]
+		var kind: String = entity["kind"]
+		if kind != "animal" and not nodes.has(id):
 			nodes[id] = pieces.make(kind)
 			$Entities.add_child(nodes[id])
 	overlay.show_readout("Pieces", pieces.refused)

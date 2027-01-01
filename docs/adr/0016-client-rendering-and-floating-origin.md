@@ -88,10 +88,12 @@ same mark for the points of that Issue's implementer.
     ([ADR 0018](0018-assets-of-milestone-2.md), D10).
   - Every entity gets a node, also one of a kind that the client does not know. `EntityKind` can
     gain kinds. The binding calls such a kind `other`, and it is shown as a plain box. Today a
-    vehicle of a line ([ADR 0021](0021-transport-network-and-fast-travel.md), D8) and an animal
-    ([ADR 0022](0022-life-wildlife-and-combat.md), W8) are such kinds.
+    vehicle of a line ([ADR 0021](0021-transport-network-and-fast-travel.md), D8) is such a kind.
     The ship has the kind `ship` (#302), and the kit has nothing for it yet, so it is a plain box
     too (`kind` in `crates/godot/src/shared.rs`).
+  - The nodes of animals are not among these: `godot/wildlife.gd` makes, moves and frees them, from
+    the same two answers and so by the same two distances
+    ([ADR 0018](0018-assets-of-milestone-2.md), D11).
 - **D4. The terrain** is one mesh of the ground on a grid around the origin (`Core.ground`). High
   above the ground there is none (D11).
   Implementer:
@@ -156,7 +158,8 @@ same mark for the points of that Issue's implementer.
 - **D6. The kit** (`godot/kit.gd`): each piece is a list of boxes, with a colour, a size and a
   place. Its ID is the `kind` of an entity, such as `building/house`, or the part before the
   slash, for every kind with that part. Today there are `site`, `building`, `container`,
-  `item` and `resident`. So a later piece for one kind is one more entry. A file of a pack goes before the boxes:
+  `item`, `resident` and `animal`, which is for a part of an animal
+  ([ADR 0018](0018-assets-of-milestone-2.md), D11). So a later piece for one kind is one more entry. A file of a pack goes before the boxes:
   [Pieces from a pack](#pieces-from-a-pack). Implementer: a building is open at the
   sides, because the items in it are entities of their own and would be hidden. Its size is the
   same for every building: the core reports no footprint and no direction of a building.
@@ -624,12 +627,13 @@ listed here: `crates/godot/src/ship.rs` documents them.
 | --- | --- | --- |
 | `region` | `body: String`, `position: PackedFloat64Array` | a `String`: the path ID, or empty if the place is in no region or the arguments are no place |
 | `player_place` | `origin: PackedFloat64Array` | a `Vector3` |
-| `nearby` | `radius: float`, `origin: PackedFloat64Array` | an `Array[Dictionary]`: `id` (`String`), `kind` (`String`), `place` (`Vector3`), and for one with a direction `turn` (`Quaternion`) |
+| `nearby` | `radius: float`, `origin: PackedFloat64Array` | an `Array[Dictionary]`: `id` (`String`), `kind` (`String`), `place` (`Vector3`), for one with a direction `turn` (`Quaternion`), and for an animal `species` (`String`) |
+| `species` | `body: String` | a `Dictionary` by the `species` of `nearby`, of `Dictionary`s: `body_plan` (`String`), `size` (`float`), `proportions` (`Vector3`), `colour` (`int`), or a `String` with the reason |
 | `ground` | `origin: PackedFloat64Array`, `offsets: PackedFloat64Array` | a `PackedVector3Array`, empty if a place has no ground |
 | `sky` | none | an `Array[Dictionary]`: `id` (`String`), `kind` (`String`), `direction` (`Vector3`), `angular_radius` (`float`) |
 | `gravity` | none | a `float` |
 | `pack_directories` | none | a `PackedStringArray`: the directory of each pack, in load order, as a path of the operating system |
-| `entity_kinds` | none | a `PackedStringArray`: every kind that an entity of the setting can have, as the `kind` of `nearby` |
+| `entity_kinds` | none | a `PackedStringArray`: every kind that an entity of the setting can have, as the `kind` of `nearby`, and the parts of animals ([ADR 0018](0018-assets-of-milestone-2.md), D11) |
 | `differences` | none | an `int`: how many differences the load found, 0 for a new game |
 | `markets_near` | `radius: float` | an `Array[Dictionary]`: `id`, `name` of the site and `good` (`String`), `stock` and `price` (`int`) |
 | `news` | none | a `Dictionary`: `market`, `name` of its site, `source` and `text` (`String`), `open` (`bool`); empty if the player never asked |
@@ -658,7 +662,7 @@ listed here: `crates/godot/src/ship.rs` documents them.
   `_nearest_in_reach` the `null` did not fit into the `Vector3`: that function ended with a
   `SCRIPT ERROR:`, and the line `In reach` had `<null>` (run for #40).
 - Implementer: the entities and the bodies are dictionaries, though ADR 0015, D8, rejected one
-  for the answer of a command. There it would have held one word. Here each has three or four
+  for the answer of a command. There it would have held one word. Here each has three to five
   parts, and another Godot class for them would end "one class, `Core`" (`CONTEXT.md`).
 
 ## The binding's acting side
@@ -718,7 +722,8 @@ action against its tables, so an action without a control on a pad fails it. It 
 `godot/tests/session_ship_turn.gd` holds which way the node of the ship is turned
 ([ADR 0018](0018-assets-of-milestone-2.md), D10). `godot/tests/session_space.gd` plays the player
 aboard, in the setting `godot/tests/fixtures/ship/`, and holds D11. `godot/tests/session_flight.gd`
-flies by every key and pad control of flight and holds D12.
+flies by every key and pad control of flight and holds D12. `godot/tests/session_wildlife.gd` holds
+the nodes of animals ([ADR 0018](0018-assets-of-milestone-2.md), D11).
 
 `godot/tests/session_controls.gd` holds the actions of each mode in D8, that within one mode no control
 belongs to two of them but for the one exception, that an action of another mode does not count, and

@@ -5,7 +5,7 @@ animals. Before the first of them is built, this document says for each kind whe
 or as a file, in which form, what the core has to report, and what is shown until a file exists.
 
 The research team made the decisions under AGENTS.md rule 12, on 2026-12-26 (#204, and #265 with the
-ruling in its comment of that day), on 2026-12-29 (#343), and D10 with #303. D2, D3 and the work orders of D9 are the
+ruling in its comment of that day), on 2026-12-29 (#343), D10 with #303 and D11 with #319. D2, D3 and the work orders of D9 are the
 owner's decisions: the plan of milestone 2 put them to the owner (#331, section 1, points 1 to 3), who
 agreed on 2026-12-26 (the comment of that day on #265 that records it). The others are not the owner's
 decisions, and the owner can overrule each.
@@ -119,6 +119,36 @@ kind builds its row, and adds here what it decides itself. What the client shows
     the forward of the ship and +Y its up, and so +X is its left (`rotation` in
     `crates/godot/src/shared.rs`). `godot/tests/session_ship_turn.gd` holds it.
 
+- **D11. Wildlife** (#319). `godot/tests/session_wildlife.gd` holds it, in the setting
+  `godot/tests/fixtures/wildlife/`, but for what is marked read.
+  - An animal is put together by code from rigid parts (a trunk, a head, limbs, wings) in the numbers
+    and proportions of its species, which the core gives. A part is the piece for that part and body
+    plan if a pack has one, and a box of the kit otherwise.
+  - Pieces stay rigid (D4): a walk is the limbs turned by code about the joints that the species'
+    proportions give, from the animal's speed in the frame. No skeleton, no skin, no animation in a
+    file.
+  - The colour is a material made by code from the species' colour number; no image.
+  - An animal is shown where the core puts it each frame, turned by the key `turn` (D10). The client
+    keeps no animal between frames beyond its node.
+  - At most the number of animals that the core gives are shown; the client adds none (read,
+    `show_animals` in `godot/wildlife.gd`).
+  - Implementer: the IDs of the parts, their sizes and their joints are in
+    [pieces.md](../pieces.md#parts-of-animals). The binding adds the IDs to the kinds of D7, for a
+    setting in which something can live; the core is unchanged.
+  - Implementer: a limb swings by how far its animal has gone, so a drawn frame with no live step in
+    between leaves it as it is, and a frame in which the origin moves adds nothing.
+  - Implementer: in one frame a limb goes through no more than a sixteenth of a swing to and fro.
+    The animals go by game time, which runs 24 times as fast as the player's motion
+    ([ADR 0008](0008-live-level-and-gravity.md)), so by their way alone their limbs would flicker.
+  - Implementer: the binding names the species of an animal, and the client asks for the species of
+    the body only in a frame that brings a new animal (read, `show_animals` in `godot/wildlife.gd`).
+  - Implementer: the colour of the species takes the place of every material of a part, that of a
+    file too.
+  - Implementer: a file `animal.glb` is for every part that has none of its own, as the file of any
+    other group is.
+  - Implementer: a `winged` animal stands on its legs where the core has it, and flaps its wings as
+    it goes.
+
 ## What stays undecided
 
 Named and not designed (AGENTS.md, rule 1). #204, R5, asks for an Issue on the kinds of milestones 3 and 4
@@ -137,6 +167,6 @@ at the end of the run of milestone 2, and that Issue starts from here.
 
 ## Not verified
 
-- Nothing was built or run for this document but the two `git` commands of D8. No file of a new kind was
-  made or tried.
+- Nothing was built or run for D1 to D9 but the two `git` commands of D8. No file of a new kind was
+  made for them or tried.
 - That a `Label3D` draws in the headless Godot of CI. #312, which shows the labels of modules, checks it.
