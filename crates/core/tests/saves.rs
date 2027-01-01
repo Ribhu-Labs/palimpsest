@@ -9080,10 +9080,10 @@ mod kill {
 
     const RATION: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/ration";
 
-    /// A setting in which every command can be given near grazers: a ration, the line of the
-    /// ride, the ship with its modules, the news of a market and two anomalies. The pick reaches
-    /// any grazer near, and takes six blows.
-    fn with_every_command() -> Setting {
+    /// A setting for the two tests below, with what their commands need: a ration, the line of
+    /// the ride, the ship with its modules, the news of a market and two anomalies. The pick
+    /// reaches any grazer near, and takes six blows.
+    fn with_what_commands_need() -> Setting {
         let ride = include_str!("fixtures/saves/v1-ride/pack/records/ride.toml");
         let refit = include_str!("fixtures/saves/v1-refit/pack/records/refit.toml");
         let news = include_str!("fixtures/saves/v1-narrator/pack/records/news.toml");
@@ -9115,7 +9115,7 @@ mod kill {
     /// take-off has ended the fight already, so they are not here.
     #[test]
     fn a_command_that_moves_the_player_or_passes_time_drops_the_attack_to_come() {
-        let setting = with_every_command();
+        let setting = with_what_commands_need();
         let camp = entity(&game_of(&setting), &id(CAMP)).position;
         let anomaly = id("auth:/rim/lode/pebble/r0-3-3/anomaly-a");
         let anomaly = entity(&game_of(&setting), &anomaly).position;
@@ -9155,7 +9155,7 @@ mod kill {
     /// time.
     #[test]
     fn a_use_a_consult_a_ticket_and_a_refit_end_no_wound() {
-        let setting = with_every_command();
+        let setting = with_what_commands_need();
         for command in [
             Command::Use { item: id(RATION) },
             Command::ConsultNarrator { market: id(MARKET) },
