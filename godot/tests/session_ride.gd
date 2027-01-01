@@ -221,7 +221,7 @@ func _see_the_boarding() -> void:
 	var departure: int = boarding["departure"]
 	var arrival: int = boarding["arrival"]
 	_expect("the next tram, and a minute on it", [departure % HEADWAY, arrival - departure, departure > core.time()], [0, MINUTE, true])
-	_expect("the first row is the boarding", _rows()[0], "Board: leaves %s, there %s" % [_clock(departure), _clock(arrival)])
+	_expect("the first row is the boarding", _rows()[0], "Board: %s, there %s" % [_clock(departure), _clock(arrival)])
 	_expect("then the ticket and the money", _rows().slice(1, 3), ["Ticket: Tram to Wharf", "Money: 16"] as Array[String])
 	_see_the_page("with the boarding")
 	await _tap(0, "panel")
@@ -391,7 +391,7 @@ func _show_why_there_is_no_answer() -> void:
 	var before := page.item_count
 	page.call("_add", "    to " + "x".repeat(90))
 	var cut := _rows().slice(before)
-	_expect("a long word is cut: %s" % [cut], cut.all(func(row: String) -> bool: return row.length() <= 40 and row.strip_edges() != ""), true)
+	_expect("a long word is cut: %s" % [cut], cut.all(func(row: String) -> bool: return row.length() <= 38 and row.strip_edges() != ""), true)
 	_expect("and none of it is lost", "".join(cut).replace(" ", ""), "to" + "x".repeat(90))
 	await _tap(0, "panel")
 
@@ -539,7 +539,10 @@ func _see_the_page(by: String) -> void:
 	var widest := 0.0
 	for row: String in _rows():
 		widest = maxf(widest, face.get_string_size(row, HORIZONTAL_ALIGNMENT_LEFT, -1, list.get_theme_font_size("font_size")).x)
-	_expect("%s: the widest row fits the list, %d of %d px" % [by, widest, list.size.x], widest <= list.size.x - 8, true)
+	# The bar that a long list scrolls by takes its width from the rows.
+	var bar := list.get_v_scroll_bar()
+	var room := list.size.x - (bar.size.x if bar.visible else 0.0) - 8
+	_expect("%s: the widest row fits the list, %d of %d px" % [by, widest, room], widest <= room, true)
 
 
 func _open_trips(column: int) -> void:

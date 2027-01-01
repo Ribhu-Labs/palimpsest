@@ -9,8 +9,8 @@ const Main := preload("res://main.gd")
 
 ## How many departures the page has.
 const NEXT := 4
-## How many characters a row holds.
-const WIDE := 40
+## How many characters a row holds, beside the bar that a long list scrolls by.
+const WIDE := 38
 ## What a choice of the row of the boarding asks.
 const BOARD: PackedStringArray = ["board"]
 
@@ -77,7 +77,7 @@ func _add_boarding() -> void:
 	var boarding: Dictionary = found
 	var departure: int = boarding["departure"]
 	var arrival: int = boarding["arrival"]
-	_add("Board: leaves %s, there %s" % [_clock(departure), _clock(arrival)], BOARD)
+	_add("Board: %s, there %s" % [_clock(departure), _clock(arrival)], BOARD)
 
 
 ## A text that is longer than a row, such as a reason of the core, takes more rows, each for the
