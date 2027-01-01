@@ -813,10 +813,6 @@ beside them.
   The last row is the cost: a narrow question that is the first after a change, such as that of the
   take key, now reads 250 m. Rejected: keeping the widest radius asked, as one very wide question
   would widen every later one, or would need a second radius to forget it.
-- **The answer of `Core::ship` is kept as that of `nearby` is** (#312; `Game` in
-  `crates/godot/src/shared.rs`, whose tests hold it). Before the first take-off or refit the core works
-  out the sites of a region for it, and the client asks on every drawn frame near the ship. A live step
-  forgets the answer, so it saves only a second question between two changes of the game.
 - **A shader for the sky (rejected).** Balls and one colour do it, and a wrong shader fails only
   when it is loaded.
 
