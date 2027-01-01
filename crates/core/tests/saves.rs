@@ -8769,8 +8769,8 @@ mod kill {
     /// The resident whom the sample save has dead.
     const DEAD: &str = "gen:/rim/lode/pebble/r0-0-2/site-0/resident-1";
 
-    /// A `resident` generator of another version, which gives each resident another home, work
-    /// and shift.
+    /// A `resident` generator of another version, which swaps the home and the work of each
+    /// resident and moves their shift by 7 hours.
     struct OtherResidents;
 
     impl Generator for OtherResidents {
