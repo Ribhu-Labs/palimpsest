@@ -19,8 +19,8 @@ M8, came with #41, with the number of differences in D9 and the new keys of D8. 
 controls by mode in D8 and its rules are the research team's decision in #279. D10 is the
 research team's decision in #296, but for the points marked "implementer" there and its last one,
 which is #412's. D11 is the research team's decision in #311, but for the points marked
-"implementer" there, which are that Issue's. D12 is the research team's decision in #317, with the
-same mark for the points of that Issue's implementer.
+"implementer" there, which are that Issue's. D12 is the research team's decision in #317, and D13
+that in #320, each with the same mark for the points of that Issue's implementer.
 
 ## Decisions
 
@@ -28,7 +28,8 @@ same mark for the points of that Issue's implementer.
   to, loads or saves if one of these keys was pressed, turns the view, gives the commands of the
   other keys and, aboard, the flight input (D12), gives the core the move input, and asks for one
   live step
-  ([ADR 0008](0008-live-level-and-gravity.md)). A load that works ends the frame (D9). Godot's
+  ([ADR 0008](0008-live-level-and-gravity.md)). A load that works ends the frame (D9), and so do a
+  take-off and a landing, under whose cover the loop stands still (D13). Godot's
   physics moves nothing. After the player's death a frame of play ends after the load and the save
   (D10). The scene is read on every drawn frame, as before. Before the step the
   client asks once for an answer of the narrator (M3), and while the panel is open the frame
@@ -202,8 +203,8 @@ same mark for the points of that Issue's implementer.
   - The keys are actions in `godot/project.godot`, by physical key, but for those of Godot's own
     `ui_` actions. `godot/controls.gd` says which mode reads which action, and the scripts of the
     client read the input through it. All actions of the table are there, so that a later Issue
-    reads its own and leaves the input map alone. Nothing acts yet on those of combat, of taking off
-    or of landing. There is no mouse look.
+    reads its own and leaves the input map alone. Nothing acts yet on those of combat. There is no
+    mouse look.
   - Each action also has a control on a game controller, a pad (#191; "run" in the point on the
     sticks is by its implementer). `"device":-1` is every pad. Where this document says what a key
     does, the control of the same action does it too. Godot names the buttons by their place,
@@ -333,8 +334,8 @@ same mark for the points of that Issue's implementer.
     the camera is, and no game truth: a load resets it. Implementer: it is an item and not a row,
     so a take that sorts before it leaves it in hand; where it is no longer carried, the first one
     is. Left and right stop at the ends, as the mark of a page does. The panel has a line for it.
-  - **Sleeping** is the line of the last page of the paged panel (`godot/sleep.gd`). Implementer: it
-    asks for 8 hours, and the core says whether that can be.
+  - **Sleeping** is the line of a page of the paged panel (`godot/sleep.gd`), the last one on foot.
+    Implementer: it asks for 8 hours, and the core says whether that can be.
   - **After a death** the panel says so, and names the key and the button that load. Implementer:
     the node of `vitals.gd` is the first under `Features`, so its `act` ends the frame before any
     key of play, and before the step. The paged panel still opens, for the earlier save (D9), and
@@ -432,6 +433,28 @@ same mark for the points of that Issue's implementer.
   - **The panel** of the flight has the speed, the height above the ground, the body by its path ID
     and whether assistance is on, all from the core's readout in the frame. Implementer: it is left
     of that of the condition (D10).
+- **D13. Take-off and landing** (#320). On foot the ship action of the table (D8) takes off. Aboard
+  it opens the page "Landing" of the paged panel, and choosing a site there lands. What the core
+  refuses of either is [ADR 0020](0020-ships-flight-and-the-drive.md), "Take-off and landing", and the
+  client shows the reason in `Refused`. `godot/take_off.gd` is the feature (D1), `godot/landing.gd`
+  the page, and `godot/tests/session_take_off.gd` holds what follows, in the setting
+  `godot/tests/fixtures/take_off/`, but for what is marked read.
+  - **The page** is among those of the panel just while the player is aboard, after the others, so
+    that on foot the pages are as before. It lists what `Core::landing_sites` gives, the nearest
+    first, by a distance that the binding gives, in a straight line from the ship. Implementer: a
+    site that no pack names has its kind and the last part of its ID in its row, because the whole ID
+    of a generated site is too long for one. Where there is no site, a line says so.
+  - **The cover** is a plain `ColorRect` with a line of text over the whole window, and no animation
+    of the manoeuvre in milestone 2. It is up for a stated number of drawn frames (`FRAMES` in
+    `godot/take_off.gd`), and the scene is made anew under it, so that no half-built frame is seen.
+    Implementer: the main script takes no physics frame meanwhile. So no key of play is read, and no
+    live step runs: a take-off or a landing passes its own 30 game minutes and no more. What is held
+    as it lifts counts only after it was let go of, by the rule of a change of mode (D8), and a game
+    that stopped (K4) stays stopped.
+  - **The mark** says on foot that the player is near enough to the ship to take off in it. The
+    binding answers that, by the core's `SHIP_REACH` (`at_ship` in `crates/godot/src/ship.rs`), and
+    the client measures nothing. Whether the ship can lift off there, only the take-off says.
+    Implementer: the mark stands where the panel of the flight is aboard (D12), and names no key.
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
@@ -718,7 +741,8 @@ action against its tables, so an action without a control on a pad fails it. It 
 `godot/tests/session_ship_turn.gd` holds which way the node of the ship is turned
 ([ADR 0018](0018-assets-of-milestone-2.md), D10). `godot/tests/session_space.gd` plays the player
 aboard, in the setting `godot/tests/fixtures/ship/`, and holds D11. `godot/tests/session_flight.gd`
-flies by every key and pad control of flight and holds D12.
+flies by every key and pad control of flight and holds D12. `godot/tests/session_take_off.gd` takes
+off and lands by the client's controls, by key and by pad, and holds D13.
 
 `godot/tests/session_controls.gd` holds the actions of each mode in D8, that within one mode no control
 belongs to two of them but for the one exception, that an action of another mode does not count, and
@@ -845,3 +869,5 @@ beside them.
 - How flight feels with a real controller (#317, A5: the owner's to judge).
 - How space looks on a display (#311, A5: the owner's to judge), and the globe with a graphics
   card.
+- How the cover, the page of the landing and the mark look and feel on a display, and with a real
+  pad (#320).

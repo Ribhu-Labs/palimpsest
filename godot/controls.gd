@@ -29,8 +29,8 @@ var _mode := Mode.FOOT
 var _waiting: Array = []
 
 
-## Takes the mode that the player is in now. It is to be called on every physics frame, before the
-## input is read.
+## Takes the mode that the player is in now. It is to be called on every physics frame on which the
+## input is read, before it is read.
 func enter(mode: Mode) -> void:
 	_waiting = (_waiting if mode == _mode else ACTIONS[mode]).filter(Input.is_action_pressed)
 	_mode = mode
