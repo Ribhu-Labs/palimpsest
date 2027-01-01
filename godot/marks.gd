@@ -61,9 +61,25 @@ func show_marks(near: Array[Dictionary], around: Array[Dictionary]) -> void:
 			mark.add_child(stop)
 		if of.has("landing"):
 			var landing: Vector3 = of["landing"]
-			mark.add_child(_frame("Landing", LANDING, Palette.SAFETY_ORANGE, landing))
+			var frame := _frame("Landing", LANDING, Palette.SAFETY_ORANGE, landing)
+			frame.quaternion = _lie(landing, LANDING)
+			mark.add_child(frame)
 		nodes[id] = mark
 		add_child(mark)
+
+
+## The turn that lays a level thing about `place` on the ground that the core has under the corners of
+## a square with sides of twice `half`. A frame of that size would else have a corner in a slope.
+func _lie(place: Vector3, half: float) -> Quaternion:
+	# East and north of the origin. The core gives the ground at each pair of the four numbers.
+	var offsets := PackedFloat64Array([place.x - half, place.x + half, -place.z - half, -place.z + half])
+	var found: Variant = main.core.ground(main.origin, offsets)
+	if found is PackedVector3Array:
+		var ground: PackedVector3Array = found
+		if ground.size() == 16:
+			# The corners: south-west 8, south-east 9, north-west 12, north-east 13.
+			return Quaternion(Vector3.UP, (ground[13] - ground[8]).cross(ground[12] - ground[9]).normalized())
+	return Quaternion.IDENTITY
 
 
 ## A square frame of four bars about `place`.

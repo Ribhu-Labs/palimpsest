@@ -185,6 +185,18 @@ func _see_the_bars(when: String, mark: Node3D) -> void:
 		_expect(when + ": a bar goes %.2f m over its place and %.2f m under it" % [over, under], over > 0.22 and under > 0.22, true)
 
 
+## A landing mark lies along the ground: the core has the ground under each corner of its frame at the
+## corner. A level frame is some 5 cm off here.
+func _see_it_lie(when: String, mark: Node3D) -> void:
+	for x: float in [-6.0, 6.0]:
+		for z: float in [-6.0, 6.0]:
+			var corner := mark.to_global(Vector3(x, 0, z))
+			# East and north of the origin, and the last but one of the four places is that at both.
+			var found: PackedVector3Array = _scene.core.ground(_scene.origin, PackedFloat64Array([corner.x, -corner.z]))
+			var off := absf(corner.y - found[2].y)
+			_expect(when + ": a corner of the landing mark is %.3f m off the ground" % off, off < 0.02, true)
+
+
 ## The sites with a stop mark and with a landing mark are these, and each mark is where the core says.
 func _see_the_marks(when: String, stops: Array, landings: Array) -> void:
 	var marks: Marks = _scene.get_node("Marks")
@@ -208,3 +220,4 @@ func _see_the_marks(when: String, stops: Array, landings: Array) -> void:
 		var place: Vector3 = of["landing"]
 		_expect(when + ": the landing mark is at the landing place of " + site, mark.is_visible_in_tree() and mark.global_position.distance_to(place) < 0.01, true)
 		_see_the_bars(when, mark)
+		_see_it_lie(when, mark)
