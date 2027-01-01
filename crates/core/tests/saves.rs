@@ -4407,6 +4407,7 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
                 Err(CommandError::AlreadyThere(id(MOON)))
             };
             assert_eq!(core.jump_plan(&id(MOON)).map(|plan| plan.time), to_pebble);
+            assert_eq!(core.jump_goals(), Err(CommandError::NoJumpDrive));
 
             // A provider has nothing for a game that was loaded.
             let before = text(&core);
@@ -4902,6 +4903,7 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
                 Err(CommandError::AlreadyThere(id(MOON)))
             };
             assert_eq!(core.jump_plan(&id(MOON)).map(|plan| plan.time), to_pebble);
+            assert_eq!(core.jump_goals(), Err(CommandError::NoJumpDrive));
 
             // A provider has nothing for a game that was loaded.
             let before = text(&core);
@@ -7874,7 +7876,7 @@ fn a_load_refuses_more_fuel_without_time_and_a_landing_that_took_fuel() {
         ]
     };
     assert_refit_refused(&save, &twice(2 * HOUR, 40), CANNOT);
-    assert_refit_follows(&save, &twice(2 * HOUR + 1, 40));
+    assert_refit_follows(&save, &twice(2 * HOUR + 1, 41));
     let landed = |fuel| PlayerFact::SetDown {
         site: id(DOCK),
         position: dock.clone(),
