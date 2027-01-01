@@ -4,7 +4,10 @@
 ## that of the waits.
 extends "res://tests/client_session.gd"
 
+const Kit := preload("res://kit.gd")
 const Marks := preload("res://marks.gd")
+## For the box that the piece of a vehicle has to stay in (`docs/pieces.md`).
+const PieceLimits := preload("res://tests/session_pieces.gd")
 
 const SETTING := "res://tests/fixtures/ride/setting.toml"
 ## The same lines and three more, two of which stop at the berth too.
@@ -16,6 +19,10 @@ const WHARF := "auth:/dock/home/slip/r0-32-32/wharf"
 const JETTY := "auth:/dock/home/slip/r0-32-32/jetty"
 const QUAY := "auth:/dock/home/slip/r0-40-32/quay"
 const TRAM := "gen:/dock/home/slip/tram/vehicle-0"
+## How far the frame of a stop has to reach past each side of a vehicle that waits there, in metres.
+## A judgement from frames: half a metre showed only as slivers, so the frame is to stand clear of the
+## side by more than the vehicle is wide from its middle.
+const SEEN := 2.0
 
 ## The body-fixed place of each authored site of the body, by its name.
 var _places: Dictionary[String, PackedFloat64Array] = {}
@@ -185,6 +192,41 @@ func _see_the_bars(when: String, mark: Node3D) -> void:
 		_expect(when + ": a bar goes %.2f m over its place and %.2f m under it" % [over, under], over > 0.22 and under > 0.22, true)
 
 
+## The frame of a stop stays square to north and east, and a vehicle faces along its line, so one
+## that waits there stands over it turned any way. On each side of the widest vehicle, the frame as it
+## is built reaches `SEEN` past it. The widest is the box that a file of a pack can fill, or a piece of
+## the kit that is wider.
+func _see_it_is_wide(when: String, mark: Node3D) -> void:
+	var limit: Vector3 = PieceLimits.LIMITS["vehicle"][1]
+	var half := limit.x
+	for kind: String in Kit.PIECES:
+		if kind.get_slice("/", 0) == "vehicle":
+			var piece := Kit.make(kind)
+			root.add_child(piece)
+			for corner: Vector3 in _corners(piece):
+				half = maxf(half, absf(corner.x))
+			piece.free()
+	var corners := _corners(mark)
+	var least := INF
+	for degrees: int in range(0, 360, 5):
+		var across := Vector3.RIGHT.rotated(Vector3.UP, deg_to_rad(degrees))
+		var reach := 0.0
+		for corner: Vector3 in corners:
+			reach = maxf(reach, corner.dot(across))
+		least = minf(least, reach - half)
+	_expect(when + ": the stop mark reaches %.2f m past a side of the widest vehicle" % least, least >= SEEN, true)
+
+
+## The corners of the boxes of all the meshes of a thing, as seen from it.
+func _corners(thing: Node3D) -> Array[Vector3]:
+	var corners: Array[Vector3] = []
+	for mesh: MeshInstance3D in thing.find_children("*", "MeshInstance3D", true, false):
+		var from_thing := thing.global_transform.affine_inverse() * mesh.global_transform
+		for end: int in 8:
+			corners.append(from_thing * mesh.get_aabb().get_endpoint(end))
+	return corners
+
+
 ## A landing mark lies along the ground: the core has the ground under each corner of its frame at the
 ## corner. A level frame is some 5 cm off here.
 func _see_it_lie(when: String, mark: Node3D) -> void:
@@ -212,6 +254,7 @@ func _see_the_marks(when: String, stops: Array, landings: Array) -> void:
 		var place: Vector3 = near[site]["place"]
 		_expect(when + ": the stop mark is at " + site, mark.is_visible_in_tree() and mark.global_position.distance_to(place) < 0.01, true)
 		_see_the_bars(when, mark)
+		_see_it_is_wide(when, mark)
 	for site: String in landings:
 		var mark := _mark(site, "Landing")
 		if mark == null:

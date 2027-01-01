@@ -8,8 +8,9 @@ const Main := preload("res://main.gd")
 const Palette := preload("res://palette.gd")
 
 ## Half the side of the square frame of a stop, around the marker of its site, and of a landing place,
-## and the width of their bars, in metres.
-const STOP := 2.0
+## and the width of their bars, in metres. A vehicle that waits at a stop stands over its frame, which
+## is wide enough to show on both sides of it (ADR 0018, D12).
+const STOP := 4.0
 const LANDING := 6.0
 const BAR := 0.4
 ## How far a bar goes over and under its place. The ground that is drawn can be 0.22 m off that of the
