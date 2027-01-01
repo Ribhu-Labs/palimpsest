@@ -517,7 +517,7 @@ beyond one sentence of the plan (C6). What is marked "Implementer" was settled w
     calls.
   - Buildings stop no shot and no blow, as they stop no walk. The owner approved this limit
     (#310).
-    Nothing but a target stops a shot or a blow: not the ground and not a ship either.
+    Nothing but a target stops a shot or a blow: not the ground and not a ship either (#310).
   - `close_up_a_weapon_hits_the_nearest_target_wherever_the_aim_is`,
     `a_blow_does_not_reach_farther_than_its_weapon`, `a_ranged_weapon_hits_what_it_is_aimed_at`,
     `an_animal_has_its_health_rounded_up`, `an_animal_has_the_health_of_its_own_species`,
@@ -608,13 +608,13 @@ beyond one sentence of the plan (C6). What is marked "Implementer" was settled w
   target is there, alive, at that place and time, that `left` is one less than the herd has, and
   that the weapon is one and `ranged` as it says. It does not check that the weapon reaches the
   target, that the player is on the target's body, or that the damage would kill, as how the fight
-  went is not in the log. A load has no world and compares no place (C6). So it takes a `killed`
-  without `left` of an ID that does not have the form of an animal's, and the `dead` line of it, as
-  those of a resident, and it takes the line's state as it is, without knowing whether the world's
-  resident had it; a replay refuses a `killed` whose ID is no resident's, and takes the state from
-  the world. The tests of `mod kill` in `crates/core/tests/saves.rs`. A replay works the place, of
-  an animal or of a resident, and the count left out again, so a later change can make it refuse an
-  older log (C6).
+  went is not in the log. A load asks the world nothing about a `killed`, and compares no place
+  (C6). So it takes a `killed` without `left` of an ID that does not have the form of an animal's,
+  and the `dead` line of it, as those of a resident, and it takes the line's state as it is, without
+  knowing whether the world's resident had it; a replay refuses a `killed` whose ID is no
+  resident's, and takes the state from the world. The tests of `mod kill` in
+  `crates/core/tests/saves.rs`. A replay works the place, of an animal or of a resident, and the
+  count left out again, so a later change can make it refuse an older log (C6).
 - **C9. Herds, killed numbers and the dead, with their state, are in the state hash only when
   there are any.** `the_state_hash_covers_what_was_killed` in `crates/core/tests/combat.rs`,
   `the_state_hash_covers_the_state_of_a_dead_resident` in `crates/core/tests/saves.rs`, and the

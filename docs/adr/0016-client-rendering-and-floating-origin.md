@@ -20,8 +20,8 @@ controls by mode in D8 and its rules are the research team's decision in #279. D
 research team's decision in #296, but for the points marked "implementer" there and its last one,
 which is #412's. D11 is the research team's decision in #311, but for the points marked
 "implementer" there, which are that Issue's. D12 is the research team's decision in #317, D13
-that in #320, and D14 that in #306 and the manager's notes there, each with the same mark for the
-points of that Issue's implementer. A point that names
+that in #320, D14 that in #306 and the manager's notes there, and D15 that in #321 and the manager's
+notes in #306, each with the same mark for the points of that Issue's implementer. A point that names
 another Issue is from that one.
 
 ## Decisions
@@ -31,7 +31,8 @@ another Issue is from that one.
   other keys and, aboard, the flight input (D12), gives the core the move input, and asks for one
   live step
   ([ADR 0008](0008-live-level-and-gravity.md)). A load that works ends the frame (D9), and so do a
-  take-off and a landing, under whose cover the loop stands still (D13). Godot's
+  take-off and a landing, under whose cover the loop stands still (D13), as it does under that of a
+  jump of the ship (D15). Godot's
   physics moves nothing. After the player's death a frame of play ends after the load and the save
   (D10). The scene is read on every drawn frame, as before. Before the step the
   client asks once for an answer of the narrator (M3), and while the panel is open the frame
@@ -420,8 +421,8 @@ another Issue is from that one.
     ground, the background is space black (implementer). So by day the sky changes at the switch
     from blue to black in one frame, together with the ground (read). That is accepted
     (implementer): only a ship on a small body flies through that height (the point on the floor,
-    above, says how small), and on a larger one the change comes with a take-off or a landing, which
-    is a jump anyway. How it looks is the owner's to judge (#311, A5).
+    above, says how small), and on a larger one the change comes with a take-off, a landing or a
+    jump of the drive (D15), which is a break in the view anyway. How it looks is the owner's to judge (#311, A5).
   - **The camera** is behind the ship and above it along the way that it looks, which is that of the
     ship (D12). Implementer (#312): it is farther back by half the length of the ship and higher by the
     height of its tallest module (`BEHIND` in `godot/space.gd` has the rest;
@@ -507,6 +508,45 @@ another Issue is from that one.
     those frames makes new ground. It takes 152 to 164 ms with the debug library, which the client
     opens with today, and 7.3 to 8.0 ms with a release one. Nothing here changes how the ground is
     made.
+- **D15. Jumps** (#321). The paged panel has a page "Jump" (`godot/jump_page.gd`), after that of
+  the trips (D14). What the core refuses of a jump, and what one takes, is
+  [ADR 0020](0020-ships-flight-and-the-drive.md), D28 and D36 to D39. `godot/tests/session_jump.gd`
+  holds what follows, in the setting `godot/tests/fixtures/jump/`, in that of the ship and on the
+  demo, but for what is marked read.
+  - **The page** is there on foot too, where it says that the player is not aboard. Aboard it has
+    the fuel, each body of the player's system, and each other system in range that has a body with a
+    `gm`, nearest first, with its distance in light years. That the binding leaves out no generated
+    system of those is read. Beside each is the time and the fuel of
+    `Core::jump_plan`, or the core's reason. The client computes none of it (read). Implementer: the
+    row of a system has what the jump to a body of it with a `gm` takes; it is the first such body,
+    and time and fuel go by the distance of the systems, so they are those of each of its bodies
+    (both read).
+  - **Farther.** A system up to 1.25 times the jump range away is listed too (`FARTHER` in
+    `crates/godot/src/jump.rs`), so that a person sees what is just out of reach, with why.
+    Implementer: where the map does not read so far, because that is more cells than it reads at
+    once, the page lists the systems in range alone.
+    With no system to list, the heading of the systems stands alone.
+  - **No list.** Where the core gives no systems, as for a ship without a drive, its reason stands
+    in their place. The bodies of the player's system are still listed, and a jump to one takes no
+    fuel and needs no drive.
+  - **Choosing** a system lists its bodies, after a row that goes back; choosing a body jumps to it.
+    Implementer: no row is greyed (read). A system that the core refuses a jump to cannot be chosen:
+    choosing it, as choosing a body that the core refuses, opens the page again on its first list
+    with the reason in its first rows, and the line `Refused` has it too.
+  - **Too little fuel.** The core's reason says what the jump takes and what the tank has. Where the
+    tank will have enough, the binding adds how long a wait brings it to what the jump needs, up
+    to the next minute. Aboard
+    the client has no control for `wait` (D8); the page of sleeping passes time there too (both
+    read).
+  - **A jump** that was done puts up the cover of D13, by the same code (read), and passes the
+    game time that it takes.
+  - **Out of date.** Implementer: the page asks when the panel opens and when a row with a choice is
+    chosen, and not on a frame, and game time goes on while the panel is open. So the line of the
+    fuel, a stated wait and a refusal for too little fuel can be out of date. The time and the fuel
+    of a jump are not, as they go by the places of the systems (read). A choice asks the core anew:
+    a system that is still refused shows the reason as it is by then, one that is allowed lists its
+    bodies, and a body is jumped to with the time and the fuel that its row said. While the panel is
+    open nothing of play moves the player to another body (read).
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
@@ -570,6 +610,13 @@ What a person needs in the client to check A15. The research team decided M1 to 
     list, and each page keeps its own mark while the panel is open
     (`_turn_the_pages` and `_stop_at_the_ends_of_the_list` in
     `godot/tests/session_travel_realms.gd`).
+  - Implementer (#321): the titles are smaller than the rows, 12 px against 15, with 3 px on each
+    side (`godot/panel.gd`). So eight titles are whole in the title bar, without the scroll buttons
+    that hide some: the six of today and "Skills" and "Refit" (#324, #326). At 15 px less room
+    beside them would not do it: the letters of the eight alone take 395 px of the 368. In a
+    Linux container, with its monospace font, the eight take 364 px, so a ninth page, or a wider
+    font, needs another choice. `godot/tests/session_jump.gd` holds the eight, with two pages that
+    it adds, and `godot/tests/session_take_off.gd` the six.
 - **M5. An anomaly** has no look of its own: it is shown as a site. The line `Anomaly` and the names in the
   travel panel are how a player finds one. The line shows what is within the core's `ANOMALY_REACH`.
 - **M6. The narrator of `narrator.toml`.** `Core.read_narrator` sets the HTTP provider
@@ -694,7 +741,8 @@ implementer of #190 where a point is marked so. What a person who makes a piece 
 What a script writes for each method that this part added. ADR 0015, D8, has the rule: each
 argument is given as exactly that type. The methods of the ship and its flight (#302) are not
 listed here: `crates/godot/src/ship.rs` documents them. Nor are those of the transport network
-(D14), which `crates/godot/src/transport.rs` documents.
+(D14), which `crates/godot/src/transport.rs` documents, or of the jumps (D15), which
+`crates/godot/src/jump.rs` documents.
 
 | Method | Arguments | Answer |
 | --- | --- | --- |
@@ -798,6 +846,7 @@ aboard, in the setting `godot/tests/fixtures/ship/`, and holds D11. `godot/tests
 flies by every key and pad control of flight and holds D12. `godot/tests/session_take_off.gd` takes
 off and lands by the client's controls, by key and by pad, and holds D13.
 `godot/tests/session_ride.gd` buys, boards, rides and skips by those controls, and holds D14.
+`godot/tests/session_jump.gd` jumps by those controls, and holds D15.
 `godot/tests/session_wildlife.gd` holds the nodes of animals
 ([ADR 0018](0018-assets-of-milestone-2.md), D11), and `godot/tests/session_ship_pieces.gd` that of the
 ship (ADR 0018, D2).
@@ -913,6 +962,7 @@ beside them.
 - What a crash between the steps of a save leaves (D9): read, no session ends the client there.
 - That the overlay fits (D8) with other fonts than those of the Linux host, such as those of a Mac. With
   the fonts of that host it has 4 px to spare.
+- That the titles of eight pages fit (M4) with other fonts than those they were measured with.
 - How the overlay looks with several faults at once. Its last lines can then be below the window.
 - A piece from a pack on a Mac, with a graphics card, or in an exported client.
 - Whether Godot's parser reads outside its memory without a crash, for a file that the check lets
@@ -931,3 +981,4 @@ beside them.
   pad (#320).
 - How the page of the trips and the panel of a ride look on a display and feel with a real pad
   (#306).
+- How the page of the jumps looks on a display and feels with a real pad (#321).

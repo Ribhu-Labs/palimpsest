@@ -1,0 +1,19 @@
+# A cell is 0.035 light years, and the map reads at most 10,000 cells at once (`MOST_CELLS`). "Home" is
+# 15 light years, the range of the drive, before the lattice along both of its axes, so the range
+# reaches one cell of it and 1.25 times the range 108 along each. No generated system is that near.
+[[realm]]
+id = "auth:/dock"
+system_grid = 1_000
+
+[[generator_params]]
+id = "galaxy"
+params = { cell_size = 3.3e14 }
+
+[[system]]
+id = "auth:/dock/home"
+position = [-1.419110e+17, -1.419110e+17, 0.0]
+
+# 4.9 light years from "Home", as in the jump fixture.
+[[system]]
+id = "auth:/dock/lode"
+position = [-1.419110e+17, -1.419110e+17, 4.635758e+16]
