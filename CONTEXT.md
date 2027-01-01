@@ -120,7 +120,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | line | One route of the transport network, with its stops, vehicles, seats and fare. A `line` record of a pack describes it, directly under a system or a body, or the generator `line` makes it between the ports of a body ([ADR 0021](docs/adr/0021-transport-network-and-fast-travel.md)). |
 | stop | A site that a line goes to, at its centre. Not a station, which is a kind of body. |
 | port | A settlement of a body that generated lines join. A body has a few, chosen among its settlements with the generator `port`; computed, never stored ([ADR 0021](docs/adr/0021-transport-network-and-fast-travel.md), D17). |
-| vehicle | What runs on a line. Where it is follows from the game time, and is never stored. While it is on the ground it is an entity, with a slot under its line. |
+| vehicle | What runs on a line. Where it is follows from the game time, and is never stored. While it is on the ground it is an entity, with a slot under its line, which faces the way that it goes. |
 | departure | A vehicle leaving a stop at a time, for the next one. |
 | ride | The player on a vehicle, from their boarding to the arrival at the stop of their ticket ([ADR 0021](docs/adr/0021-transport-network-and-fast-travel.md), D31 to D37). Where they are follows from the game time, and they are not aboard, which is said of the ship. |
 | trip | One journey over the transport network or by own means, with route, time and cost. |

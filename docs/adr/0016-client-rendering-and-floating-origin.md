@@ -98,6 +98,8 @@ another Issue is from that one.
   - The nodes of animals are not among these: `godot/wildlife.gd` makes, moves and frees them, from
     the same two answers and so by the same two distances
     ([ADR 0018](0018-assets-of-milestone-2.md), D11).
+  - The marks of stops and landing places are no nodes of entities: `godot/marks.gd` makes and frees
+    them, by the same two answers (ADR 0018, D12).
 - **D4. The terrain** is one mesh of the ground on a grid around the origin (`Core.ground`). High
   above the ground there is none (D11).
   Implementer:
@@ -849,7 +851,8 @@ off and lands by the client's controls, by key and by pad, and holds D13.
 `godot/tests/session_jump.gd` jumps by those controls, and holds D15.
 `godot/tests/session_wildlife.gd` holds the nodes of animals
 ([ADR 0018](0018-assets-of-milestone-2.md), D11), and `godot/tests/session_ship_pieces.gd` that of the
-ship (ADR 0018, D2).
+ship (ADR 0018, D2). `godot/tests/session_transport_view.gd` holds the vehicles and the marks of stops
+and landing places (ADR 0018, D12).
 
 `godot/tests/session_controls.gd` holds the actions of each mode in D8, that within one mode no control
 belongs to two of them but for the one exception, that an action of another mode does not count, and

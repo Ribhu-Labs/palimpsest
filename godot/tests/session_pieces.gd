@@ -858,6 +858,9 @@ func _line_up(packs: PackedStringArray) -> PackedStringArray:
 	# Or the scene would show its game again.
 	_scene.set_process(false)
 	_scene.overlay.hide()
+	# The marks of a site would stand among the pieces.
+	var marks: Node3D = _scene.get_node("Marks")
+	marks.hide()
 
 	var ids := Kit.PIECES.keys()
 	for pack: String in packs:

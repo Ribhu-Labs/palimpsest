@@ -48,6 +48,27 @@ impl Core {
         }))
     }
 
+    /// What the client marks of the site with this path ID (ADR 0018, D1), as seen from `origin`:
+    /// a `Dictionary` of `lines`, a `PackedStringArray` of the names of those that stop there, and,
+    /// for a site, `landing`, the place where a landing at it puts a ship.
+    #[func]
+    fn marks(&self, site: GString, origin: PackedFloat64Array) -> Variant {
+        answer(path_id(&site).and_then(|site| {
+            let view = self.view(&origin)?;
+            let lines = self
+                .game
+                .lines_at(&site)
+                .map_err(|error| error.to_string())?;
+            let lines = lines.iter().map(|line| GString::from(&line.name));
+            let mut found = vdict! { "lines" => &lines.collect::<PackedStringArray>() };
+            let landing = self.game.landing_place(&site);
+            if let Some(landing) = landing.map_err(|error| error.to_string())? {
+                found.set("landing", view.place(landing.coordinates));
+            }
+            Ok(found)
+        }))
+    }
+
     /// The other stops of the lines that leave the stops that the player is at, in the order of
     /// their IDs: an `Array[Dictionary]`, each with the path ID `id` and the `name`.
     #[func]

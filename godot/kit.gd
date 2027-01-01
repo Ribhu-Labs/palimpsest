@@ -68,7 +68,7 @@ const NAME_LAYER := 2
 
 static func make(kind: String) -> Node3D:
 	var boxes: Array = PIECES.get(kind, PIECES.get(kind.get_slice("/", 0), PLAIN_BOX))
-	var piece := _build(boxes)
+	var piece := build(boxes)
 	if kind.get_slice("/", 0) == "vehicle":
 		# The kind of its line, as in `vehicle/train`.
 		title(piece, kind.get_slice("/", 1), 4 + NAME_OVER)
@@ -79,7 +79,7 @@ static func make(kind: String) -> Node3D:
 ## it. Its origin is the middle of its base.
 static func module(size: Vector3, name: String) -> Node3D:
 	var box := size - Vector3(0, 0, SEAM)
-	var piece := _build([[Palette.LIGHT_GREY, box, Vector3(0, box.y / 2, 0)]])
+	var piece := build([[Palette.LIGHT_GREY, box, Vector3(0, box.y / 2, 0)]])
 	title(piece, name, size.y + NAME_OVER).layers = 1 << (NAME_LAYER - 1)
 	return piece
 
@@ -96,7 +96,8 @@ static func title(piece: Node3D, text: String, height: float) -> Label3D:
 	return label
 
 
-static func _build(boxes: Array) -> Node3D:
+## A piece of these boxes, each a colour, a size and the place of its middle.
+static func build(boxes: Array) -> Node3D:
 	var piece := Node3D.new()
 	for box: Array in boxes:
 		var material := StandardMaterial3D.new()
