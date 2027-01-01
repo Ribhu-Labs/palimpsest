@@ -59,7 +59,8 @@ kind builds its row, and adds here what it decides itself. What the client shows
     [pieces.md](../pieces.md#modules-of-ships), with the module kind after the slash.
   - A box carries the module's name, so a person can tell an engine from a tank without an asset. A file
     has no name on it.
-  - The whole ship turns as one (D10; `godot/tests/session_ship_turn.gd`). It is one node, whose
+  - The whole ship turns as one (D10; `godot/tests/session_ship_turn.gd` for the ship's node, and
+    `godot/tests/session_ship_pieces.gd` for the modules with it). It is one node, whose
     children are its modules, and it is made anew when the modules that the core gives are others.
   - Implementer: the origin of a module is the middle of its base, as for every other piece
     (`ModulePlace` in `crates/core/src/ship.rs`).
@@ -67,8 +68,8 @@ kind builds its row, and adds here what it decides itself. What the client shows
     so that two in a row can be told apart.
   - Implementer: the name of a box is `NAME_OVER` of `godot/kit.gd` over it. The box still hides it from
     a player who stands near its side.
-  - Implementer: a name is seen on foot only. Aboard, the camera looks along the row and the names would
-    lie on each other.
+  - Implementer: no name is seen aboard, where the camera looks along the row and the names would lie
+    on each other. On foot and on a ride they are seen.
   - Implementer: a module whose kind no pack has now has no box, and a ship with no module to show is
     the plain box.
 - **D3. No ship has an inside to walk in during milestone 2.** Aboard means flying there (#283), so
@@ -198,5 +199,5 @@ at the end of the run of milestone 2, and that Issue starts from here.
 - Nothing was built or run for D1 to D9 but the two `git` commands of D8. No file of a new kind was
   made for them or tried.
 - A `Label3D` in the headless Godot of CI, which draws nothing: `godot/tests/session_ship_pieces.gd`
-  checks its text, its height and that the camera sees it on foot and not aboard. That it is drawn was
+  checks its text, its height and that the camera sees it on foot and on a ride, and not aboard. That it is drawn was
   seen in frames of a software renderer (#312), and not on a display.

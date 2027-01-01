@@ -52,7 +52,7 @@ const SEAM := 0.1
 ## How far the name of a module is over its box, in metres. The edge of the box hides it from a player
 ## who stands beside it and near, and the lower the name the farther off that begins.
 const NAME_OVER := 1.0
-## The visual layer of the names of modules, which the camera draws on foot only.
+## The visual layer of the names of modules, which the camera does not draw aboard.
 const NAME_LAYER := 2
 
 
