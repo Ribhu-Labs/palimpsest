@@ -7417,6 +7417,8 @@ fn a_load_refuses_a_jump_with_less_fuel_than_a_refit_left_and_no_wait_for_it() {
 #[test]
 fn a_jump_with_more_fuel_than_a_refit_left_loads_where_changed_packs_filled_the_tank() {
     let mut core = at_the_ship();
+    // So that the refit is not at the start of the game.
+    wait(&mut core, GameTime::DAY.0);
     refit(&mut core, 0, "drive").unwrap();
     assert_eq!(core.ship().unwrap().unwrap().fuel, 40);
     let saved = text(&core);
@@ -7437,7 +7439,8 @@ fn a_jump_with_more_fuel_than_a_refit_left_loads_where_changed_packs_filled_the_
     wait(&mut core, GameTime::DAY.0);
     jump(&mut core, OTHER_MOON).unwrap();
     let fuel = core.ship().unwrap().unwrap().fuel;
-    assert!(fuel > 40, "{fuel}");
+    // The tank fills from the refit: 24.5 hours of 10 days give 102 of 1000 units.
+    assert_eq!(fuel, 40 + 102);
 
     let saved = text(&core);
     assert_eq!(text(&load(&larger, &saved)), saved);
