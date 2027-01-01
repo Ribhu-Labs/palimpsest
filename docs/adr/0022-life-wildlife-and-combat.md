@@ -544,9 +544,10 @@ The research team decided for #310 what follows, but for the points marked "Impl
   - Implementer: a dead resident is known by their ID alone. So where the `resident` generator
     or a pack has changed since the kill, whoever that ID then stands for is dead, though their
     home, work and shift can be others. Where it stands for nobody, the line stays, and whoever a
-    later change puts there is dead (read). A replay in such a world can refuse the kill (C8). Run
-    once for #310, in a scratch copy, with another `resident` generator and with a pack that gives
-    no residents; no test in the repository holds it.
+    later change puts there is dead. A replay in such a world can refuse the kill (C8).
+    `a_dead_id_stays_dead_with_another_resident_generator` and
+    `a_dead_id_that_stands_for_nobody_stays_in_the_save_and_stays_dead` in
+    `crates/core/tests/saves.rs`.
 - **C8. What a load refuses, from the log alone** ([ADR 0006](0006-save-format.md), D13): a second
   `killed` of one target; a kill in a herd at zero; a kill at the time of the one before it in the
   herd whose `left` is not one less; a `left` above what any herd holds or grows back; a weapon that

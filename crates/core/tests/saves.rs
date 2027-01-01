@@ -8753,14 +8753,99 @@ mod kill {
         };
         assert_eq!(id, "kill");
         let kept = text(&core);
-        for kind in [r#""kind":"herd""#, r#""kind":"dead""#] {
-            let lines = |save: &str| {
-                let of_the_kind = save.lines().filter(|line| line.contains(kind));
-                of_the_kind.map(str::to_owned).collect::<Vec<_>>()
-            };
-            assert_eq!(lines(&kept), lines(KILL_GOLDEN), "{kind}");
-            assert_eq!(lines(&kept).len(), 1, "{kind}");
+        for kind in ["herd", "dead"] {
+            assert_eq!(lines_of(&kept, kind), lines_of(KILL_GOLDEN, kind), "{kind}");
+            assert_eq!(lines_of(&kept, kind).len(), 1, "{kind}");
         }
+    }
+
+    /// The lines of a save that are of this kind.
+    fn lines_of(save: &str, kind: &str) -> Vec<String> {
+        let kind = format!("\"kind\":\"{kind}\"");
+        let of_the_kind = save.lines().filter(|line| line.contains(&kind));
+        of_the_kind.map(str::to_owned).collect()
+    }
+
+    /// The resident whom the sample save has dead.
+    const DEAD: &str = "gen:/rim/lode/pebble/r0-0-2/site-0/resident-1";
+
+    /// A `resident` generator of another version, which gives each resident another home, work
+    /// and shift.
+    struct OtherResidents;
+
+    impl Generator for OtherResidents {
+        fn name(&self) -> &'static str {
+            "resident"
+        }
+
+        fn version(&self) -> u32 {
+            2
+        }
+
+        fn generate(
+            &self,
+            world_seed: u64,
+            parent: &PathId,
+            params: &Params,
+        ) -> Result<Content, GenerateError> {
+            let made = GeneratorSet::standard().generate(world_seed, parent, params)?;
+            let Content::Resident(mut residents) = made else {
+                panic!("{made:?}");
+            };
+            for one in &mut residents {
+                std::mem::swap(&mut one.home, &mut one.work);
+                one.shift_start = (one.shift_start + 7) % 24;
+            }
+            Ok(Content::Resident(residents))
+        }
+    }
+
+    /// C7 of ADR 0022: a dead resident is known by their ID alone.
+    #[test]
+    fn a_dead_id_stays_dead_with_another_resident_generator() {
+        let dead = id(DEAD);
+        let load = |save: &str| {
+            let mut other = GeneratorSet::standard();
+            other.insert(Box::new(OtherResidents));
+            Core::load_with(WITH_KILL.clone(), other, save.as_bytes()).unwrap()
+        };
+        // With that generator too the ID stands for somebody.
+        let (whole, _) = load(&text(&game_of(&WITH_KILL)));
+        assert!(whole.entity(&dead).unwrap().is_some());
+
+        let (core, report) = load(KILL_GOLDEN);
+        let line = Difference::Generator {
+            name: "resident".to_owned(),
+            saved: Some(1),
+            here: Some(2),
+        };
+        assert_eq!(report.differences, with_added(KILL_GOLDEN, vec![line]));
+        assert_eq!(core.entity(&dead), Ok(None));
+        let kept = text(&core);
+        assert_eq!(lines_of(&kept, "dead"), lines_of(KILL_GOLDEN, "dead"));
+    }
+
+    /// C7 and C8 of ADR 0022, where the ID of a dead resident stands for nobody.
+    #[test]
+    fn a_dead_id_that_stands_for_nobody_stays_in_the_save_and_stays_dead() {
+        let dead = id(DEAD);
+        let none = "\n[[generator_params]]\nid = \"resident\"\nparams.residents = 0\n";
+        let nobody = changed(&[], none);
+        let (core, report) = Core::load(nobody.clone(), KILL_GOLDEN.as_bytes()).unwrap();
+        let [Difference::PackContent { id, .. }] = &report.differences[..] else {
+            panic!("{report:?}");
+        };
+        assert_eq!(id, "kill");
+        let kept = text(&core);
+        assert_eq!(lines_of(&kept, "dead"), lines_of(KILL_GOLDEN, "dead"));
+        // With the residents back, this one is still dead.
+        let (back, _) = Core::load(WITH_KILL.clone(), kept.as_bytes()).unwrap();
+        assert_eq!(back.entity(&dead), Ok(None));
+        // And a replay finds nobody to kill.
+        let (at, _) = kills(&core)[2];
+        let replayed = Core::replay(nobody, 7, core.facts());
+        let seq = at as u64;
+        assert_eq!(replayed.err(), Some(ReplayError::Fact { seq }));
     }
 
     #[test]
