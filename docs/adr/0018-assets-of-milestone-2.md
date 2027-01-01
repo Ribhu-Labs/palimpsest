@@ -198,8 +198,7 @@ kind builds its row, and adds here what it decides itself. What the client shows
   - Implementer: the frame of a landing place, 12 m a side, is turned to lie along the ground that the
     core has under its corners. A bar of any frame goes more than 0.22 m over its place and under it,
     as the ground that is drawn was up to that far off that of the core where ADR 0016, D4 measured
-    it. On ground much steeper than the demo's a frame is still hidden in part (seen in frames of a
-    software renderer, and not on a display).
+    it.
   - A mark is made and freed by the two distances of D3 of
     [ADR 0016](0016-client-rendering-and-floating-origin.md) (read, `show_marks` in `godot/marks.gd`),
     and made anew for another game or another origin.
