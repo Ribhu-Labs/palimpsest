@@ -1999,6 +1999,8 @@ fn a_preview_shows_what_the_core_makes_of_the_values_of_the_setting() {
         let (content, hash) = made(seed, PLANET, params);
         let html = show("line", &[("parent", PLANET)]);
         assert_hash(&html, &hash);
+        let note = "with all but the line generator run as in the game";
+        assert!(html.contains(note), "{html}");
         let Content::Line(lines) = content else {
             panic!("{content:?}")
         };
