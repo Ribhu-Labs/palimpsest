@@ -715,7 +715,10 @@ fn a_vehicle_faces_the_way_that_it_goes_and_turns_round_at_the_end_of_its_line()
     let there = faces(&mut core, &line, cycle + 2 * leg - 1);
     let back = faces(&mut core, &line, cycle + 2 * leg);
     let turn = angle(there, back);
-    assert!(turn > 3.14, "{turn} rad at the end of the line");
+    assert!(
+        std::f64::consts::PI - turn < 1e-3,
+        "{turn} rad at the end of the line"
+    );
 }
 
 /// A line can have one site twice (the loader asks for two entries): a leg of no length.
