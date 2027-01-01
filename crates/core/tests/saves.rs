@@ -7922,6 +7922,55 @@ fn far_session() -> Core {
     core
 }
 
+/// The sample save of format 1 with a jump between systems.
+const FAR_GOLDEN: &str = include_str!("../../../golden/saves/v1-far.jsonl");
+
+/// A3 of Issue 308, and AGENTS.md, rule 7.
+#[test]
+fn the_sample_save_with_a_jump_between_systems_loads_and_is_written_back() {
+    let load = Core::load(WITH_FAR.clone(), FAR_GOLDEN.as_bytes());
+    let (core, report) = load.unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(report.differences, with_added(FAR_GOLDEN, vec![]));
+    assert_eq!(text(&core), written_now(FAR_GOLDEN));
+    let jumps = core.facts().iter().filter_map(|fact| match fact.kind() {
+        FactKind::Player(PlayerFact::Jumped { to, fuel }) => Some((to.body.clone(), *fuel)),
+        _ => None,
+    });
+    let expected = [(id(NEAR_STAR), 37), (id(OTHER_MOON), 37), (id(MOON), 37)];
+    assert_eq!(jumps.collect::<Vec<_>>(), expected);
+}
+
+/// As `the_session_makes_the_sample_save`.
+#[test]
+fn the_session_makes_the_sample_save_with_a_jump_between_systems() {
+    let core = far_session();
+    assert_eq!(text(&core), written_now(FAR_GOLDEN));
+    let replayed = Core::replay(WITH_FAR.clone(), 7, core.facts()).unwrap();
+    assert_eq!(text(&replayed), written_now(FAR_GOLDEN));
+}
+
+/// A3: the game that loads is the game that was saved, in the system that the ship jumped to,
+/// with the tank as it fills.
+#[test]
+fn a_game_saved_in_another_system_loads_there_and_fills_on_as_the_one_played() {
+    let mut core = Core::new_game(WITH_FAR.clone(), 7).unwrap();
+    take_off(&mut core);
+    jump(&mut core, NEAR_STAR).unwrap();
+    wait(&mut core, 5 * HOUR);
+    let saved = text(&core);
+    let load = Core::load(WITH_FAR.clone(), saved.as_bytes());
+    let (mut loaded, report) = load.unwrap_or_else(|e| panic!("{e}: {saved}"));
+    assert_eq!(report.differences, []);
+    assert_eq!(text(&loaded), saved);
+    assert_eq!(loaded.player().position.body, id(NEAR_STAR));
+    for units in [0, 60 * HOUR] {
+        wait(&mut core, units);
+        wait(&mut loaded, units);
+        assert_eq!(loaded.ship().unwrap(), core.ship().unwrap());
+        assert_eq!(loaded.state_hash(), core.state_hash());
+    }
+}
+
 /// A change of one fact of a played log, by a number.
 fn changed(kind: &PlayerFact, what: usize, by: u64) -> PlayerFact {
     let bodies = [MOON, OTHER_MOON, NEAR_STAR, "auth:/rim/lode/ember"];
