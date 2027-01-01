@@ -1108,7 +1108,9 @@ impl Core {
         let to = self.state.ride()?.to.clone();
         self.state.act(PlayerFact::Arrived, None).ok()?;
         self.track = None;
-        self.follow();
+        // The place alone, not `follow`: in a live step the `Threw` of an item that landed is still
+        // to come, and the stored player carries it until then.
+        self.live.player.position = self.state.player().position.clone();
         Some(Event::Arrived { to })
     }
 

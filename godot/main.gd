@@ -40,8 +40,8 @@ var controls := Controls.new()
 ## The render origin, a place on the player's body.
 var origin_body := ""
 var origin := PackedFloat64Array()
-## The angle of the view from north to east, along the axes of the origin's region, and the one
-## upwards, in radians.
+## The angle of the view on foot from north to east, along the axes of the origin's region, and the
+## one upwards, in radians.
 var heading := 0.0
 var pitch := 0.0
 ## What shows the entities of this game.
@@ -140,6 +140,9 @@ func _physics_process(delta: float) -> void:
 	if panel.visible or controls.just_pressed("panel"):
 		if _use_the_panel():
 			core.set_move_input(Vector2.ZERO, heading)
+			if not space.flight.is_empty():
+				var assisted: bool = space.flight["assistance"]
+				core.set_flight_input(Vector3.ZERO, Vector3.ZERO, assisted)
 			_step()
 		# What is held as the panel opens or closes counts only after it was let go of.
 		controls.enter(_mode())
@@ -165,9 +168,12 @@ func _step() -> void:
 		check_answer("Step", core.step())
 
 
-## The mode that the player is in. It is to be asked of the core, which does not know flight yet.
+## The mode that the player is in: that of the open panel, and else flying or on foot as the core
+## has the flight, which `space.gd` asked for in this frame.
 func _mode() -> Controls.Mode:
-	return Controls.Mode.PANEL if panel.visible else Controls.Mode.FOOT
+	if panel.visible:
+		return Controls.Mode.PANEL
+	return Controls.Mode.FOOT if space.flight.is_empty() else Controls.Mode.FLIGHT
 
 
 ## Opens the panel, or does what a press asks of the open one. In such a frame no other key plays:
@@ -190,7 +196,12 @@ func _process(_delta: float) -> void:
 	var here: Variant = core.player_place(origin)
 	if here is Vector3:
 		camera.position = here + EYES
-	camera.rotation = Vector3(pitch, -heading, 0)
+	if space.flight.is_empty():
+		camera.rotation = Vector3(pitch, -heading, 0)
+	else:
+		# The camera turns with the ship, whose piece has its front at +Z.
+		var attitude: Quaternion = space.flight["attitude"]
+		camera.quaternion = attitude * Quaternion(Vector3.UP, PI)
 	sky.position = camera.position
 	_hydrate()
 	var bodies: Array[Dictionary] = []

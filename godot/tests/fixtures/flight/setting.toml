@@ -1,0 +1,4 @@
+# The world of the ship fixture with two things beside the ship and a market at its site, for
+# godot/tests/session_flight.gd. No narrator.toml is to be beside this file (ADR 0016, M6).
+id = "dock"
+packs = ["../ship/pack", "pack"]

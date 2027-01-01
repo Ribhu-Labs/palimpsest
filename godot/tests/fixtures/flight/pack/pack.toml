@@ -1,0 +1,6 @@
+id = "flight"
+version = "0.1.0"
+
+[[dependencies]]
+id = "dock"
+version = "0.1.0"
