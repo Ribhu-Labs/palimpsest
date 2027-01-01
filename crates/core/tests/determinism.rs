@@ -10,6 +10,7 @@ use palimpsest_core::{
     fact::Position,
     flight::Input,
     generators::GeneratorSet,
+    lookup::EntityKind,
     path_id::PathId,
     record::RecordType,
     save::Difference,
@@ -770,6 +771,55 @@ fn a_fight_hits_and_kills_what_is_recorded() {
     assert_eq!((hits, events.finish()), (7, "cb85c3d80f47e514".to_owned()));
     assert_eq!(hash_of_facts(&core), (16, "ed27e7ba0df77eae".to_owned()));
     assert_eq!(core.state_hash(), "9adf2564be9936c2");
+}
+
+/// A2 of Issue 310 for targets that walk, each of which is hit where it is at the end of the
+/// step: blows at an animal of the species that walks, as long as they reach it, and at a
+/// resident on their way.
+#[test]
+fn a_fight_with_targets_that_walk_hits_and_kills_what_is_recorded() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("packs/wildlife/setting.toml"));
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let near = core.nearby(300.0).unwrap();
+    let animal = near
+        .into_iter()
+        .find(|one| one.parent.slot() == "herd-species-2")
+        .unwrap();
+    let mut events = ContentHasher::default();
+    let mut said = 0;
+    let mut fight = |core: &mut Core, at: Position| {
+        core.command(Command::Teleport { to: at }).unwrap();
+        for _ in 0..12 {
+            core.attack(None, 0.0, 0.0).unwrap();
+            for event in core.step().unwrap() {
+                said += 1;
+                events.str(&format!("{event:?}"));
+            }
+        }
+    };
+    fight(&mut core, animal.position);
+
+    let site: PathId = "gen:/rim/lode/anvil/r0-42-43/site-3".parse().unwrap();
+    let to = core.entity(&site).unwrap().unwrap().position;
+    core.command(Command::Teleport { to }).unwrap();
+    // Directly in the site is who walks between home and work.
+    let walker = loop {
+        let inside = core.contents(&site).unwrap().into_iter();
+        let mut walkers = inside.filter(|one| one.kind == EntityKind::Resident);
+        if let Some(walker) = walkers.next() {
+            break walker;
+        }
+        assert!(core.time().0 < 2 * GameTime::DAY.0, "nobody walks");
+        let duration = GameTime(GameTime::HOUR.0 / 12);
+        core.command(Command::Wait { duration }).unwrap();
+    };
+    fight(&mut core, walker.position);
+
+    assert_eq!((said, events.finish()), (16, "43c0dca3a0405724".to_owned()));
+    assert_eq!(hash_of_facts(&core), (5, "b9d1bf771b20abc8".to_owned()));
+    assert_eq!(core.state_hash(), "d29ea963226ddc08");
 }
 
 /// A4 of Issue 308: what jumps between systems take and where they put the ship. The setting is
