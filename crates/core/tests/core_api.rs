@@ -7575,9 +7575,12 @@ fn a_jump_between_systems_arrives_over_the_same_place_of_the_goal() {
     let setting = setting_of("far-place", &records);
     let mut core = in_flight(&setting, 7);
     for coordinates in [[900.0, -2_000.0, 300.0], [0.0, 0.0, -5_000.0]] {
+        // The bodies of a pack here are all at the origin of their system, and a line between
+        // two of those cannot be told in any case: the generated planet is not.
         for (from, to) in [
             (MOONS[0], "auth:/rim/near/rock"),
             ("auth:/rim/near/rock", MOONS[0]),
+            ("auth:/rim/near/rock", "gen:/rim/s0-0/planet-1"),
         ] {
             teleport(&mut core, &at(from, coordinates));
             jump_to(&mut core, to);
@@ -7760,7 +7763,7 @@ fn lone_records(tank: u32, range: f64) -> String {
 /// player does nothing, and the plan says when it has what a jump needs.
 #[test]
 fn an_empty_tank_gets_each_unit_at_its_time_and_is_full_after_10_days() {
-    let systems = system_at("near", 13.0) + &system_at("far", 13.5);
+    let systems = system_at("near", 13.0) + &system_at("far", 13.5) + &system_at("mid", 8.0);
     let setting = setting_of("fill-units", &(far_records(13, Some(20.0)) + &systems));
     let mut core = in_flight(&setting, 7);
     let never = CommandError::TooLittleFuel {
@@ -7781,6 +7784,13 @@ fn an_empty_tank_gets_each_unit_at_its_time_and_is_full_after_10_days() {
         ready: Some(GameTime(at(13))),
     };
     no_jump(&mut core, &id(back), short(0));
+    // Fewer than the tank holds: the time is rounded up.
+    let five = CommandError::TooLittleFuel {
+        needed: 5,
+        there: 0,
+        ready: Some(GameTime(at(5))),
+    };
+    no_jump(&mut core, &rock("mid"), five);
     for k in 1..=13 {
         let units = at(k) - 1 - core.time().0;
         wait(&mut core, units);
