@@ -8,7 +8,8 @@ const Palette := preload("res://palette.gd")
 
 ## The height above which the globe stands for the ground, in metres.
 const HIGH := 6000.0
-## Where the camera is from the ship, along its own right, up and back, in metres.
+## Where the camera is from a ship of no size, along its own right, up and back, in metres. From a ship
+## of modules it is higher by the height of the tallest and farther back by half the length.
 const BEHIND := Vector3(0, 2, 8)
 ## How far from the camera the farthest point of the globe that is seen is drawn, in metres: before the
 ## discs.
@@ -55,10 +56,23 @@ func show_lines() -> void:
 	if ship is not Vector3:
 		return
 	var place: Vector3 = ship
-	main.camera.position = place + main.camera.basis * BEHIND
+	main.camera.position = place + main.camera.basis * (BEHIND + _size_of_the_ship())
 	main.sky.position = main.camera.position
 	if _far_up:
 		_show_globe(place)
+
+
+## The height of the tallest module of the ship, and how far its ends are from its place, along the
+## axes of `BEHIND`.
+func _size_of_the_ship() -> Vector3:
+	var found := Vector3.ZERO
+	var ship: Variant = main.core.ship()
+	if ship is Dictionary:
+		for module: Dictionary in ship["layout"]:
+			var size: Vector3 = module["size"]
+			var place: Vector3 = module["place"]
+			found = found.max(Vector3(0, size.y, absf(place.z) + size.z / 2))
+	return found
 
 
 func _show_globe(ship: Vector3) -> void:

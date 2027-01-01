@@ -141,7 +141,7 @@ func _fly() -> void:
 		var own := _attitude(_flight(_scene.origin))
 		await _steps(60)
 		var velocity := await _check_velocity("thrust " + name)
-		# The piece of a ship has its front at +Z and its left at +X.
+		# The node of a ship has its front at +Z and its left at +X.
 		var way := Vector3(-own.x.dot(velocity), own.z.dot(velocity), own.y.dot(velocity))
 		_expect("thrust %s moves the ship %s" % [name, name], way.dot(thrust) > 1.0, true)
 		_expect("thrust %s moves it no other way" % name, (way - thrust * way.dot(thrust)).length() < 0.1, true)
@@ -472,7 +472,7 @@ func _flight(origin: PackedFloat64Array) -> Dictionary:
 	return _scene.core.flight(origin)
 
 
-## The axes of a ship in the view, as the node of its piece has them.
+## The axes of a ship in the view, as its node has them.
 func _attitude(flight: Dictionary) -> Basis:
 	var attitude: Quaternion = flight["attitude"]
 	return Basis(attitude)

@@ -10,6 +10,7 @@ const Pieces := preload("res://pieces.gd")
 
 const PACKS := "res://../packs"
 ## The box that a piece has to be in, by the part of its kind before the `/`, and its most triangles.
+## `module/<kind>` has the box of its record instead.
 const LIMITS: Dictionary[String, Array] = {
 	"animal": [Vector3(-0.5, -0.5, -0.5), Vector3(0.5, 0.5, 0.5), 500],
 	"site": [Vector3(-2, -0.5, -2), Vector3(2, 0.1, 2), 2000],
@@ -17,13 +18,14 @@ const LIMITS: Dictionary[String, Array] = {
 	"container": [Vector3(-0.7, -0.1, -0.7), Vector3(0.7, 1.2, 0.7), 1000],
 	"item": [Vector3(-0.3, -0.05, -0.3), Vector3(0.3, 0.6, 0.3), 500],
 	"resident": [Vector3(-0.5, -0.05, -0.5), Vector3(0.5, 1.9, 0.5), 2000],
+	"module": [Vector3(-1.5, 0, -1.5), Vector3(1.5, 3, 1.5), 3000],
 }
 ## The same numbers for the cases at the limits, typed from the table in `docs/pieces.md` and in its
 ## order, so that a change of `LIMITS` alone is seen.
 const TABLE: Dictionary[String, Array] = {
 	"animal": [0.5, -0.5, 0.5, 500], "site": [2, -0.5, 0.1, 2000], "building": [4.5, -0.5, 6, 5000],
 	"container": [0.7, -0.1, 1.2, 1000], "item": [0.3, -0.05, 0.6, 500],
-	"resident": [0.5, -0.05, 1.9, 2000],
+	"resident": [0.5, -0.05, 1.9, 2000], "module": [1.5, 0, 3, 3000],
 }
 ## How far outside of its box a corner can be, in metres: a number is rounded when a node moves it.
 const SLACK := 0.001
@@ -166,6 +168,8 @@ const MOST: Dictionary[String, int] = {
 var _data := PackedByteArray()
 ## The kinds that the made packs under `user://trial` are checked against.
 var _trial := PackedStringArray()
+## The box of each module kind, by the ID of its piece, of the settings whose kinds were asked last.
+var _module_boxes := {}
 
 
 func _initialize() -> void:
@@ -233,10 +237,12 @@ func _settings() -> PackedStringArray:
 func _kinds(pack: String, settings: PackedStringArray) -> PackedStringArray:
 	var directory := ProjectSettings.globalize_path(pack).simplify_path()
 	var kinds := PackedStringArray()
+	_module_boxes.clear()
 	for setting: String in settings:
 		var core: Core = Core.new_game(setting, Main.SEED)
 		if Array(core.pack_directories()).any(func(of: String) -> bool: return of.simplify_path() == directory):
 			kinds.append_array(core.entity_kinds())
+			_module_boxes.merge(core.module_boxes())
 	return kinds
 
 
@@ -298,7 +304,12 @@ func _fault_of_a_piece(pack: String, id: String, kinds: PackedStringArray) -> St
 		return UNLISTED
 	var pieces := Pieces.new([pack])
 	var piece := pieces.make(id)
-	var why := pieces.refused if pieces.refused != "" else _fault_of_a_size(piece, LIMITS[names[0]])
+	var limits: Array = LIMITS[names[0]]
+	# The box of the module of one kind is that of its record (ADR 0018, D6).
+	if _module_boxes.has(id):
+		var size: Vector3 = _module_boxes[id]
+		limits = [Vector3(-size.x / 2, 0, -size.z / 2), Vector3(size.x / 2, size.y, size.z / 2), limits[2]]
+	var why := pieces.refused if pieces.refused != "" else _fault_of_a_size(piece, limits)
 	piece.free()
 	return why
 
@@ -356,6 +367,9 @@ func _find_faults() -> void:
 		"animal": "", "animal/quadruped-limb": "", "animal/winged-wing": "",
 		"animal/quadruped-wing": UNLISTED, "animal/biped-tail": UNLISTED, "animal/serpent-trunk": UNLISTED,
 		"beast/biped-limb": "the client has no such kind",
+		# The module kinds of the demo, also one that its ship does not have.
+		"module": "", "module/engine": "", "module/heavy-engine": "",
+		"module/warp-core": UNLISTED, "module/engine/nozzle": "the client has no such kind",
 	}
 	# The corners of a part are about its middle, and those of `good` above its place.
 	var corners_of_a_part: Array[Vector3] = []
@@ -380,6 +394,21 @@ func _find_faults() -> void:
 	_expect_fault("a corner that is no number", good, {"container.glb": _file(_good(no_number))}, "container.glb: a corner is outside its box")
 	var empty := _file(_changed(_good(), "nodes/1/mesh", GONE))
 	_expect_fault("a piece without a mesh", good, {"container.glb": empty}, "container.glb: it has no triangle")
+	# The box of `module/<kind>` is that of its record. The heavy engine of the demo is one cell by two
+	# along the ship by one, and the triangles are those of every module.
+	var low_of_two := Vector3(-1.5, 0, -3)
+	var high_of_two := Vector3(1.5, 3, 3)
+	_expect_size("module/heavy-engine", low_of_two, high_of_two, "")
+	for axis: int in 3:
+		var over := Vector3.ZERO
+		over[axis] = 0.002
+		_expect_size("module/heavy-engine", low_of_two - over, high_of_two, "a corner is outside its box")
+		_expect_size("module/heavy-engine", low_of_two, high_of_two + over, "a corner is outside its box")
+	var too_many: Array[Vector3] = []
+	for i: int in 3 * 3001:
+		too_many.append(Vector3.ZERO)
+	_expect_piece("module/heavy-engine", too_many, "it has 3001 triangles, more than 3000")
+
 	for kind: String in Kit.PIECES:
 		var side: float = TABLE[kind][0]
 		var bottom: float = TABLE[kind][1]
