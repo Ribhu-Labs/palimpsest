@@ -13,6 +13,8 @@ const CONTROLS: Dictionary[String, Array] = {
 	"right": [KEY_RIGHT, JOY_BUTTON_DPAD_RIGHT],
 	"choose": [KEY_ENTER, JOY_BUTTON_A],
 }
+## The time between two departures at a stop: both legs of a line, a game minute each.
+const HEADWAY := 2 * 60 * Core.SECOND
 ## Where the sites of the setting are on the ground, by their names.
 var _places: Dictionary[String, PackedFloat64Array] = {}
 
@@ -30,6 +32,7 @@ func _initialize() -> void:
 	for place: Dictionary in places:
 		_places[place["name"]] = place["position"]
 	await _see_the_money_and_no_stop()
+	await _see_the_departures()
 	if _failed:
 		quit(1)
 		return
@@ -50,6 +53,57 @@ func _see_the_money_and_no_stop() -> void:
 	await _tap(0, "panel")
 	_expect("back to the berth", _scene.core.teleport(SLIP, _places["Berth"]), "ok")
 	await _frames(2)
+
+
+## The next departures at the stops in reach, of all their lines in the order of the times. A stop is
+## in reach within 5 m.
+func _see_the_departures() -> void:
+	await _open_trips(0)
+	_expect("at the berth: the rows", _rows().slice(0, 5), ["Money: 20"] + _departures(0, ["Tram to Wharf, 4"]))
+	await _tap(0, "panel")
+	var wharf := _places["Wharf"]
+	var apart := _places["Jetty"]
+	var far := sqrt((wharf[0] - apart[0]) ** 2 + (wharf[1] - apart[1]) ** 2 + (wharf[2] - apart[2]) ** 2)
+	_expect("the jetty is %.1f m from the wharf, which is near enough for both" % far, far > 1.0 and far < 4.0, true)
+	_expect("to the wharf", _scene.core.teleport(SLIP, wharf), "ok")
+	await _open_trips(0)
+	# The tram leaves the wharf on the odd minutes, and the ferry the jetty on the even ones.
+	var both := _departures(0, ["Ferry to Pier, 6"]) + _departures(HEADWAY / 2, ["Tram to Berth, 4"])
+	both.sort()
+	_expect("at the wharf: the rows", _rows().slice(0, 5), ["Money: 20"] + both.slice(0, 4))
+	await _tap(0, "panel")
+	for metres: float in [4.5, 5.5]:
+		_expect("%.1f m beside the berth" % metres, _scene.core.teleport(SLIP, _beside("Berth", metres)), "ok")
+		await _open_trips(0)
+		_expect("%.1f m from the stop: it is one" % metres, not _rows().has("No stop of a line is here"), metres < 5.0)
+		await _tap(0, "panel")
+	_expect("back to the berth", _scene.core.teleport(SLIP, _places["Berth"]), "ok")
+	await _frames(2)
+
+
+## The rows of the next four departures that are `offset` after a whole number of headways.
+func _departures(offset: int, what: Array[String]) -> Array[String]:
+	var now := _scene.core.time()
+	@warning_ignore("integer_division")
+	var first := (now - offset + HEADWAY - 1) / HEADWAY * HEADWAY + offset
+	var rows: Array[String] = []
+	for i: int in 4:
+		rows.append("%s %s" % [_clock(first + i * HEADWAY), what[0]])
+	return rows
+
+
+## A game time as a row of the page has it.
+func _clock(units: int) -> String:
+	@warning_ignore("integer_division")
+	var minutes := units / Core.SECOND / 60
+	@warning_ignore("integer_division")
+	return "%d d %02d:%02d" % [minutes / 1440, minutes / 60 % 24, minutes % 60]
+
+
+## The place so many metres from the middle of a site, level with it.
+func _beside(site: String, metres: float) -> PackedFloat64Array:
+	var at := _places[site]
+	return PackedFloat64Array([at[0], at[1] + metres, at[2]])
 
 
 ## The panel is in the window, beside the overlay, and no row is wider than it: a row that is would

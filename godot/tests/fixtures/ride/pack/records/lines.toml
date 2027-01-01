@@ -17,6 +17,14 @@ name = "Wharf"
 kind = "wild"
 position = [0.5, 0.9]
 
+# 3 m from the wharf, so that a player at the one is at the other too, and the ferry is a short
+# walk from the tram.
+[[site]]
+id = "auth:/dock/home/slip/r0-32-32/jetty"
+name = "Jetty"
+kind = "wild"
+position = [0.501_2, 0.9]
+
 [[site]]
 id = "auth:/dock/home/slip/r0-32-32/pier"
 name = "Pier"
@@ -39,7 +47,7 @@ fare = 4
 id = "auth:/dock/home/slip/ferry"
 name = "Ferry"
 kind = "ferry"
-stops = ["auth:/dock/home/slip/r0-32-32/wharf", "auth:/dock/home/slip/r0-32-32/pier"]
+stops = ["auth:/dock/home/slip/r0-32-32/jetty", "auth:/dock/home/slip/r0-32-32/pier"]
 minutes = 1
 vehicles = 1
 capacity = 1_000
