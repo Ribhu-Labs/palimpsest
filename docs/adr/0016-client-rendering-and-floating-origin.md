@@ -195,8 +195,8 @@ same mark for the points of that Issue's implementer.
       drops, and throws while the player aims.
     - A press that changes the mode does nothing else in that frame, and a held action counts only
       after it was released once since the change.
-    - Which mode the player is in is asked of the core: flying while the player is aboard, and else
-      on foot. While the panel is open it is that of the panel.
+    - Which mode the player is in is asked of the core: flying while the player is aboard (D12 has
+      the one exception), and else on foot. While the panel is open it is that of the panel.
     - New readouts are small panels in the lower right, dressed like the overlay; the overlay gets
       no new line.
   - The keys are actions in `godot/project.godot`, by physical key, but for those of Godot's own

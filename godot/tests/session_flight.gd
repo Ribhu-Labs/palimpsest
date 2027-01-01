@@ -1,6 +1,6 @@
-## Flying the ship (ADR 0016, D12): the flying column of the control table by key and by pad, the
-## panel of the flight, the camera, and a save and a load aboard. It extends the session of the space
-## view for what that one checks of the ship, the globe and the discs. No narrator.toml is beside the
+## Flying the ship (ADR 0016, D12): the controls of flight in D8 by key and by pad, the panel of
+## the flight, the camera, and a save and a load aboard. It extends the session of the space view
+## for what that one checks of the ship, the globe and the discs. No narrator.toml is beside the
 ## setting, so that a key of consulting that breaks reaches no narrator (ADR 0016, M6).
 extends "res://tests/session_space.gd"
 
