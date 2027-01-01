@@ -41,7 +41,8 @@ is in `crates/core/src/schedule.rs`, and in `World::with_residents` in `lookup.r
     A pack can leave the optional fields out and still have residents.
 - **D2. The schedule gives a place for every time:** at home, at work, or on the straight line
   between the two. Nothing about a resident is stored, and no fact is made (AGENTS.md, rule 8:
-  computed state).
+  computed state), but that the player killed one: they are gone
+  ([ADR 0022](0022-life-wildlife-and-combat.md), C7).
 - **S2. The shift has the way in it.** A resident leaves home when the shift starts and is home
   again when it ends. `away` is the lesser of `hour - start` and `end - hour`, in seconds.
   - If `away` is 0 or less, they are at the centre of the home building, exactly.

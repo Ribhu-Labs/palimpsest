@@ -396,7 +396,8 @@ The research team decided for #304 what follows in W7 to W9, but for the points 
   the seed, the IDs and the game time. A count that is zero stays zero
   (`a_count_that_is_zero_stays_zero`,
   `a_count_is_the_same_after_one_wait_or_many_short_ones`). `Core::herds` and `Core::population`
-  give it. Nothing of a herd or an animal is stored and no fact is written: both are lazy or live,
+  give it. Nothing of a herd or an animal is stored and no fact is written, but for the herds that
+  were hunted (C6): both are lazy or live,
   never macro (`looking_at_the_animals_of_100_regions_writes_no_fact`). No generator makes them,
   so no generator version covers them.
   - Implementer: the biome and the area of a region are read at the middle of each of 8 by 8
@@ -412,7 +413,8 @@ The research team decided for #304 what follows in W7 to W9, but for the points 
     a body of regions far wider than any of the demo or the generator it is thinner than its
     density says (`a_herd_of_any_size_is_looked_at_near_the_player_alone`).
 - **W8. A herd is `<region>/herd-<species slot>`, and an animal of it `<herd>/<k>` with `k` below
-  the count** (`each_number_below_the_count_is_an_animal`). Nothing is generated under a species,
+  the count** (`each_number_below_the_count_is_an_animal`), and in a hunted herd one of the lowest
+  numbers that were not killed (C6). Nothing is generated under a species,
   so the open point of #377 on an authored record at `species-<k>` does not arise here.
   - Implementer: a herd is no entity and no content of its region. `Core::entity` gives any
     animal of it, however far from the player.
@@ -460,16 +462,21 @@ The research team decided for #310 what follows, but for the points marked "Impl
   a carried weapon or no item, which is an attack without one, and aims as a throw does. The next
   live step resolves it. There is one attack a step at most, a later call takes the place of the
   one before, and nothing else limits how often the player attacks.
-  - It is refused wherever `Core::throw` is (`Dead`, `InTheAir`, `Riding`, `Aboard`,
-    `NotCarried`, `NoAim`, `NoSuchPlace`, `Lookup`, `Lacks`, `NoSuchBody`), and with `NoWeapon`
-    for an item that is no weapon.
-  - Implementer: an attack that no step has resolved ends where wounds end (C4). A weapon that the
-    player no longer carries at the step hits nothing.
+  - It is refused with `Dead`, `InTheAir`, `Riding`, `Aboard`, `NotCarried`, `NoAim`, with
+    `NoWeapon` for an item that is no weapon, and with `Lacks` or `NoSuchBody` as a step on foot
+    is. `an_attack_needs_a_carried_weapon_and_a_finite_aim`,
+    `an_attack_is_refused_to_the_dead_the_riding_and_whoever_is_aboard` and
+    `an_attack_is_refused_where_no_step_on_foot_is_taken` in `crates/core/tests/combat.rs`.
+  - Implementer: an attack that no step has resolved ends with the commands that end a wound (C4).
+    A weapon that the player no longer carries at the step hits nothing.
+    `an_attack_without_a_step_ends_with_a_command_that_moves_or_passes_time` and
+    `a_weapon_that_is_not_carried_at_the_step_hits_nothing` there.
 - **C2. A weapon is an item whose `item_kind` has a `damage`.** The other two fields are `reach`,
   in metres, above 0 and 300 at most, and `ranged`. Implementer: `damage` is 1 or more, a weapon
   without `reach` has 2 m, and one without `ranged` is used close up. An attack without a weapon
   is close up, with 10 of damage and 2 m of reach. There is no ammunition. No generated site holds
   a weapon, as none holds what protects (E7), so `site` keeps its version.
+  `a_weapon_is_in_no_generated_site` in `crates/core/tests/packs.rs`.
 - **C3. What can be hit: the animals and the residents that `Core::nearby` gives.** So no animal is
   hit beyond 300 m or beyond the 64 nearest (W9).
   - Implementer: the attack starts at the player's eye, 1.7 m above their position, where the
@@ -486,17 +493,26 @@ The research team decided for #310 what follows, but for the points marked "Impl
     calls.
   - Buildings stop no shot and no blow, as they stop no walk. The owner approved this limit
     (#310).
+  - `close_up_a_weapon_hits_the_nearest_target_wherever_the_aim_is`,
+    `a_blow_does_not_reach_farther_than_its_weapon` and
+    `a_ranged_weapon_hits_what_it_is_aimed_at` in `crates/core/tests/combat.rs`, and the unit
+    tests of `crates/core/src/combat.rs`.
 - **C4. A fight lives in the live level.** What a target has lost is not stored, not in a save and
   not a fact. Implementer: it is whole again once the player is more than 300 m from where they
   last hit it, after a command that passes time or moves the player (`Wait`, `Sleep`, `Teleport`,
   `UseAnomaly`, `TakeOff`, `JumpTo`, `Land`, `Board`), and in a loaded game. A save and a commit
-  end no wound.
+  end no wound. `a_command_that_moves_the_player_or_passes_time_ends_the_wounds`,
+  `a_target_is_whole_again_once_the_player_has_walked_away` and `a_save_and_a_drop_end_no_wound`
+  in `crates/core/tests/combat.rs`, and `a_save_in_the_middle_of_a_fight_loads_with_every_target_whole`
+  in `crates/core/tests/saves.rs`.
 - **C5. An outcome is the fact `killed`, which is the player's.** It holds `target`, `weapon` (the
   ID of the carried item, absent without one), `ranged`, `position` (where the target was) and, of
   an animal only, `left`, the count that its herd has left. The step that kills writes it, behind
   what was due and behind the items that landed. The step in which the player dies kills nothing,
   and a player who is aboard or riding makes none. A step says `Hit` or `Killed`. There is no loot
-  and no meat.
+  and no meat. `a_kill_is_a_fact_of_the_player_with_the_place_and_the_count_left`,
+  `a_kill_comes_behind_what_was_due_and_behind_what_landed` and
+  `the_step_in_which_the_player_dies_kills_nothing` in `crates/core/tests/combat.rs`.
 - **C6. The living animals of a herd are the lowest `count` numbers that have not been killed.**
   The killed numbers follow from the `killed` facts and are rebuilt by a load.
   - A herd that was hunted has the save line `herd` under its ID, with the `count` that the last
@@ -504,6 +520,9 @@ The research team decided for #310 what follows, but for the points marked "Impl
     `count + floor(time since the kill × mean / 360 standard days)`, where `mean` is the whole
     number that W7 makes the count from, 2^56 at most. A herd at zero stays at zero.
     Implementer: the period.
+    `the_living_animals_of_a_herd_are_the_lowest_numbers_that_were_not_killed`,
+    `a_hunted_herd_grows_by_its_mean_count_in_360_days_up_to_the_count_of_the_season` and
+    `a_herd_that_was_hunted_to_zero_stays_there` in `crates/core/tests/combat.rs`.
   - No version covers how `wildlife.rs` computes animals, and this needs none: what a fact says of
     an animal is later asked only as "this number of this herd is dead", so a change of the
     computation changes no count and no dead number (#310, the question of #304). #314 follows
@@ -512,6 +531,7 @@ The research team decided for #310 what follows, but for the points marked "Impl
   in it. No query gives them and their schedule is not evaluated. There is no corpse, nobody takes
   their place, and killing them has no consequence until law and factions come, in milestone 3.
   The owner approved both limits (#310).
+  `a_killed_resident_is_in_no_answer_and_has_no_schedule` in `crates/core/tests/combat.rs`.
 - **C8. What a load refuses, from the log alone** ([ADR 0006](0006-save-format.md), D13): a second
   `killed` of one target; a kill in a herd at zero; a kill at the time of the one before it in the
   herd whose `left` is not one less; a later `left` above what any herd grows back; a weapon that
@@ -519,13 +539,13 @@ The research team decided for #310 what follows, but for the points marked "Impl
   that is; a kill by a player who is dead, aboard or riding; and `herd` and `dead` lines that the
   facts do not lead to. A replay checks the same, and against the world: that the target is there,
   alive, at that place and time, that `left` is one less than the herd has, and that the weapon is
-  one and `ranged` as it says.
+  one and `ranged` as it says. The tests of `mod kill` in `crates/core/tests/saves.rs`.
 - **C9. Herds, killed numbers and the dead are in the state hash only when there are any.**
 - **C10. There is no injury.** Nothing but the environment hurts the player (E1). #314 brings
   animals that do.
 
 **What the acceptance test of B19 relies on,** beside the public API: the setting
 `crates/core/tests/fixtures/saves/v1-kill/setting.toml`, whose packs never change a byte
-([ADR 0006](0006-save-format.md), D15), with its seed-1 game, its species, its two weapons, which
-kill anything there with one hit, and its settlement with residents; the forms of the IDs of
+([ADR 0006](0006-save-format.md), D15), with its game of seed 7, its species, its two weapons,
+which kill anything there with one hit, and its settlements with residents; the forms of the IDs of
 animals and residents; and the period and formula of C6.

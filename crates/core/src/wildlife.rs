@@ -74,7 +74,8 @@ pub(crate) fn regrown(left: u64, since: GameTime, mean: u64) -> u64 {
     u64::try_from(u128::from(left) + more).unwrap_or(u64::MAX)
 }
 
-/// The animals of one species that live in one region. Computed, never stored.
+/// The animals of one species that live in one region. Computed when asked for; of a hunted herd
+/// also from what its last kill left (ADR 0022, C6).
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Herd {

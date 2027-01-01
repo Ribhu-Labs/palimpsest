@@ -149,10 +149,11 @@ so are the fields that name another record, such as `parent` and `leads_to`: see
 
 ## What the implementer added
 
-- **Every `item_kind` record that protects against nothing is a kind that generated sites can
-  have.** A list in the parameters of `site` would be replaced whole (D5), so of two mods that each
-  add a kind only the last would work. An item kind that is only for authored items is therefore
-  possible only as one that protects ([ADR 0022](0022-life-wildlife-and-combat.md), E7).
+- **Every `item_kind` record that protects against nothing and has no `damage` is a kind that
+  generated sites can have.** A list in the parameters of `site` would be replaced whole (D5), so of
+  two mods that each add a kind only the last would work. An item kind that is only for authored
+  items is therefore possible only as one that protects or as a weapon
+  ([ADR 0022](0022-life-wildlife-and-combat.md), E7 and C2).
 - **The loader runs the standard generators with the setting's parameters,** terrain for
   each body with regions, and reports what they refuse. A generator refuses parameters
   outside its range (ADR 0003), but without this only when it runs, in the middle of a

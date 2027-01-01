@@ -1359,7 +1359,7 @@ impl Core {
     /// and `pitch`, which are as those of [`Core::throw`]. This is input and no fact: the next
     /// live step that is not refused resolves it, and a later call before that takes its place
     /// (ADR 0022, C1). Refused with `Dead`, `InTheAir`, `Riding`, `Aboard`, `NotCarried`,
-    /// `NoWeapon`, `NoAim`, `NoSuchPlace`, and with `Lacks` or `NoSuchBody` as a step on foot.
+    /// `NoWeapon`, `NoAim`, and with `Lacks` or `NoSuchBody` as a step on foot.
     pub fn attack(
         &mut self,
         item: Option<PathId>,
@@ -1514,16 +1514,17 @@ impl Core {
     /// ship it flies the ship, and the player with it, by the input of
     /// [`Core::set_flight_input`]; the ship holds still over a body that is gone, or has no
     /// `gm`, and without thrust (ADR 0020). On a ride it takes the player along with the vehicle,
-    /// and they walk and hop nowhere. It is refused with `Dead` where the player is dead, with
+    /// and they walk and hop nowhere. It resolves the pending [`Core::attack`]. It is refused with
+    /// `Dead` where the player is dead, with
     /// `EndOfTime` at the end of time, with `Lacks` for a player on foot on a body without `gm`,
     /// with `NoSuchBody` for one on foot on a body that is gone or has no regions (neither of the
     /// two on a ride), with `Lookup` where the ground cannot be told, and with `NoSuchPlace` where
     /// it leads to no place or, aboard, to a velocity that is no number. The
     /// next command, a save, a [`Core::pump`] with an outcome, or a step that reaches a whole game
     /// hour, the end of the time for an answer or the arrival of a ride, or in which a thrown item
-    /// lands, the player dies or what harms them changes, makes facts of all the steps before it.
-    /// Such a step then runs what is due, makes the arrival, writes where each item lies, and
-    /// writes `endured` where the harm has changed.
+    /// lands, an attack kills, the player dies or what harms them changes, makes facts of all the
+    /// steps before it. Such a step then runs what is due, makes the arrival, writes where each
+    /// item lies, writes `killed`, and writes `endured` where the harm has changed.
     pub fn step(&mut self) -> Result<Vec<Event>, CommandError> {
         if self.dead() {
             return Err(CommandError::Dead);

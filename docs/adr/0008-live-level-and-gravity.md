@@ -35,7 +35,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   took.
 - **D2. Input is transient.** `Core::set_move_input(direction, heading)` and `Core::jump()` set
   what the next steps do, and are no facts. So does `Core::throw`, which came later
-  ([ADR 0022](0022-life-wildlife-and-combat.md), T1), and so does `Core::set_flight_input`, for the
+  ([ADR 0022](0022-life-wildlife-and-combat.md), T1) and `Core::attack` (C1 there), and so does
+  `Core::set_flight_input`, for the
   steps aboard ([ADR 0020](0020-ships-flight-and-the-drive.md), D20). Implementer:
   - `direction` is `[right, forward]`, as seen from the heading. A length of 1 is walking
     speed, a shorter one is slower, and a longer one is no faster, so nobody is faster along a
@@ -90,7 +91,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
 - **D6. Events.** `step` gives what happened in it. So far that is `Event::Landed`: the player
   was in the air and is on the ground. And it is `Event::DemandShifted`, if the step reaches the
   deadline of a consult ([ADR 0011](0011-narrator-interface.md)). And it is `Event::ItemLanded`
-  for a thrown item that came down ([ADR 0022](0022-life-wildlife-and-combat.md), T4). `nearby` and the other queries of the game follow the
+  for a thrown item that came down ([ADR 0022](0022-life-wildlife-and-combat.md), T4), and
+  `Event::Hit` or `Event::Killed` for an attack that hit (C5 there). `nearby` and the other queries of the game follow the
   player and the clock (D12). Nothing is kept for them.
 - **D7. Severity** medium, for the reasons in #29.
 - **D8. The time of live steps is live state until the commit.** A step does not move the
@@ -111,7 +113,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
 - **D10. When.** Before a command does anything, in a step that reaches a whole game hour, the
   deadline of a consult or the arrival of a ride
   ([ADR 0021](0021-transport-network-and-fast-travel.md), D37), or in which a thrown item lands
-  ([ADR 0022](0022-life-wildlife-and-combat.md), T4), in a step in which what harms the player
+  ([ADR 0022](0022-life-wildlife-and-combat.md), T4), in a step in which an attack kills (C5
+  there), in a step in which what harms the player
   changes or they die (E3 and E5 there), in a `Core::pump` that finds the answer to the open one,
   and for a save. `Core::facts` shows the log as the last commit left it. A command that fails leaves the
   commit before it in the log.

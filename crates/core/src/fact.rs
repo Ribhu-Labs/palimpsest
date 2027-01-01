@@ -490,7 +490,7 @@ impl State {
     ///
     /// Of a dead player it takes a move, a wait, an `endured` and the landing of a thrown item
     /// alone (ADR 0022, E5). Of a player on a ride it takes no move, take, drop, consult, sleep,
-    /// take-off, purchase, boarding or refit.
+    /// take-off, purchase, boarding, refit or kill.
     pub fn act(&mut self, kind: PlayerFact, item_kind: Option<&str>) -> Result<(), CommandError> {
         let time = self.time;
         let does = !matches!(
