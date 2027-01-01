@@ -517,7 +517,7 @@ beyond one sentence of the plan (C6). What is marked "Implementer" was settled w
     calls.
   - Buildings stop no shot and no blow, as they stop no walk. The owner approved this limit
     (#310).
-    The ground stops no shot and no blow either.
+    Nothing but a target stops a shot or a blow: not the ground and not a ship either.
   - `close_up_a_weapon_hits_the_nearest_target_wherever_the_aim_is`,
     `a_blow_does_not_reach_farther_than_its_weapon`, `a_ranged_weapon_hits_what_it_is_aimed_at`,
     `an_animal_has_its_health_rounded_up`, `an_animal_has_the_health_of_its_own_species`,
@@ -575,9 +575,9 @@ beyond one sentence of the plan (C6). What is marked "Implementer" was settled w
     changed version and does not run the old one. So a later change of any of the three can make a
     replay refuse a log from before it. A later Issue has to do no more about it than say in its PR
     that it has this effect.
-  - A load asks less. It compares no place. It holds the count of a herd to the bounds of C8 alone,
-    and those come from `wildlife.rs`. So an old save still loads only as long as those bounds do
-    not get smaller.
+  - A load asks less. It compares no place, and holds the count of a herd to the bounds of C8 alone.
+    The upper bounds come from `wildlife.rs`, so a later change that makes them smaller can make a
+    load refuse an old save.
 - **C7. A killed resident is gone, and promoted.** The kill is a touch, so their full state goes
   into the save ([ADR 0006](0006-save-format.md), D3; `VISION.md`, "Touch, promotion and
   history"): the line `dead` under their ID has their `home`, `work`, `shift_start` and
