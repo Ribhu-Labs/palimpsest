@@ -131,3 +131,18 @@ id = "auth:/dock/bare/rock"
 name = "Bare Rock"
 kind = "planet"
 radius = 40_000.0
+
+# 500 light years above the others: no system is in range of it.
+[[system]]
+id = "auth:/dock/far"
+name = "Far"
+position = [1.000000e+17, 1.000000e+17, 5.000000e+18]
+
+[[body]]
+id = "auth:/dock/far/sun"
+name = "Far Sun"
+kind = "star"
+radius = 40_000.0
+gm = 3.2e9
+rotation_period = 50_000.0
+axial_tilt = 0.0

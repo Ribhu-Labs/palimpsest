@@ -57,6 +57,7 @@ func _initialize() -> void:
 	await _save_and_load_in_the_other_system(0)
 	await _jump_to_a_generated_system(1)
 	await _save_and_load_in_the_other_system(1)
+	await _list_where_no_system_is_in_range()
 	await _fly_without_a_drive()
 	await _list_where_the_farther_cells_are_too_many()
 	await _fit_the_list_of_the_demo()
@@ -307,6 +308,20 @@ func _list_where_the_farther_cells_are_too_many() -> void:
 	var at := _lines().find("Systems:")
 	_see_the_lines("with small cells", at, want)
 	_expect("with small cells: and no other system", _lines().size(), at + want.size())
+	await _tap(0, "close")
+
+
+## Where no system is in range, the heading of the systems stands with nothing after it. A teleport
+## aboard takes the ship to such a place.
+func _list_where_no_system_is_in_range() -> void:
+	var far := PackedFloat64Array([50_000.0, 0.0, 0.0])
+	_expect("to a system far from every other", _scene.core.teleport("auth:/dock/far/sun", far), "ok")
+	await _frames(3)
+	await _open_jump(0)
+	var want: Array[String] = ["Systems:"]
+	var at := _lines().find("Systems:")
+	_see_the_lines("with no system in range", at, want)
+	_expect("with no system in range: and no line after it", _lines().size(), at + 1)
 	await _tap(0, "close")
 
 

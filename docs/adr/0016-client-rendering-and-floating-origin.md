@@ -510,6 +510,7 @@ notes in #306, each with the same mark for the points of that Issue's implemente
     `crates/godot/src/jump.rs`), so that a person sees what is just out of reach, with why.
     Implementer: where the map does not read so far, because that is more cells than it reads at
     once, the page lists the systems in range alone.
+    With no system to list, the heading of the systems stands alone.
   - **No list.** Where the core gives no systems, as for a ship without a drive, its reason stands
     in their place. The bodies of the player's system are still listed, and a jump to one needs
     neither drive nor fuel.
