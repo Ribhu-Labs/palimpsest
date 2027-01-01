@@ -39,6 +39,8 @@ func show_lines() -> void:
 	var ride: Dictionary = main.core.ride()
 	_panel.visible = not ride.is_empty()
 	if ride.is_empty():
+		# It holds the game, which a load or a new game replaces.
+		_of = []
 		return
 	var of: Array = [main.core, ride["line"], ride["to"]]
 	if of != _of:

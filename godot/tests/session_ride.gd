@@ -96,6 +96,7 @@ func _initialize() -> void:
 	await _see_a_refusal()
 	await _see_the_boarding()
 	await _ride_in_real_time()
+	await _let_go_of_the_game_before()
 	# The ferry from the wharf on the pad, and back by key.
 	await _skip_a_ride(1, "  walk ", "Pier", 10)
 	await _skip_a_ride(0, "Ferry to Jetty", "Jetty", 4)
@@ -297,6 +298,14 @@ func _save_and_load_on_the_ride() -> void:
 	var now: Dictionary = core.ride()
 	var left: int = now.get("left", 0)
 	_expect("still on the ride, with the time that was left", [now.get("line"), now.get("to"), left + since], [ride.get("line"), ride.get("to"), ride.get("left")])
+
+
+## After a ride, a game loaded in place of the one that rode leaves nothing holding that one.
+func _let_go_of_the_game_before() -> void:
+	await _tap(0, "save")
+	var old: WeakRef = weakref(_scene.core)
+	await _tap(0, "load")
+	_expect("the game before the load is let go", old.get_ref(), null)
 
 
 ## On every drawn frame: the panel of the ride is there just on a ride, with the line, the stop
