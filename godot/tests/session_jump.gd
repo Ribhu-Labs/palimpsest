@@ -413,20 +413,24 @@ func _choose_a_system_short_of_fuel(column: int) -> void:
 	await _see_a_refusal(column, by, str(reason))
 
 
-## The wait that the row states is long enough, and two minutes less is not.
+## The wait that the reason states is long enough, and a minute less is not. The live steps stop, so
+## that no time passes between the reading and the waits.
 func _wait_for_the_fuel(column: int) -> void:
 	var by := "%s, the wait" % _by(column)
 	var core := _scene.core
 	await _open_jump(column)
 	var said := await _mark_row(column, "Gulf,")
 	await _tap(column, "close")
-	var stated := said.get_slice("waitof", 1)
-	var wait := (stated.get_slice("d", 0).to_int() * 1440 + stated.get_slice("d", 1).get_slice(":", 0).to_int() * 60 + stated.get_slice(":", 1).to_int()) * MINUTE
-	_expect("%s: a wait is stated: %s" % [by, said], wait > 0, true)
-	_expect("%s: to two minutes before" % by, core.wait(wait - 2 * MINUTE), "ok")
+	_scene.set_physics_process(false)
+	var reason := str(core.jump_plan(GULF))
+	var stated := reason.get_slice("wait of ", 1)
+	var wait := (stated.get_slice(" d ", 0).to_int() * 1440 + stated.get_slice(" d ", 1).get_slice(":", 0).to_int() * 60 + stated.get_slice(":", 1).to_int()) * MINUTE
+	_expect("%s: a wait is stated: %s, on the row %s" % [by, reason, said], wait > 0 and said.contains("waitof"), true)
+	_expect("%s: to a minute before" % by, core.wait(wait - MINUTE), "ok")
 	_expect("%s: still too little" % by, core.jump_plan(GULF) is String, true)
-	_expect("%s: the rest" % by, core.wait(2 * MINUTE), "ok")
+	_expect("%s: the last minute" % by, core.wait(MINUTE), "ok")
 	_expect("%s: enough" % by, core.jump_plan(GULF) is Dictionary, true)
+	_scene.set_physics_process(true)
 	await _open_jump(column)
 	said = await _mark_row(column, "Gulf,")
 	_expect("%s: the row then: %s" % [by, said], said.ends_with(",fuel10"), true)
