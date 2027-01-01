@@ -9,10 +9,13 @@ const Pieces := preload("res://pieces.gd")
 const LIMBS: Dictionary[String, int] = {"biped": 2, "quadruped": 4, "hexapod": 6, "winged": 2}
 ## How far a limb and a wing swing to each side, in radians.
 const SWING := 0.5
-## The most of a swing to and fro that a limb goes through in one frame. The clock of the game runs
-## 24 times as fast as the player's motion (ADR 0008), and the animals go by it, so by their way alone
+## The most swings to and fro that a limb goes through in a second. The clock of the game runs 24
+## times as fast as the player's motion (ADR 0008), and the animals go by it, so by their way alone
 ## the limbs would flicker.
-const MOST_OF_A_SWING := 1.0 / 16
+const SWINGS_A_SECOND := 3.0
+## The most seconds of drawn frames without way that count for the next one with way: one live step.
+## So the frames between two steps count, and an animal that stood for a while does not leap.
+const LONGEST_WAIT := 1.0 / 60
 
 
 ## One animal. Its joints turn by the way that it has gone, so a frame in which it has not moved
@@ -23,10 +26,17 @@ class Animal extends Node3D:
 	## The way of one swing to and fro, in metres, and how far into it the animal is.
 	var stride := 1.0
 	var gone := 0.0
+	## The seconds of the drawn frames since it last went.
+	var waited := 0.0
 
 
-	func walk(way: float) -> void:
-		gone = fmod(gone + minf(way, stride * MOST_OF_A_SWING), stride)
+	## Takes the way that it has gone in a drawn frame, and the seconds of that frame.
+	func walk(way: float, seconds: float) -> void:
+		if way == 0.0:
+			waited = minf(waited + seconds, LONGEST_WAIT)
+			return
+		gone = fmod(gone + minf(way, stride * SWINGS_A_SECOND * (waited + seconds)), stride)
+		waited = 0.0
 		var part := sin(TAU * gone / stride)
 		for joint: Node3D in joints:
 			joint.rotation = joints[joint] * part
@@ -42,22 +52,28 @@ var _origin := PackedFloat64Array()
 
 
 ## Takes what `_hydrate` of `main.gd` asked in this frame: a node for each animal of `near`, placed
-## and turned as the core says, and none for one that is not in `around`.
-func show_animals(near: Array[Dictionary], around: Array[Dictionary]) -> void:
+## and turned as the core says, and none for one that is not in `around`. `seconds` is the time of the
+## frame, for the bound on the swing of the limbs.
+func show_animals(near: Array[Dictionary], around: Array[Dictionary], seconds: float) -> void:
 	# A new game or a load reads the pieces anew, and the same ID can be another animal there.
 	if main.pieces != _pieces:
 		_pieces = main.pieces
 		_free(nodes.keys())
+	var asked := false
 	var species := {}
 	for entity: Dictionary in near:
 		var id: String = entity["id"]
 		if entity["kind"] != "animal" or nodes.has(id):
 			continue
 		# One question for all that come in this frame, and none in a frame that brings none.
-		if species.is_empty():
+		if not asked:
+			asked = true
 			var answer: Variant = main.core.species(main.core.player_body())
 			if answer is Dictionary:
 				species = answer
+			else:
+				# `_nearby` of `main.gd` writes the line anew in each frame, so the reason goes with it.
+				main.overlay.show_readout("Near", str(answer))
 		var name: String = entity["species"]
 		if species.has(name):
 			var of: Dictionary = species[name]
@@ -73,7 +89,7 @@ func show_animals(near: Array[Dictionary], around: Array[Dictionary]) -> void:
 		if nodes.has(id):
 			var animal := nodes[id]
 			var place: Vector3 = entity["place"]
-			animal.walk(0.0 if moved else animal.position.distance_to(place))
+			animal.walk(0.0 if moved else animal.position.distance_to(place), seconds)
 			animal.position = place
 			animal.quaternion = entity["turn"]
 			gone.erase(id)

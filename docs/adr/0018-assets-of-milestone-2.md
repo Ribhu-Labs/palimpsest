@@ -137,11 +137,14 @@ kind builds its row, and adds here what it decides itself. What the client shows
     setting in which something can live; the core is unchanged.
   - Implementer: a limb swings by how far its animal has gone, so a drawn frame with no live step in
     between leaves it as it is, and a frame in which the origin moves adds nothing.
-  - Implementer: in one frame a limb goes through no more than a sixteenth of a swing to and fro.
-    The animals go by game time, which runs 24 times as fast as the player's motion
-    ([ADR 0008](0008-live-level-and-gravity.md)), so by their way alone their limbs would flicker.
-  - Implementer: the binding names the species of an animal, and the client asks for the species of
-    the body only in a frame that brings a new animal (read, `show_animals` in `godot/wildlife.gd`).
+  - Implementer: a limb goes through a bounded number of swings to and fro in a second
+    (`SWINGS_A_SECOND` in `godot/wildlife.gd`). The animals go by game time, which runs 24 times as
+    fast as the player's motion ([ADR 0008](0008-live-level-and-gravity.md)), so by their way alone
+    their limbs would flicker. The time of the drawn frames between two live steps counts toward the
+    bound, up to one live step, so an animal that stood for a while does not leap when it goes on.
+  - Implementer: the binding names the species of an animal. The client asks for the species of the
+    body only in a frame that brings a new animal, once, and shows the reason of a refusal in the
+    line `Near` (read, `show_animals` in `godot/wildlife.gd`).
   - Implementer: the colour of the species takes the place of every material of a part, that of a
     file too.
   - Implementer: a file `animal.glb` is for every part that has none of its own, as the file of any

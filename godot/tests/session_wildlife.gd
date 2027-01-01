@@ -32,6 +32,8 @@ const ANIMAL_KINDS: Array[String] = [
 ## was measured, so that a busy machine does not turn it red.
 const MOVING := 100_000
 const MAKING := 500_000
+## The time of a drawn frame where there is one to each live step.
+const FRAME := 1.0 / 60
 
 var _wildlife: Wildlife
 
@@ -52,6 +54,7 @@ func _initialize() -> void:
 	_see_each_animal()
 	_measure()
 	_walk()
+	_swing_by_the_time()
 	_draw_without_a_step()
 	_move_the_origin()
 	_keep_and_free()
@@ -199,7 +202,7 @@ func _poses() -> Dictionary:
 func _live(steps: int) -> void:
 	for i: int in steps:
 		_expect("a step", _scene.core.step(), "ok")
-		_scene._process(0)
+		_scene._process(FRAME)
 
 
 ## 64 animals where four regions meet: a frame in which they move, and one in which all are made,
@@ -235,7 +238,7 @@ func _measure() -> void:
 
 func _time_a_frame() -> int:
 	var start := Time.get_ticks_usec()
-	_scene._process(0)
+	_scene._process(FRAME)
 	return Time.get_ticks_usec() - start
 
 
@@ -248,7 +251,7 @@ func _walk() -> void:
 	var places := {}
 	for id: String in _wildlife.nodes:
 		places[id] = _wildlife.nodes[id].position
-	_live(10)
+	_live(5)
 	var widest := {}
 	for id: String in poses:
 		if not _wildlife.nodes.has(id) or not species.has(id):
@@ -303,10 +306,50 @@ func _see_the_legs() -> void:
 	_expect("wings flap to the side and legs swing forth and back", widest.x > 0.2 and widest.y > 0.2, true)
 
 
+## An animal that goes fast swings its limbs by the time that passes, in few drawn frames as in many.
+func _swing_by_the_time() -> void:
+	# A twelfth of a second, in which the limbs of one that goes fast go through a quarter of a swing:
+	# with a frame to each live step, with more frames than steps, and with fewer.
+	var even := _pose_after(5, FRAME, [1, 2, 3, 4, 5])
+	_expect("a quarter of a swing takes a leg to its farthest", is_equal_approx(absf(even[2].z), sin(0.5)), true)
+	var many := _pose_after(12, 1.0 / 144, [3, 5, 8, 10, 12])
+	_expect("the same at 144 frames a second, got %s for %s" % [many[2], even[2]], _alike(many, even), true)
+	var few := _pose_after(2, 1.0 / 24, [1, 2])
+	_expect("the same at 24 frames a second, got %s for %s" % [few[2], even[2]], _alike(few, even), true)
+	# One second without going, and then one step.
+	var stood := _pose_after(61, FRAME, [61])
+	var going := _pose_after(2, FRAME, [2])
+	_expect("one that stood starts like one that paused for a step, got %s for %s" % [stood[2], going[2]], _alike(stood, going), true)
+	_expect("and it starts", absf(going[2].z) > 0.1, true)
+	_scene._process(0)
+
+
+## The pose of a strider that is made in one frame and then drawn in so many frames of `seconds`. In
+## those of `steps` it has gone on, 2.5 m over them all, which is farther than its limbs follow.
+func _pose_after(frames: int, seconds: float, steps: Array[int]) -> Array[Vector3]:
+	var animal: Dictionary = {"id": "one", "kind": "animal", "species": "strider", "place": Vector3.ZERO, "turn": Quaternion.IDENTITY}
+	var one: Array[Dictionary] = [animal]
+	var none: Array[Dictionary] = []
+	_wildlife.show_animals(one, one, 0.0)
+	var place := Vector3.ZERO
+	for frame: int in range(1, frames + 1):
+		if frame in steps:
+			place.x += 2.5 / steps.size()
+			animal["place"] = place
+		_wildlife.show_animals(one, one, seconds)
+	var pose := _pose("one")
+	_wildlife.show_animals(none, none, 0.0)
+	return pose
+
+
+func _alike(pose: Array[Vector3], other: Array[Vector3]) -> bool:
+	return range(pose.size()).all(func(i: int) -> bool: return pose[i].is_equal_approx(other[i]))
+
+
 func _draw_without_a_step() -> void:
 	var poses := _poses()
-	_scene._process(0)
-	_scene._process(0)
+	_scene._process(FRAME)
+	_scene._process(FRAME)
 	_expect("a frame with no step in between moves no limb", _poses(), poses)
 
 
@@ -325,7 +368,7 @@ func _move_the_origin() -> void:
 		places[id] = _wildlife.nodes[id].position
 	# As in another region: the origin moves to the player.
 	_scene.origin_body = ""
-	_scene._process(0)
+	_scene._process(FRAME)
 	_expect("the origin moved", _scene.origin != origin, true)
 	var kept := 0
 	for id: String in poses:
@@ -343,14 +386,14 @@ func _keep_and_free() -> void:
 	var animal: Dictionary = {"id": "one", "kind": "animal", "species": "strider", "place": Vector3(1, 0, 0), "turn": Quaternion.IDENTITY}
 	var none: Array[Dictionary] = []
 	var one: Array[Dictionary] = [animal]
-	_wildlife.show_animals(none, one)
+	_wildlife.show_animals(none, one, FRAME)
 	_expect("no node for an animal that is only within the wider distance", _wildlife.nodes.size(), 0)
-	_wildlife.show_animals(one, one)
+	_wildlife.show_animals(one, one, FRAME)
 	_expect("a node for one within the narrower", _wildlife.nodes.keys(), ["one"] as Array[String])
 	var node: Node3D = _wildlife.nodes.get("one")
-	_wildlife.show_animals(none, one)
+	_wildlife.show_animals(none, one, FRAME)
 	_expect("it stays between the two", _wildlife.nodes.get("one") == node and node != null, true)
-	_wildlife.show_animals(none, none)
+	_wildlife.show_animals(none, none, FRAME)
 	_expect("and goes beyond the wider", [_wildlife.nodes.size(), is_instance_valid(node)], [0, false])
 	_scene._process(0)
 
