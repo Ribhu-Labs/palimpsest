@@ -535,7 +535,7 @@ The research team decided for #310 what follows, but for the points marked "Impl
   `a_killed_resident_is_in_no_answer_and_has_no_schedule` in `crates/core/tests/combat.rs`.
 - **C8. What a load refuses, from the log alone** ([ADR 0006](0006-save-format.md), D13): a second
   `killed` of one target; a kill in a herd at zero; a kill at the time of the one before it in the
-  herd whose `left` is not one less; a later `left` above what any herd grows back; a weapon that
+  herd whose `left` is not one less; a `left` above what any herd holds or grows back; a weapon that
   is not carried, or `ranged` without one; `left` for what is no animal of a herd, or none for one
   that is; a kill by a player who is dead, aboard or riding; and `herd` and `dead` lines that the
   facts do not lead to. A replay checks the same, and against the world: that the target is there,

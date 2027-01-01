@@ -888,11 +888,11 @@ impl State {
         &self.player
     }
 
-    /// The promoted items.
     pub fn kills(&self) -> &Kills {
         &self.kills
     }
 
+    /// The promoted items.
     pub fn items(&self) -> &BTreeMap<PathId, StoredItem> {
         &self.items
     }
