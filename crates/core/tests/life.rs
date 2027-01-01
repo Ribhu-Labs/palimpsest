@@ -2150,7 +2150,8 @@ const THINGS: [(&str, bool, bool, u64); 5] = [
 ];
 
 /// A test-only reference of E4 that steps through the time a second at a time: each second the
-/// harm takes from the health, which is then held under the ceiling of D6.
+/// harm takes from the health, which is then held under the ceiling of D6. The second in which the
+/// health runs out lasts only until it does (E5).
 struct Reference {
     needs: Stepped,
     /// In 216,000ths of a point.
@@ -2181,9 +2182,14 @@ impl Reference {
             if self.left == 0 {
                 return;
             }
-            self.needs.since = self.needs.since.map(|since| since + 60);
+            let units = if rate * 60 < self.left {
+                60
+            } else {
+                self.left.div_ceil(rate)
+            };
+            self.needs.since = self.needs.since.map(|since| since + units);
             let ceiling = self.needs.ceiling() * HOUR;
-            self.left = self.left.saturating_sub(rate * 60).min(ceiling);
+            self.left = self.left.saturating_sub(rate * units).min(ceiling);
         }
     }
 

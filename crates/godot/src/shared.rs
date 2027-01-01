@@ -202,6 +202,7 @@ pub(crate) fn kind(kind: &EntityKind) -> String {
         EntityKind::Item(kind) => format!("item/{kind}"),
         EntityKind::Resident => "resident".to_owned(),
         EntityKind::Ship => "ship".to_owned(),
+        EntityKind::Animal => "animal".to_owned(),
         // A kind that the core gains later is shown too, as a plain box (`godot/kit.gd`).
         _ => "other".to_owned(),
     }

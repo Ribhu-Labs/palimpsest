@@ -90,10 +90,12 @@ points of that Issue's implementer.
     ([ADR 0018](0018-assets-of-milestone-2.md), D10).
   - Every entity gets a node, also one of a kind that the client does not know. `EntityKind` can
     gain kinds. The binding calls such a kind `other`, and it is shown as a plain box. Today a
-    vehicle of a line ([ADR 0021](0021-transport-network-and-fast-travel.md), D8) and an animal
-    ([ADR 0022](0022-life-wildlife-and-combat.md), W8) are such kinds.
+    vehicle of a line ([ADR 0021](0021-transport-network-and-fast-travel.md), D8) is such a kind.
     The ship has the kind `ship` (#302), and the kit has nothing for it yet, so it is a plain box
     too (`kind` in `crates/godot/src/shared.rs`).
+  - The nodes of animals are not among these: `godot/wildlife.gd` makes, moves and frees them, from
+    the same two answers and so by the same two distances
+    ([ADR 0018](0018-assets-of-milestone-2.md), D11).
 - **D4. The terrain** is one mesh of the ground on a grid around the origin (`Core.ground`). High
   above the ground there is none (D11).
   Implementer:
@@ -158,7 +160,8 @@ points of that Issue's implementer.
 - **D6. The kit** (`godot/kit.gd`): each piece is a list of boxes, with a colour, a size and a
   place. Its ID is the `kind` of an entity, such as `building/house`, or the part before the
   slash, for every kind with that part. Today there are `site`, `building`, `container`,
-  `item` and `resident`. So a later piece for one kind is one more entry. A file of a pack goes before the boxes:
+  `item`, `resident` and `animal`, which is for a part of an animal
+  ([ADR 0018](0018-assets-of-milestone-2.md), D11). So a later piece for one kind is one more entry. A file of a pack goes before the boxes:
   [Pieces from a pack](#pieces-from-a-pack). Implementer: a building is open at the
   sides, because the items in it are entities of their own and would be hidden. Its size is the
   same for every building: the core reports no footprint and no direction of a building.
@@ -490,10 +493,11 @@ points of that Issue's implementer.
     is left, so the ride is skipped to its arrival. The core refuses a wait of more than 30 standard
     days, so a ride with more than that left is not skipped (read, `godot/walk.gd`). The pages of the
     panel send what they send anywhere, and the core says what a ride refuses (read).
-  - **What a ride costs a frame** (run: headless, nothing rendered, one aarch64 core): on a
-    generated line of the demo the origin moves (D2) 69 times in 1,500 frames, and each of those
-    frames makes new ground. It takes 153 to 165 ms with the debug library, which the client opens
-    with today, and 7.3 to 7.8 ms with a release one. Nothing here changes how the ground is made.
+  - **What a ride costs a frame** (run at 5fe86ba, before the client built animals from parts:
+    headless, nothing rendered, one aarch64 core): on a generated line of the demo the origin moves
+    (D2) 69 times in 1,500 frames, and each of those frames makes new ground. It takes 153 to 165 ms
+    with the debug library, which the client opens with today, and 7.3 to 7.8 ms with a release one.
+    Nothing here changes how the ground is made.
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
@@ -687,12 +691,13 @@ listed here: `crates/godot/src/ship.rs` documents them. Nor are those of the tra
 | --- | --- | --- |
 | `region` | `body: String`, `position: PackedFloat64Array` | a `String`: the path ID, or empty if the place is in no region or the arguments are no place |
 | `player_place` | `origin: PackedFloat64Array` | a `Vector3` |
-| `nearby` | `radius: float`, `origin: PackedFloat64Array` | an `Array[Dictionary]`: `id` (`String`), `kind` (`String`), `place` (`Vector3`), and for one with a direction `turn` (`Quaternion`) |
+| `nearby` | `radius: float`, `origin: PackedFloat64Array` | an `Array[Dictionary]`: `id` (`String`), `kind` (`String`), `place` (`Vector3`), for one with a direction `turn` (`Quaternion`), and for an animal `species` (`String`) |
+| `species` | `body: String` | a `Dictionary` by the `species` of `nearby`, of `Dictionary`s: `body_plan` (`String`), `size` (`float`), `proportions` (`Vector3`), `colour` (`int`), or a `String` with the reason |
 | `ground` | `origin: PackedFloat64Array`, `offsets: PackedFloat64Array` | a `PackedVector3Array`, empty if a place has no ground |
 | `sky` | none | an `Array[Dictionary]`: `id` (`String`), `kind` (`String`), `direction` (`Vector3`), `angular_radius` (`float`) |
 | `gravity` | none | a `float` |
 | `pack_directories` | none | a `PackedStringArray`: the directory of each pack, in load order, as a path of the operating system |
-| `entity_kinds` | none | a `PackedStringArray`: every kind that an entity of the setting can have, as the `kind` of `nearby` |
+| `entity_kinds` | none | a `PackedStringArray`: every kind that an entity of the setting can have, as the `kind` of `nearby`, and the parts of animals ([ADR 0018](0018-assets-of-milestone-2.md), D11) |
 | `differences` | none | an `int`: how many differences the load found, 0 for a new game |
 | `markets_near` | `radius: float` | an `Array[Dictionary]`: `id`, `name` of the site and `good` (`String`), `stock` and `price` (`int`) |
 | `news` | none | a `Dictionary`: `market`, `name` of its site, `source` and `text` (`String`), `open` (`bool`); empty if the player never asked |
@@ -721,7 +726,7 @@ listed here: `crates/godot/src/ship.rs` documents them. Nor are those of the tra
   `_nearest_in_reach` the `null` did not fit into the `Vector3`: that function ended with a
   `SCRIPT ERROR:`, and the line `In reach` had `<null>` (run for #40).
 - Implementer: the entities and the bodies are dictionaries, though ADR 0015, D8, rejected one
-  for the answer of a command. There it would have held one word. Here each has three or four
+  for the answer of a command. There it would have held one word. Here each has three to five
   parts, and another Godot class for them would end "one class, `Core`" (`CONTEXT.md`).
 
 ## The binding's acting side
@@ -784,6 +789,8 @@ aboard, in the setting `godot/tests/fixtures/ship/`, and holds D11. `godot/tests
 flies by every key and pad control of flight and holds D12. `godot/tests/session_take_off.gd` takes
 off and lands by the client's controls, by key and by pad, and holds D13.
 `godot/tests/session_ride.gd` buys, boards, rides and skips by those controls, and holds D14.
+`godot/tests/session_wildlife.gd` holds the nodes of animals
+([ADR 0018](0018-assets-of-milestone-2.md), D11).
 
 `godot/tests/session_controls.gd` holds the actions of each mode in D8, that within one mode no control
 belongs to two of them but for the one exception, that an action of another mode does not count, and

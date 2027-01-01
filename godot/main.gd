@@ -194,7 +194,7 @@ func _use_the_panel() -> bool:
 	return true
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_move_origin()
 	var here: Variant = core.player_place(origin)
 	if here is Vector3:
@@ -206,7 +206,7 @@ func _process(_delta: float) -> void:
 		var attitude: Quaternion = space.flight["attitude"]
 		camera.quaternion = attitude * Quaternion(Vector3.UP, PI)
 	sky.position = camera.position
-	_hydrate()
+	_hydrate(delta)
 	var bodies: Array[Dictionary] = []
 	var seen: Variant = core.sky()
 	if seen is Array:
@@ -261,16 +261,20 @@ func _move_origin() -> void:
 	_show_reason("Ground", ground)
 
 
-func _hydrate() -> void:
+func _hydrate(seconds: float) -> void:
 	var near := _nearby(HYDRATE)
 	var around := _nearby(DEHYDRATE)
 	# The wider query can be refused alone. What it has is never less than `near`.
 	if around.is_empty():
 		around = near
+	# An animal is built from parts, so its node is not among these.
+	const Wildlife := preload("res://wildlife.gd")
+	var wildlife: Wildlife = $Wildlife
+	wildlife.show_animals(near, around, seconds)
 	for entity: Dictionary in near:
 		var id: String = entity["id"]
-		if not nodes.has(id):
-			var kind: String = entity["kind"]
+		var kind: String = entity["kind"]
+		if kind != "animal" and not nodes.has(id):
 			nodes[id] = pieces.make(kind)
 			$Entities.add_child(nodes[id])
 	overlay.show_readout("Pieces", pieces.refused)

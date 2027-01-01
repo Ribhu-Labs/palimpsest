@@ -1,0 +1,38 @@
+[[realm]]
+id = "auth:/bare"
+name = "Bare"
+
+[[system]]
+id = "auth:/bare/home"
+name = "Home"
+
+[[body]]
+id = "auth:/bare/home/sun"
+name = "Sun"
+kind = "star"
+radius = 40_000.0
+gm = 3.2e9
+rotation_period = 50_000.0
+axial_tilt = 0.0
+
+[[body]]
+id = "auth:/bare/home/rock"
+name = "Rock"
+kind = "planet"
+parent = "auth:/bare/home/sun"
+radius = 100_000.0
+region_grid = 100
+gm = 9.81e10
+rotation_period = 1.0e8
+axial_tilt = 0.0
+orbit.semi_major_axis = 1.0e7
+orbit.eccentricity = 0.0
+orbit.inclination = 0.0
+orbit.ascending_node = 0.0
+orbit.argument_of_periapsis = 0.0
+orbit.mean_anomaly_at_epoch = 0.0
+
+[[player]]
+id = "auth:/bare/player"
+body = "auth:/bare/home/rock"
+position = [100_000.0, 0.0, 0.0]

@@ -1,0 +1,4 @@
+# A world where nothing can live, for session_wildlife.gd: its body has no environment and its realm
+# no generated system. No narrator.toml is to be beside this file (ADR 0016, M6).
+id = "bare"
+packs = ["pack"]

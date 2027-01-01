@@ -9,21 +9,27 @@ use palimpsest_core::{
 use crate::{
     Core,
     shared::{answer, kind, path_id},
+    wildlife,
 };
 
 #[godot_api(secondary)]
 impl Core {
-    /// Every kind that an entity of the setting can have, as `nearby` gives it.
+    /// Every kind that an entity of the setting can have, as `nearby` gives it, and after them
+    /// the parts of the body plans, if something can live there.
     #[func]
     fn entity_kinds(&self) -> PackedStringArray {
         let kinds = self.game.setting().entity_kinds();
-        kinds.iter().map(|it| GString::from(&kind(it))).collect()
+        let lives = kinds.contains(&EntityKind::Animal);
+        let parts = lives.then(wildlife::parts).into_iter().flatten();
+        let kinds = kinds.iter().map(kind).chain(parts);
+        kinds.map(|it| GString::from(&it)).collect()
     }
 
     /// What is within `radius` metres of the player, in the order of the IDs: an
     /// `Array[Dictionary]`. Each has the path ID `id`, the `kind`, such as `building/house` or
     /// `item/hand-lamp`, and the `place` from the origin. One that faces somewhere also has
-    /// `turn`, a `Quaternion`: the rotation of the node of its piece in the axes of the view.
+    /// `turn`, a `Quaternion`: the rotation of the node of its piece in the axes of the view. An
+    /// animal also has `species`, the key of its species in what `species` gives for the body.
     #[func]
     fn nearby(&self, radius: f64, origin: PackedFloat64Array) -> Variant {
         self.near(radius, &origin, |_| true)
@@ -82,6 +88,9 @@ impl Core {
                 };
                 if let Some(direction) = entity.direction {
                     found.set("turn", view.rotation(direction));
+                }
+                if let Some(species) = wildlife::species_of(entity) {
+                    found.set("species", species);
                 }
                 found
             });
