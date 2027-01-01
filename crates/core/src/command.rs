@@ -1535,13 +1535,17 @@ impl Core {
         let riding = self.state.ride().is_some();
         // At the end of time the step is refused.
         let ride = riding.then(|| self.vehicle_place(GameTime(now.0.saturating_add(live::STEP))));
-        // Taken first, so that one that cannot be resolved does not stop every later step.
-        let blow = match self.live.attack.take() {
-            Some(attack) => self.strike(&attack, GameTime(now.0.saturating_add(live::STEP)))?,
-            None => None,
+        let at = GameTime(now.0.saturating_add(live::STEP));
+        let blow = match &self.live.attack {
+            Some(attack) => self.strike(attack, at),
+            None => Ok(None),
         };
+        // One that cannot be resolved must not stop every later step. A step that is refused
+        // for anything else keeps it, as it keeps the jump.
+        let blow = blow.inspect_err(|_| self.live.attack = None)?;
         let world = World::new(&self.setting, &self.generators, self.state.seed());
         let (landed, threw) = self.live.step(&world, now, aboard, ride)?;
+        self.live.attack = None;
         self.live.wounds.keep_near(&self.live.player.position);
         let mut harm = self.harm(&world);
         let to = self.time();
@@ -1590,7 +1594,6 @@ impl Core {
             }
             self.follow();
         }
-        // The step in which the player dies resolves no attack.
         self.endure(harm);
         let landed = landed.then_some(Event::Landed);
         let events = outcome.into_iter().chain(down).chain(struck);
