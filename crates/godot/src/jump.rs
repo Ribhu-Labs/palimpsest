@@ -1,7 +1,7 @@
 //! The jumps of the ship, for the page that chooses one (ADR 0016, D15).
 
 use godot::prelude::*;
-use palimpsest_core::path_id::PathId;
+use palimpsest_core::{command::Command, path_id::PathId};
 
 use crate::{
     Core,
@@ -40,6 +40,12 @@ impl Core {
                 "fuel" => i64::from(plan.fuel),
             })
         }))
+    }
+
+    /// Jumps the ship to the body with this path ID.
+    #[func]
+    fn jump_to(&mut self, body: GString) -> GString {
+        self.act(path_id(&body).map(|body| Command::JumpTo { body }))
     }
 }
 

@@ -1,6 +1,9 @@
 ## The page of the panel for the jumps of the ship (ADR 0016, D15). The rows, their cut and the
-## panel that opens again are those of the page of the trips.
+## panel that opens again are those of the page of the trips. Choosing a body jumps to it, under the
+## cover of a take-off (`take_off.gd`).
 extends "res://trips_page.gd"
+
+const TakeOff := preload("res://take_off.gd")
 
 
 func fill() -> bool:
@@ -17,8 +20,12 @@ func fill() -> bool:
 	return true
 
 
-func choose(_row: int) -> bool:
-	return true
+func choose(row: int) -> bool:
+	var ask := _asks[row]
+	if ask.is_empty():
+		return true
+	var cover: TakeOff = main.get_node("Features/TakeOff")
+	return cover.done(main.core.jump_to(ask[0]), "JUMPING")
 
 
 func _add_bodies() -> void:
@@ -28,11 +35,12 @@ func _add_bodies() -> void:
 		_add_jump("%s, %s" % [body["name"], body["kind"]], id)
 
 
-## A row with what a jump to this body takes, or why the core refuses it.
+## A row with what a jump to this body takes, or why the core refuses it. Choosing it jumps.
 func _add_jump(what: String, body: String) -> void:
+	var ask := PackedStringArray([body])
 	var plan: Variant = main.core.jump_plan(body)
 	if plan is not Dictionary:
-		_add("%s: %s" % [what, plan])
+		_add("%s: %s" % [what, plan], ask)
 		return
 	var time: int = plan["time"]
-	_add("%s: %s, fuel %d" % [what, _clock(time), plan["fuel"]])
+	_add("%s: %s, fuel %d" % [what, _clock(time), plan["fuel"]], ask)

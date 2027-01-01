@@ -31,6 +31,8 @@ func _initialize() -> void:
 	await _take_off_to_jump(0)
 	for column: int in 2:
 		await _see_the_bodies(column)
+	await _jump_to(0, "Anvil", ANVIL)
+	await _jump_to(1, "Slip", SLIP)
 	if _failed:
 		quit(1)
 		return
@@ -77,6 +79,84 @@ func _see_the_bodies(column: int) -> void:
 	])
 	_see_the_fit(by)
 	await _tap(column, "close")
+
+
+## Chooses the row of a body and jumps: under the cover the place is the core's, the game time and
+## the fuel went by what the row said, and no frame without the cover shows the body that was left.
+func _jump_to(column: int, name: String, body: String) -> void:
+	var core := _scene.core
+	var by := "%s, the jump to %s" % [_by(column), name]
+	await _open_jump(column)
+	var said := await _mark_row(column, name + ",")
+	var ship: Dictionary = core.ship()
+	var fuel: int = ship["fuel"]
+	_control(column, "choose", true)
+	await physics_frame
+	var time := core.time()
+	_drawn.clear()
+	await physics_frame
+	await _watch.drawn
+	print("FRAME %d: the cover, %s" % [Engine.get_process_frames(), by])
+	_expect("%s: the player is at the body" % by, core.player_body(), body)
+	_expect("%s: still aboard" % by, core.aboard(), true)
+	_expect("%s: the panel is closed" % by, _scene.panel.visible, false)
+	_expect("%s: the cover" % by, _cover_shows(), true)
+	_see_the_cover(by, "JUMPING")
+	_expect("%s: nothing is refused" % by, _readout("Refused"), "")
+	var took := core.time() - time
+	ship = core.ship()
+	var burnt: int = fuel - ship["fuel"]
+	var want := ":%s,fuel%d" % [_clock(took).replace(" ", ""), burnt]
+	_expect("%s: the row said what the jump took, %s: %s" % [by, want, said], said.ends_with(want), true)
+	await _lift()
+	_control(column, "choose", false)
+	await _frames(2)
+	_see_the_drawn_frames(by)
+	_expect("%s: the overlay names the body" % by, _readout("Body"), body)
+	_expect("%s: the scene stands at the body" % by, _scene.origin_body, body)
+	_see_the_globe(by, RADIUS, _axes(_scene.origin))
+
+
+## As that of take-off, but a key keeps the device that Godot gives a new one: its own `ui_down`
+## hears no other.
+func _control(column: int, name: String, pressed: bool) -> void:
+	if column != 0:
+		super(column, name, pressed)
+		return
+	var key := InputEventKey.new()
+	key.physical_keycode = CONTROLS[name][0]
+	key.keycode = CONTROLS[name][0]
+	key.pressed = pressed
+	_send(key)
+
+
+func _see_the_drawn_frame() -> void:
+	super()
+	# Also not the scene of the body that was left.
+	_drawn[-1][1] = _drawn[-1][1] and _scene.origin_body == _scene.core.player_body()
+
+
+## Moves the mark down to the first row that has `text`, and gives its line.
+func _mark_row(column: int, text: String) -> String:
+	var rows := _rows()
+	for i: int in rows.size():
+		if rows[i].contains(text):
+			for step: int in i:
+				await _tap(column, "down")
+			var start := rows[i].replace(" ", "")
+			for line: String in _lines():
+				if line.begins_with(start):
+					return line
+	_expect("a row has \"%s\": %s" % [text, rows], false, true)
+	return ""
+
+
+## A game time, or a length of it, as a row of the page has it.
+func _clock(units: int) -> String:
+	@warning_ignore("integer_division")
+	var minutes := units / Core.SECOND / 60
+	@warning_ignore("integer_division")
+	return "%d d %02d:%02d" % [minutes / 1440, minutes / 60 % 24, minutes % 60]
 
 
 ## The rows of the page from the line `at` have these lines. A line that is longer than a row takes
