@@ -406,6 +406,8 @@ pub(crate) fn read(
     let mut unchecked_jump: Option<(usize, u32)> = None;
     // Where the ship was refitted before the log said where the player was: at the start.
     let mut refit_at_the_start: Option<Position> = None;
+    // The modules that the last refit left: before the first, the log does not say them.
+    let mut fitted: Option<Vec<String>> = None;
     for next in lines {
         let (line, text) = next?;
         let fact = match parse::<Line<IgnoredAny>>(line, text)? {
@@ -529,7 +531,7 @@ pub(crate) fn read(
                     }
                     _ => None,
                 };
-                let can_follow = follow(&mut last_place, state, fuel, &kind);
+                let can_follow = follow(&mut last_place, state, fuel, fitted.as_deref(), &kind);
                 can_follow.map_err(|message| wrong(line, message))?;
                 match kind {
                     PlayerFact::Jumped { fuel: said, .. } => {
@@ -542,8 +544,10 @@ pub(crate) fn read(
                     PlayerFact::Refitted {
                         fuel: said,
                         ref position,
+                        ref modules,
                         ..
                     } => {
+                        fitted = Some(modules.clone());
                         fuel = Some(said);
                         unchecked_jump = None;
                         if last_place.is_none() {
@@ -781,11 +785,12 @@ const CANNOT_FOLLOW: &str = "the fact cannot follow those before it";
 /// command works out from the world is not checked: ADR 0006, D13. `last_place` is where the log
 /// has the player, from its first move, drop, take-off, landing or arrival on. Until then a
 /// refit has them by the ship. `fuel` is that of the ship as the facts before say it, `None`
-/// while none has.
+/// while none has, and `fitted` the modules that the last refit left.
 fn follow(
     last_place: &mut Option<Position>,
     state: &State,
     fuel: Option<u32>,
+    fitted: Option<&[String]>,
     kind: &PlayerFact,
 ) -> Result<(), String> {
     if state.aboard()
@@ -934,6 +939,9 @@ fn follow(
             ..
         } => {
             modules.iter().try_for_each(|module| check_name(module))?;
+            if fitted.is_some_and(|before| !one_bay(before, modules)) {
+                return Err(CANNOT_FOLLOW.into());
+            }
             check_centre(position)?;
             check_site(site, position)?;
             // Where the ship stands is in the log from its first landing or refit on.
@@ -968,6 +976,17 @@ fn follow(
     check_centre(place)?;
     *last_place = Some(place.clone());
     Ok(())
+}
+
+/// Whether one refit can make `after` of `before`: it puts another module in one bay, takes
+/// one out, or puts one in the first empty bay.
+fn one_bay(before: &[String], after: &[String]) -> bool {
+    let same = before.iter().zip(after).take_while(|(a, b)| a == b).count();
+    match (&before[same..], &after[same..]) {
+        ([_, old @ ..], [_, new @ ..]) if old == new => true,
+        ([_, old @ ..], new) => old == new,
+        ([], new) => new.len() == 1,
+    }
 }
 
 /// Where the ship stands, once the log has landed or refitted it.

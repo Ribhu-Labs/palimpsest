@@ -264,14 +264,16 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
     ship stands, once the log has landed or refitted it; and a landing at what can be no site of that body
     (`a_load_refuses_a_take_off_that_cannot_be` and `a_load_refuses_aboard_what_cannot_be`, in
     `crates/core/tests/saves.rs`);
-  - a refit of a ship that does not stand where the fact has it, once the log has landed or
-    refitted it; farther than 15 m from where the log has the player, or, with no move, take-off or
-    landing in the log, than the place in the player's line, and then the error names the place of
-    the player and no line; at what can be no site of that body; with a module that is no plain
-    name; or after which what was paid and the balance together are not what the player had and got
-    back, where at the first fact of money what they had is an amount that a `player` record can
-    give (`a_load_refuses_a_refit_that_cannot_be` and
-    `a_load_refuses_a_refit_far_from_where_the_player_started`, in `crates/core/tests/saves.rs`);
+  - a refit of a ship that does not stand where the fact has it, once the log has landed or refitted
+    it; farther than 15 m from where the log has the player, or, with no move, take-off or landing
+    in the log, than the place in the player's line, and then the error names the place of the
+    player and no line; at what can be no site of that body; with a module that is no plain name;
+    behind another refit, with modules that no change of one bay makes of those that it left; or
+    after which what was paid and the balance together are not what the player had and got back,
+    where at the first fact of money what they had is an amount that a `player` record can give
+    (`a_load_refuses_a_refit_that_cannot_be`, `a_load_holds_a_refit_to_one_bay_of_the_refit_before`
+    and `a_load_refuses_a_refit_far_from_where_the_player_started`, in
+    `crates/core/tests/saves.rs`);
   - a take-off or a refit without a line of the ship, a line of the ship with neither, and a ship's
     line that the facts do not lead to, with a module that is no plain name, or, as for a player's line,
     with anything but an ID in the `auth` layer with two segments; a second line of a ship; and,
@@ -315,8 +317,8 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
     ship, the fuel that a landing left, the hull in the ship's line, and the modules and the fuel
     there that no fact says;
   - whether the world has the settlement of a refit, whether the packs have its modules or join
-    them, what their tanks hold, and what was paid and returned for them, but that the money adds
-    up;
+    them, whether the ship has so many bays, what the first refit changed, what their tanks hold,
+    and what was paid and returned for them, but that the money adds up;
   - whether the world has the line and the stop of a purchase, whether the player was there, what
     the fare was, and what money the player had before the first fact of it, beyond the largest
     that a record can give;

@@ -7131,7 +7131,7 @@ fn a_load_refuses_a_jump_with_another_fuel_than_a_refit_left() {
             ..to.clone()
         };
         [
-            refitted(&core, &["cockpit"], 7, (0, 330, 1_130)),
+            refitted(&core, &["cockpit", "tank"], 7, (0, 330, 1_130)),
             waited(SEQUENCE),
             PlayerFact::TookOff { to: to.clone() },
             waited(GameTime(2 * HOUR)),
@@ -7403,10 +7403,10 @@ fn a_load_refuses_a_fact_where_the_log_does_not_have_the_player() {
         position: position.clone(),
         fuel,
     };
-    let refitted_at = |site: &str, position: &Position| PlayerFact::Refitted {
+    let refitted_at = |site: &str, position: &Position, modules: &[&str]| PlayerFact::Refitted {
         site: id(site),
         position: position.clone(),
-        modules: vec!["cockpit".to_owned()],
+        modules: modules.iter().map(|name| (*name).to_owned()).collect(),
         fuel,
         paid: 0,
         returned: 0,
@@ -7464,7 +7464,11 @@ fn a_load_refuses_a_fact_where_the_log_does_not_have_the_player() {
             ],
             &stands,
         ),
-        ("refit", vec![refitted_at(DOCK, &stands)], &near),
+        (
+            "refit",
+            vec![refitted_at(DOCK, &stands, &["cockpit"])],
+            &near,
+        ),
         (
             "arrival",
             vec![
@@ -7542,8 +7546,8 @@ fn a_load_refuses_a_fact_where_the_log_does_not_have_the_player() {
             (
                 "refit",
                 vec![],
-                vec![refitted_at(YARD, &far)],
-                vec![refitted_at(DOCK, &stands)],
+                vec![refitted_at(YARD, &far, &["cockpit", "tank"])],
+                vec![refitted_at(DOCK, &stands, &["cockpit", "tank"])],
                 unless_aboard(Some(if matches!(*column, "landing" | "refit") {
                     &cannot
                 } else {
@@ -7771,6 +7775,199 @@ fn a_replay_refuses_a_refit_that_the_command_does_not_give() {
             wrong,
             "{modules:?}"
         );
+    }
+}
+
+/// A refit changes one bay. Behind a refit the log has the modules that it left, so the load
+/// holds the next one to them.
+#[test]
+fn a_load_holds_a_refit_to_one_bay_of_the_refit_before() {
+    let mut core = at_the_ship();
+    refit(&mut core, 1, "drive").unwrap();
+    assert_eq!(modules(&core), ["cockpit", "drive", "engine"]);
+    let save = text(&core);
+    let fuel = core.ship().unwrap().unwrap().fuel;
+    let next = |modules: &[&str]| refitted(&core, modules, fuel, (0, 0, core.money()));
+    for good in [
+        &["cockpit", "tank", "engine"][..],
+        &["drive", "engine"],
+        &["cockpit", "engine"],
+        &["cockpit", "drive"],
+        &["cockpit", "drive", "engine", "tank"],
+    ] {
+        assert_refit_follows(&save, &[next(good)]);
+    }
+    for bad in [
+        &["cockpit", "drive", "engine"][..],
+        &["cockpit", "tank", "heavy-engine"],
+        &["cockpit"],
+        &["cockpit", "drive", "engine", "tank", "tank"],
+        &["cockpit", "tank", "drive", "engine"],
+        &["cockpit", "engine", "drive"],
+    ] {
+        assert_refit_refused(&save, &[next(bad)], CANNOT);
+    }
+}
+
+/// One value of a `refitted`, changed.
+#[derive(Clone, Debug)]
+enum RefitChange {
+    Time { later: bool },
+    Site,
+    Position { by: f64 },
+    Modules(Vec<&'static str>),
+    Bay(prop::sample::Index, &'static str),
+    Fuel,
+    Paid,
+    Returned,
+    Balance,
+}
+
+fn any_change() -> impl Strategy<Value = RefitChange> {
+    prop_oneof![
+        any::<bool>().prop_map(|later| RefitChange::Time { later }),
+        Just(RefitChange::Site),
+        // Within reach of where the ship stands, and far from it.
+        prop_oneof![Just(0.5), Just(1_000.0)].prop_map(|by| RefitChange::Position { by }),
+        vec(any_module(), 0..6).prop_map(RefitChange::Modules),
+        (any::<prop::sample::Index>(), any_module()).prop_map(|(at, m)| RefitChange::Bay(at, m)),
+        Just(RefitChange::Fuel),
+        Just(RefitChange::Paid),
+        Just(RefitChange::Returned),
+        Just(RefitChange::Balance),
+    ]
+}
+
+/// Whether one refit can make `after` of `before`.
+fn one_refit_apart(before: &[String], after: &[String]) -> bool {
+    let differ = before.iter().zip(after).filter(|(a, b)| a != b).count();
+    let without = |at: usize| {
+        let mut rest = before.to_vec();
+        rest.remove(at);
+        rest
+    };
+    after.len() == before.len() && differ == 1
+        || (0..before.len()).any(|at| without(at) == after)
+        || after.len() == before.len() + 1 && after.starts_with(before)
+}
+
+proptest! {
+    /// A replay and a load on a played log with one value of one `refitted` changed. The replay
+    /// makes the fact again with the command and refuses every change. The load asks no world:
+    /// it refuses at that fact what the facts show, and can take the other changes.
+    #[test]
+    fn a_load_and_a_replay_agree_on_a_changed_refit(
+        acts in vec((0..10_u8, 0..5_u32, any_module()), 0..12),
+        which in any::<prop::sample::Index>(),
+        change in any_change(),
+    ) {
+        let mut core = at_the_ship();
+        refit(&mut core, 1, "").unwrap();
+        for (which, bay, module) in acts {
+            act(&mut core, which, bay, module);
+        }
+        let facts = core.facts().to_vec();
+        let refits: Vec<usize> = (0..facts.len())
+            .filter(|at| {
+                matches!(facts[*at].kind(), FactKind::Player(PlayerFact::Refitted { .. }))
+            })
+            .collect();
+        let at = refits[which.index(refits.len())];
+
+        let mut time = facts[at].time();
+        let FactKind::Player(mut kind) = facts[at].kind().clone() else {
+            unreachable!("a refit is a fact of the player");
+        };
+        let was = (time, kind.clone());
+        let PlayerFact::Refitted { site, position, modules, fuel, paid, returned, balance } =
+            &mut kind
+        else {
+            unreachable!("filtered");
+        };
+        let owned = |names: &[&str]| names.iter().map(|name| (*name).to_owned()).collect();
+        match &change {
+            RefitChange::Time { later } if *later || time.0 == 0 => time.0 += 1,
+            RefitChange::Time { .. } => time.0 -= 1,
+            RefitChange::Site => {
+                let (region, _) = site.as_str().rsplit_once('/').unwrap();
+                *site = id(&format!("{region}/elsewhere"));
+            }
+            RefitChange::Position { by } => position.coordinates[2] += by,
+            RefitChange::Modules(names) => *modules = owned(names),
+            RefitChange::Bay(bay, module) => {
+                let bay = bay.index(modules.len() + 1);
+                match (modules.get_mut(bay), *module) {
+                    (Some(_), "") => _ = modules.remove(bay),
+                    (Some(old), module) => module.clone_into(old),
+                    (None, module) => modules.push(module.to_owned()),
+                }
+            }
+            RefitChange::Fuel => *fuel += 1,
+            RefitChange::Paid => *paid += 1,
+            RefitChange::Returned => *returned += 1,
+            RefitChange::Balance => *balance += 1,
+        }
+        prop_assume!((time, &kind) != (was.0, &was.1));
+
+        let mut changed = facts.clone();
+        changed[at] = Fact::by_player(at as u64, time, kind.clone());
+        let replayed = Core::replay(WITH_REFIT.clone(), 7, &changed).map(drop);
+        prop_assert_eq!(replayed, Err(ReplayError::Fact { seq: at as u64 }));
+
+        // What the facts before this one show.
+        let mut before = facts[..at].iter().filter_map(|fact| match fact.kind() {
+            FactKind::Player(kind) => Some(kind),
+            _ => None,
+        });
+        let fitted = before.clone().rev().find_map(|kind| match kind {
+            PlayerFact::Refitted { modules, .. } => Some(modules),
+            _ => None,
+        });
+        let stands = before.clone().any(|kind| {
+            matches!(kind, PlayerFact::Refitted { .. } | PlayerFact::SetDown { .. })
+        });
+        let placed = stands || before.any(|kind| matches!(kind, PlayerFact::Moved { .. }));
+        let PlayerFact::Refitted { modules, .. } = &kind else {
+            unreachable!("as above");
+        };
+        let seen = match change {
+            RefitChange::Time { .. } => true,
+            // Where the ship stands, once the log has landed or refitted it. Far from there is
+            // far from the player too.
+            RefitChange::Site => stands,
+            RefitChange::Position { by } => stands || placed && by > 15.0,
+            // Names, and behind a refit the change of one bay. The bays, the kinds, their joints
+            // and prices are the world's.
+            RefitChange::Modules(_) | RefitChange::Bay(..) => {
+                modules.iter().any(String::is_empty)
+                    || fitted.is_some_and(|fitted| !one_refit_apart(fitted, modules))
+            }
+            // The money adds up: to that of a refit before, or to any that a record can give.
+            RefitChange::Paid | RefitChange::Returned | RefitChange::Balance => fitted.is_some(),
+            // What the tanks hold is the world's.
+            RefitChange::Fuel => false,
+        };
+
+        let saved = text(&core);
+        let first = saved.lines().position(|line| line.starts_with("{\"fact\"")).unwrap();
+        let line_of = |time: GameTime, kind: &PlayerFact| {
+            let kind = serde_json::to_string(kind).unwrap();
+            let time = time.0;
+            format!("{{\"fact\":{{\"seq\":{at},\"time\":{time},\"cause\":\"player\",\"kind\":{kind}}}}}")
+        };
+        let mut lines: Vec<String> = saved.lines().map(str::to_owned).collect();
+        prop_assert_eq!(&lines[first + at], &line_of(was.0, &was.1));
+        lines[first + at] = line_of(time, &kind);
+        let save = format!("{}\n", lines.join("\n"));
+        let found = Core::load(WITH_REFIT.clone(), save.as_bytes()).err();
+        if seen {
+            let refused = matches!(found, Some(LoadError::Line { line, .. }) if line == first + at + 1);
+            prop_assert!(refused, "{change:?}: {found:?}: {save}");
+        }
+        // A balance that no fact before shows is held to a later refit, or to the purse line.
+        if matches!(change, RefitChange::Balance) {
+            prop_assert!(found.is_some(), "{save}");
+        }
     }
 }
 
