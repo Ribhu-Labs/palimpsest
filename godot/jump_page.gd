@@ -13,6 +13,8 @@ func fill() -> bool:
 	if aboard is not bool or not aboard:
 		_add("The player is not aboard the ship")
 		return true
+	if _refusal != "":
+		_add(_refusal)
 	var ship: Dictionary = main.core.ship()
 	_add("Fuel: %d" % ship["fuel"])
 	_add("Bodies here:")
@@ -25,7 +27,21 @@ func choose(row: int) -> bool:
 	if ask.is_empty():
 		return true
 	var cover: TakeOff = main.get_node("Features/TakeOff")
-	return cover.done(main.core.jump_to(ask[0]), "JUMPING")
+	var answer := main.core.jump_to(ask[0])
+	# Not for an empty answer: that stops the game.
+	if answer != "ok" and answer != "":
+		_open_again(answer)
+	# After the panel opened, which clears the line `Refused`.
+	return cover.done(answer, "JUMPING")
+
+
+## The panel hides before a choice, so it opens again on this page, with why the core refused in its
+## first rows.
+func _open_again(why: String) -> void:
+	_refusal = why
+	main.panel.open()
+	main.panel.tabs.current_tab = get_index()
+	_refusal = ""
 
 
 func _add_bodies() -> void:

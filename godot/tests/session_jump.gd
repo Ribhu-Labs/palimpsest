@@ -33,6 +33,8 @@ func _initialize() -> void:
 		await _see_the_bodies(column)
 	await _jump_to(0, "Anvil", ANVIL)
 	await _jump_to(1, "Slip", SLIP)
+	for column: int in 2:
+		await _choose_the_body_here(column)
 	if _failed:
 		quit(1)
 		return
@@ -134,6 +136,38 @@ func _see_the_drawn_frame() -> void:
 	super()
 	# Also not the scene of the body that was left.
 	_drawn[-1][1] = _drawn[-1][1] and _scene.origin_body == _scene.core.player_body()
+
+
+## The core refuses the body that the ship is at.
+func _choose_the_body_here(column: int) -> void:
+	await _open_jump(column)
+	await _mark_row(column, "Slip,")
+	await _see_a_refusal(column, "%s, the body here" % _by(column), "the ship is already at " + SLIP)
+
+
+## Chooses the marked row, which is refused: the panel is open again on the page with the reason in
+## its first rows, the overlay has it, and nothing changed. The next opening does not have it.
+func _see_a_refusal(column: int, by: String, reason: String) -> void:
+	var core := _scene.core
+	var body := core.player_body()
+	var place := core.player_position()
+	var ship: Dictionary = core.ship()
+	var time := core.time()
+	await _tap(column, "choose")
+	_expect("%s: the panel is open on the page of the jumps" % by, _page_title(), "Jump")
+	if _page_title() != "Jump":
+		return
+	_see_the_lines(by, 0, [reason])
+	_see_the_fit(by)
+	_expect("%s: the reason in the overlay" % by, _readout("Refused"), reason)
+	_expect("%s: no cover" % by, _cover_shows(), false)
+	_expect("%s: only the steps pass" % by, core.time() - time, TAP)
+	_expect("%s: the player stands" % by, [core.player_body(), core.player_position()], [body, place])
+	_expect("%s: the ship is as it was" % by, core.ship(), ship)
+	await _tap(column, "close")
+	await _open_jump(column)
+	_expect("%s: opened again, the reason is gone" % by, _lines()[0] == reason.replace(" ", ""), false)
+	await _tap(column, "close")
 
 
 ## Moves the mark down to the first row that has `text`, and gives its line.
