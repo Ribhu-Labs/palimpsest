@@ -69,7 +69,8 @@ pub struct NearSystem {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum MapError {
-    /// The player's system has no place in its realm.
+    /// The system that is measured from, that of the player or for a jump that of the ship, has
+    /// no place in its realm.
     NotOnMap,
     /// The range reaches more than [`MOST_CELLS`] cells.
     TooWide,

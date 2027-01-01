@@ -126,7 +126,7 @@ impl Core {
     }
 
     /// What a jump from the system of the body `from` to that of `body` takes, or why the drive
-    /// of `ship` cannot make it (ADR 0020, D36 and D37).
+    /// of `ship` cannot make it (ADR 0020, D36 and D39).
     fn between(
         &self,
         ship: &StoredShip,

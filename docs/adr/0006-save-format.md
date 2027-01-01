@@ -745,11 +745,10 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
   (`demand`, `item`, `market`, `player`, `purse`, `ship` and `used`), and so is another way to
   write an
   `AcceptedShift`, a `GameTime`, a `PathId` or a `Version`. The name of a Rust type is in no line.
-- A new field of `State` goes into the save, the load, and `State::hash`. Three do not, because they
-  follow from the facts: the open consult, when the narrator last changed each market, and what the
-  condition of the player follows from ([ADR 0022](0022-life-wildlife-and-combat.md), D6). The
-  ride follows from them too and has no line, but the hash has it while there is one
-  ([ADR 0021](0021-transport-network-and-fast-travel.md), D33).
+- A new field of `State` goes into the save, the load, and `State::hash`. Four do not, because they
+  follow from the facts: the open consult, when the narrator last changed each market, what the
+  condition of the player follows from ([ADR 0022](0022-life-wildlife-and-combat.md), D6), and the
+  time from which the tank of the ship fills ([ADR 0020](0020-ships-flight-and-the-drive.md), D38).
 - `nearby` and `contents` look at every promoted item that is not used up. With hundreds of
   thousands of them that needs an index.
 - Since #30 a new version of a generator makes no older save an error: the load report names the

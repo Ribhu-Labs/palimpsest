@@ -54,8 +54,9 @@ pub const MOST_JUMP_RANGE: f64 = 100.0;
 
 /// The loader looks for a neighbour of the starting system in the cells this far from it along
 /// each side of the lattice.
-/// shortcut: a start whose neighbours in these cells are all replaced by systems without a body is
-/// refused, though a cell further out could be in reach; look further if a setting needs that.
+/// shortcut: where the generated neighbours in these cells are all replaced by systems without a
+/// body, and no system of the packs is near enough, the start is refused, though a cell further out
+/// could be in reach; look further if a setting needs that.
 const FIRST_JUMP_CELLS: u32 = 8;
 
 /// The ship of a setting, as the packs together give it.
@@ -360,7 +361,7 @@ impl Setting {
         Some((realm, grid, Cell::from_slot(slot, grid)?))
     }
 
-    /// Whether packs give the system with this path a body that a ship can jump to, which is one
+    /// Whether packs give the system with this ID a body that a ship can jump to, which is one
     /// with a gravity.
     pub(crate) fn has_goal(&self, system: &str) -> bool {
         let prefix = format!("{system}/");

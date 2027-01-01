@@ -282,7 +282,7 @@ pub enum CommandError {
     /// [`OffTheMap`](Self::OffTheMap), [`OutOfRange`](Self::OutOfRange) and
     /// [`TooLittleFuel`](Self::TooLittleFuel).
     NotInSystem(PathId),
-    /// The goal of a jump is in another system, and no module of the ship has a jump range.
+    /// The drive is asked for another system, and no module of the ship has a jump range.
     NoJumpDrive,
     /// The map has no answer. [`MapError::NotOnMap`] is that the system that the ship is in has
     /// no place in its realm.

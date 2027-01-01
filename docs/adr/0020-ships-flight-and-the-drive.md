@@ -233,9 +233,9 @@ marked "implementer" was settled while it was built. The code is in `crates/core
     (`crates/core/tests/narrator.rs`), and of one that the state has open in a jump in
     `a_consult_that_falls_due_in_a_jump_has_its_outcome_before_the_jump`
     (`crates/core/src/command.rs`).
-- **D26. Where the ship arrives.** At rest and level and, inside a system, on the line from the centre of the target to
-  that of the body that it left, both as they are when it arrives, at the height of D8 there, which
-  is worked out by the function that the take-off uses
+- **D26. Where the ship arrives.** At rest and level and, inside a system, on the line from the
+  centre of the target to that of the body that it left, both as they are when it arrives, at the
+  height of D8 there, which is worked out by the function that the take-off uses
   (`a_ship_arrives_on_the_line_to_the_body_that_it_left` and
   `a_jump_to_ground_above_the_arrival_radius_ends_at_the_floor` in `crates/core/tests/core_api.rs`).
   The direction of the ship then is that of a level one
@@ -375,8 +375,8 @@ marked "implementer" was settled while it was built. The code is in `crates/core
   that puts Lode on the map and gives the ship a drive with a range of 20 light years; D36; D38 for
   the 10 days; that a generated system has a body with the slot `star`; a teleport to the ship and a
   take-off; and that at that seed one generated system is more than 19 and at most 20 light years
-  from Lode. It asks nothing of where on the goal
-  the ship is, and nothing of a sleep.
+  from Lode. It asks nothing of where
+  on the goal the ship is, and nothing of a sleep.
 
 ## Considered options
 
