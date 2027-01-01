@@ -120,8 +120,14 @@ gm = 3.2e9
 rotation_period = 50_000.0
 axial_tilt = 0.0
 
-# 3 light years, and no body to jump to.
+# 3 light years, and no body to jump to: its one body has no `gm`.
 [[system]]
 id = "auth:/dock/bare"
 name = "Bare"
 position = [1.000000e+17, 7.161781e+16, 0.000000e+00]
+
+[[body]]
+id = "auth:/dock/bare/rock"
+name = "Bare Rock"
+kind = "planet"
+radius = 40_000.0

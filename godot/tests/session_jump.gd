@@ -35,6 +35,8 @@ func _initialize() -> void:
 	await _jump_to(1, "Slip", SLIP)
 	for column: int in 2:
 		await _choose_the_body_here(column)
+	for column: int in 2:
+		await _see_the_systems(column)
 	if _failed:
 		quit(1)
 		return
@@ -81,6 +83,46 @@ func _see_the_bodies(column: int) -> void:
 	])
 	_see_the_fit(by)
 	await _tap(column, "close")
+
+
+## The other systems, nearest first, each with its distance and what a jump to one of its bodies
+## takes by the core's plan, or its reason. One without a body to jump to is not there.
+func _see_the_systems(column: int) -> void:
+	var by := "%s, the systems" % _by(column)
+	var core := _scene.core
+	await _open_jump(column)
+	var systems: Array[Dictionary] = core.systems_near()
+	var want: Array[String] = ["Systems:"]
+	var last := 0.0
+	var generated := 0
+	for system: Dictionary in systems:
+		var id: String = system["id"]
+		var distance: float = system["distance"]
+		_expect("%s: %s is no nearer than the one before" % [by, id], distance >= last, true)
+		last = distance
+		generated += int(id.begins_with("gen:"))
+		want.append(_system_line(system))
+	var at := _lines().find("Systems:")
+	_see_the_lines(by, at, want)
+	_expect("%s: and no line after them" % by, _lines().size(), at + want.size())
+	_expect("%s: generated systems are there" % by, generated > 0, true)
+	for line: String in ["Lode, 4.90 ly: 1 d 17:24, fuel 5", "Gulf, 4.90 ly: 1 d 17:24, fuel 5"]:
+		_expect("%s: %s is there" % [by, line], _lines().has(line.replace(" ", "")), true)
+	for name: String in ["Home,", "Bare,"]:
+		_expect("%s: no system %s" % [by, name], _lines().any(func(line: String) -> bool: return line.begins_with(name)), false)
+	_see_the_fit(by)
+	await _tap(column, "close")
+
+
+## The row of a system of `Core.systems_near`, as the page has it.
+func _system_line(system: Dictionary) -> String:
+	var what := "%s, %.2f ly" % [system["name"], system["distance"]]
+	var body: String = system["body"]
+	var plan: Variant = _scene.core.jump_plan(body)
+	if plan is not Dictionary:
+		return "%s: %s" % [what, plan]
+	var time: int = plan["time"]
+	return "%s: %s, fuel %d" % [what, _clock(time), plan["fuel"]]
 
 
 ## Chooses the row of a body and jumps: under the cover the place is the core's, the game time and

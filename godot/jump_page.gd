@@ -19,6 +19,8 @@ func fill() -> bool:
 	_add("Fuel: %d" % ship["fuel"])
 	_add("Bodies here:")
 	_add_bodies()
+	_add("Systems:")
+	_add_systems()
 	return true
 
 
@@ -48,12 +50,19 @@ func _add_bodies() -> void:
 	var bodies: Array[Dictionary] = main.core.system_bodies()
 	for body: Dictionary in bodies:
 		var id: String = body["id"]
-		_add_jump("%s, %s" % [body["name"], body["kind"]], id)
+		_add_jump("%s, %s" % [body["name"], body["kind"]], id, PackedStringArray([id]))
 
 
-## A row with what a jump to this body takes, or why the core refuses it. Choosing it jumps.
-func _add_jump(what: String, body: String) -> void:
-	var ask := PackedStringArray([body])
+func _add_systems() -> void:
+	var systems: Array[Dictionary] = main.core.systems_near()
+	for system: Dictionary in systems:
+		var body: String = system["body"]
+		_add_jump("%s, %.2f ly" % [system["name"], system["distance"]], body, PackedStringArray())
+
+
+## A row with what a jump to this body takes, or why the core refuses it; `ask` is what a choice of
+## it asks.
+func _add_jump(what: String, body: String, ask: PackedStringArray) -> void:
 	var plan: Variant = main.core.jump_plan(body)
 	if plan is not Dictionary:
 		_add("%s: %s" % [what, plan], ask)

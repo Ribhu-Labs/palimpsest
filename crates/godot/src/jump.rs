@@ -10,6 +10,38 @@ use crate::{
 
 #[godot_api(secondary)]
 impl Core {
+    /// The other systems of the player's realm that are in the jump range of the ship from the
+    /// player's and have a body to jump to, nearest first: an `Array[Dictionary]`, each with the
+    /// path ID `id`, the `name`, the `distance` in light years and the path ID `body` of one of its
+    /// bodies, for `jump_plan`.
+    #[func]
+    fn systems_near(&self) -> Variant {
+        let ship = self.game.ship().map_err(|error| error.to_string());
+        let systems = ship.and_then(|ship| {
+            let range = ship.and_then(|ship| ship.jump_range).unwrap_or(0.0);
+            let near = self.game.systems_near(range);
+            near.map_err(|error| error.to_string())
+        });
+        answer(systems.map(|systems| {
+            let here = self.system_here();
+            let others = systems
+                .into_iter()
+                .filter(|it| Some(&it.id) != here.as_ref());
+            let others = others.filter_map(|it| {
+                // As the core has it for a jump: a body that a ship can arrive at has a `gm`.
+                let mut bodies = self.game.system(&it.id).into_iter();
+                let body = bodies.find(|body| body.gm.is_some())?;
+                Some(vdict! {
+                    "id" => it.id.as_str(),
+                    "name" => it.name.as_str(),
+                    "distance" => it.distance,
+                    "body" => body.id.as_str(),
+                })
+            });
+            others.collect::<Array<VarDictionary>>()
+        }))
+    }
+
     /// The bodies of the player's system, in the order of the IDs: an `Array[Dictionary]`, each
     /// with the path ID `id`, the `name` and the `kind` (`star`, `planet` or `moon`).
     #[func]
