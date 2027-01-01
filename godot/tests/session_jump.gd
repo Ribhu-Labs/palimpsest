@@ -50,6 +50,7 @@ func _initialize() -> void:
 		await _see_the_systems(column)
 	for column: int in 2:
 		await _see_a_system_and_go_back(column)
+		await _choose_rows_without_a_choice(column)
 	for column: int in 2:
 		await _choose_a_refused_system(column)
 		await _choose_a_refused_body_of_a_system(column)
@@ -73,14 +74,9 @@ func _initialize() -> void:
 
 ## Off the ship the page has one line, and choosing it does nothing.
 func _see_the_page_on_foot(column: int) -> void:
-	var by := "%s, on foot" % _by(column)
 	await _open_jump(column)
-	_expect("%s: the rows" % by, _rows(), ["The player is not aboard the ship"] as Array[String])
-	var time := _scene.core.time()
-	await _tap(column, "choose")
-	_expect("%s: choosing it, only the steps pass" % by, _scene.core.time() - time, TAP)
-	_expect("%s: nothing is refused" % by, _readout("Refused"), "")
-	_expect("%s: no cover" % by, _cover_shows(), false)
+	_expect("%s, on foot: the rows" % _by(column), _rows(), ["The player is not aboard the ship"] as Array[String])
+	await _choose_nothing(column, "The player is not aboard")
 
 
 ## To the ship and off, by the ship control, and the cover lifts.
@@ -182,16 +178,17 @@ func _see_a_system_and_go_back(column: int) -> void:
 	_expect("%s: the player is where they were" % by, _scene.core.player_body(), SLIP)
 
 
-## Chooses the row of a body and jumps: under the cover the place is the core's, the game time and
-## the fuel went by what the row said, and no frame without the cover shows the body that was left.
-func _jump_to(column: int, name: String, body: String, system: String = "") -> void:
+## Chooses the row of a body, of the system `system` if one is named, and jumps: under the cover the
+## place is the core's, the game time and the fuel went by what the row said, and no frame without the
+## cover shows the body that was left. With `last` the body is chosen by the last row of its text.
+func _jump_to(column: int, name: String, body: String, system: String = "", last: bool = false) -> void:
 	var core := _scene.core
 	var by := "%s, the jump to %s" % [_by(column), name]
 	await _open_jump(column)
 	if system != "":
 		await _mark_row(column, system + ",")
 		await _tap(column, "choose")
-	var said := await _mark_row(column, name + ",")
+	var said := await _mark_row(column, name + ",", last)
 	var ship: Dictionary = core.ship()
 	var fuel: int = ship["fuel"]
 	_control(column, "choose", true)
@@ -263,8 +260,8 @@ func _other_body(body: String) -> Dictionary:
 	return {}
 
 
-## The nearest generated system, by its first body. It goes through the same rows as a system of a
-## pack.
+## The nearest generated system, by its first body, and then another body there. The names of its
+## bodies are long, so that their texts take more than one row, and the last one is chosen.
 func _jump_to_a_generated_system(column: int) -> void:
 	var systems: Array[Dictionary] = _scene.core.systems_near()
 	var generated: Array[Dictionary] = systems.filter(func(system: Dictionary) -> bool: return str(system["id"]).begins_with("gen:"))
@@ -275,7 +272,11 @@ func _jump_to_a_generated_system(column: int) -> void:
 	var name_of: String = body["name"]
 	var body_id: String = body["id"]
 	var system_name: String = system["name"]
-	await _jump_to(column, name_of, body_id, system_name)
+	await _jump_to(column, name_of, body_id, system_name, true)
+	var other := _other_body(body_id)
+	var other_name: String = other["name"]
+	var other_id: String = other["id"]
+	await _jump_to(column, other_name, other_id, "", true)
 
 
 ## Without a drive the page still lists the bodies of this system, because a jump to one of them
@@ -296,7 +297,7 @@ func _fly_without_a_drive() -> void:
 	]
 	_see_the_lines("without a drive", 0, want)
 	_expect("without a drive: and no other line", _lines().size(), want.size())
-	await _tap(0, "close")
+	await _choose_nothing(0, "no jump drive")
 	await _jump_to(0, "Anvil", ANVIL)
 
 
@@ -356,6 +357,27 @@ func _fit_the_list_of_the_demo() -> void:
 	_expect("in the demo: the last row is reached", list.get_selected_items(), PackedInt32Array([list.item_count - 1]))
 	_see_the_fit("in the demo, at the end of the list")
 	await _tap(0, "close")
+	await _choose_a_long_system_by_its_last_row(systems)
+
+
+## A system that the ship can jump to, whose text takes more than one row: its last row lists the
+## bodies of the system, as its first one would.
+func _choose_a_long_system_by_its_last_row(systems: Array[Dictionary]) -> void:
+	var long := systems.filter(func(system: Dictionary) -> bool:
+		var body: String = system["body"]
+		return _scene.core.jump_plan(body) is Dictionary and _system_line(system).length() > 38
+	)
+	_expect("in the demo: a system to jump to has a long text", long.size() > 0, true)
+	if long.is_empty():
+		return
+	var name_of: String = long[0]["name"]
+	await _open_jump(0)
+	await _mark_row(0, name_of + ",", true)
+	await _tap(0, "choose")
+	_expect("in the demo, the last row of a system: on the page of the jumps", _page_title(), "Jump")
+	var want := ("Bodies of %s:" % name_of).replace(" ", "")
+	_expect("in the demo, the last row of a system: its bodies, in %s" % [_lines().slice(0, 3)], _lines().has(want), true)
+	await _tap(0, "close")
 
 
 ## Presses the key or the button on a pad for two steps.
@@ -401,12 +423,13 @@ func _see_the_drawn_frame() -> void:
 ## The core refuses the body that the ship is at.
 func _choose_the_body_here(column: int) -> void:
 	await _open_jump(column)
-	await _mark_row(column, "Slip,")
+	await _mark_row(column, "Slip,", column == 1)
 	await _see_a_refusal(column, "%s, the body here" % _by(column), "the ship is already at " + SLIP)
 
 
 ## A system out of the range, and one that a full tank does not take the ship to, cannot be chosen:
 ## choosing it shows the reason and nothing changes.
+## Their texts take more than one row: by key the first one is chosen, on the pad the last one.
 func _choose_a_refused_system(column: int) -> void:
 	for system: Array in [
 		["Edge", "auth:/dock/edge/sun is 18.60 light years away, and the drive reaches 15"],
@@ -415,16 +438,16 @@ func _choose_a_refused_system(column: int) -> void:
 		var name: String = system[0]
 		var reason: String = system[1]
 		await _open_jump(column)
-		await _mark_row(column, name + ",")
+		await _mark_row(column, name + ",", column == 1)
 		await _see_a_refusal(column, "%s, %s" % [_by(column), name], reason)
 
 
 ## From Lode, whose jump took 5 of the 13 units, Gulf takes 10. The core's reason says what there is,
-## and the page adds how long a wait gets the tank there: 2 units at 13 in 10 days.
+## and the binding adds how long a wait gets the tank there: 2 units at 13 in 10 days.
 func _choose_a_system_short_of_fuel(column: int) -> void:
 	var by := "%s, short of fuel" % _by(column)
 	await _open_jump(column)
-	var said := await _mark_row(column, "Gulf,")
+	var said := await _mark_row(column, "Gulf,", column == 1)
 	var want := "Gulf, 9.80 ly: the jump needs 10 units of fuel, and the tank has 8; it has 10 after a wait of 1 d 12:5"
 	_expect("%s: the row: %s" % [by, said], said.begins_with(want.replace(" ", "")), true)
 	var reason: Variant = _scene.core.jump_plan(GULF)
@@ -461,15 +484,51 @@ func _choose_a_refused_body_of_a_system(column: int) -> void:
 	await _open_jump(column)
 	await _mark_row(column, "Gulf,")
 	await _tap(column, "choose")
-	await _mark_row(column, "Gulf Dust,")
-	var first_list: Array[String] = ["Fuel: 13", "Bodies here:"]
-	await _see_a_refusal(column, "%s, Gulf Dust" % _by(column), DUST + " has no gm", first_list)
+	await _mark_row(column, "Gulf Dust,", column == 1)
+	await _see_a_refusal(column, "%s, Gulf Dust" % _by(column), DUST + " has no gm")
 
 
-## Chooses the marked row, which is refused: the panel is open again on the page with the reason in
-## its first rows and `after` below it, the overlay has it, and nothing changed. The next opening does
+## The rows that have no choice: the fuel, the headings, and the reason of a refusal, of that also
+## the last of its rows.
+func _choose_rows_without_a_choice(column: int) -> void:
+	for text: String in ["Fuel:", "Bodies here:", "Systems:"]:
+		await _open_jump(column)
+		await _choose_nothing(column, text)
+	for text: String in ["Fuel:", "Bodies of Lode:"]:
+		await _open_jump(column)
+		await _mark_row(column, "Lode,")
+		await _tap(column, "choose")
+		await _choose_nothing(column, text)
+	for last: bool in [false, true]:
+		await _open_jump(column)
+		await _mark_row(column, "Slip,")
+		await _tap(column, "choose")
+		await _choose_nothing(column, "the ship is", last)
+
+
+## Chooses a row of the open page that has no choice: the panel closes, as on every choice, and
+## nothing else happens.
+func _choose_nothing(column: int, text: String, last: bool = false) -> void:
+	var by := "%s, choosing \"%s\"" % [_by(column), text]
+	var core := _scene.core
+	await _mark_row(column, text, last)
+	var body := core.player_body()
+	var ship: Dictionary = core.ship()
+	var refused := _readout("Refused")
+	var time := core.time()
+	await _tap(column, "choose")
+	_expect("%s: the panel is closed" % by, _page_title(), "")
+	_expect("%s: no cover" % by, _cover_shows(), false)
+	_expect("%s: only the steps pass" % by, core.time() - time, TAP)
+	_expect("%s: nothing more is refused" % by, _readout("Refused"), refused)
+	_expect("%s: the player is at the same body" % by, core.player_body(), body)
+	_expect("%s: the ship is as it was" % by, core.ship(), ship)
+
+
+## Chooses the marked row, which is refused: the panel is open again on the first list of the page,
+## with the reason in its first rows, the overlay has it, and nothing changed. The next opening does
 ## not have it.
-func _see_a_refusal(column: int, by: String, reason: String, after: Array[String] = []) -> void:
+func _see_a_refusal(column: int, by: String, reason: String) -> void:
 	var core := _scene.core
 	var body := core.player_body()
 	var place := core.player_position()
@@ -479,9 +538,7 @@ func _see_a_refusal(column: int, by: String, reason: String, after: Array[String
 	_expect("%s: the panel is open on the page of the jumps" % by, _page_title(), "Jump")
 	if _page_title() != "Jump":
 		return
-	var want: Array[String] = [reason]
-	want.append_array(after)
-	_see_the_lines(by, 0, want)
+	_see_the_lines(by, 0, [reason, "Fuel: %d" % ship["fuel"], "Bodies here:"])
 	_see_the_fit(by)
 	_expect("%s: the reason in the overlay" % by, _readout("Refused"), reason)
 	_expect("%s: no cover" % by, _cover_shows(), false)
@@ -494,12 +551,17 @@ func _see_a_refusal(column: int, by: String, reason: String, after: Array[String
 	await _tap(column, "close")
 
 
-## Moves the mark down to the first row that has `text`, and gives its line.
-func _mark_row(column: int, text: String) -> String:
+## Moves the mark down to the first row that has `text`, or with `last` to the last of the rows that
+## its text takes, which are more than one. Gives the line.
+func _mark_row(column: int, text: String, last: bool = false) -> String:
 	var rows := _rows()
 	for i: int in rows.size():
 		if rows[i].contains(text):
-			for step: int in i:
+			var to := i
+			while last and to + 1 < rows.size() and rows[to + 1].begins_with("  "):
+				to += 1
+			_expect("\"%s\" takes more than one row" % text, to > i, last)
+			for step: int in to:
 				await _tap(column, "down")
 			var start := rows[i].replace(" ", "")
 			for line: String in _lines():
