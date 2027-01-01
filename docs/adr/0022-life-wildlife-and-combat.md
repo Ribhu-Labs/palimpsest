@@ -466,10 +466,12 @@ packs give no body an environment, so no body of its records has wildlife
 The research team decided for #310 the outline of what follows, which the Issue lists. The plan that
 the owner approved on 2026-12-31 made it exact, with, among others, the living numbers and the
 formula (C6), the fields of `killed` (C5), no version for `wildlife.rs` (C6) and the limits of C3
-and C7. After the audit rounds the manager decided, and recorded on #310, that the `dead` line holds
-the resident's state, as `VISION.md` has it (C7), and that a herd is macro state and is not promoted
-(C6). The manager added that no version covers `schedule.rs` or the walking speed either (C6). What
-is marked "Implementer" was settled while building.
+and C7. Between the audit rounds the manager decided, and recorded on #310, that the `dead` line
+holds the resident's state, as `VISION.md` has it (C7), and that a herd is macro state and is not
+promoted (C6). The manager's record on #310 of 2027-01-01, before the fifth audit round, adds that
+no version covers `schedule.rs` or the walking speed either, that a later Issue has only to say in
+its PR that it has this effect, and that the replay's comparison of the place stays although it goes
+beyond one sentence of the plan (C6). What is marked "Implementer" was settled while building.
 
 - **C1. An attack is input, as a jump is, and no fact.** `Core::attack(item, heading, pitch)` takes
   a carried weapon or no item, which is an attack without one, and aims as a throw does. The next
@@ -515,6 +517,7 @@ is marked "Implementer" was settled while building.
     calls.
   - Buildings stop no shot and no blow, as they stop no walk. The owner approved this limit
     (#310).
+    The ground stops no shot and no blow either.
   - `close_up_a_weapon_hits_the_nearest_target_wherever_the_aim_is`,
     `a_blow_does_not_reach_farther_than_its_weapon`, `a_ranged_weapon_hits_what_it_is_aimed_at`,
     `an_animal_has_its_health_rounded_up`, `an_animal_has_the_health_of_its_own_species`,
@@ -563,12 +566,18 @@ is marked "Implementer" was settled while building.
     `a_hunted_herd_regrows_by_a_mean_of_2_to_the_56_at_most` in `crates/core/tests/saves.rs`.
   - The count of W7 and `mean` follow from the generators and packs of the world that the game is
     in, so a change of one can change how many a hunted herd has.
-  - A `killed` holds the place and, for an animal, the count left. A replay works both out again
-    and compares them (C8). So a later change of `wildlife.rs`, of `schedule.rs` or of the walking
-    speed can make a replay refuse a log from before it. A load does not ask the world, and holds
-    a count only to the bounds of C8. No version covers this, because a load reports a changed
-    version and does not run the old one. A later Issue has to do nothing but say in its PR if it
-    has this effect.
+  - A `killed` holds the place where the target died and, for an animal, the count left. A replay
+    works both out again and compares them (C8). The comparison of the place goes beyond one
+    sentence of the plan, that only "this number of this herd is dead" is asked of the number later,
+    never where it was, and follows note 8 of the plan, that a replay also checks the target against
+    the world. #314, in which animals flee, is to drop it for animals.
+  - No version covers `wildlife.rs`, `schedule.rs` or the walking speed, because a load reports a
+    changed version and does not run the old one. So a later change of any of the three can make a
+    replay refuse a log from before it. A later Issue has to do no more about it than say in its PR
+    that it has this effect.
+  - A load asks less. It compares no place. It holds the count of a herd to the bounds of C8 alone,
+    and those come from `wildlife.rs`. So an old save still loads only as long as those bounds do
+    not get smaller.
 - **C7. A killed resident is gone, and promoted.** The kill is a touch, so their full state goes
   into the save ([ADR 0006](0006-save-format.md), D3; `VISION.md`, "Touch, promotion and
   history"): the line `dead` under their ID has their `home`, `work`, `shift_start` and
@@ -599,12 +608,13 @@ is marked "Implementer" was settled while building.
   target is there, alive, at that place and time, that `left` is one less than the herd has, and
   that the weapon is one and `ranged` as it says. It does not check that the weapon reaches the
   target, that the player is on the target's body, or that the damage would kill, as how the fight
-  went is not in the log. A load has no world, so it takes a `killed` without `left` of an ID that
-  does not have the form of an animal's, and the `dead` line of it, as those of a resident, and it
-  takes the line's state as it is, without knowing whether the world's resident had it; a replay
-  refuses a `killed` whose ID is no resident's, and takes the state from the world. The tests of
-  `mod kill` in `crates/core/tests/saves.rs`. A replay works the place, of an animal or of a
-  resident, and the count left out again, so a later change can make it refuse an older log (C6).
+  went is not in the log. A load has no world and compares no place (C6). So it takes a `killed`
+  without `left` of an ID that does not have the form of an animal's, and the `dead` line of it, as
+  those of a resident, and it takes the line's state as it is, without knowing whether the world's
+  resident had it; a replay refuses a `killed` whose ID is no resident's, and takes the state from
+  the world. The tests of `mod kill` in `crates/core/tests/saves.rs`. A replay works the place, of
+  an animal or of a resident, and the count left out again, so a later change can make it refuse an
+  older log (C6).
 - **C9. Herds, killed numbers and the dead, with their state, are in the state hash only when
   there are any.** `the_state_hash_covers_what_was_killed` in `crates/core/tests/combat.rs`,
   `the_state_hash_covers_the_state_of_a_dead_resident` in `crates/core/tests/saves.rs`, and the
