@@ -41,6 +41,7 @@ func _initialize() -> void:
 	await _see_the_departures()
 	await _see_the_plans()
 	await _buy_a_ticket()
+	await _see_a_refusal()
 	if _failed:
 		quit(1)
 		return
@@ -139,6 +140,36 @@ func _buy_a_ticket() -> void:
 		await _tap(column, "panel")
 	_new_game()
 	await _frames(2)
+
+
+## What the core refuses is on the page, which opens again for it, and changes nothing. The next
+## opening does not have it.
+func _see_a_refusal() -> void:
+	var core := _scene.core
+	await _choose(0, "0 d 00:02 Tram")
+	var money := core.money()
+	var ticket := core.ticket()
+	await _choose(0, "0 d 00:04 Tram")
+	_see_the_reason("a second ticket", "the player already holds a ticket for auth:/dock/home/slip/tram")
+	_expect("a second ticket: nothing changes", [core.money(), core.ticket()], [money, ticket])
+	await _tap(0, "panel")
+	_expect("the panel closes after a refusal", _scene.panel.visible, false)
+	await _open_trips(0)
+	_expect("opened again: the reason is gone", _rows()[0], "Ticket: Tram to Wharf")
+	await _tap(0, "panel")
+
+
+## The panel is open on the page of the trips, and its first rows have the whole reason, cut where a
+## row ends. The line of the overlay has it too.
+func _see_the_reason(by: String, reason: String) -> void:
+	_expect("%s: the panel is open" % by, _scene.panel.visible, true)
+	if not _scene.panel.visible:
+		return
+	_expect("%s: on the page of the trips" % by, str(_scene.panel.page().name), "Trips")
+	var start := "".join(_rows().slice(0, 3)).replace(" ", "")
+	_expect("%s: the reason in the rows: %s" % [by, start], start.begins_with(reason.replace(" ", "")), true)
+	_expect("%s: the reason in the overlay" % by, _readout("Refused"), reason)
+	_see_the_page(by)
 
 
 ## Another game of the setting in place of the one before.

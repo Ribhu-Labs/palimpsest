@@ -1,16 +1,21 @@
 ## The page of the panel for the transport network (ADR 0016, D14): the money of the player, what
 ## leaves the stop that they are at, and for each other stop of the lines there the trip of the
 ## core's plan. It computes no route, time or cost. Choosing a departure, or a row of a trip, buys a
-## ticket: for a trip that of its first ride.
+## ticket: for a trip that of its first ride. The panel hides before a choice, so it opens again for
+## the reason where the core refuses.
 extends "res://panel.gd".Page
 
 const Main := preload("res://main.gd")
 
 ## How many departures the page has.
 const NEXT := 4
+## How many characters a row holds.
+const WIDE := 40
 
 ## For each row, the line and the stop that a choice of it buys a ticket to, or nothing.
 var _asks: Array[PackedStringArray] = []
+## Why the core refused the last choice, while the panel opens again to say so.
+var _refusal := ""
 
 @onready var main: Main = owner
 
@@ -18,6 +23,8 @@ var _asks: Array[PackedStringArray] = []
 func fill() -> bool:
 	clear()
 	_asks = []
+	if _refusal != "":
+		_add(_refusal)
 	var ticket: Dictionary = main.core.ticket()
 	if not ticket.is_empty():
 		_add("Ticket: %s to %s" % [ticket["name"], ticket["to_name"]])
@@ -49,10 +56,28 @@ func choose(row: int) -> bool:
 	var ask := _asks[row]
 	if ask.is_empty():
 		return true
-	return main.check_answer("Refused", main.core.buy_ticket(ask[0], ask[1]))
+	var answer := main.core.buy_ticket(ask[0], ask[1])
+	# Not for an empty answer: that stops the game.
+	if answer != "ok" and answer != "":
+		_refusal = answer
+		main.panel.open()
+		main.panel.tabs.current_tab = get_index()
+		_refusal = ""
+	# After the panel opened, which clears the line.
+	return main.check_answer("Refused", answer)
 
 
+## A text that is longer than a row, such as a reason of the core, takes more rows, each for the
+## same choice. It is cut at a space, or anywhere in a word as long as a row, such as a path ID.
 func _add(text: String, ask := PackedStringArray()) -> void:
+	while text.length() > WIDE:
+		var at := text.rfind(" ", WIDE)
+		# Not in the spaces that a row starts with.
+		if at <= 4:
+			at = WIDE
+		add_item(text.left(at))
+		_asks.append(ask)
+		text = "  " + text.substr(at).strip_edges(true, false)
 	add_item(text)
 	_asks.append(ask)
 
