@@ -501,20 +501,24 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `flight` | `None` on foot; aboard the ship's flight, with no height |
   | `TakeOff` | `NoSuchBody` at a ship that stands there, else as anywhere |
   | `Land` | `NotAboard` on foot; aboard `NoSuchSite` for every site |
+  | `JumpTo` | `NotAboard` on foot; aboard it refuses as `jump_plan` does, and else leaves, also from a body of a pack that is gone |
+  | `jump_plan` | asks for the goal and for where the ship is, not for the player on foot: `NoSuchBody` for a goal that the world lacks, `AlreadyThere` for the ship's own, `NotInSystem` for one of another system, else a plan |
   | `BuyTicket` | `TicketHeld` with a ticket; else `NoSuchLine` for a line that the game has not, as a generated one of such a body, `NoSuchStop` for a stop that the line has not, and else `NotAtStop` |
   | `ship` | gives the ship |
   | `Board`, `boarding` | `Riding` on a ride; else `NoTicket` without one; else `NoSuchLine`, `NoSuchStop` or `NotAtStop`, as for a purchase (`boarding_is_refused_where_the_world_has_no_regions`) |
   | `landing_sites` | none while the ship is at such a body |
   | `region` | `None` |
   | `ground` | `Ok(None)` |
+  | `grounds` | `Ok`, with `None` for each place |
   | `gravity` | `Err(NoSuchBody)` |
   | `nearby` | empty from the world; the promoted items there that W7 gives, and the ship there where the world has the body |
   | `entity`, `contents` | do not ask the player's place, but for what is carried and a flown ship, which is where the player is. A ship is given only where the world has its body |
   | `market`, `line`, `departures`, `vehicle`, `money`, `ticket` | ask the packs and the game, not the player's place |
   | `ride` | the ride, with where its vehicle is, or where the player boarded if the world has no way for it (ADR 0021, D36) |
   | `environment`, `body`, `system` | ask the world, which has nothing of a body that it lacks |
-  | `species`, `biome` | none for such a body |
+  | `species`, `biome`, `herds`, `population`, `ports` | none for such a body |
   | `trip` | `NoSuchSite` for a site that the world lacks, else `NoSuchBody` |
+  | `systems_near` | asks for the player's system, not the body: `NotOnMap` for a generated system that the world no longer has, else as anywhere |
   | `ConsultNarrator` | `NoSuchMarket` or `NoPrompt` if the packs lack those, else `NotAtMarket` |
   | `UseAnomaly` | `NoAnomaly` |
   | `pump`, `set_provider`, `system_position` | do not ask the player's place |

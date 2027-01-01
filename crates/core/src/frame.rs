@@ -1,7 +1,18 @@
 //! The nested frames: a body in its system, and a region's surface on its body
 //! (`docs/adr/0007-frames-and-celestial-motion.md`).
 
-use crate::{celestial::Rotation, clock::GameTime, generators::Body, region::Region};
+use crate::{
+    celestial::Rotation,
+    clock::GameTime,
+    generators::Body,
+    lookup::{has_direction, unit},
+    region::Region,
+};
+
+/// Whether a frame can start this far from the centre of its body.
+fn is_radius(radius: f64) -> bool {
+    (f64::MIN_POSITIVE..f64::INFINITY).contains(&radius)
+}
 
 /// Where a frame is in its parent, at one game time. Both are in metres, along three axes at
 /// right angles.
@@ -33,13 +44,27 @@ impl Frame {
     pub fn surface(region: Region, body: Body) -> Option<Self> {
         let Region { face, i, j } = region;
         let n = body.region_grid.get();
-        let has_radius = (f64::MIN_POSITIVE..f64::INFINITY).contains(&body.radius);
-        if face >= 6 || i >= n || j >= n || !has_radius {
+        if face >= 6 || i >= n || j >= n || !is_radius(body.radius) {
             return None;
         }
         let up = region.direction(body.region_grid, [0.5, 0.5]);
         Some(Self {
             origin: up.map(|x| x * body.radius),
+            ..Self::level(up)
+        })
+    }
+
+    /// The frame over a place of a body without regions, such as a star: from where the line
+    /// to the place meets the reference sphere, with east, north and up there as
+    /// [`Frame::surface`] has them. `None` if the place is the centre of the body or not
+    /// finite, or if `radius` is not a normal number above 0.
+    pub fn over(place: [f64; 3], radius: f64) -> Option<Self> {
+        if !has_direction(place) || !is_radius(radius) {
+            return None;
+        }
+        let up = unit(place);
+        Some(Self {
+            origin: up.map(|x| x * radius),
             ..Self::level(up)
         })
     }
@@ -90,7 +115,7 @@ mod tests {
     use super::*;
     use std::{f64::consts::FRAC_PI_2, num::NonZeroU32};
 
-    use proptest::{array::uniform3, prop_assert, prop_assert_eq, proptest};
+    use proptest::{array::uniform3, prelude::*};
 
     const HOUR: GameTime = GameTime(3_600 * GameTime::SECOND.0);
 
@@ -198,6 +223,83 @@ mod tests {
         }
         for radius in [0.0, -1.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             assert_eq!(at(0, 0, 0, radius), None, "{radius}");
+        }
+    }
+
+    #[test]
+    fn no_frame_is_over_what_is_no_place_or_on_a_body_without_a_radius() {
+        for place in [
+            [0.0; 3],
+            [1.0, f64::NAN, 0.0],
+            [f64::INFINITY, 0.0, 0.0],
+            [0.0, 0.0, f64::NEG_INFINITY],
+        ] {
+            assert_eq!(Frame::over(place, 1.0), None, "{place:?}");
+        }
+        for radius in [0.0, -1.0, 1.0e-320, f64::NAN, f64::INFINITY] {
+            assert_eq!(Frame::over([1.0, 0.0, 0.0], radius), None, "{radius}");
+        }
+    }
+
+    /// A direction from the centre of a body: any one, and often a pole, the equator or an edge
+    /// of a face.
+    fn way() -> impl Strategy<Value = [f64; 3]> {
+        prop_oneof![
+            uniform3(-1.0..1.0).prop_filter("the centre", |way| *way != [0.0; 3]),
+            proptest::sample::select(vec![
+                [0.0, 0.0, 1.0],
+                [0.0, 0.0, -1.0],
+                [1.0, 0.0, 0.0],
+                [-1.0, 1.0, 0.0],
+                [1.0, 1.0, 1.0],
+                [1.0, -1.0, 0.5],
+            ]),
+        ]
+    }
+
+    proptest! {
+        #[test]
+        fn a_frame_over_a_place_starts_at_the_radius_under_it_with_east_north_and_up_there(
+            way in way(),
+            magnitude in -3.0..12.0,
+            radius in 1e3..1e9,
+        ) {
+            let place = way.map(|x: f64| x * 10f64.powf(magnitude));
+            let frame = Frame::over(place, radius).unwrap();
+            let origin = frame.to_parent([0.0; 3]);
+            prop_assert!((off(origin, [0.0; 3]) / radius - 1.0).abs() < 1e-14);
+            let [east, north, up] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+                .map(|axis| frame.to_parent(axis.map(|x| x * radius)))
+                .map(|end| [0, 1, 2].map(|k| (end[k] - origin[k]) / radius));
+            // Up leads to the place, north towards the pole and east along the ground.
+            let to_place = place.map(|x| x / off(place, [0.0; 3]));
+            prop_assert!(off(up, to_place) < 1e-14);
+            prop_assert!(off(origin.map(|x| x / radius), to_place) < 1e-14);
+            prop_assert!(east[2].abs() < 1e-14 && north[2] > -1e-14);
+            prop_assert!((off(east, [0.0; 3]) - 1.0).abs() < 1e-14);
+            let to_the_left = [
+                up[1] * east[2] - up[2] * east[1],
+                up[2] * east[0] - up[0] * east[2],
+                up[0] * east[1] - up[1] * east[0],
+            ];
+            prop_assert!(off(north, to_the_left) < 1e-14);
+        }
+
+        /// So a view that stands over a ship and one that stands in a region turn alike.
+        #[test]
+        fn a_frame_over_the_middle_of_a_region_is_the_surface_frame_of_the_region(
+            face in 0u8..6,
+            grid in 1u32..1_000,
+            cell: [u32; 2],
+            radius in 1e3..1e9,
+            point in uniform3(-1e6..1e6),
+        ) {
+            let region = Region { face, i: cell[0] % grid, j: cell[1] % grid };
+            let region_grid = NonZeroU32::new(grid).unwrap();
+            let surface = Frame::surface(region, Body { radius, region_grid }).unwrap();
+            let over = Frame::over(surface.to_parent([0.0; 3]), radius).unwrap();
+            let apart = off(over.to_parent(point), surface.to_parent(point));
+            prop_assert!(apart <= rounding(radius), "{apart}");
         }
     }
 

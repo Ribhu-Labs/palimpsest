@@ -1319,6 +1319,21 @@ impl Core {
         Ok(self.world().on_ground(position)?)
     }
 
+    /// [`Core::ground`] of each of these places of one body, in their order, as coordinates.
+    /// The body and its terrain are made once for all of them.
+    pub fn grounds(
+        &self,
+        body: &PathId,
+        places: &[[f64; 3]],
+    ) -> Result<Vec<Option<[f64; 3]>>, LookupError> {
+        let ground = self.world().ground(body)?;
+        let under = |&place: &[f64; 3]| {
+            let found = ground.as_ref()?.at(unit(place)).coordinates;
+            has_direction(found).then_some(found)
+        };
+        Ok(places.iter().map(under).collect())
+    }
+
     /// The gravity under the player, in metres per second squared, as the next live step uses it
     /// if it moves the player or the ship. It points at the centre of the body. On foot it is the
     /// same at every height, that at the radius; aboard it is that at the height of the ship.
@@ -1387,9 +1402,9 @@ impl Core {
         }
     }
 
-    /// The site, building, container, item, resident, vehicle or ship with this ID, if it is in
-    /// the world. A promoted item or ship is given as long as the game has its body, but for an item
-    /// that is used up.
+    /// The site, building, container, item, resident, vehicle, ship or animal with this ID, if
+    /// it is in the world. A promoted item or ship is given as long as the game has its body,
+    /// but for an item that is used up.
     pub fn entity(&self, id: &PathId) -> Result<Option<Entity>, LookupError> {
         if self.state.used().contains_key(id) {
             return Ok(None);
@@ -1410,10 +1425,12 @@ impl Core {
         Ok(self.world().entity(id, self.now())?)
     }
 
-    /// The sites, buildings, containers, items, residents, vehicles and the ship within `radius`
-    /// metres of the player, in a straight line, in the order of their IDs. The residents and the
-    /// vehicles are where they are at [`Core::time`]. What the player carries is not among them:
-    /// [`Player::carried`] has it.
+    /// The sites, buildings, containers, items, residents, vehicles, animals and the ship within
+    /// `radius` metres of the player, in a straight line, in the order of their IDs. Of the
+    /// animals only those that [`MOST_ANIMALS`](crate::wildlife::MOST_ANIMALS) and
+    /// [`ANIMAL_DISTANCE`](crate::wildlife::ANIMAL_DISTANCE) allow. The residents, the vehicles
+    /// and the animals are where they are at [`Core::time`]. What the player carries is not
+    /// among them: [`Player::carried`] has it.
     pub fn nearby(&self, radius: f64) -> Result<Vec<Entity>, LookupError> {
         let here = &self.player().position;
         let below = self.world().nearby(here, radius, self.now())?;
@@ -1427,7 +1444,8 @@ impl Core {
     /// order of the IDs. A resident is in the building where they are at [`Core::time`], or in
     /// the site when they are on the way between two. For the ID of the player, what they carry.
     /// For the ID of a body, the promoted items whose region the world no longer has, and the
-    /// ship where the world has no region for it.
+    /// ship where the world has no region for it. It gives no animal: [`Core::herds`] counts
+    /// them.
     pub fn contents(&self, id: &PathId) -> Result<Vec<Entity>, LookupError> {
         let below = self.world().contents(id, self.now())?;
         // What an item is in now is a step of what it was dropped in or landed in, or its body.

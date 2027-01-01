@@ -1,0 +1,114 @@
+//! The ship and its flight.
+
+use godot::prelude::*;
+use palimpsest_core::{command::Command, flight::Input, record::RecordType};
+
+use crate::{
+    Core,
+    shared::{answer, kind, path_id},
+};
+
+#[godot_api(secondary)]
+impl Core {
+    /// Whether the player is aboard the ship: a `bool`.
+    #[func]
+    fn aboard(&self) -> Variant {
+        // Not `Core::ship`, which works out on foot where an unused ship stands.
+        answer(self.game.flight().map(|flight| flight.is_some()))
+    }
+
+    /// The ship: a `Dictionary` with its path ID `id`, the path ID `body` and the `position`,
+    /// three coordinates like those of `player_position`, where it stands or flies, the path ID
+    /// of the `site` where it stands, which is empty while it is flown, its `modules`, the IDs of
+    /// their kinds in the order of the bays, and its `fuel`. Empty if the game has no ship.
+    #[func]
+    fn ship(&self) -> Variant {
+        answer(self.game.ship().map(|ship| {
+            let Some(ship) = ship else {
+                return VarDictionary::new();
+            };
+            let modules = ship.modules.iter().map(GString::from);
+            vdict! {
+                "id" => ship.id.as_str(),
+                "body" => ship.position.body.as_str(),
+                "position" => &PackedFloat64Array::from(ship.position.coordinates),
+                "site" => ship.site.as_ref().map_or("", |site| site.as_str()),
+                "modules" => &modules.collect::<PackedStringArray>(),
+                "fuel" => ship.fuel,
+            }
+        }))
+    }
+
+    /// Where the ship can land: an `Array[Dictionary]` in the order of the IDs. Each has the path
+    /// ID `id`, the `kind` as `nearby` gives it, the `name`, and the `position`, three
+    /// coordinates on the body of the ship.
+    #[func]
+    fn landing_sites(&self) -> Variant {
+        answer(self.game.landing_sites().map(|sites| {
+            let sites = sites.iter().map(|site| {
+                vdict! {
+                    "id" => site.id.as_str(),
+                    "kind" => kind(&site.kind).as_str(),
+                    "name" => self.name(RecordType::Site, site.id.as_str()),
+                    "position" => &PackedFloat64Array::from(site.position.coordinates),
+                }
+            });
+            sites.collect::<Array<VarDictionary>>()
+        }))
+    }
+
+    /// Takes off in the ship.
+    #[func]
+    fn take_off(&mut self) -> GString {
+        self.act(Ok(Command::TakeOff))
+    }
+
+    /// Lands the ship at the site with this path ID.
+    #[func]
+    fn land(&mut self, site: GString) -> GString {
+        self.act(path_id(&site).map(|site| Command::Land { site }))
+    }
+
+    /// What the next steps aboard do with the ship. The numbers of `thrust` and of `turn` are
+    /// along and about the ship's own axes right, forward and up, in this order; which way each
+    /// turns, and what `assistance` does, is as `flight::Input` of the core says. It stays until
+    /// the next call.
+    #[func]
+    fn set_flight_input(&mut self, thrust: Vector3, turn: Vector3, assistance: bool) {
+        let triple = |numbers: Vector3| [numbers.x, numbers.y, numbers.z].map(f64::from);
+        self.game.set_flight_input(Input {
+            thrust: triple(thrust),
+            turn: triple(turn),
+            assistance,
+        });
+    }
+
+    /// The flight of the ship as seen from the origin: a `Dictionary`, empty on foot. It has the
+    /// path ID `body` that the ship flies at, the `kind` and the `radius` of that body, the
+    /// `velocity` in metres per second, a `Vector3`, and the `attitude`, as the `turn` that
+    /// `nearby` gives for the ship, both along the axes of the view, the `height` in metres from
+    /// the ground straight under the ship, or from the radius where the body has none, and
+    /// whether flight `assistance` is on. It has no `height` where the core has none.
+    #[func]
+    fn flight(&self, origin: PackedFloat64Array) -> Variant {
+        let flight = self.game.flight().map_err(|error| error.to_string());
+        answer(flight.and_then(|flight| {
+            let Some(flight) = flight else {
+                return Ok(VarDictionary::new());
+            };
+            let view = self.view(&origin)?;
+            let mut found = vdict! {
+                "body" => flight.body.as_str(),
+                "kind" => view.kind.name(),
+                "radius" => view.radius,
+                "velocity" => view.way(flight.velocity),
+                "attitude" => view.rotation(flight.attitude),
+                "assistance" => flight.assistance,
+            };
+            if let Some(height) = flight.height {
+                found.set("height", height);
+            }
+            Ok(found)
+        }))
+    }
+}

@@ -49,19 +49,20 @@ impl Core {
     #[func]
     fn ground(&self, origin: PackedFloat64Array, offsets: PackedFloat64Array) -> Variant {
         answer(self.view(&origin).and_then(|view| {
-            let mut places = PackedVector3Array::new();
-            for north in offsets.as_slice() {
-                for east in offsets.as_slice() {
-                    let ground = self.game.ground(&view.position(*east, *north));
-                    let ground = ground.map_err(|error| error.to_string())?;
-                    let place = ground.map(|ground| view.place(ground.coordinates));
-                    let Some(place) = place.filter(|place| place.is_finite()) else {
-                        return Ok(PackedVector3Array::new());
-                    };
-                    places.push(place);
-                }
-            }
-            Ok(places)
+            let offsets = offsets.as_slice();
+            let grid = offsets.iter().flat_map(|north| {
+                let row = offsets.iter();
+                row.map(|east| view.position(*east, *north))
+            });
+            // One call for all: each call of the core makes a generated body and its terrain anew.
+            let ground = self.game.grounds(&view.body, &grid.collect::<Vec<_>>());
+            let ground = ground.map_err(|error| error.to_string())?;
+            let places = ground.into_iter().map(|ground| {
+                let place = ground.map(|ground| view.place(ground));
+                place.filter(|place| place.is_finite())
+            });
+            let places: Option<PackedVector3Array> = places.collect();
+            Ok(places.unwrap_or_default())
         }))
     }
 }

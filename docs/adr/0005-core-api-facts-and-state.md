@@ -265,10 +265,12 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
 
 ## What a query gives
 
-- **Seven kinds of entity:** sites, buildings, containers, items, residents, vehicles and the ship
-  ([ADR 0020](0020-ships-flight-and-the-drive.md), D11), each with its ID, kind and position, and the
-  ship with its direction ([ADR 0018](0018-assets-of-milestone-2.md), D10). For any other ID `entity` gives `None`, also for that of a body, a
-  region, a market or the player, which exist. The player and a market have queries of their own
+- **Eight kinds of entity:** sites, buildings, containers, items, residents, vehicles, the ship
+  ([ADR 0020](0020-ships-flight-and-the-drive.md), D11) and animals
+  ([ADR 0022](0022-life-wildlife-and-combat.md), W8), each with its ID, kind and position, and the
+  ship and an animal with their direction ([ADR 0018](0018-assets-of-milestone-2.md), D10). For
+  any other ID `entity` gives `None`, also for that of a body, a
+  region, a herd, a market or the player, which exist. The player and a market have queries of their own
   (`Core::player`, and `Core::market` of [ADR 0010](0010-macro-tick-and-market.md), P11), and
   `sky::position` says where a body is ([ADR 0007](0007-frames-and-celestial-motion.md), D4). Where a
   resident is follows from the game time ([ADR 0009](0009-lazy-resident-schedules.md)), and so
@@ -291,7 +293,8 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
   the neighbours of the player's region, because no list of neighbours is right for every
   radius. A property test compares it with every entity of a small moon.
 - **It reads at most 1,000 regions,** and else gives the error `TooWide`, because an answer
-  that leaves things out looks like a right one. On the demo planet that allowed a radius
+  that leaves things out looks like a right one. The animals are bounded in another way
+  ([ADR 0022](0022-life-wildlife-and-combat.md), W9). On the demo planet that allowed a radius
   between 26 and 46 km at the 62 places tried (run). A pack chooses the size of a region, and
   the time a query takes grows with their number.
 - **`Core::setting` gives the setting** that the game was made with or loaded into, as a
@@ -302,7 +305,7 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
   `Setting::body` know the bodies of packs alone (#290).
 - **`Core::sky`, `Core::body` and `Core::system` go through one resolver of bodies** (#275),
   `Bodies` in `crates/core/src/system.rs`, and so do the lookup, the live step, the schedule and
-  the commands, `Core::environment`, `Core::species`, `biome` and `trip` (#379), and `Core::ports`
+  the commands, `Core::environment`, `Core::species`, `biome` and `trip` (#379), `Core::herds`, and `Core::ports`
   (#289). The bodies
   of generated systems come in there (#290, [ADR 0019](0019-generated-systems.md), D16). `Setting` still reads a body of a pack from its
   record, in its checks at the load and in `Setting::body`, `sites`, `environment` and
@@ -314,6 +317,9 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
   `Core::body` gives what a body is, not where it is at a time. The test
   `the_core_gives_every_body_and_its_sky_as_sky_and_setting_do` in
   `crates/core/tests/core_api.rs` compares the queries with `sky` and `Setting`.
+- **`Core::systems_near` gives the systems in reach** of the player's system, and `Core::system`
+  the bodies of one, each with a name and a kind to choose by
+  ([ADR 0019](0019-generated-systems.md), D6 and D19; #297).
 - **`Core::ground` gives the place on the ground** straight above or below a position, with the
   terrain of this game's seed and generators (#152). A live step puts a player on foot, not on a
   ride, who is more than 1 mm below the ground, and neither walks nor jumps, at the same place
@@ -321,6 +327,11 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
   `None`: at the centre of the body, for coordinates that are not finite, and for a body that
   the game does not have or that has no regions. Implementer: also where the ground is so
   far from the centre that `f64` has no number for it (D6).
+- **`Core::grounds` gives the ground under many places** of one body at once, as coordinates,
+  each as `Core::ground` gives it (#302;
+  `the_ground_under_many_places_is_that_under_each_alone`). It makes a generated system and the
+  terrain once for all of them
+  (`the_ground_under_many_places_makes_the_system_and_the_terrain_once`).
 - **`Core::gravity` gives the gravity under the player** in m/s^2 (#152). It is the number that
   a live step on foot uses, from the same function ([ADR 0008](0008-live-level-and-gravity.md), D3),
   and aboard the ship that at the ship's height ([ADR 0020](0020-ships-flight-and-the-drive.md),

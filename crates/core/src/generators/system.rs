@@ -64,6 +64,12 @@ impl BodyKind {
             Self::Moon => "moon",
         }
     }
+
+    /// The kind that has this [`BodyKind::name`].
+    pub fn from_name(name: &str) -> Option<Self> {
+        let kinds = [Self::Star, Self::Planet, Self::Moon];
+        kinds.into_iter().find(|kind| kind.name() == name)
+    }
 }
 
 /// A generated body. Its values are those of the fields of a `body` record.

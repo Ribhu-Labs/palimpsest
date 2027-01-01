@@ -22,9 +22,9 @@ use palimpsest_core::{
     flight::{self, Attractor, Input, Motion, arrival_radius},
     frame::Frame,
     generators::{
-        Biome, BiomeKind, Building, BuildingKind, Cell as SystemCell, Content, GenerateError,
-        Generator, GeneratorSet, Item, Params, Resident, Site, SiteKind, SystemBody, Terrain,
-        Wildlife,
+        Biome, BiomeKind, BodyKind, Building, BuildingKind, Cell as SystemCell, Content,
+        GenerateError, Generator, GeneratorSet, Item, Params, Resident, Site, SiteKind, SystemBody,
+        Terrain, Wildlife,
     },
     jump,
     lookup::{Entity, EntityKind, LookupError},
@@ -222,6 +222,23 @@ fare = 1
     let with = setting_of("line", &format!("{SMALL}{records}")).entity_kinds();
     let vehicle = EntityKind::Vehicle(LineKind::Ferry);
     assert_eq!(with, [without, vec![vehicle]].concat());
+}
+
+/// Issue 304: animals are a kind of a setting where something can live: on a body of a pack with
+/// an environment and regions, or in a realm with generated systems.
+#[test]
+fn a_setting_where_something_can_live_lists_animals() {
+    let animals = |name: &str, records: &str| {
+        let kinds = setting_of(name, records).entity_kinds();
+        kinds.contains(&EntityKind::Animal)
+    };
+    assert!(!animals("no-life", SMALL));
+    let grid = SMALL.replace("name = 'Rim'\n", "name = 'Rim'\nsystem_grid = 2\n");
+    assert!(animals("grid-life", &grid));
+    let air = "environment = { pressure = 0.0, oxygen = 0.0, temperature = 0.0, \
+               radiation = 0.0, toxicity = 0.0 }";
+    let body = SMALL.replacen("region_grid", &format!("{air}\nregion_grid"), 1);
+    assert!(animals("body-life", &body));
 }
 
 #[test]
@@ -5400,6 +5417,198 @@ fn a_generated_body_is_what_the_system_generator_makes() {
     assert_eq!(system_body(GEN_MOON).parent, Some(id(GEN_PLANET)));
 }
 
+/// A5 of #302.
+#[test]
+fn core_body_and_core_system_give_the_kind_of_each_authored_and_generated_body() {
+    let mut found = BTreeSet::new();
+    let demo = new_game(&DEMO, 7);
+    let records: Vec<_> = DEMO.records(RecordType::Body).collect();
+    for (name, record) in &records {
+        let body = demo.body(&id(name)).unwrap();
+        let said = record.get("kind").and_then(Value::as_str);
+        assert_eq!(Some(body.kind.name()), said, "{name}");
+        let system = id(name.rsplit_once('/').unwrap().0);
+        assert!(demo.system(&system).contains(&body), "{name}");
+        found.insert(("auth", body.kind.name()));
+    }
+    assert_eq!(found.len(), 3, "{found:?}");
+
+    for seed in [7, 8] {
+        let core = new_game(&GENERATED, seed);
+        for system in ["gen:/rim/s0-1", "gen:/rim/s3-4", "gen:/rim/s15-15"] {
+            let params = Params::System {
+                params: GENERATED.generator_params().system.clone(),
+            };
+            let made = match GeneratorSet::standard().generate(seed, &id(system), &params) {
+                Ok(Content::System(made)) => made,
+                other => panic!("{other:?}"),
+            };
+            let bodies = core.system(&id(system));
+            assert_eq!(bodies.len(), made.len(), "{system}");
+            for made in made {
+                let body = core.body(&made.id).unwrap();
+                assert_eq!(body.kind, made.kind, "{}", made.id);
+                assert!(bodies.contains(&body), "{}", made.id);
+                found.insert(("gen", made.kind.name()));
+            }
+        }
+    }
+    assert_eq!(found.len(), 6, "{found:?}");
+    for kind in [BodyKind::Star, BodyKind::Planet, BodyKind::Moon] {
+        assert_eq!(BodyKind::from_name(kind.name()), Some(kind));
+    }
+    for other in ["", "Star", "station", "asteroid"] {
+        assert_eq!(BodyKind::from_name(other), None, "{other:?}");
+    }
+}
+
+/// A place of a body: any direction at any distance, and often a pole, the equator, an edge of a
+/// face, the centre, or what is no number.
+fn anywhere() -> impl Strategy<Value = [f64; 3]> {
+    let way = prop_oneof![
+        proptest::array::uniform3(-1.0..1.0),
+        proptest::sample::select(vec![
+            [0.0, 0.0, 1.0],
+            [0.0, 0.0, -1.0],
+            [1.0, 0.0, 0.0],
+            [0.0, -1.0, 0.0],
+            [1.0, 1.0, 0.0],
+            [1.0, -1.0, 1.0],
+            [0.0; 3],
+            [f64::NAN, 1.0, 0.0],
+            [f64::INFINITY, 0.0, 0.0],
+        ]),
+    ];
+    (way, -3.0..9.0)
+        .prop_map(|(way, magnitude): ([f64; 3], f64)| way.map(|x| x * 10f64.powf(magnitude)))
+}
+
+proptest! {
+    /// A8 of #302. The bodies are those of the demo's authored system and of a generated one,
+    /// each with a star, and two IDs of no body.
+    #[test]
+    fn the_ground_under_many_places_is_that_under_each_alone(
+        seed: u64,
+        body: prop::sample::Index,
+        places in vec(anywhere(), 0..12),
+    ) {
+        let core = new_game(&DEMO, seed);
+        let systems = ["auth:/corrowan/dassery", "gen:/corrowan/s0-0"];
+        let made = systems.into_iter().flat_map(|system| core.system(&id(system)));
+        let gone = ["auth:/corrowan/dassery/gone", "gen:/corrowan/s0-0/planet-9"];
+        let bodies: Vec<_> = made.map(|body| body.id).chain(gone.map(id)).collect();
+        let body = body.get(&bodies);
+        let alone: Vec<_> = places
+            .iter()
+            .map(|&coordinates| {
+                let place = Position { body: body.clone(), coordinates };
+                core.ground(&place).unwrap().map(|ground| ground.coordinates)
+            })
+            .collect();
+        prop_assert_eq!(core.grounds(body, &places), Ok(alone), "{}", body);
+    }
+}
+
+/// A standard generator, which counts its runs.
+struct Counted {
+    name: &'static str,
+    runs: Rc<Cell<usize>>,
+}
+
+impl Generator for Counted {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn version(&self) -> u32 {
+        1
+    }
+
+    fn generate(
+        &self,
+        world_seed: u64,
+        parent: &PathId,
+        params: &Params,
+    ) -> Result<Content, GenerateError> {
+        self.runs.set(self.runs.get() + 1);
+        GeneratorSet::standard().generate(world_seed, parent, params)
+    }
+}
+
+/// R5 of #302.
+#[test]
+fn the_ground_under_many_places_makes_the_system_and_the_terrain_once() {
+    let save = new_game(&DEMO, 7).save().unwrap();
+    let [system, terrain] = [(); 2].map(|()| Rc::new(Cell::new(0)));
+    let mut set = GeneratorSet::standard();
+    for (name, runs) in [("system", &system), ("terrain", &terrain)] {
+        let runs = runs.clone();
+        set.insert(Box::new(Counted { name, runs }));
+    }
+    let core = Core::load_with(DEMO.clone(), set, &save).unwrap().0;
+    let made = core.system(&id("gen:/corrowan/s0-0"));
+    let generated = made.into_iter().find(|body| body.region_grid.is_some());
+    let places: Vec<_> = (0..100).map(|k| [1.0e7, f64::from(k), 0.0]).collect();
+    for (body, systems) in [(generated.unwrap().id, 1), (id(PLANET), 0)] {
+        system.set(0);
+        terrain.set(0);
+        let found = core.grounds(&body, &places).unwrap();
+        assert_eq!(found.iter().flatten().count(), places.len(), "{body}");
+        assert_eq!((system.get(), terrain.get()), (systems, 1), "{body}");
+    }
+}
+
+/// A query about animals makes the species and the system of a body once, and no species where
+/// nothing can live. The animals of `nearby` are on the ground that it makes for the sites; its
+/// lines make the terrain a second time, with animals and without.
+#[test]
+fn a_query_about_animals_makes_the_species_and_the_terrain_once() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/packs");
+    let setting = Setting::load(&fixtures.join("wildlife/setting.toml"));
+    let setting = setting.unwrap_or_else(|e| panic!("{e}"));
+    let save = new_game(&setting, 7).save().unwrap();
+    let runs = [(); 3].map(|()| Rc::new(Cell::new(0)));
+    let mut set = GeneratorSet::standard();
+    for (name, runs) in ["species", "terrain", "system"].into_iter().zip(&runs) {
+        let runs = runs.clone();
+        set.insert(Box::new(Counted { name, runs }));
+    }
+    let mut core = Core::load_with(setting, set, &save).unwrap().0;
+    let made = |count: &dyn Fn()| {
+        runs.iter().for_each(|runs| runs.set(0));
+        count();
+        runs.each_ref().map(|runs| runs.get())
+    };
+    for (body, systems) in [("auth:/rim/lode/anvil", 0), ("gen:/rim/s1-3/planet-2", 1)] {
+        let above = Position {
+            body: id(body),
+            coordinates: [1_000.0, 12.0, 9.0],
+        };
+        let to = core.ground(&above).unwrap().unwrap();
+        core.command(Command::Teleport { to: to.clone() }).unwrap();
+        let near = core.nearby(300.0).unwrap();
+        let animal = near.iter().find(|one| one.kind == EntityKind::Animal);
+        let animal = animal.expect("an animal").id.clone();
+        let region = core.region(&to).unwrap();
+        let nearby = made(&|| drop(core.nearby(300.0).unwrap()));
+        let entity = made(&|| drop(core.entity(&animal).unwrap().unwrap()));
+        let herds = made(&|| drop(core.herds(&region).unwrap()));
+        let once = [1, 1, systems];
+        assert_eq!(
+            [nearby, entity, herds],
+            [[1, 2, systems], once, once],
+            "{body}"
+        );
+    }
+    let above = Position {
+        body: id("auth:/rim/lode/pebble"),
+        coordinates: [1_000.0, 12.0, 9.0],
+    };
+    let to = core.ground(&above).unwrap().unwrap();
+    core.command(Command::Teleport { to }).unwrap();
+    assert_eq!(made(&|| drop(core.nearby(300.0).unwrap())), [0, 2, 0]);
+}
+
 #[test]
 fn a_generated_body_has_its_sites_and_what_is_in_them() {
     let body = system_body(GEN_PLANET);
@@ -5612,8 +5821,11 @@ fn a_generated_system_is_where_the_galaxy_generator_puts_it_under_its_realm() {
             assert_eq!(core.system_position(&id(other)), Ok(None), "{other}");
         }
     }
+    // The demo's first realm has generated systems, and its second has none.
     let demo = new_game(&DEMO, 7);
-    assert_eq!(demo.system_position(&id("gen:/corrowan/s0-0")), Ok(None));
+    let first = demo.system_position(&id("gen:/corrowan/s0-0"));
+    assert!(matches!(first, Ok(Some(_))), "{first:?}");
+    assert_eq!(demo.system_position(&id("gen:/ullendry/s0-0")), Ok(None));
 }
 
 /// A generator of another version that only fails, by the name of one that it replaces.

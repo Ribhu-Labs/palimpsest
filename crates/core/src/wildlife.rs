@@ -1,38 +1,476 @@
-//! The queries about the wildlife of a body
-//! (`docs/adr/0022-life-wildlife-and-combat.md`, "Wildlife").
+//! The wildlife of a body (`docs/adr/0022-life-wildlife-and-combat.md`, "Wildlife"): its species
+//! and biomes, the herds of its regions, and the animals near a place. All of it is computed
+//! from the seed, the setting and the game time, and none of it is stored.
 
-use crate::{
-    command::Core,
-    generators::{Biome, BiomeKind, Content, GenerateError, Params, Species},
-    lookup::unit,
-    path_id::PathId,
+use std::{
+    array,
+    cmp::Reverse,
+    collections::BinaryHeap,
+    f64::consts::{FRAC_PI_2, TAU},
+    num::NonZeroU32,
 };
 
-impl Core {
-    /// The species of the body with this ID, in the order of their paths: the generated ones
-    /// and the authored ones, an authored one in place of the generated one at its path. Empty
-    /// for an ID that is no body of the game, and for a body without an environment or without
-    /// regions.
-    pub fn species(&self, body: &PathId) -> Result<Vec<Species>, GenerateError> {
-        let world = self.world();
-        let Some(environment) = world.bodies().habitat(body)? else {
+use crate::{
+    clock::GameTime,
+    command::Core,
+    determinism::{Rng, child_seed},
+    flight,
+    generators::{Biome, BiomeKind, Content, GenerateError, Params, Species},
+    lookup::{
+        Entity, EntityKind, Ground, World, dot, length, plane_at, reach, regions_near, unit, way,
+    },
+    path_id::{Layer, PathId},
+    record::RecordType,
+    region::Region,
+};
+
+/// Goes into the seeds of what is drawn here. No generator has this name.
+const WILDLIFE: &str = "wildlife";
+/// Over a season a herd has up to this share more and less than it has in the mean.
+const SWING: f64 = 0.25;
+const SEASON: GameTime = GameTime(360 * GameTime::DAY.0);
+/// A region is looked at, for its biomes and its area, in this many tiles along each side.
+const TILES: u32 = 8;
+/// A tile is split into cells, so that a cell holds few animals of a herd: at most this many
+/// times in two along each side.
+const MOST_SPLITS: u32 = 24;
+/// An animal keeps to a circle about its home whose radius is at most this, in metres.
+const ROAM: f64 = 20.0;
+/// It takes this long to go round, or up to twice as long.
+const ROUND: GameTime = GameTime(60 * GameTime::SECOND.0);
+/// It roams at no more than this share of the speed of its species.
+const PACE: f64 = 0.25;
+/// No direction in a region is farther from that of its middle than this divided by the regions
+/// along a side of a face, as unit vectors: pi divided by the square root of 6
+/// (`a_direction_is_near_the_middle_of_its_region` in `region.rs`).
+const FARTHEST: f64 = 1.282_549_830_161_864;
+/// An odd number, which deals the numbers below a power of 2 out over all of them, and the one
+/// that undoes it.
+const DEAL: u64 = 0x9e37_79b9_7f4a_7c15;
+const UNDEAL: u64 = 0xf1de_83e1_9937_733d;
+const _: () = assert!(DEAL.wrapping_mul(UNDEAL) == 1);
+
+/// No animal that [`Core::nearby`] gives is farther from the player, in metres, in a straight
+/// line. Where this distance covers more regions than a query reads, it gives no animal.
+pub const ANIMAL_DISTANCE: f64 = 300.0;
+/// The most animals that [`Core::nearby`] gives: of the animals of the body those whose
+/// directions from its centre are nearest to the player's, and of equally near ones those whose
+/// IDs come first. Then it cuts these by distance and radius.
+pub const MOST_ANIMALS: usize = 64;
+
+/// The animals of one species that live in one region. Computed, never stored.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Herd {
+    /// The ID of the region plus `herd-` and the slot of the species.
+    pub id: PathId,
+    pub species: PathId,
+    /// How many animals it has at the game time, 1 or more. Their IDs are that of the herd plus
+    /// each number below this.
+    pub count: u64,
+}
+
+/// A herd, and what its animals are made from.
+struct Grazing<'a> {
+    id: PathId,
+    species: &'a Species,
+    region: Region,
+    /// The tiles of the region that are in a biome of the species.
+    tiles: Vec<u32>,
+    /// Each tile has 2 to this power cells along each side.
+    splits: u32,
+    count: u64,
+}
+
+impl World<'_> {
+    /// [`Core::species`].
+    fn species(&self, body: &PathId) -> Result<Vec<Species>, GenerateError> {
+        let Some(environment) = self.bodies().habitat(body)? else {
             return Ok(Vec::new());
         };
         let params = Params::Species {
             environment,
-            params: world.setting.generator_params().species.clone(),
+            params: self.setting.generator_params().species.clone(),
         };
-        let Content::Species(wildlife) = world.generators.generate(world.seed, body, &params)?
-        else {
+        let Content::Species(wildlife) = self.generators.generate(self.seed, body, &params)? else {
             unreachable!("the species generator makes wildlife");
         };
         let mut species = wildlife.species;
-        for authored in world.setting.authored_species(body) {
+        for authored in self.setting.authored_species(body) {
             species.retain(|generated| generated.id.path() != authored.id.path());
             species.push(authored);
         }
         species.sort_by(|a, b| a.id.path().cmp(b.id.path()));
         Ok(species)
+    }
+
+    /// The herds of these species in a region of the body of `ground`, in the order of the
+    /// species, each with a count of 1 or more.
+    fn grazing<'a>(
+        &self,
+        ground: &Ground,
+        region: Region,
+        species: &'a [Species],
+        time: GameTime,
+    ) -> Result<Vec<Grazing<'a>>, GenerateError> {
+        let parent = ground.body.child(&region.slot())?;
+        let side = ground.radius * FRAC_PI_2 / f64::from(ground.region_grid.get());
+        let mut land = None;
+        let mut found = Vec::new();
+        for one in species {
+            // A slot of an ID has a most of bytes, which `herd-` and a long name can pass.
+            let Ok(id) = parent.child(&format!("herd-{}", one.id.slot())) else {
+                continue;
+            };
+            // A pack's site at the path of a herd takes its place (ADR 0003, D2).
+            let site = format!("auth:/{}", id.path());
+            if self.setting.record(RecordType::Site, &site).is_some() {
+                continue;
+            }
+            let seed = |parent: &str, slot| child_seed(self.seed, parent, WILDLIFE, slot);
+            let mut rng = Rng::from_seed(seed(id.as_str(), "herd"));
+            // Rounded down or up by chance, so that a species with less than one animal to a
+            // region still has some.
+            let dither = rng.unit();
+            let in_the_mean = |area: f64| (one.density * area / 1.0e6 + dither).floor();
+            // No region is larger than one at the middle of a face, so most herds that have
+            // nothing are known without looking at the ground.
+            if in_the_mean(side * side) == 0.0 {
+                continue;
+            }
+            let land = land.get_or_insert_with(|| tiles(ground, region));
+            let lives = |tile: &u32| {
+                land[*tile as usize]
+                    .0
+                    .is_some_and(|biome| one.biomes.contains(&biome))
+            };
+            let mut tiles: Vec<u32> = (0..TILES * TILES).filter(lives).collect();
+            let area = tiles.iter().fold(0.0, |sum, &t| sum + land[t as usize].1);
+            let mean = in_the_mean(area);
+            // Each tile is split while that leaves no more cells than the herd can have animals
+            // in a season, so that a cell holds 4 of them at most.
+            let cells = |splits: u32| (tiles.len() as u64) << (2 * splits);
+            let mut splits = 0;
+            while splits < MOST_SPLITS && cells(splits + 1) as f64 <= mean * (1.0 + SWING) {
+                splits += 1;
+            }
+            let start = Rng::from_seed(seed(one.id.as_str(), "season")).unit();
+            let year = (time.0 % SEASON.0) as f64 / SEASON.0 as f64;
+            let wave = 1.0 + SWING * libm::sin(TAU * (start + year));
+            // A mean of 1 or more stays 1 or more. A number too large for a count, or none, is
+            // cut to what the cells hold, or gives 0.
+            let count = ((mean * wave).round() as u64).min(4 * cells(splits));
+            if count == 0 {
+                continue;
+            }
+            // The order in which the animals are dealt to the tiles.
+            for last in (1..tiles.len()).rev() {
+                tiles.swap(last, rng.below(last as u64 + 1) as usize);
+            }
+            found.push(Grazing {
+                id,
+                species: one,
+                region,
+                tiles,
+                splits,
+                count,
+            });
+        }
+        Ok(found)
+    }
+}
+
+impl Grazing<'_> {
+    /// Each tile has this many cells.
+    fn cells_of_a_tile(&self) -> u64 {
+        1 << (2 * self.splits)
+    }
+
+    /// The cells of all its tiles. Animal `k` is at home in the cell `k` modulo this, so that
+    /// no animal moves house when the count changes.
+    fn cells(&self) -> u64 {
+        self.tiles.len() as u64 * self.cells_of_a_tile()
+    }
+
+    /// The middle of a square of 2^`level` by 2^`level` cells of a tile, and how far from it a
+    /// direction in the square can be. `tile` is the tile's place in the herd's order, and `x`
+    /// and `y` count such squares.
+    fn square(&self, grid: NonZeroU32, tile: usize, level: u32, x: u64, y: u64) -> ([f64; 3], f64) {
+        // How many such squares there are along a side of the tile.
+        let side = f64::from(1u32 << (self.splits - level));
+        let tile = self.tiles[tile];
+        let part = [(tile % TILES, x), (tile / TILES, y)]
+            .map(|(tile, k)| (f64::from(tile) + (k as f64 + 0.5) / side) / f64::from(TILES));
+        let middle = self.region.direction(grid, part);
+        // As of a region of a grid that is this fine.
+        let size = FARTHEST / (f64::from(grid.get()) * f64::from(TILES) * side);
+        (middle, size)
+    }
+}
+
+/// Where an animal is at a time, on the sphere of its body: its direction from the centre, and
+/// the way that it faces, level there.
+struct Roaming {
+    direction: [f64; 3],
+    ahead: [f64; 3],
+}
+
+impl World<'_> {
+    /// Animal `k` of a herd at a time: it goes round its home, which is in the cell that `k`
+    /// is dealt to, at a place drawn from the seed of its ID.
+    fn roaming(&self, ground: &Ground, herd: &Grazing, k: u64, time: GameTime) -> Roaming {
+        let tiles = herd.tiles.len() as u64;
+        let cell = k % herd.cells();
+        let tile = herd.tiles[(cell % tiles) as usize];
+        let sub = (cell / tiles).wrapping_mul(DEAL) & (herd.cells_of_a_tile() - 1);
+        let side = 1u64 << herd.splits;
+        let seed = child_seed(self.seed, herd.id.as_str(), WILDLIFE, &k.to_string());
+        let mut rng = Rng::from_seed(seed);
+        let part = [(tile % TILES, sub % side), (tile / TILES, sub / side)].map(|(tile, x)| {
+            (f64::from(tile) + (x as f64 + rng.unit()) / side as f64) / f64::from(TILES)
+        });
+        let home = herd.region.direction(ground.region_grid, part);
+        let phase = rng.unit();
+        let round = ROUND.0 + rng.below(ROUND.0);
+        let seconds = round as f64 / GameTime::SECOND.0 as f64;
+        let most = herd.species.speed * PACE * seconds / TAU;
+        let radius = if most < ROAM { most } else { ROAM };
+        // One that stands still does not turn either.
+        let gone = if radius > 0.0 {
+            (time.0 % round) as f64 / round as f64
+        } else {
+            0.0
+        };
+        let (sin, cos) = libm::sincos(TAU * (phase + gone));
+        let [first, second] = plane_at(home);
+        let out = [0, 1, 2].map(|i| first[i] * cos + second[i] * sin);
+        let direction = unit([0, 1, 2].map(|i| home[i] + out[i] * radius / ground.radius));
+        let along = [0, 1, 2].map(|i| second[i] * cos - first[i] * sin);
+        let climbs = dot(along, direction);
+        let ahead = unit([0, 1, 2].map(|i| along[i] - direction[i] * climbs));
+        Roaming { direction, ahead }
+    }
+
+    fn animal(
+        &self,
+        ground: &Ground,
+        herd: &Grazing,
+        k: u64,
+        time: GameTime,
+    ) -> Result<Entity, GenerateError> {
+        let Roaming { direction, ahead } = self.roaming(ground, herd, k, time);
+        Ok(Entity {
+            id: herd.id.child(&k.to_string())?,
+            kind: EntityKind::Animal,
+            parent: herd.id.clone(),
+            position: ground.at(direction),
+            direction: Some(facing(ahead, direction)),
+        })
+    }
+
+    /// The animal with this ID, if the game has it at this time.
+    pub(crate) fn animal_with_id(
+        &self,
+        id: &PathId,
+        time: GameTime,
+    ) -> Result<Option<Entity>, GenerateError> {
+        let k = id.slot().parse::<u64>().ok();
+        let way = way(id).filter(|_| id.layer() == Layer::Gen);
+        let (Some(k), Some((body, region, Some(herd)))) = (k, way) else {
+            return Ok(None);
+        };
+        let Some(slot) = herd.strip_prefix("herd-") else {
+            return Ok(None);
+        };
+        let body = self.bodies().id_at(body)?;
+        let mut species = self.species(&body)?;
+        species.retain(|one| one.id.slot() == slot);
+        if species.is_empty() {
+            return Ok(None);
+        }
+        let Some(ground) = self.ground(&body)? else {
+            return Ok(None);
+        };
+        let Some(region) = Region::from_slot(region, ground.region_grid) else {
+            return Ok(None);
+        };
+        let herds = self.grazing(&ground, region, &species, time)?;
+        let Some(herd) = herds.first().filter(|herd| k < herd.count) else {
+            return Ok(None);
+        };
+        // `00` is no number of an animal, and there is nothing under one.
+        Ok(Some(self.animal(&ground, herd, k, time)?).filter(|animal| animal.id == *id))
+    }
+
+    /// The [`MOST_ANIMALS`] of the body that are nearest under `from`, of those that can be
+    /// within [`ANIMAL_DISTANCE`] of it. None where that reaches more regions than a query
+    /// reads. It does not take a radius: what `nearby` gives for one radius has to be what it
+    /// gives for a wider one, cut.
+    pub(crate) fn animals_near(
+        &self,
+        ground: &Ground,
+        from: [f64; 3],
+        time: GameTime,
+    ) -> Result<Vec<Entity>, GenerateError> {
+        let species = self.species(&ground.body)?;
+        if species.is_empty() {
+            return Ok(Vec::new());
+        }
+        let Ok(regions) = regions_near(ground, from, ANIMAL_DISTANCE) else {
+            return Ok(Vec::new());
+        };
+        // shortcut: every call reads up to 64 heights of each region in reach, of at most as
+        // many regions as a query reads. Keep or thin them out if a setting has regions far
+        // smaller than the distance.
+        let mut herds = Vec::new();
+        for region in regions {
+            herds.extend(self.grazing(ground, region, &species, time)?);
+        }
+
+        let here = unit(from);
+        let apart = |direction: [f64; 3]| length([0, 1, 2].map(|i| direction[i] - here[i]));
+        let limit = reach(ANIMAL_DISTANCE, length(from));
+        // Squares of cells, the one that can hold the nearest animal first. A herd can have
+        // more animals than can be looked at, so only the cells near the place are.
+        let mut open = BinaryHeap::new();
+        let square = |h: usize, tile: usize, level: u32, x: u64, y: u64| {
+            let herd: &Grazing = &herds[h];
+            let (middle, size) = herd.square(ground.region_grid, tile, level, x, y);
+            let least = apart(middle) - size - ROAM / ground.radius;
+            let least = if least > 0.0 { least } else { 0.0 };
+            // The bits of numbers that are not below 0 are in their order.
+            Reverse((least.to_bits(), h, tile, level, x, y))
+        };
+        for (h, herd) in herds.iter().enumerate() {
+            open.extend((0..herd.tiles.len()).map(|tile| square(h, tile, herd.splits, 0, 0)));
+        }
+        // The nearest so far, the farthest of them on top.
+        let mut found: BinaryHeap<(u64, PathId, usize, u64)> = BinaryHeap::new();
+        while let Some(Reverse((least, h, tile, level, x, y))) = open.pop() {
+            let full = found.len() == MOST_ANIMALS;
+            let farthest = found.peek().map_or(0, |&(far, ..)| far);
+            if f64::from_bits(least) > limit || full && least > farthest {
+                break;
+            }
+            if level > 0 {
+                let quarters = [(0, 0), (1, 0), (0, 1), (1, 1)];
+                open.extend(
+                    quarters.map(|(a, b)| square(h, tile, level - 1, 2 * x + a, 2 * y + b)),
+                );
+                continue;
+            }
+            let herd = &herds[h];
+            let sub = y * (1 << herd.splits) + x;
+            let dealt = sub.wrapping_mul(UNDEAL) & (herd.cells_of_a_tile() - 1);
+            let cell = dealt * herd.tiles.len() as u64 + tile as u64;
+            // At most 4.
+            for k in (cell..herd.count).step_by(herd.cells() as usize) {
+                let at = self.roaming(ground, herd, k, time);
+                let id = herd.id.child(&k.to_string())?;
+                found.push((apart(at.direction).to_bits(), id, h, k));
+                if found.len() > MOST_ANIMALS {
+                    found.pop();
+                }
+            }
+        }
+        let found = found.into_iter();
+        found
+            .map(|(_, _, h, k)| self.animal(ground, &herds[h], k, time))
+            .collect()
+    }
+}
+
+/// The attitude of an animal that is level where the unit vector `up` points away from the body,
+/// and faces along `ahead`, which is a unit vector at a right angle to it: that of a level ship
+/// there, turned about `up`.
+fn facing(ahead: [f64; 3], up: [f64; 3]) -> [f64; 4] {
+    let [x, y, z, w] = flight::level(up);
+    let right = [
+        1.0 - 2.0 * (y * y + z * z),
+        2.0 * (x * y + w * z),
+        2.0 * (x * z - w * y),
+    ];
+    let forward = [
+        2.0 * (x * y - w * z),
+        1.0 - 2.0 * (x * x + z * z),
+        2.0 * (y * z + w * x),
+    ];
+    let (cos, sin) = (dot(ahead, forward), -dot(ahead, right));
+    let half = |twice: f64| {
+        if twice > 0.0 {
+            (twice / 2.0).sqrt()
+        } else {
+            0.0
+        }
+    };
+    let (s, c) = (half(1.0 - cos).copysign(sin), half(1.0 + cos));
+    [c * x + s * y, c * y - s * x, c * z + s * w, c * w - s * z]
+}
+
+/// Of each tile of a region: the biome at its middle, and its area in square metres.
+fn tiles(ground: &Ground, region: Region) -> [(Option<BiomeKind>, f64); (TILES * TILES) as usize] {
+    let grid = ground.region_grid;
+    let step = ground.radius * FRAC_PI_2 / f64::from(grid.get()) / f64::from(TILES);
+    array::from_fn(|tile| {
+        let tile = tile as u32;
+        let part = [tile % TILES, tile / TILES].map(|k| (f64::from(k) + 0.5) / f64::from(TILES));
+        let direction = region.direction(grid, part);
+        let height = ground.radius_at(direction) - ground.radius;
+        // How much a step of angle along the face covers there.
+        let axis = usize::from(region.face / 2);
+        let [a, b] = [1, 2].map(|k| {
+            let across = direction[(axis + k) % 3] / direction[axis];
+            across * across
+        });
+        let weight = (1.0 + a) * (1.0 + b) / ((1.0 + a + b) * (1.0 + a + b).sqrt());
+        (BiomeKind::at(direction, height), step * step * weight)
+    })
+}
+
+impl Core {
+    /// The herds in the region with this ID at [`Core::time`], in the order of their species.
+    /// Empty for an ID that is no region of the game, and where nothing lives.
+    pub fn herds(&self, region: &PathId) -> Result<Vec<Herd>, GenerateError> {
+        let world = self.world();
+        let Some((body, slot, None)) = way(region).filter(|_| region.layer() == Layer::Gen) else {
+            return Ok(Vec::new());
+        };
+        let body = world.bodies().id_at(body)?;
+        let species = world.species(&body)?;
+        if species.is_empty() {
+            return Ok(Vec::new());
+        }
+        let Some(ground) = world.ground(&body)? else {
+            return Ok(Vec::new());
+        };
+        let Some(region) = Region::from_slot(slot, ground.region_grid) else {
+            return Ok(Vec::new());
+        };
+        let herds = world.grazing(&ground, region, &species, self.time())?;
+        let herd = |herd: Grazing| Herd {
+            id: herd.id,
+            species: herd.species.id.clone(),
+            count: herd.count,
+        };
+        Ok(herds.into_iter().map(herd).collect())
+    }
+
+    /// How many animals of the species with this ID live in the region with this ID at
+    /// [`Core::time`]: the count of its herd there, or 0.
+    pub fn population(&self, region: &PathId, species: &PathId) -> Result<u64, GenerateError> {
+        let herd = self.herds(region)?.into_iter();
+        let herd = herd
+            .filter(|herd| herd.species == *species)
+            .map(|h| h.count);
+        Ok(herd.sum())
+    }
+
+    /// The species of the body with this ID, in the order of their paths: the generated ones
+    /// and the authored ones, an authored one in place of the generated one at its path. Empty
+    /// for an ID that is no body of the game, and for a body without an environment or without
+    /// regions.
+    pub fn species(&self, body: &PathId) -> Result<Vec<Species>, GenerateError> {
+        self.world().species(body)
     }
 
     /// The biome of the body where the body-fixed `direction`, of any length, meets its ground.
