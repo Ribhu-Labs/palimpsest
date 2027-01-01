@@ -1357,10 +1357,9 @@ impl Core {
 
     /// Attacks with `item`, a weapon that the player carries, or with none, toward `heading`
     /// and `pitch`, which are as those of [`Core::throw`]. This is input and no fact: the next
-    /// live step resolves it, and a later call before that takes its place (ADR 0022, C1). A
-    /// step that is refused keeps it, but for one that is refused because what it could hit
-    /// cannot be told, which drops it. Refused with `Dead`, `InTheAir`, `Riding`, `Aboard`, `NotCarried`,
-    /// `NoWeapon`, `NoAim`, and with `Lacks` or `NoSuchBody` as a step on foot.
+    /// live step resolves it, or drops it if that step is refused, and a later call before that
+    /// step takes its place (ADR 0022, C1). Refused with `Dead`, `InTheAir`, `Riding`, `Aboard`,
+    /// `NotCarried`, `NoWeapon`, `NoAim`, and with `Lacks` or `NoSuchBody` as a step on foot.
     pub fn attack(
         &mut self,
         item: Option<PathId>,
@@ -1515,8 +1514,8 @@ impl Core {
     /// ship it flies the ship, and the player with it, by the input of
     /// [`Core::set_flight_input`]; the ship holds still over a body that is gone, or has no
     /// `gm`, and without thrust (ADR 0020). On a ride it takes the player along with the vehicle,
-    /// and they walk and hop nowhere. It resolves the pending [`Core::attack`]. It is refused with
-    /// `Dead` where the player is dead, with
+    /// and they walk and hop nowhere. It resolves the pending [`Core::attack`], which a refused
+    /// step drops. It is refused with `Dead` where the player is dead, with
     /// `EndOfTime` at the end of time, with `Lacks` for a player on foot on a body without `gm`,
     /// with `NoSuchBody` for one on foot on a body that is gone or has no regions (neither of the
     /// two on a ride), with `Lookup` where the ground, or what an attack could hit, cannot be
@@ -1537,17 +1536,13 @@ impl Core {
         let riding = self.state.ride().is_some();
         // At the end of time the step is refused.
         let ride = riding.then(|| self.vehicle_place(GameTime(now.0.saturating_add(live::STEP))));
-        let at = GameTime(now.0.saturating_add(live::STEP));
-        let blow = match &self.live.attack {
-            Some(attack) => self.strike(attack, at),
-            None => Ok(None),
+        // Taken first, so that one that cannot be resolved does not stop every later step.
+        let blow = match self.live.attack.take() {
+            Some(attack) => self.strike(&attack, GameTime(now.0.saturating_add(live::STEP)))?,
+            None => None,
         };
-        // One that cannot be resolved must not stop every later step. A step that is refused
-        // for anything else keeps it, as it keeps the jump.
-        let blow = blow.inspect_err(|_| self.live.attack = None)?;
         let world = World::new(&self.setting, &self.generators, self.state.seed());
         let (landed, threw) = self.live.step(&world, now, aboard, ride)?;
-        self.live.attack = None;
         self.live.wounds.keep_near(&self.live.player.position);
         let mut harm = self.harm(&world);
         let to = self.time();

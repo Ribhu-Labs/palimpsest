@@ -460,8 +460,9 @@ The research team decided for #310 what follows, but for the points marked "Impl
 
 - **C1. An attack is input, as a jump is, and no fact.** `Core::attack(item, heading, pitch)` takes
   a carried weapon or no item, which is an attack without one, and aims as a throw does. The next
-  live step resolves it. There is one attack a step at most, a later call takes the place of the
-  one before, and nothing else limits how often the player attacks.
+  live step resolves it, or drops it if that step is refused. There is one attack a step at most, a
+  later call takes the place of the one before, and nothing else limits how often the player
+  attacks.
   - It is refused with `Dead`, `InTheAir`, `Riding`, `Aboard`, `NotCarried`, `NoAim`, with
     `NoWeapon` for an item that is no weapon, and with `Lacks` or `NoSuchBody` as a step on foot
     is. `an_attack_needs_a_carried_weapon_and_a_finite_aim`,
@@ -540,7 +541,9 @@ The research team decided for #310 what follows, but for the points marked "Impl
   that is; a kill by a player who is dead, aboard or riding; and `herd` and `dead` lines that the
   facts do not lead to. A replay checks the same, and against the world: that the target is there,
   alive, at that place and time, that `left` is one less than the herd has, and that the weapon is
-  one and `ranged` as it says. The tests of `mod kill` in `crates/core/tests/saves.rs`.
+  one and `ranged` as it says. A load has no world, so it takes a `killed` without `left` of an ID
+  that does not have the form of an animal's, and the `dead` line of it, as those of a resident; a
+  replay refuses one whose ID is no resident's. The tests of `mod kill` in `crates/core/tests/saves.rs`.
 - **C9. Herds, killed numbers and the dead are in the state hash only when there are any.**
 - **C10. There is no injury.** Nothing but the environment hurts the player (E1). #314 brings
   animals that do.
