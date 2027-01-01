@@ -1143,6 +1143,16 @@ fn kills(core: &Core) -> usize {
     core.facts().iter().filter(kill).count()
 }
 
+/// The kills of the log, and the lines of the save of herds and of the dead.
+fn written(core: &mut Core) -> (usize, Vec<String>) {
+    let saved = String::from_utf8(core.save().unwrap()).unwrap();
+    let kinds = ["\"kind\":\"herd\"", "\"kind\":\"dead\""];
+    let lines = saved
+        .lines()
+        .filter(|line| kinds.iter().any(|kind| line.contains(kind)));
+    (kills(core), lines.map(str::to_owned).collect())
+}
+
 /// How many animals the herd of `target` has, if it is an animal.
 fn of_herd(core: &Core, target: &Entity) -> Option<u64> {
     let animal = target.kind == EntityKind::Animal;
@@ -1198,14 +1208,10 @@ fn targets_that_walk_are_shot_and_stabbed_on_a_body_of_a_pack_and_on_a_generated
         }
         for (weapon, is_shot) in [(&bow, true), (&knife, false)] {
             for walks in [a_mover, a_walker] {
+                // A5: looking writes nothing of an animal or a resident.
+                let before = written(&mut core);
                 let target = walks(&mut core);
-                // A5: looking, and a fight that a load ends, write nothing of an animal or a
-                // resident.
-                if dead.is_empty() {
-                    let saved = String::from_utf8(core.save().unwrap()).unwrap();
-                    assert!(!saved.contains("\"herd\"") && !saved.contains("\"dead\""));
-                    assert_eq!(kills(&core), 0);
-                }
+                assert_eq!(written(&mut core), before);
                 a_load_makes_whole(&setting, &mut core, &pole, &target);
                 // Out of reach of any blow, the shot goes down to where they are at the end of
                 // its step, which a copy of the game tells.
