@@ -335,10 +335,11 @@ fn settled(chances: &RegionParams, environment: &Environment) -> RegionParams {
     let harm: u32 = harm_of(environment).iter().sum();
     let share = f64::from(UNLIVABLE.saturating_sub(harm)) / f64::from(UNLIVABLE);
     let settlement = chances.settlement * share;
+    let ruin = chances.ruin + (chances.settlement - settlement);
     RegionParams {
         settlement,
         // At most 1: the two of the setting can add up to a little more, for rounding.
-        ruin: (chances.ruin + (chances.settlement - settlement)).min(1.0),
+        ruin: if ruin > 1.0 { 1.0 } else { ruin },
         ..chances.clone()
     }
 }
