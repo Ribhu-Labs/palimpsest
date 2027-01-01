@@ -4636,10 +4636,14 @@ fn a_refit_leaves_a_thrown_item_in_the_air() {
     let last: Vec<_> = core.facts().iter().rev().map(Fact::kind).collect();
     let refitted = last
         .iter()
-        .position(|kind| matches!(kind, FactKind::Player(PlayerFact::Refitted { .. })));
-    let threw = last.iter().position(
-        |kind| matches!(kind, FactKind::Player(PlayerFact::Threw { item, .. }) if *item == lamp),
-    );
+        .position(|kind| matches!(kind, FactKind::Player(PlayerFact::Refitted { .. })))
+        .expect("a refitted");
+    let threw = last
+        .iter()
+        .position(
+            |kind| matches!(kind, FactKind::Player(PlayerFact::Threw { item, .. }) if *item == lamp),
+        )
+        .expect("a threw of the lamp");
     assert!(threw < refitted, "{last:?}");
 }
 
