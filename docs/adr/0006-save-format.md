@@ -263,9 +263,12 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
     fuel ([ADR 0020](0020-ships-flight-and-the-drive.md), D38). A jump with less was one between
     systems, and needs a wait before it at least as long as a jump for one light year less than the
     units that are gone. A jump with more needs more than 2 standard hours since that fact, for the
-    tank to have filled. A landing never has less. Where no such fact is before a jump and none
-    follows it, its fuel is that of the ship's line. How much a tank holds is the packs', and is not
-    asked
+    tank to have filled. How much it then has is not held against the time: a larger tank of changed
+    packs fills faster, and the log does not say what a tank holds. A landing never has less, and a
+    refit, which takes no time, can have any amount: it holds the full tanks of its modules
+    (`a_jump_with_more_fuel_than_a_refit_left_loads_where_changed_packs_filled_the_tank` there).
+    Where no such fact is before a jump and none follows it, its fuel is that of the ship's line.
+    How much a tank holds is the packs', and is not asked
     (`a_load_refuses_a_jump_that_cannot_be`,
     `a_load_holds_the_fuel_that_a_jump_used_against_the_wait_for_it` and
     `a_load_refuses_more_fuel_without_time_and_a_landing_that_took_fuel` in

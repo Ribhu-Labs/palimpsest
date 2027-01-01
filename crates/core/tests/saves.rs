@@ -7120,9 +7120,10 @@ fn a_load_refuses_a_refit_that_cannot_be() {
     assert_refit_refused(&save, &facts, &aboard);
 }
 
-/// A jump takes the fuel that the refit before it left, and no other.
+/// A jump after a refit has not used fuel that the refit left without the wait for that. It can
+/// have more: the tanks of changed packs can have filled since.
 #[test]
-fn a_load_refuses_a_jump_with_another_fuel_than_a_refit_left() {
+fn a_load_refuses_a_jump_with_less_fuel_than_a_refit_left_and_no_wait_for_it() {
     let core = refit_session();
     let save = text(&core);
     let at = core.player().position.clone();
@@ -7140,10 +7141,45 @@ fn a_load_refuses_a_jump_with_another_fuel_than_a_refit_left() {
             PlayerFact::Jumped { to: there, fuel },
         ]
     };
-    assert_refit_follows(&save, &jumped(7));
-    for fuel in [6, 8, 40] {
-        assert_refit_refused(&save, &jumped(fuel), CANNOT);
+    for fuel in [7, 8, 40] {
+        assert_refit_follows(&save, &jumped(fuel));
     }
+    assert_refit_refused(&save, &jumped(6), CANNOT);
+}
+
+/// Why more fuel follows (Issue 308): under packs that made the tank larger it fills faster. The
+/// game is played under them from a save made before, and the load takes it under either packs,
+/// as the log does not say what a tank holds. A replay has the packs, and refuses it.
+#[test]
+fn a_jump_with_more_fuel_than_a_refit_left_loads_where_changed_packs_filled_the_tank() {
+    let mut core = at_the_ship();
+    refit(&mut core, 0, "drive").unwrap();
+    assert_eq!(core.ship().unwrap().unwrap().fuel, 40);
+    let saved = text(&core);
+
+    let larger = REFIT_PACK.replace("fuel_capacity = 40", "fuel_capacity = 1_000");
+    assert_ne!(larger, REFIT_PACK);
+    let packs: [(&str, &[(&str, &str)]); 2] = [
+        (MANIFEST, &[("world.toml", PACK)]),
+        (REFIT_MANIFEST, &[("refit.toml", &larger)]),
+    ];
+    let larger = setting_of_packs("larger-tank", &packs);
+    let load = |setting: &Setting, save: &str| {
+        let load = Core::load(setting.clone(), save.as_bytes());
+        load.unwrap_or_else(|e| panic!("{e}: {save}")).0
+    };
+    let mut core = load(&larger, &saved);
+    core.command(Command::TakeOff).unwrap();
+    wait(&mut core, GameTime::DAY.0);
+    jump(&mut core, OTHER_MOON).unwrap();
+    let fuel = core.ship().unwrap().unwrap().fuel;
+    assert!(fuel > 40, "{fuel}");
+
+    let saved = text(&core);
+    assert_eq!(text(&load(&larger, &saved)), saved);
+    let small = load(&WITH_REFIT, &saved);
+    assert_eq!(small.ship().unwrap().unwrap().fuel, fuel);
+    assert!(Core::replay(WITH_REFIT.clone(), 7, small.facts()).is_err());
 }
 
 /// R5 of Issue 299: where a refit is the first fact of money, the player had before it no more
