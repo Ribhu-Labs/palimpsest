@@ -179,8 +179,8 @@ func _see_the_plans() -> void:
 	await _frames(2)
 
 
-## Choosing a departure by key, and a row of a trip on the pad, buys the ticket: the fare leaves the
-## money that the page shows. A trip that starts with a walk buys its first ride.
+## Choosing a departure by key, and the row of a walk on the pad, buys a ticket: the fare leaves the
+## money that the page shows. The walk is not bought: the ticket is of the ride after it.
 func _buy_a_ticket() -> void:
 	for column: int in 2:
 		_new_game()

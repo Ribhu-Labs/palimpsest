@@ -169,7 +169,7 @@ impl Core {
 
 impl Core {
     /// The sites within `STOP_REACH` of the player, which is where the core lets them buy and
-    /// board at a stop. Those that no vehicle leaves are no stops.
+    /// board at a stop. A site that no vehicle leaves is among them and has no departures.
     fn stops_here(&self) -> Result<Vec<PathId>, LookupError> {
         let near = self.game.nearby(STOP_REACH)?.into_iter();
         let sites = near.filter(|it| matches!(it.kind, EntityKind::Site(_)));
