@@ -18,6 +18,7 @@ const PagedPanel := preload("res://panel.gd")
 const Controls := preload("res://controls.gd")
 const SkyView := preload("res://sky.gd")
 const Terrain := preload("res://terrain.gd")
+const SpaceView := preload("res://space.gd")
 
 const SEED := 1
 ## How far the player goes from the origin before it moves to them, in metres.
@@ -47,12 +48,15 @@ var pitch := 0.0
 var pieces := Pieces.new([])
 ## The node of each hydrated entity, by its path ID.
 var nodes: Dictionary[String, Node3D] = {}
+## Whether the ground was left out at the origin, for the globe of `space.gd`.
+var _far_up := false
 
 @onready var camera: Camera3D = $Camera
 @onready var terrain: Terrain = $Terrain
 @onready var sky: SkyView = $Sky
 @onready var overlay: Overlay = $Screen/Overlay
 @onready var panel: PagedPanel = $Screen/Panel
+@onready var space: SpaceView = $Features/Space
 
 
 ## A part of the client, under the node `Features`.
@@ -193,7 +197,7 @@ func _process(_delta: float) -> void:
 	var seen: Variant = core.sky()
 	if seen is Array:
 		bodies = seen
-	sky.show_bodies(bodies)
+	sky.show_bodies(bodies, space.flight)
 	_show_reason("Sky", seen)
 	_show_readouts()
 
@@ -215,11 +219,13 @@ func _stop(why: String) -> void:
 ## when they are on another body, because the path in the ID of a region, after its layer, starts
 ## with that of its body. A load can give a player who has no place from any origin: then it moves on
 ## every frame, and the ground says why. The view goes straight on: the heading turns with the north
-## of the origin's region.
+## of the origin's region. It also moves when the globe takes the place of the ground or gives it back
+## (ADR 0016, D11).
 func _move_origin() -> void:
 	var body := core.player_body()
 	var here := core.player_position()
-	if core.region(body, here) == core.region(origin_body, origin):
+	var far_up := space.look(here)
+	if far_up == _far_up and core.region(body, here) == core.region(origin_body, origin):
 		var place: Variant = core.player_place(origin)
 		if place is Vector3:
 			var way: Vector3 = place
@@ -231,8 +237,10 @@ func _move_origin() -> void:
 			heading += turn
 	origin_body = body
 	origin = here
-	var ground: Variant = core.ground(origin, terrain.offsets)
+	_far_up = far_up
 	var places := PackedVector3Array()
+	# Where the globe stands for the ground, the core is not asked for any.
+	var ground: Variant = places if far_up else core.ground(origin, terrain.offsets)
 	if ground is PackedVector3Array:
 		places = ground
 	terrain.show_ground(places)
