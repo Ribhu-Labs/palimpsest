@@ -4490,6 +4490,7 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
                 assert_unchanged(&mut core, command, error);
             }
             assert_eq!(core.throw(item(), 0.0, 1.0), Err(aboard_or(no_body())));
+            assert_eq!(core.attack(None, 0.0, 1.0), Err(aboard_or(no_body())));
             assert_eq!(text(&core), before);
 
             // A jump leads away, also from a body that is gone.
@@ -4996,6 +4997,7 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
                 assert_unchanged(&mut core, command, error);
             }
             assert_eq!(core.throw(item(), 0.0, 1.0), Err(aboard_or(no_body())));
+            assert_eq!(core.attack(None, 0.0, 1.0), Err(aboard_or(no_body())));
             assert_eq!(text(&core), before);
 
             // A jump inside the system works where the ship's body is there.
@@ -5146,6 +5148,7 @@ fn each_call_has_an_answer_on_a_ride_where_a_generated_body_is_gone_or_has_no_re
         }
         assert_eq!(core.refit_plan(0, ""), Err(CommandError::Riding));
         assert_eq!(core.throw(item, 0.0, 1.0), Err(CommandError::Riding));
+        assert_eq!(core.attack(None, 0.0, 1.0), Err(CommandError::Riding));
 
         // A live step works and the clock moves, and so does a wait, up to the arrival.
         let before = core.time();
@@ -8738,6 +8741,28 @@ mod kill {
         (target, *left)
     }
 
+    /// A load compares the lines of the herds and of the dead with the facts, and not with the
+    /// world.
+    #[test]
+    fn the_herd_of_a_species_that_is_gone_stays_in_the_save() {
+        let other = [("pebble/grazer\"", "pebble/other\"")];
+        let loaded = Core::load(changed(&other, ""), KILL_GOLDEN.as_bytes());
+        let (core, report) = loaded.unwrap();
+        let [Difference::PackContent { id, .. }] = &report.differences[..] else {
+            panic!("{report:?}");
+        };
+        assert_eq!(id, "kill");
+        let kept = text(&core);
+        for kind in [r#""kind":"herd""#, r#""kind":"dead""#] {
+            let lines = |save: &str| {
+                let of_the_kind = save.lines().filter(|line| line.contains(kind));
+                of_the_kind.map(str::to_owned).collect::<Vec<_>>()
+            };
+            assert_eq!(lines(&kept), lines(KILL_GOLDEN), "{kind}");
+            assert_eq!(lines(&kept).len(), 1, "{kind}");
+        }
+    }
+
     #[test]
     fn the_sample_save_with_a_kill_loads_and_holds_the_session() {
         let load = Core::load(WITH_KILL.clone(), KILL_GOLDEN.as_bytes());
@@ -8915,6 +8940,27 @@ mod kill {
     }
 
     const NO_KILL: &str = "no game can have killed";
+
+    /// The player kills from a metre above the animal, so that its place is not theirs, and
+    /// then drops an item where they are.
+    #[test]
+    fn a_load_takes_the_place_of_a_target_for_no_place_of_the_player() {
+        let mut core = game_of(&WITH_KILL);
+        for item in [PICK, LAMP] {
+            fetch(&mut core, &id(item));
+        }
+        let mut above = grazer(&core).position;
+        let off = above.coordinates;
+        let length = off.iter().map(|x| x * x).sum::<f64>().sqrt();
+        above.coordinates = off.map(|x| x * (1.0 + 1.0 / length));
+        go(&mut core, &above);
+        let events = strike(&mut core, Some(PICK));
+        assert!(matches!(events[..], [Event::Killed { .. }]), "{events:?}");
+        core.command(Command::Drop { item: id(LAMP) }).unwrap();
+        let saved = core.save().unwrap();
+        let (loaded, _) = Core::load(WITH_KILL.clone(), &saved).unwrap();
+        assert_eq!(loaded.state_hash(), core.state_hash());
+    }
 
     #[test]
     fn a_load_refuses_a_second_kill_of_one_target() {

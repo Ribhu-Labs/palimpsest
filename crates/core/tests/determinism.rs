@@ -728,6 +728,50 @@ fn animals_are_counted_and_placed_as_recorded() {
     );
 }
 
+/// A2 of Issue 310: what blows and shots hit. The setting is that of a sample save, where a
+/// weapon kills with one hit. The shots go all round from where a grazer stood, with no aim worked
+/// out, so that which of them hit hangs on the drawn place of each shot in its cone.
+#[test]
+fn a_fight_hits_and_kills_what_is_recorded() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-kill/setting.toml"));
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let gun: PathId = "auth:/rim/lode/pebble/r0-3-3/site-1/bolt-gun"
+        .parse()
+        .unwrap();
+    let to = core.entity(&gun).unwrap().unwrap().position;
+    core.command(Command::Teleport { to }).unwrap();
+    core.command(Command::Take { item: gun.clone() }).unwrap();
+    let near = core.nearby(300.0).unwrap();
+    let grazer = near
+        .into_iter()
+        .find(|one| one.direction.is_some())
+        .unwrap();
+    let to = grazer.position;
+    core.command(Command::Teleport { to }).unwrap();
+    let mut events = ContentHasher::default();
+    let mut hits = 0;
+    let blows = (0..3).map(|_| (None, 0.0, 0.0));
+    let shots = (0..140).map(|k| {
+        (
+            Some(&gun),
+            f64::from(k / 2) * 0.09,
+            -0.03 * f64::from(1 + k % 2),
+        )
+    });
+    for (weapon, heading, pitch) in blows.chain(shots) {
+        core.attack(weapon.cloned(), heading, pitch).unwrap();
+        for event in core.step().unwrap() {
+            hits += 1;
+            events.str(&format!("{event:?}"));
+        }
+    }
+    assert_eq!((hits, events.finish()), (7, "cb85c3d80f47e514".to_owned()));
+    assert_eq!(hash_of_facts(&core), (16, "92b049426f6a83c3".to_owned()));
+    assert_eq!(core.state_hash(), "7c49f6e42cfa0e93");
+}
+
 /// A4 of Issue 308: what jumps between systems take and where they put the ship. The setting is
 /// that of a sample save. Generated systems of several distances, one from another, with a
 /// wait before each and from a tank that a jump before can have left low.
