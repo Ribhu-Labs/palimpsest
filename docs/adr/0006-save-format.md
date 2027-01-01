@@ -17,7 +17,8 @@ with D5, D7, D9, D11, D13 and D15, on 2026-12-30
 purse and the fact `bought`, with D5, D7, D8, D9, D11, D12, D13, D15 and W6 here, on 2026-12-31
 ([ADR 0021](0021-transport-network-and-fast-travel.md), D26 and D27). #293 added the facts
 `boarded` and `arrived`, with D5, D7, D9, D11, D13, D15 and W6 here, on 2026-12-31 (ADR 0021,
-D31 to D37).
+D31 to D37). #299 added the fact `refitted`, with D5, D7, D8, D9, D11, D13, D15 and W6 here, on
+2026-12-31 ([ADR 0020](0020-ships-flight-and-the-drive.md), D30 to D32).
 The points marked "implementer" were left open there and settled while building it. "Run" and
 "read" mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
@@ -26,7 +27,7 @@ This adds to [ADR 0005](0005-core-api-facts-and-state.md). The commands are the 
 `Take` and `Drop`, [ADR 0011](0011-narrator-interface.md) `ConsultNarrator`,
 [ADR 0012](0012-realms-and-anomalies.md), D3, `UseAnomaly`,
 [ADR 0022](0022-life-wildlife-and-combat.md), D8 and D9, `Use` and `Sleep`,
-[ADR 0020](0020-ships-flight-and-the-drive.md), D13, `TakeOff` and `Land`, and D24, `JumpTo`, and
+[ADR 0020](0020-ships-flight-and-the-drive.md), D13, `TakeOff` and `Land`, D24, `JumpTo`, and D32, `Refit`, and
 [ADR 0021](0021-transport-network-and-fast-travel.md), D27, `BuyTicket`, and D31, `Board`. D9 of
 ADR 0005 still says that nothing generated is stored, but a promoted item is. Its "An entity is on
 the ground" holds for every entity but a promoted item and, while it is flown, the ship. Its D2
@@ -79,14 +80,15 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   `golden/saves/v1-throw.jsonl`, those of a ship, a take-off and a landing, which are in
   `golden/saves/v1-ship.jsonl`, that of an `endured`, which is in
   `golden/saves/v1-endured.jsonl`, that of a jump, which is in `golden/saves/v1-jump.jsonl`,
-  those of a purse and a purchase, which are in `golden/saves/v1-ticket.jsonl`, and those of a
-  boarding and an arrival, which are in `golden/saves/v1-ride.jsonl`.
+  those of a purse and a purchase, which are in `golden/saves/v1-ticket.jsonl`, those of a
+  boarding and an arrival, which are in `golden/saves/v1-ride.jsonl`, and that of a refit, which is
+  in `golden/saves/v1-refit.jsonl`.
   1. The header: `format`, the ID of the `setting`, the `seed`, the `time`, the version of each
      of the `generators`, and of each of the `packs` in load order its `id`, `version` and
      content `hash` (D14).
   2. An `entity` line for the player, for each promoted item (of the kind `used` once it is used up,
      [ADR 0022](0022-life-wildlife-and-combat.md), D8), for each stored market, for each shift,
-     for the ship from its first take-off on ([ADR 0020](0020-ships-flight-and-the-drive.md), D12)
+     for the ship from its first take-off or refit on ([ADR 0020](0020-ships-flight-and-the-drive.md), D12)
      and for the player's purse from the first fact of it on
      ([ADR 0021](0021-transport-network-and-fast-travel.md), D26),
      in the order of their IDs, with `id`, `kind` and `state`. The state of the player is the
@@ -112,8 +114,8 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   format 1 adds a new sample file under `golden/saves/` that holds it, with a test that loads it,
   and never adds a line to `v1.jsonl` (R15). `v1-market.jsonl` (#32), `v1-narrator.jsonl` (#33),
   `v1-use.jsonl` (#278), `v1-throw.jsonl` (#281), `v1-ship.jsonl` (#283), `v1-endured.jsonl`
-  (#286), `v1-jump.jsonl` (#292), `v1-ticket.jsonl` (#285) and `v1-ride.jsonl` (#293) are such
-  files.
+  (#286), `v1-jump.jsonl` (#292), `v1-ticket.jsonl` (#285), `v1-ride.jsonl` (#293) and
+  `v1-refit.jsonl` (#299) are such files.
 - **D8. `Core::save()` gives bytes,** and `Core::load(setting, bytes)` gives the game and a load
   report. The caller decides where the bytes live. Neither calls the narrator. Implementer:
   - The report says what differs between the save and the world that it is loaded into
@@ -123,7 +125,7 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
     [ADR 0005](0005-core-api-facts-and-state.md), D2, made because nothing outside the core and
     its tests named the variant.
   - `load` applies the facts again, with the code that applied them in the game
-    (`State::act`, `State::take_off` for a take-off, and `State::tick` for a fact of a rule or of
+    (`State::act`, `State::act_on_ship` for a take-off and a refit, and `State::tick` for a fact of a rule or of
     the narrator). It compares each
     fact, its `seq` and its time with what that code makes, and where a fact says that things are
     with where the lines before it put them (D13). At the end it compares the time, the place of the
@@ -172,14 +174,19 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   (#293): a move to the camp, a ticket bought there, a wait, a boarding, the ride waited away, the
   arrival, a short wait, a ticket back to the camp, a wait, a boarding, a wait of a third of that
   ride and ten live steps. So the save is on a ride and holds an arrival too. The core made that
-  file.
+  file. The session of `golden/saves/v1-refit.jsonl` is there too (#299): a move to the ship, a
+  jump drive put in, a take-off, a jump to the other moon, a landing there, and there the drive
+  replaced by a tank and the engine by a heavier one. The core made that file.
 - **D10. Severity** medium, for the reasons in #27.
 - **D11. A replay checks a take and a drop as the game does** (R8). `Core::replay` turns each move,
   take, drop and purchase into its command and does what the command does. It applies a wait itself,
   because the fact of one can be longer than the command allows, an `endured`, which has no command
   ([ADR 0022](0022-life-wildlife-and-combat.md), E3), and a throw, which has no command
   ([ADR 0022](0022-life-wildlife-and-combat.md), T5), and makes the facts of the rule
-  `market` by running the ticks ([ADR 0010](0010-macro-tick-and-market.md), D9 and P4). A take-off and
+  `market` by running the ticks ([ADR 0010](0010-macro-tick-and-market.md), D9 and P4). A refit it
+  turns into the command whose bay and module give the list of the fact, so that every other field
+  has to be what the command gives
+  (`a_replay_refuses_a_refit_that_the_command_does_not_give`). A take-off and
   a landing it applies itself too, because their wait is a fact before them: it asks for that wait,
   and checks the rest as their commands do. So it does a jump. A consult goes
   through the checks of its command, and its request goes to no provider. What becomes of it is in
@@ -213,24 +220,32 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
     (`a_load_refuses_a_throw_that_cannot_follow` and the sample save with a throw, in
     `crates/core/tests/saves.rs`);
   - a take of an item that an earlier drop or throw put more than 3 m away or on another body;
+  - behind a refit with no move, drop, take-off, jump, landing or arrival before it, what a player
+    by the ship cannot do, since a refit has them within 15 m of it: a take-off or a boarding from
+    another body, a drop farther from the ship, and a take of such an item farther from the ship
+    than those 15 m and 3 m together
+    (`a_load_refuses_a_fact_where_the_log_does_not_have_the_player`,
+    `a_load_holds_a_take_off_and_a_boarding_to_the_body_of_a_refit` and
+    `a_load_holds_a_drop_and_a_take_to_the_reach_of_the_ship_of_a_refit`, in
+    `crates/core/tests/saves.rs`);
   - a take of an item that has no entity line, because the line has its kind;
   - a use of an item that the player does not carry, a use that gives nothing, a take of an item
     that is used up, and a sleep without a wait of 6 standard hours or more before it
     ([ADR 0022](0022-life-wildlife-and-combat.md), D8 and D9);
   - an `endured` that no game has, and of a dead player a take, a drop, a consult, a use, a sleep,
-    a take-off, a jump, a landing, a purchase, a boarding and an arrival
+    a take-off, a jump, a landing, a purchase, a boarding, a refit and an arrival
     ([ADR 0022](0022-life-wildlife-and-combat.md), E3 and E5);
-  - with the player aboard the ship, a take, a drop, a consult, a take-off, a purchase and a
-    boarding, and on foot a jump and a landing
+  - with the player aboard the ship, a take, a drop, a consult, a take-off, a purchase, a
+    boarding and a refit, and on foot a jump and a landing
     ([ADR 0020](0020-ships-flight-and-the-drive.md), D16 and D25);
-  - of a player on a ride, a move, a take, a drop, a consult, a sleep, a take-off, a purchase and
-    a boarding; a boarding without a ticket to that stop of that line, with an arrival that is not
-    after its time, with a vehicle that no line can have, or with the place of arrival at the
+  - of a player on a ride, a move, a take, a drop, a consult, a sleep, a take-off, a purchase, a
+    boarding and a refit; a boarding without a ticket to that stop of that line, with an arrival
+    that is not after its time, with a vehicle that no line can have, or with the place of arrival at the
     centre of a body or on another one than the log has the player on (where no fact says where
-    they were, that is the body in their line, and the error names the place of the player and no
-    line); an `arrived` of a player who does not ride, or at another time than the arrival; and any
-    other fact of the player, or a shift of the narrator, once the clock has reached the arrival,
-    also at the end of the log
+    they were and no refit has them by the ship, that is the body in their line, and the error
+    names the place of the player and no line); an `arrived` of a player who does not ride, or at
+    another time than the arrival; and any other fact of the player, or a shift of the narrator,
+    once the clock has reached the arrival, also at the end of the log
     ([ADR 0021](0021-transport-network-and-fast-travel.md), D33 to D37;
     `a_load_refuses_a_ride_that_cannot_be` and
     `a_load_holds_the_player_of_a_log_without_a_move_to_the_body_of_the_ride` in
@@ -244,16 +259,27 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
     (`a_load_refuses_a_purchase_that_cannot_be` and
     `a_load_refuses_a_purse_line_that_the_facts_do_not_give`, in `crates/core/tests/saves.rs`);
   - a jump without a wait of 2 standard hours or more before it, to the body that the log has the
-    player on, or with another fuel than the ship has, since a jump inside a system takes none.
-    Which system a body is in is the world's, and is not asked
+    player on, or with another fuel than the ship has, since a jump inside a system takes none:
+    that of the last fact that holds it, or, where neither such a fact is before the jump nor a
+    refit anywhere, that of the ship's line. Which system a body is in is the world's, and is not asked
     (`a_load_refuses_a_jump_that_cannot_be` in `crates/core/tests/saves.rs`);
   - a take-off or a landing without a wait of 30 standard minutes or more before it, or one that
     leaves the body that the log has the player on; a take-off from farther than 15 m from where the
-    ship stands, once the log has landed it; and a landing at what can be no site of that body
+    ship stands, once the log has landed or refitted it; and a landing at what can be no site of that body
     (`a_load_refuses_a_take_off_that_cannot_be` and `a_load_refuses_aboard_what_cannot_be`, in
     `crates/core/tests/saves.rs`);
-  - a take-off without a line of the ship, a line of the ship without a take-off, and a ship's line
-    that the facts do not lead to, with a module that is no plain name, or, as for a player's line,
+  - a refit of a ship that does not stand where the fact has it, once the log has landed or refitted
+    it; farther than 15 m from where the log has the player, or, with no move, take-off or landing
+    in the log, than the place in the player's line, and then the error names the place of the
+    player and no line; at what can be no site of that body; with a module that is no plain name;
+    behind another refit, with modules that no change of one bay makes of those that it left; or
+    after which what was paid and the balance together are not what the player had and got back,
+    where at the first fact of money what they had is an amount that a `player` record can give
+    (`a_load_refuses_a_refit_that_cannot_be`, `a_load_holds_a_refit_to_one_bay_of_the_refit_before`
+    and `a_load_refuses_a_refit_far_from_where_the_player_started`, in
+    `crates/core/tests/saves.rs`);
+  - a take-off or a refit without a line of the ship, a line of the ship with neither, and a ship's
+    line that the facts do not lead to, with a module that is no plain name, or, as for a player's line,
     with anything but an ID in the `auth` layer with two segments; a second line of a ship; and,
     through the order of the lines, one with the ID of the player
     (`a_load_refuses_a_line_of_a_ship_that_cannot_be`, there);
@@ -271,6 +297,11 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
     ([below](#markets-and-the-facts-of-a-rule));
   - a consult or an outcome that cannot follow the facts before it, and a deadline that passed without
     an outcome ([below](#the-narrators-facts-and-the-shift)).
+- **The ship's line is the ship at the end.** So the first fact of the ship promotes it with the
+  line, and a load takes from that nothing that a later fact could have changed: the modules count
+  from the first `refitted` on, the fuel from the first fact that holds it, and until then the fuel
+  is unknown, whatever the line says (`a_save_after_a_flight_and_then_a_refit_without_the_tank_loads`
+  and `a_game_with_refits_saves_loads_and_replays_the_same`). What no fact says comes from the line.
 - **What a load does not check,** and takes as the save has it.
   Of these the load report has only what this world does not have: the parent of a drop or a
   throw (W7), the body of the player (W6), and a generator or a pack (W1, W3):
@@ -283,13 +314,18 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   - where a throw landed, how far that is from the player, and whether time passed before it;
   - the reach of a take of an item that was not dropped before;
   - the place where the game started. The log says it only with a drop before the first move or
-    take-off, and with no move and no take-off it is the place in the player's line;
+    take-off, or, to within the reach of the ship, with a refit there, and with no move and no
+    take-off it is the place in the player's line;
   - the kind of an item, which is in its entity line;
   - whether the world has the site of a landing, where a take-off, a jump or a landing put the
-    ship, the fuel that a landing left, and the modules and the hull in the ship's line;
+    ship, the fuel that a landing left, the hull in the ship's line, and the modules and the fuel
+    there that no fact says;
+  - whether the world has the settlement of a refit, whether the packs have its modules or join
+    them, whether the ship has so many bays, what the first refit changed, what their tanks hold,
+    and what was paid and returned for them, but that the money adds up;
   - whether the world has the line and the stop of a purchase, whether the player was there, what
-    the fare was, and what money the player had before the first purchase, beyond the largest that
-    a record can give;
+    the fare was, and what money the player had before the first fact of it, beyond the largest
+    that a record can give;
   - whether the world has the line of a boarding, whether the player was at a stop, which vehicle
     left then, how long the ride takes, and where it ends;
   - what an `endured` says, within its range, and whether what harms the player changed where
@@ -359,6 +395,10 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   ([ADR 0022](0022-life-wildlife-and-combat.md), "What the acceptance test of B18 relies on").
   That of `v1-ticket.jsonl` is in `crates/core/tests/fixtures/saves/v1-ticket/`: the pack of
   `v1`, and one with money for the player, a site and a line. The same holds for its files (#285).
+  That of `v1-refit.jsonl` is in `crates/core/tests/fixtures/saves/v1-refit/`: the pack of `v1`,
+  and one with money for the player, a `gm` for both moons, two settlements, a ship and module
+  kinds. The same holds for its files (#299), and the acceptance test of B10 plays there too
+  ([ADR 0020](0020-ships-flight-and-the-drive.md), D35).
   The record file that `v1-market`, `v1-narrator`, `v1-throw` and `v1-use` each add says at its
   top that with a changed byte the load report is no longer empty. Those reports are not empty
   without one either: each has a line for every generator that the header of its sample does not
@@ -490,8 +530,8 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   and `each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions` for a generated
   one; `system_position` asks for no body, and neither test calls it). Aboard the
   ship, `Take`, `Drop`, `UseAnomaly`, `BuyTicket`,
-  `Board`, `ConsultNarrator`, `TakeOff` and `throw` are refused with `Aboard` before the world is
-  asked.
+  `Board`, `ConsultNarrator`, `TakeOff`, `Refit` and `throw` are refused with `Aboard` before the
+  world is asked.
   Each other call does aboard what it does on foot, but where its row says otherwise. On a ride
   what ADR 0021, D35, refuses with `Riding` is refused before the world is asked too, and each
   other call does what it does on foot, but where its row says otherwise (run:
@@ -512,6 +552,7 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `JumpTo` | `NotAboard` on foot; aboard it refuses as `jump_plan` does, and else leaves, also from a body of a pack that is gone |
   | `jump_plan` | asks for the goal and for where the ship is, not for the player on foot: `NoSuchBody` for a goal that the world lacks, `AlreadyThere` for the ship's own, `NotInSystem` for one of another system, else a plan |
   | `BuyTicket` | `TicketHeld` with a ticket; else `NoSuchLine` for a line that the game has not, as a generated one of such a body, `NoSuchStop` for a stop that the line has not, and else `NotAtStop` |
+  | `Refit`, `refit_plan` | `Riding` on a ride; else `NotAtSettlement` at a ship that stands there, else as anywhere |
   | `ship` | gives the ship |
   | `Board`, `boarding` | `Riding` on a ride; else `NoTicket` without one; else `NoSuchLine`, `NoSuchStop` or `NotAtStop`, as for a purchase (`boarding_is_refused_where_the_world_has_no_regions`) |
   | `landing_sites` | none while the ship is at such a body |

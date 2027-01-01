@@ -343,7 +343,7 @@ of `crates/core/src/generators/`. A test named here without a file is in
   | `Take`, `Drop`, a throw | refused | there is no state for a thing on a moving vehicle |
   | `ConsultNarrator`, `BuyTicket` | refused | the player is on their way, and deals with no market or stop |
   | `Sleep` | refused | a sleep over the arrival would be two waits with `arrived` between, and a load asks for one wait before a sleep |
-  | `TakeOff` | refused | the ship is not on the vehicle |
+  | `TakeOff`, `Refit` | refused | the ship is not on the vehicle (`a_load_refuses_a_refit_on_a_ride` holds that of `Refit`) |
   | `Board` | refused | they ride already |
   | `JumpTo`, `Land` | `NotAboard` | they are for the player aboard, and a ride is on foot |
   | `Wait` | works | it is how the ride is skipped |

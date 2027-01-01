@@ -20,18 +20,19 @@ use std::{
 };
 
 use palimpsest_core::{
-    command::Core,
+    command::{Command as Order, CommandError, Core},
     environment::Environment,
     generators::{
         Behaviour, BiomeKind, Body, BodyPlan, Content, Diet, GeneratorSet, Params, RegionParams,
         Site, SiteKind, SiteParams, Species, TerrainParams,
     },
     pack::{Pack, Problem, Problems},
-    path_id::PathId,
+    path_id::{Layer, PathId},
     record::RecordType,
     region::Region,
     save::LoadError,
     setting::{AuthoredShip, GeneratorParams, ModuleKind, Setting},
+    ship::{ModulePlace, ShipState},
 };
 use proptest::{collection::vec, option, prelude::*, sample::select};
 use toml::{Table, Value};
@@ -3767,6 +3768,53 @@ position = [0.5, 0.5]
 
 // -- the demo -----------------------------------------------------------------
 
+/// Fills the bays after `filled` with each module kind in turn, as far as they join, and gives
+/// the game to `visit` in every arrangement that this makes, the one given included.
+fn every_arrangement(core: &mut Core, filled: u32, kinds: &[String], visit: &mut dyn FnMut(&Core)) {
+    visit(core);
+    for module in kinds {
+        let command = |module: &str| Order::Refit {
+            bay: filled,
+            module: module.to_owned(),
+        };
+        match core.command(command(module)) {
+            Ok(_) => {
+                every_arrangement(core, filled + 1, kinds, visit);
+                core.command(command("")).unwrap();
+            }
+            Err(CommandError::NoJoint { .. } | CommandError::NoSuchBay(_)) => {}
+            Err(error) => panic!("{module}: {error}"),
+        }
+    }
+}
+
+/// How far the ship reaches from its place on the ground, whatever way it faces.
+fn reach(ship: &ShipState) -> f64 {
+    let corner = |place: &ModulePlace| {
+        let out = |k: usize| place.offset[k].abs() + 1.5 * f64::from(place.size[k]);
+        out(0).hypot(out(1))
+    };
+    ship.layout.iter().map(corner).fold(0.0, f64::max)
+}
+
+/// The demo's ship without a module, with the player beside it, and every module kind.
+fn bare_demo_ship() -> (Core, Vec<String>) {
+    let setting = demo();
+    let kinds = setting.records(RecordType::ModuleKind);
+    let kinds: Vec<_> = kinds.map(|(kind, _)| kind.to_owned()).collect();
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let ship = core.ship().unwrap().expect("a ship");
+    let to = ship.position;
+    core.command(Order::Teleport { to }).unwrap();
+    for bay in (0..ship.modules.len() as u32).rev() {
+        let module = String::new();
+        core.command(Order::Refit { bay, module }).unwrap();
+    }
+    (core, kinds)
+}
+
+/// A5 of Issue 299 too: no ship that the demo's joints and bays allow touches a building, at
+/// Gantry Nine or where it lands at a generated settlement.
 #[test]
 fn the_demo_has_one_ship_at_gantry_nine_clear_of_its_buildings() {
     let setting = demo();
@@ -3799,11 +3847,17 @@ fn the_demo_has_one_ship_at_gantry_nine_clear_of_its_buildings() {
         .any(|kind| kind.role == "engine" && kind.thrust > Some(fitted));
     assert!(stronger);
 
-    // The modules can lie in any order and direction: no point of the ship is further
-    // from its place than all their longest sides together.
-    let longest = |size: [u32; 3]| size.into_iter().max().unwrap_or(0);
-    let cells: u32 = kinds.iter().map(|kind| longest(kind.size)).sum();
-    let reach = 3.0 * f64::from(cells);
+    let (mut core, kinds) = bare_demo_ship();
+    let (mut arrangements, mut furthest) = (0, 0.0_f64);
+    every_arrangement(&mut core, 0, &kinds, &mut |core| {
+        arrangements += 1;
+        furthest = furthest.max(reach(&core.ship().unwrap().unwrap()));
+    });
+    assert_eq!(arrangements, 2_427);
+    // The longest has 5 modules and the heavy engine last: 7 cells of 3 m, and one cell wide.
+    assert_eq!(furthest, 10.5_f64.hypot(1.5));
+
+    // At the start the buildings are those of the packs.
     let under = format!("{gantry_nine}/");
     let buildings: Vec<_> = setting
         .records(RecordType::Building)
@@ -3819,8 +3873,54 @@ fn the_demo_has_one_ship_at_gantry_nine_clear_of_its_buildings() {
         let gap = |k: usize| ((ship.position[k] - at[k]).abs() - footprint[k] / 2.0).max(0.0);
         let distance = gap(0).hypot(gap(1));
         assert!(
-            distance > reach,
-            "{id}: {distance} m, and the ship reaches {reach} m"
+            distance > furthest,
+            "{id}: {distance} m, and the ship reaches {furthest} m"
+        );
+    }
+
+    // At a generated settlement they are what the generator makes there.
+    let set = GeneratorSet::standard();
+    let planet = id("auth:/corrowan/dassery/tannerow");
+    let site = (0..50)
+        .flat_map(|i| {
+            let region = Region {
+                face: 2,
+                i: 1100 + i,
+                j: 960,
+            };
+            setting.sites(&set, 7, &planet, region).unwrap().unwrap()
+        })
+        .find(|site| site.id.layer() == Layer::Gen && site.kind == SiteKind::Settlement)
+        .expect("a generated settlement");
+    let params = Params::Site {
+        kind: site.kind,
+        params: setting.generator_params().site.clone(),
+    };
+    let Ok(Content::Site(buildings)) = set.generate(7, &site.id, &params) else {
+        panic!("no buildings at {}", site.id);
+    };
+    assert!(!buildings.is_empty());
+    // Where the ship comes down does not depend on its modules: it flies there as it starts.
+    let mut core = Core::new_game(demo(), 7).unwrap();
+    let to = core.ship().unwrap().unwrap().position;
+    core.command(Order::Teleport { to }).unwrap();
+    core.command(Order::TakeOff).unwrap();
+    core.command(Order::Land { site: site.id }).unwrap();
+    let ship = core.ship().unwrap().unwrap().position.coordinates;
+    let length = |v: [f64; 3]| v.iter().map(|x| x * x).sum::<f64>().sqrt();
+    let up = ship.map(|x| x / length(ship));
+    for building in buildings {
+        let found = core.entity(&building.id).unwrap().expect("a building");
+        let apart = [0, 1, 2].map(|k| found.position.coordinates[k] - ship[k]);
+        // Over the ground, and not with what one stands higher than the other.
+        let rise: f64 = (0..3).map(|k| apart[k] * up[k]).sum();
+        let apart = [0, 1, 2].map(|k| apart[k] - rise * up[k]);
+        let half = building.footprint[0].hypot(building.footprint[1]) / 2.0;
+        let distance = length(apart) - half;
+        assert!(
+            distance > furthest,
+            "{}: {distance} m, and the ship reaches {furthest} m",
+            building.id
         );
     }
 }

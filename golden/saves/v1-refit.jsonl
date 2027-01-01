@@ -1,0 +1,14 @@
+{"format":1,"setting":"sample","seed":"7","time":648000,"generators":{"galaxy":1,"line":1,"port":1,"region":1,"resident":1,"site":1,"species":1,"system":1,"terrain":1},"packs":[{"id":"pack","version":"1.0.0","hash":"d0cd3ce0f04f4b6b"},{"id":"refit","version":"1.0.0","hash":"22b635e04198acdf"}]}
+{"entity":{"id":"auth:/rim/player","kind":"player","state":{"position":{"body":"auth:/rim/lode/pebble-2","coordinates":[1355.6335239226496,445.5224691479602,493.36088890493187]}}}}
+{"entity":{"id":"auth:/rim/player","kind":"purse","state":{"balance":800}}}
+{"entity":{"id":"auth:/rim/tern","kind":"ship","state":{"place":{"landed":{"site":"auth:/rim/lode/pebble-2/r0-3-3/yard","position":{"body":"auth:/rim/lode/pebble-2","coordinates":[1355.6335239226496,445.5224691479602,493.36088890493187]}}},"modules":["cockpit","tank","heavy-engine"],"fuel":40,"hull":0}}}
+{"fact":{"seq":0,"time":0,"cause":"player","kind":{"moved":{"to":{"body":"auth:/rim/lode/pebble","coordinates":[1381.3621720996937,475.59749693386385,497.3209834043627]}}}}}
+{"fact":{"seq":1,"time":0,"cause":"player","kind":{"refitted":{"site":"auth:/rim/lode/pebble/r0-3-3/dock","position":{"body":"auth:/rim/lode/pebble","coordinates":[1381.3621720996937,475.59749693386385,497.3209834043627]},"modules":["cockpit","drive","engine"],"fuel":0,"paid":200,"returned":30,"balance":830}}}}
+{"fact":{"seq":2,"time":0,"cause":"player","kind":{"waited":{"duration":108000}}}}
+{"fact":{"seq":3,"time":108000,"cause":"player","kind":{"took_off":{"to":{"body":"auth:/rim/lode/pebble","coordinates":[1476.8948024262645,508.4890012594551,531.7148466654356]}}}}}
+{"fact":{"seq":4,"time":108000,"cause":"player","kind":{"waited":{"duration":432000}}}}
+{"fact":{"seq":5,"time":540000,"cause":"player","kind":{"jumped":{"to":{"body":"auth:/rim/lode/pebble-2","coordinates":[1476.8948024262645,508.4890012594552,531.7148466654356]},"fuel":0}}}}
+{"fact":{"seq":6,"time":540000,"cause":"player","kind":{"waited":{"duration":108000}}}}
+{"fact":{"seq":7,"time":648000,"cause":"player","kind":{"set_down":{"site":"auth:/rim/lode/pebble-2/r0-3-3/yard","position":{"body":"auth:/rim/lode/pebble-2","coordinates":[1355.6335239226496,445.5224691479602,493.36088890493187]},"fuel":0}}}}
+{"fact":{"seq":8,"time":648000,"cause":"player","kind":{"refitted":{"site":"auth:/rim/lode/pebble-2/r0-3-3/yard","position":{"body":"auth:/rim/lode/pebble-2","coordinates":[1355.6335239226496,445.5224691479602,493.36088890493187]},"modules":["cockpit","tank","engine"],"fuel":40,"paid":30,"returned":200,"balance":1000}}}}
+{"fact":{"seq":9,"time":648000,"cause":"player","kind":{"refitted":{"site":"auth:/rim/lode/pebble-2/r0-3-3/yard","position":{"body":"auth:/rim/lode/pebble-2","coordinates":[1355.6335239226496,445.5224691479602,493.36088890493187]},"modules":["cockpit","tank","heavy-engine"],"fuel":40,"paid":300,"returned":100,"balance":800}}}}

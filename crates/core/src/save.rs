@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize, de::IgnoredAny};
 
 use crate::{
     clock::GameTime,
-    command::{CommandError, in_reach},
+    command::{CommandError, REACH, in_reach},
     fact::{
         Cause, ChangedMarket, Fact, FactKind, MacroFact, Place, PlayerFact, Position, ShipPlace,
         State, StoredDemand, StoredItem, StoredMarket, StoredPurse, StoredShip, UsedItem,
@@ -396,6 +396,18 @@ pub(crate) fn read(
     let mut start: Option<(Position, State)> = None;
     let mut last_place = None;
     let mut seq = 0;
+    // The ship's line is the ship at the end. A take-off or a refit promotes the ship with it, and
+    // what a fact says of the ship counts from that fact on: no check of a fact takes from the line
+    // what a later fact could have changed (ADR 0006, D13). The fuel is unknown until the first
+    // fact that holds it, and a later rule of the fuel is to be checked against this.
+    let mut fuel: Option<u32> = None;
+    // A jump while the fuel was unknown, by its line and what it says. Without a refit behind it
+    // the fuel of the ship's line is what the ship had.
+    let mut unchecked_jump: Option<(usize, u32)> = None;
+    // Where the ship was refitted before the log said where the player was: at the start.
+    let mut refit_at_the_start: Option<Position> = None;
+    // The modules that the last refit left: before the first, the log does not say them.
+    let mut fitted: Option<Vec<String>> = None;
     for next in lines {
         let (line, text) = next?;
         let fact = match parse::<Line<IgnoredAny>>(line, text)? {
@@ -519,8 +531,31 @@ pub(crate) fn read(
                     }
                     _ => None,
                 };
-                let can_follow = follow(&mut last_place, state, &kind);
+                let can_follow = follow(&mut last_place, state, fuel, fitted.as_deref(), &kind);
                 can_follow.map_err(|message| wrong(line, message))?;
+                match kind {
+                    PlayerFact::Jumped { fuel: said, .. } => {
+                        if fuel.is_none() {
+                            unchecked_jump = Some((line, said));
+                        }
+                        fuel = Some(said);
+                    }
+                    PlayerFact::SetDown { fuel: said, .. } => fuel = Some(said),
+                    PlayerFact::Refitted {
+                        fuel: said,
+                        ref position,
+                        ref modules,
+                        ..
+                    } => {
+                        fitted = Some(modules.clone());
+                        fuel = Some(said);
+                        unchecked_jump = None;
+                        if last_place.is_none() {
+                            refit_at_the_start = Some(position.clone());
+                        }
+                    }
+                    _ => {}
+                }
                 let after_a_wait = matches!(
                     state.facts().last().map(Fact::kind),
                     Some(FactKind::Player(PlayerFact::Waited { .. }))
@@ -530,10 +565,10 @@ pub(crate) fn read(
                     return Err(cannot_follow());
                 }
                 let done = match &kind {
-                    // The first take-off of the log promotes the ship as its line has it.
-                    PlayerFact::TookOff { to } => {
+                    // The first of these in the log promotes the ship.
+                    PlayerFact::TookOff { .. } | PlayerFact::Refitted { .. } => {
                         let found = state.ship().is_none().then(|| ship.clone()).flatten();
-                        state.take_off(to.clone(), found)
+                        state.act_on_ship(kind.clone(), found)
                     }
                     _ => state.act(kind.clone(), item_kind),
                 };
@@ -590,6 +625,14 @@ pub(crate) fn read(
     let Some((position, state)) = start else {
         return Err(LoadError::NoPlayer);
     };
+    if let (Some((line, said)), Some((_, ship))) = (unchecked_jump, &ship)
+        && said != ship.fuel
+    {
+        return Err(wrong(line, CANNOT_FOLLOW));
+    }
+    // With no move in the log, the player has been where their line has them all along.
+    let by_the_ship = refit_at_the_start
+        .is_none_or(|at| last_place.is_some() || within(&at, &position, SHIP_REACH));
     // A ride stays on its body. While `last_place` is `None`, the player's line says where they
     // boarded.
     let by_the_ride = last_place.is_some()
@@ -604,7 +647,7 @@ pub(crate) fn read(
         ("arrival of the ride", !state.arrival_due()),
         (
             "place of the player",
-            by_the_ride && last_place.is_none_or(|place| place == position),
+            by_the_ship && by_the_ride && last_place.is_none_or(|place| place == position),
         ),
         ("items", *state.items() == items),
         ("markets", *state.markets() == markets),
@@ -741,10 +784,14 @@ const CANNOT_FOLLOW: &str = "the fact cannot follow those before it";
 /// have, and what a player aboard the ship, or one on the ground, cannot do. In a game
 /// `Core::command` takes these from the state, so [`State::act`] does not check them. What a
 /// command works out from the world is not checked: ADR 0006, D13. `last_place` is where the log
-/// has the player, from its first move, drop, take-off, landing or arrival on.
+/// has the player, from its first move, drop, take-off, landing or arrival on. Until then a
+/// refit has them by the ship. `fuel` is that of the ship as the facts before say it, `None`
+/// while none has, and `fitted` the modules that the last refit left.
 fn follow(
     last_place: &mut Option<Position>,
     state: &State,
+    fuel: Option<u32>,
+    fitted: Option<&[String]>,
     kind: &PlayerFact,
 ) -> Result<(), String> {
     if state.aboard()
@@ -755,6 +802,7 @@ fn follow(
                 | PlayerFact::Consulted { .. }
                 | PlayerFact::Bought { .. }
                 | PlayerFact::Boarded { .. }
+                | PlayerFact::Refitted { .. }
         )
     {
         return Err(CommandError::Aboard.to_string());
@@ -762,18 +810,28 @@ fn follow(
     let place = match kind {
         PlayerFact::Moved { to } => to,
         PlayerFact::Dropped { position, .. } => {
-            if last_place.as_ref().is_some_and(|last| last != position) {
+            let away = match last_place {
+                Some(last) => last != position,
+                None => standing(state).is_some_and(|at| !within(position, at, SHIP_REACH)),
+            };
+            if away {
                 return Err(CANNOT_FOLLOW.into());
             }
             position
         }
         PlayerFact::Took { item } => {
-            // Whoever dropped it was somewhere, so the last place is known.
-            if let Some(Place::In { position, .. }) = state.items().get(item).map(|i| &i.place)
-                && let Some(last) = last_place
-                && !in_reach(position, last)
-            {
-                return Err(CommandError::OutOfReach(item.clone()).to_string());
+            // Whoever dropped it was somewhere, so the last place is known. A throw says no
+            // place of the player, but behind it a refit can still have them by the ship.
+            if let Some(Place::In { position, .. }) = state.items().get(item).map(|i| &i.place) {
+                let near = match last_place {
+                    Some(last) => in_reach(position, last),
+                    None => {
+                        standing(state).is_none_or(|at| within(position, at, SHIP_REACH + REACH))
+                    }
+                };
+                if !near {
+                    return Err(CommandError::OutOfReach(item.clone()).to_string());
+                }
             }
             return Ok(());
         }
@@ -800,7 +858,8 @@ fn follow(
             place,
             ..
         } => {
-            let elsewhere = last_place.as_ref().is_some_and(|l| l.body != place.body);
+            let body = body_of_player(last_place.as_ref(), state);
+            let elsewhere = body.is_some_and(|body| *body != place.body);
             if *arrival <= state.time() || *vehicle >= MOST_VEHICLES || elsewhere {
                 return Err(CANNOT_FOLLOW.into());
             }
@@ -818,25 +877,18 @@ fn follow(
             if state.aboard() {
                 return Err(CommandError::Aboard.to_string());
             }
-            // Where the ship stands is in the log from its first landing on.
-            let stands = match state.ship() {
-                Some((_, ship)) => match &ship.place {
-                    ShipPlace::Landed { position, .. } => Some(position),
-                    ShipPlace::Flown => None,
-                },
-                None => None,
-            };
-            if let (Some(stands), Some(last)) = (stands, &last_place)
+            if let (Some(stands), Some(last)) = (standing(state), &last_place)
                 && !within(stands, last, SHIP_REACH)
             {
                 return Err(CommandError::TooFarFromShip.to_string());
             }
-            if !state.waited(SEQUENCE) || last_place.as_ref().is_some_and(|l| l.body != to.body) {
+            let body = body_of_player(last_place.as_ref(), state);
+            if !state.waited(SEQUENCE) || body.is_some_and(|body| *body != to.body) {
                 return Err(CANNOT_FOLLOW.into());
             }
             to
         }
-        PlayerFact::Jumped { to, fuel } => {
+        PlayerFact::Jumped { to, fuel: left } => {
             if !state.aboard() {
                 return Err(CommandError::NotAboard.to_string());
             }
@@ -844,14 +896,15 @@ fn follow(
             // jump inside a system takes none. Which system a body is in is the world's, and is
             // not asked.
             let here = last_place.as_ref().is_some_and(|last| last.body == to.body);
-            let held = state.ship().is_some_and(|(_, ship)| ship.fuel == *fuel);
+            let held = fuel.is_none_or(|had| had == *left);
             if !state.waited(jump::IN_SYSTEM) || here || !held {
                 return Err(CANNOT_FOLLOW.into());
             }
             to
         }
         // Only the world says what the fare was. The price and the balance add up to what the
-        // facts before left, or, at the first purchase, to no more than a record can give.
+        // facts before left, or, while none has touched the money, to no more than a record can
+        // give.
         PlayerFact::Bought { price, balance, .. } => {
             let had = balance.checked_add(u64::from(*price));
             let follows = match state.purse() {
@@ -872,16 +925,91 @@ fn follow(
             if !state.waited(SEQUENCE) || body.is_some_and(|body| *body != position.body) {
                 return Err(CANNOT_FOLLOW.into());
             }
-            // A site is a region and a slot under its body.
-            let below = site.path().strip_prefix(position.body.path());
-            if below.is_none_or(|rest| !rest.starts_with('/') || rest.split('/').count() != 3) {
-                return Err(CommandError::NoSuchSite(site.clone()).to_string());
-            }
+            check_site(site, position)?;
             position
+        }
+        // What the modules are, what their tanks hold and what they cost are the world's, and are
+        // not asked. The player does not move, and the ship does not.
+        PlayerFact::Refitted {
+            site,
+            position,
+            modules,
+            paid,
+            returned,
+            balance,
+            ..
+        } => {
+            modules.iter().try_for_each(|module| check_name(module))?;
+            if fitted.is_some_and(|before| !one_bay(before, modules)) {
+                return Err(CANNOT_FOLLOW.into());
+            }
+            check_centre(position)?;
+            check_site(site, position)?;
+            // Where the ship stands is in the log from its first landing or refit on.
+            if let Some((_, ship)) = state.ship()
+                && let ShipPlace::Landed {
+                    site: stands_in,
+                    position: stands,
+                } = &ship.place
+                && (stands_in != site || stands != position)
+            {
+                return Err(CANNOT_FOLLOW.into());
+            }
+            if let Some(last) = last_place
+                && !within(position, last, SHIP_REACH)
+            {
+                return Err(CommandError::TooFarFromShip.to_string());
+            }
+            // As for a purchase, with what the old module brought.
+            let had = u128::from(*balance) + u128::from(*paid);
+            let had = had.checked_sub(u128::from(*returned));
+            let follows = match state.purse() {
+                Some(purse) => had == Some(purse.balance.into()),
+                None => had.is_some_and(|had| had <= u128::from(u32::MAX)),
+            };
+            return if follows {
+                Ok(())
+            } else {
+                Err(CANNOT_FOLLOW.into())
+            };
         }
     };
     check_centre(place)?;
     *last_place = Some(place.clone());
+    Ok(())
+}
+
+/// Whether one refit can make `after` of `before`: it puts another module in one bay, takes
+/// one out, or puts one in the first empty bay.
+fn one_bay(before: &[String], after: &[String]) -> bool {
+    let same = before.iter().zip(after).take_while(|(a, b)| a == b).count();
+    match (&before[same..], &after[same..]) {
+        ([_, old @ ..], [_, new @ ..]) if old == new => true,
+        ([_, old @ ..], new) => old == new,
+        ([], new) => new.len() == 1,
+    }
+}
+
+/// Where the ship stands, once the log has landed or refitted it.
+fn standing(state: &State) -> Option<&Position> {
+    match &state.ship()?.1.place {
+        ShipPlace::Landed { position, .. } => Some(position),
+        ShipPlace::Flown => None,
+    }
+}
+
+/// The body that the log has the player on: that of their last place, or, while there is none,
+/// that of the ship that stands, which a refit has had them by.
+fn body_of_player<'a>(last: Option<&'a Position>, state: &'a State) -> Option<&'a PathId> {
+    last.or_else(|| standing(state)).map(|at| &at.body)
+}
+
+/// Refuses what can be no site of the body of `position`: a site is a region and a slot under it.
+fn check_site(site: &PathId, position: &Position) -> Result<(), String> {
+    let below = site.path().strip_prefix(position.body.path());
+    if below.is_none_or(|rest| !rest.starts_with('/') || rest.split('/').count() != 3) {
+        return Err(CommandError::NoSuchSite(site.clone()).to_string());
+    }
     Ok(())
 }
 
