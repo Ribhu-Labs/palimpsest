@@ -1,5 +1,5 @@
 ## The node of the ship: a piece or a labelled box for each module, where the core has it (ADR 0018,
-## D1). The world is one that this script writes under `user://`, and what it expects is worked out
+## D2). The world is one that this script writes under `user://`, and what it expects is worked out
 ## from those records by hand.
 extends "res://tests/client_session.gd"
 
@@ -9,7 +9,8 @@ const SHIP := "auth:/dock/skiff"
 ## How much shorter than its module a box is along the ship, in metres, so that two can be told apart.
 const SEAM := 0.1
 const SLIP := "auth:/dock/home/slip"
-## The world of the fixture, but for its ship and the module kinds that its pack has.
+## The world of the fixture. What fills it in are the modules of its ship and the module kinds of its
+## pack.
 const WORLD := """
 realm = [{ id = "auth:/dock", name = "Dock" }]
 system = [{ id = "auth:/dock/home", name = "Home" }]
@@ -181,8 +182,8 @@ func _glb(corners: PackedVector3Array) -> PackedByteArray:
 	return head + text + PackedInt32Array([data.size(), 0x004E4942]).to_byte_array() + data
 
 
-## Aboard, the camera is behind the ship by half its length and 8 m more, and 2 m above its tallest
-## module. The first ship is 12 m long, and its tank 9 m high.
+## Aboard, the camera is behind the place of the ship by half its length and 8 m more, and 2 m above
+## its tallest module. The first ship is 12 m long, and its tank 9 m high.
 func _look_from_behind() -> void:
 	_expect("off", _scene.core.take_off(), "ok")
 	await process_frame
@@ -270,7 +271,7 @@ func _hold_the_modules(when: String, modules: Array) -> void:
 		var labels := _labels(child)
 		_expect(what + " has its name on it", labels.map(func(label: Label3D) -> String: return label.text), [modules[i][1]])
 		for label: Label3D in labels:
-			# Lower, the edge of its own box hides it from a player who stands beside it.
+			# The lower the name, the farther off its own box hides it from a player who stands beside it.
 			_expect(what + ": the name is a metre over the box", label.position.y >= size.y + 1.0, true)
 			_expect(what + ": the name faces the camera", label.billboard, BaseMaterial3D.BILLBOARD_ENABLED)
 			_expect(what + ": the name is seen", label.is_visible_in_tree() and label.layers & _scene.camera.cull_mask != 0, true)

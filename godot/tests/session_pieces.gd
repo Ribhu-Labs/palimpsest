@@ -168,7 +168,7 @@ const MOST: Dictionary[String, int] = {
 var _data := PackedByteArray()
 ## The kinds that the made packs under `user://trial` are checked against.
 var _trial := PackedStringArray()
-## The box of each module kind, by its ID, of the settings whose kinds were asked last.
+## The box of each module kind, by the ID of its piece, of the settings whose kinds were asked last.
 var _module_boxes := {}
 
 

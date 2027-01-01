@@ -51,7 +51,8 @@ kind builds its row, and adds here what it decides itself. What the client shows
     the texts of the world; a later Issue can make one of these a piece and so give it an ID.
 - **D2. Modules of ships are pieces from the start.** The shape of a module is what the player buys and
   builds, so it is worth a design. Nothing waits for it, because a labelled box stands in (#312).
-  `godot/tests/session_ship_pieces.gd` holds what follows, but where a point says otherwise.
+  `godot/tests/session_ship_pieces.gd` holds the places, the sizes, the boxes, their names and the files
+  of modules.
   - A module's place and size come from the records of #272 through the core (`ShipState::layout`), and
     the client holds no table of modules.
   - The ID of a module's piece follows the scheme of
@@ -195,5 +196,5 @@ at the end of the run of milestone 2, and that Issue starts from here.
 - Nothing was built or run for D1 to D9 but the two `git` commands of D8. No file of a new kind was
   made for them or tried.
 - A `Label3D` in the headless Godot of CI, which draws nothing: `godot/tests/session_ship_pieces.gd`
-  checks its text and place and that it is visible in the scene. That it is drawn was seen in frames of a
+  checks its text, its height and that it is visible in the scene. That it is drawn was seen in frames of a
   software renderer (#312), and not on a display.
