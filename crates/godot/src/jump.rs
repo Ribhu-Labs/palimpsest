@@ -8,18 +8,22 @@ use crate::{
     shared::{answer, path_id},
 };
 
+/// The page lists the systems up to this many times the jump range of the ship, so that a person
+/// sees what is just out of it, with the core's reason.
+const FARTHER: f64 = 1.25;
+
 #[godot_api(secondary)]
 impl Core {
-    /// The other systems of the player's realm that are in the jump range of the ship from the
-    /// player's and have a body to jump to, nearest first: an `Array[Dictionary]`, each with the
-    /// path ID `id`, the `name`, the `distance` in light years and the path ID `body` of one of its
-    /// bodies, for `jump_plan`.
+    /// The other systems of the player's realm that are at most `FARTHER` times the jump range of
+    /// the ship from the player's and have a body to jump to, nearest first: an
+    /// `Array[Dictionary]`, each with the path ID `id`, the `name`, the `distance` in light years
+    /// and the path ID `body` of one of its bodies, for `jump_plan`.
     #[func]
     fn systems_near(&self) -> Variant {
         let ship = self.game.ship().map_err(|error| error.to_string());
         let systems = ship.and_then(|ship| {
             let range = ship.and_then(|ship| ship.jump_range).unwrap_or(0.0);
-            let near = self.game.systems_near(range);
+            let near = self.game.systems_near(FARTHER * range);
             near.map_err(|error| error.to_string())
         });
         answer(systems.map(|systems| {

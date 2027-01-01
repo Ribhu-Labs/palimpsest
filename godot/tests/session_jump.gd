@@ -106,9 +106,11 @@ func _see_the_systems(column: int) -> void:
 	_see_the_lines(by, at, want)
 	_expect("%s: and no line after them" % by, _lines().size(), at + want.size())
 	_expect("%s: generated systems are there" % by, generated > 0, true)
-	for line: String in ["Lode, 4.90 ly: 1 d 17:24, fuel 5", "Gulf, 4.90 ly: 1 d 17:24, fuel 5"]:
+	# The drive reaches 15 light years. A system up to 1.25 times that far is there with the core's
+	# reason: Edge is 18.6 light years away, and Past 18.9.
+	for line: String in ["Lode, 4.90 ly: 1 d 17:24, fuel 5", "Gulf, 4.90 ly: 1 d 17:24, fuel 5", "Edge, 18.60 ly: auth:/dock/edge/sun is 18.60 light years away, and the drive reaches 15"]:
 		_expect("%s: %s is there" % [by, line], _lines().has(line.replace(" ", "")), true)
-	for name: String in ["Home,", "Bare,"]:
+	for name: String in ["Home,", "Bare,", "Past,"]:
 		_expect("%s: no system %s" % [by, name], _lines().any(func(line: String) -> bool: return line.begins_with(name)), false)
 	_see_the_fit(by)
 	await _tap(column, "close")
