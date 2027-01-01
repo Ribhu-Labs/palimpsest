@@ -12,7 +12,6 @@ const Landing := preload("res://landing.gd")
 ## On how many drawn frames the cover is up.
 const FRAMES := 30
 
-# Made in `_ready`, so that a node that is freed before that leaves nothing behind.
 var _cover: ColorRect
 var _words: Label
 var _mark: PanelContainer

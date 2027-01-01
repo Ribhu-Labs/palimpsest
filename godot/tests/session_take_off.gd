@@ -4,8 +4,6 @@
 ## is beside the setting, so that a key of consulting that breaks reaches no narrator (ADR 0016, M6).
 extends "res://tests/session_space.gd"
 
-const PagedPanel := preload("res://panel.gd")
-
 const WALK_UP := "res://tests/fixtures/take_off/setting.toml"
 const ANVIL := "auth:/dock/home/anvil"
 const QUAY := "auth:/dock/home/slip/r0-40-32/quay"
@@ -47,6 +45,9 @@ class Watch extends Node:
 
 ## Of each drawn frame: whether the cover is up, and whether the scene is that of the core.
 var _drawn: Array[Array] = []
+## A test of what a drawn frame shows waits for this, so that it holds at any number of physics
+## frames to a drawn one, as when the frames are written.
+var _watch := Watch.new()
 
 
 func _initialize() -> void:
@@ -62,9 +63,8 @@ func _initialize() -> void:
 	if not _scene.is_node_ready():
 		await _scene.ready
 	await physics_frame
-	var watch := Watch.new()
-	watch.drawn.connect(_see_the_drawn_frame)
-	root.add_child(watch)
+	_watch.drawn.connect(_see_the_drawn_frame)
+	root.add_child(_watch)
 	_expect("no narrator.toml is beside the setting", FileAccess.file_exists(ProjectSettings.globalize_path(WALK_UP).get_base_dir().path_join("narrator.toml")), false)
 	for column: int in 2:
 		await _walk_to_the_ship(column)
@@ -111,9 +111,8 @@ func _walk_to_the_ship(column: int) -> void:
 	var wrong := 0
 	var frames := 0
 	while _from_the_ship() > REACH - 3.0 and frames < 600:
-		await physics_frame
+		await _watch.drawn
 		frames += 1
-		# The mark is that of the last drawn frame, and the player has not moved since.
 		wrong += int(_mark_shows() != (_from_the_ship() <= REACH))
 	_control(column, "forward", false)
 	await _frames(5)
@@ -135,16 +134,16 @@ func _take_off_by(column: int) -> void:
 	# A press that is made where a physics frame begins counts in the next one.
 	await physics_frame
 	var time := core.time()
-	var shown := _clock_shown()
 	_drawn.clear()
 	await physics_frame
+	await _watch.drawn
 	print("FRAME %d: the cover, %s" % [Engine.get_process_frames(), by])
 	_expect("%s: aboard" % by, core.aboard(), true)
 	_expect("%s: the cover" % by, _cover_shows(), true)
 	_see_the_cover(by, "TAKING OFF")
 	_expect("%s: the reason goes" % by, _readout("Refused"), "")
 	_expect("%s: 30 game minutes pass" % by, core.time() - time, SEQUENCE)
-	_expect("%s: as the overlay shows" % by, _clock_shown() - shown, 30 * 60)
+	_expect("%s: as the overlay shows" % by, _clock_shown(), core.time() / Core.SECOND)
 	await _send_no_key_of_play(column, by)
 	await _hold_over_the_lift(by)
 	_expect("%s: the ship is at rest" % by, _speed() < 0.01, true)
@@ -169,6 +168,7 @@ func _land_by(column: int) -> void:
 	_expect("%s: the ship action opens the panel" % by, _scene.panel.visible, true)
 	_expect("%s: on the page of the landing" % by, _page_title(), "Landing")
 	_expect("%s: only the steps pass" % by, core.time() - time, TAP)
+	await _watch.drawn
 	print("FRAME %d: the page, %s" % [Engine.get_process_frames(), by])
 	var ids := _nearest_first()
 	_expect("%s: there are three sites" % by, ids.size(), 3)
@@ -187,9 +187,9 @@ func _land_by(column: int) -> void:
 	_control(column, "choose", true)
 	await physics_frame
 	time = core.time()
-	var shown := _clock_shown()
 	_drawn.clear()
 	await physics_frame
+	await _watch.drawn
 	print("FRAME %d: the cover, %s" % [Engine.get_process_frames(), by])
 	_expect("%s: on foot" % by, core.aboard(), false)
 	_expect("%s: the panel is closed" % by, _scene.panel.visible, false)
@@ -197,7 +197,7 @@ func _land_by(column: int) -> void:
 	_see_the_cover(by, "LANDING")
 	_expect("%s: nothing is refused" % by, _readout("Refused"), "")
 	_expect("%s: 30 game minutes pass" % by, core.time() - time, SEQUENCE)
-	_expect("%s: as the overlay shows" % by, _clock_shown() - shown, 30 * 60)
+	_expect("%s: as the overlay shows" % by, _clock_shown(), core.time() / Core.SECOND)
 	var ship: Dictionary = core.ship()
 	var place := core.player_position()
 	_expect("%s: the ship is at the chosen site" % by, ship.get("site"), site)
@@ -219,8 +219,9 @@ func _land_by(column: int) -> void:
 	await _frames(30)
 
 
-## While the cover is up, no control of play does anything: each action of the input map by each of its
-## keys and controls, and save and load and the panel apart, because `main.gd` reads them first.
+## While the cover is up, no control of play does anything: each action of the input map but Godot's
+## own `ui_` ones, by each of its keys and controls, and save and load and the panel apart, because
+## `main.gd` reads them first.
 func _send_no_key_of_play(column: int, by: String) -> void:
 	var core := _scene.core
 	var time := core.time()
@@ -262,8 +263,8 @@ func _hold_over_the_lift(by: String) -> void:
 	_expect("%s: after the cover, nothing is refused" % by, _readout("Refused"), "")
 
 
-## Every frame that was drawn without the cover shows what the core holds, and the cover was up on
-## the first ones, as many as `take_off.gd` states.
+## No frame that was drawn without the cover has the globe, the ground or the page of the landing of
+## the other side of the ship, and the cover was up on the first ones, as many as `take_off.gd` states.
 func _see_the_drawn_frames(by: String) -> void:
 	var covered := _drawn.map(func(frame: Array) -> bool: return frame[0])
 	_expect("%s: the drawn frames under the cover" % by, covered.count(true), COVER)
@@ -359,7 +360,8 @@ func _stay_stopped() -> void:
 	_expect("the cover is up", _cover_shows(), true)
 	_scene._stop("the session stops the game")
 	var time := core.time()
-	await _frames(COVER + 10)
+	for i: int in COVER + 5:
+		await _watch.drawn
 	_expect("stopped: the cover lifts", _cover_shows(), false)
 	_expect("stopped: the scene takes no physics frame", _scene.is_physics_processing(), false)
 	_expect("stopped: no time passes", core.time(), time)

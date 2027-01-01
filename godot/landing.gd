@@ -34,8 +34,8 @@ func choose(row: int) -> bool:
 	return ship_action.done(main.core.land(site), "LANDING")
 
 
-## The name that a pack gives the site, or else its kind and the last part of its ID: the whole ID of
-## a generated site is too long for a row.
+## The name that a pack gives the site, or else its kind and the last part of its ID, for the whole
+## ID of a generated site is long.
 func _title(site: Dictionary) -> String:
 	var id: String = site["id"]
 	var name_given: String = site["name"]
