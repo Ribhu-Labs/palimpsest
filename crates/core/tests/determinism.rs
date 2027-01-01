@@ -747,7 +747,7 @@ fn a_fight_hits_and_kills_what_is_recorded() {
     let near = core.nearby(300.0).unwrap();
     let grazer = near
         .into_iter()
-        .find(|one| one.direction.is_some())
+        .find(|one| one.kind == EntityKind::Animal)
         .unwrap();
     let to = grazer.position;
     core.command(Command::Teleport { to }).unwrap();
@@ -785,7 +785,7 @@ fn a_fight_with_targets_that_walk_hits_and_kills_what_is_recorded() {
     let near = core.nearby(300.0).unwrap();
     let animal = near
         .into_iter()
-        .find(|one| one.parent.slot() == "herd-species-2")
+        .find(|one| one.kind == EntityKind::Animal && one.parent.slot() == "herd-species-2")
         .unwrap();
     let mut events = ContentHasher::default();
     let mut said = 0;
@@ -825,7 +825,7 @@ fn a_fight_with_targets_that_walk_hits_and_kills_what_is_recorded() {
     let to = core.ground(&above).unwrap().unwrap();
     core.command(Command::Teleport { to }).unwrap();
     let near = core.nearby(300.0).unwrap();
-    let animal = near.into_iter().find(|one| one.direction.is_some());
+    let animal = near.into_iter().find(|one| one.kind == EntityKind::Animal);
     fight(&mut core, animal.unwrap().position);
 
     assert_eq!((said, events.finish()), (21, "720c4c7dc97de5e7".to_owned()));
