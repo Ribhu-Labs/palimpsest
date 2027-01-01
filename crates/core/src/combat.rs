@@ -289,6 +289,29 @@ mod tests {
         name(hit(7, 0, [0.0; 3], AHEAD, weapon, targets.to_vec()))
     }
 
+    /// C4 of ADR 0022: the 300 m count from where the player was at the last hit.
+    #[test]
+    fn a_wound_is_left_behind_by_the_distance_from_the_last_hit() {
+        let target = Target {
+            health: 500,
+            ..ball("a", [-250.0, 0.0, 0.0], 0.6)
+        };
+        let at = |x| Position {
+            body: target.position.body.clone(),
+            coordinates: [x, 0.0, 0.0],
+        };
+        // At 250 the first hit and the target are over 300 m away, and the last hit is not. At
+        // -320 it is the other way about.
+        for (end, kept) in [(250.0, true), (-320.0, false)] {
+            let mut wounds = Wounds::default();
+            for from in [-100.0, 0.0] {
+                assert!(!wounds.hurt(&target, 1, &at(from)));
+            }
+            wounds.keep_near(&at(end));
+            assert_eq!(wounds.0.contains_key(&target.id), kept, "{end}");
+        }
+    }
+
     #[test]
     fn close_up_the_nearest_surface_in_reach_is_hit_wherever_the_aim_is() {
         // The second has its centre farther and its surface nearer.
