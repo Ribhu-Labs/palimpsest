@@ -136,8 +136,10 @@ fn killing_animals_lowers_the_count_of_the_region_by_that_number() {
     assert_eq!(population(&core), unhunted(&core) - 7);
 }
 
-/// The reference steps an hour at a time, and gives back an animal each time the mean count over
-/// 360 days has added up to one, up to the count of a herd that nobody hunted.
+/// The first animal is back as soon as the mean count times the time since the last kill makes 360
+/// days, and not a unit of time before: a period a day longer or shorter gives another time. From
+/// there the reference steps an hour at a time, and gives back an animal each time the mean count
+/// over 360 days has added up to one, up to the count of a herd that nobody hunted.
 #[test]
 fn a_hunted_count_grows_back_as_a_reference_that_steps_has_it() {
     let mean = mean_count();
@@ -147,8 +149,14 @@ fn a_hunted_count_grows_back_as_a_reference_that_steps_has_it() {
     wait(&mut whole, core.time().0);
     let left = population(&core);
     assert_eq!(left, population(&whole) - 5);
+    let due = PERIOD.div_ceil(mean);
+    wait(&mut core, due - 1);
+    assert_eq!(population(&core), left, "{mean}");
+    wait(&mut core, 1);
+    assert_eq!(population(&core), left + 1, "{mean}");
+    wait(&mut whole, due);
     // In animals times units of time.
-    let mut owed = 0;
+    let mut owed = u128::from(mean) * u128::from(due);
     let mut grown = left;
     for hour in 1..=240 {
         wait(&mut core, GameTime::HOUR.0);

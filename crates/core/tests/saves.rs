@@ -9476,7 +9476,11 @@ mod kill {
         let other = "gen:/rim/lode/pebble/r0-0-0/site-1/house-0";
         // Behind the ID of the player, as the order of the lines wants.
         let authored = "auth:/rim/village/site-0";
+        // The paths of the resident's own site, in the authored layer.
+        let [of_a_pack, its_work] = [&home, &work].map(|id| id.replacen("gen:", "auth:", 1));
         for (target, home, work) in [
+            (RESIDENT, of_a_pack.as_str(), work.as_str()),
+            (RESIDENT, home.as_str(), its_work.as_str()),
             (RESIDENT, other, work.as_str()),
             (RESIDENT, home.as_str(), other),
             (RESIDENT, SITE, work.as_str()),
