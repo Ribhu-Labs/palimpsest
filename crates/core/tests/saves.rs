@@ -5134,9 +5134,11 @@ fn each_call_has_an_answer_on_a_ride_where_a_generated_body_is_gone_or_has_no_re
             Command::Sleep {
                 duration: LEAST_SLEEP,
             },
+            refit_command(0, ""),
         ] {
             assert_unchanged(&mut core, command, CommandError::Riding);
         }
+        assert_eq!(core.refit_plan(0, ""), Err(CommandError::Riding));
         assert_eq!(core.throw(item, 0.0, 1.0), Err(CommandError::Riding));
 
         // A live step works and the clock moves, and so does a wait, up to the arrival.
@@ -7330,6 +7332,36 @@ fn a_load_holds_a_take_off_and_a_boarding_to_the_body_of_a_refit() {
         let message = "the fact cannot follow those before it".to_string();
         assert_eq!(found, Some(LoadError::Line { line, message }), "{fact}");
     }
+
+    // The line of the player is held to that body too, on the ride and once it has ended.
+    let load = |save: &str| Core::load(setting.clone(), save.as_bytes()).err();
+    let moon = format!("\"body\":\"{MOON}\"");
+    let elsewhere = format!("\"body\":\"{OTHER_MOON}\"");
+    let riding = text(&rode);
+    let to_the_end = left(&rode);
+    wait(&mut rode, to_the_end);
+    assert_eq!(rode.ride(), None);
+    for save in [&riding, &text(&rode)] {
+        assert_eq!(load(save), None);
+        let player = save.lines().nth(1).unwrap();
+        let moved = save.replace(player, &player.replace(&moon, &elsewhere));
+        assert_ne!(*save, moved);
+        let what = "place of the player";
+        assert_eq!(load(&moved), Some(LoadError::Facts { what }));
+    }
+    // With the line and the boarding on the other moon, the boarding is refused where it is.
+    let line = riding.lines().count();
+    let message = "the fact cannot follow those before it".to_string();
+    let both: String = riding
+        .split_inclusive('\n')
+        .enumerate()
+        .map(|(at, text)| match at {
+            1 => text.replace(&moon, &elsewhere),
+            at if at + 1 == line => text.replace(&moon, &elsewhere),
+            _ => text.to_owned(),
+        })
+        .collect();
+    assert_eq!(load(&both), Some(LoadError::Line { line, message }));
 }
 
 /// What ADR 0006, D13 has a load ask of where the player is: each fact that needs them at a
