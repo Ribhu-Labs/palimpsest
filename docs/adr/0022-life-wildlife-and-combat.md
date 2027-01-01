@@ -193,7 +193,8 @@ AGENTS.md rule 12, and the owner decided E8 to E10 on 2026-12-30. E4 and the poi
 - **E5. Death needs no fact:** the player is dead when their health is 0, and when that is follows
   from the facts. A wait is cut at that moment. After it every command, live step, throw and
   attack is refused with `Dead`, and only a load goes back (`a_wait_is_cut_where_the_player_dies`,
-  `a_dead_player_can_only_load`). Rejected: a respawn, which `VISION.md` does not mention.
+  `a_dead_player_can_only_load`, and for the attack
+  `an_attack_is_refused_to_the_dead_the_riding_and_whoever_is_aboard`). Rejected: a respawn, which `VISION.md` does not mention.
   - A sleep that death cuts writes no `slept`, and a take-off that it cuts no `took_off`
     (`a_sleep_and_a_take_off_that_death_cuts_write_no_more`).
   - A live step in which the player dies makes a commit
@@ -272,7 +273,8 @@ named here are in `crates/core/tests/core_api.rs`.
   (`an_item_in_the_air_is_seen_in_the_region_under_it_and_not_with_the_player`). The stored
   state still has it as carried, so a take, a drop, a use, another throw of it and an attack
   with it (C1) are refused with `InTheAir`
-  (`an_item_in_the_air_cannot_be_taken_dropped_used_or_thrown`). Refusing the drop, the use and the
+  (`an_item_in_the_air_cannot_be_taken_dropped_used_or_thrown`, and for the attack
+  `an_attack_needs_a_carried_weapon_and_a_finite_aim`). Refusing the drop, the use and the
   second throw was approved with the plan of #281. Catching it is not in this.
   - How it flies is in no save. After a load it is in the player's hand
     (`a_save_made_while_an_item_is_in_the_air_has_it_carried` in `crates/core/tests/saves.rs`).
@@ -524,6 +526,9 @@ The research team decided for #310 what follows, but for the points marked "Impl
   `the_step_in_which_the_player_dies_kills_nothing` in `crates/core/tests/combat.rs`.
 - **C6. The living animals of a herd are the lowest `count` numbers that have not been killed.**
   The killed numbers follow from the `killed` facts and are rebuilt by a load.
+  - An animal has no identity of its own beyond its number (#310). So what a kill of an animal
+    promotes ([ADR 0006](0006-save-format.md), D3) is its herd, whose line has the count and the
+    time.
   - A herd that was hunted has the save line `herd` under its ID, with the `count` that the last
     kill left and its `time`. From then on the count is the smaller of the count of W7 and
     `count + floor(time since the kill × mean / 360 standard days)`, where `mean` is the whole
@@ -540,31 +545,41 @@ The research team decided for #310 what follows, but for the points marked "Impl
     No such version is built, because there is nothing yet to keep apart (#310, the question of
     #304). A load keeps the dead numbers and the counts, and asks the world for neither. #314
     follows this.
-- **C7. A killed resident is gone.** They have the save line `dead` under their ID, with nothing
-  in it. No query gives them and their schedule is not evaluated. There is no corpse, nobody takes
-  their place, and killing them has no consequence until law and factions come, in milestone 3.
-  The owner approved both limits (#310).
-  `a_killed_resident_is_in_no_answer_and_has_no_schedule` in `crates/core/tests/combat.rs`.
-  - Implementer: a dead resident is known by their ID alone. So where the `resident` generator
-    or a pack has changed since the kill, whoever that ID then stands for is dead, though their
-    home, work and shift can be others. Where it stands for nobody, the line stays, and whoever a
-    later change puts there is dead. A replay in such a world can refuse the kill (C8).
+- **C7. A killed resident is gone, and promoted.** The kill is a touch, so their full state goes
+  into the save ([ADR 0006](0006-save-format.md), D3; `VISION.md`, "Touch, promotion and
+  history"): the line `dead` under their ID has their `home`, `work`, `shift_start` and
+  `shift_length` as the kill found them. No query gives them and their schedule is not
+  evaluated. There is no corpse, nobody takes their place, and killing them has no consequence
+  until law and factions come, in milestone 3. The owner approved both limits (#310).
+  `a_killed_resident_is_in_no_answer_and_has_no_schedule` in `crates/core/tests/combat.rs`,
+  `a_kill_writes_the_whole_state_of_the_resident_it_kills` and
+  `the_state_hash_covers_the_state_of_a_dead_resident` in `crates/core/tests/saves.rs`.
+  - Implementer: no change of a generator or a pack changes the line, and the ID stays dead.
+    So where the `resident` generator or a pack has changed since the kill, whoever that ID then
+    stands for is dead, though their home, work and shift can be others than the line has. Where
+    it stands for nobody, the line stays, and whoever a later change puts there is dead. A replay
+    takes the state from the world, so in such a world it can give another line, or refuse the
+    kill (C8). `no_generator_and_no_pack_changes_what_the_save_holds_of_a_dead_resident`,
     `a_dead_id_stays_dead_with_another_resident_generator` and
-    `a_dead_id_that_stands_for_nobody_stays_in_the_save_and_stays_dead` in
-    `crates/core/tests/saves.rs`.
+    `a_dead_id_that_stands_for_nobody_stays_in_the_save_and_stays_dead` there.
 - **C8. What a load refuses, from the log alone** ([ADR 0006](0006-save-format.md), D13): a second
   `killed` of one target; a kill in a herd at zero; a kill at the time of the one before it in the
   herd whose `left` is not one less; a `left` above what any herd holds or grows back; a weapon that
   is not carried, or `ranged` without one; `left` for what is no animal of a herd, or none for one
-  that is; a kill by a player who is dead, aboard or riding; and `herd` and `dead` lines that the
-  facts do not lead to. A replay checks the same, and against the world: that the target is there,
-  alive, at that place and time, that `left` is one less than the herd has, and that the weapon is
-  one and `ranged` as it says. A load has no world, so it takes a `killed` without `left` of an ID
-  that does not have the form of an animal's, and the `dead` line of it, as those of a resident; a
-  replay refuses one whose ID is no resident's. The tests of `mod kill` in
-  `crates/core/tests/saves.rs`. A replay works the place, of an animal or of a resident, and the
-  count left out again, which is why C6 asks for a version.
-- **C9. Herds, killed numbers and the dead are in the state hash only when there are any.**
+  that is; a kill by a player who is dead, aboard or riding; a `herd` or `dead` line that the facts
+  do not lead to, and a kill of a resident without their `dead` line; and a `dead` line with a
+  state that no resident can have, which is a home or a work that is not directly in the
+  resident's own generated site, or a shift that does not start in the day and end on it. A replay
+  checks what is said of a `killed`, and against the world: that the target is there, alive, at
+  that place and time, that `left` is one less than the herd has, and that the weapon is one and
+  `ranged` as it says. A load has no world, so it takes a `killed` without `left` of an ID that
+  does not have the form of an animal's, and the `dead` line of it, as those of a resident, and it
+  takes the line's state as it is, without knowing whether the world's resident had it; a replay
+  refuses a `killed` whose ID is no resident's, and takes the state from the world. The tests of
+  `mod kill` in `crates/core/tests/saves.rs`. A replay works the place, of an animal or of a
+  resident, and the count left out again, which is why C6 asks for a version.
+- **C9. Herds, killed numbers and the dead, with their state, are in the state hash only when
+  there are any.**
 - **C10. There is no injury.** Nothing but the environment hurts the player (E1). #314 brings
   animals that do.
 

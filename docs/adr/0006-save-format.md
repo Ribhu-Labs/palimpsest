@@ -32,9 +32,9 @@ This adds to [ADR 0005](0005-core-api-facts-and-state.md). The commands are the 
 [ADR 0022](0022-life-wildlife-and-combat.md), D8 and D9, `Use` and `Sleep`,
 [ADR 0020](0020-ships-flight-and-the-drive.md), D13, `TakeOff` and `Land`, D24, `JumpTo`, and D32, `Refit`, and
 [ADR 0021](0021-transport-network-and-fast-travel.md), D27, `BuyTicket`, and D31, `Board`. D9 of
-ADR 0005 still says that nothing generated is stored, but a promoted item is. Its "An entity is on
-the ground" holds for every entity but a promoted item and, while it is flown, the ship. Its D2
-has one exception, which D8 here names: `LoadError::Differs` lost a field.
+ADR 0005 still says that nothing generated is stored, but a promoted item is, and a killed resident.
+Its "An entity is on the ground" holds for every entity but a promoted item and, while it is flown,
+the ship. Its D2 has one exception, which D8 here names: `LoadError::Differs` lost a field.
 
 ## Decisions
 
@@ -65,14 +65,14 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   item out of a container changes the item and not the container. Implementer: `Core::contents`
   gives what is directly in a region, site, building or container, `Entity` has a `parent`, and
   `nearby` leaves out what the player carries.
-- **D3. Promotion.** The first fact that changes an entity copies its whole state into the
-  saved layer, and from then on the layers below do not count for it. For an item that is its
-  kind and its place. A kill is the exception: it copies no state of the
-  entity that it kills. A resident gets a `dead` line with nothing in it, and an animal a number
-  that the facts hold, while the line of its herd has the count left and the time
-  ([ADR 0022](0022-life-wildlife-and-combat.md), C6 and C7). A query promotes nothing. Implementer:
-  only a take can be the first fact of an item, because a drop needs an item that was taken. An
-  authored item is promoted like a generated one.
+- **D3. Promotion.** The first fact that changes an entity copies its whole state into the saved
+  layer, and from then on the layers below do not count for it. For an item that is its kind and its
+  place. A resident is promoted by the kill: the `dead` line under their ID has their home, work and
+  shift as the kill found them. An animal has no identity of its own beyond its number (#310), so
+  what a kill of an animal promotes is its herd, whose line has the count left and the time; the
+  number is in the fact ([ADR 0022](0022-life-wildlife-and-combat.md), C6 and C7). A query promotes
+  nothing. Implementer: only a take can be the first fact of an item, because a drop needs an item
+  that was taken. An authored item is promoted like a generated one.
 - **D4. Format 1 is JSON Lines:** one JSON value on each line, written with `serde_json` and
   its `float_roundtrip`.
   - Golden data is append-only by line, and the base gate compares it by line. A binary format
@@ -217,7 +217,7 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   follows from the places. It covers the stored markets
   ([ADR 0010](0010-macro-tick-and-market.md), P12), the shifts, the ship and the purse too
   (`the_state_hash_covers_the_purse` in `crates/core/tests/saves.rs`), and, while there are any,
-  the hunted herds, the numbers of the killed animals and the dead
+  the hunted herds, the numbers of the killed animals and the dead with their state
   ([ADR 0022](0022-life-wildlife-and-combat.md), C9).
 - **D13. A load refuses a log that no game can have, as far as the log alone shows it** (R10): a
   `seq` that is not the place of the fact, a time that is not that of the clock at that point,
@@ -347,7 +347,8 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   - whether the world has the item of a take, and whether it is an item there;
   - of a kill, beyond what C8 of [ADR 0022](0022-life-wildlife-and-combat.md) says: whether the
     world has the target, whether it was there, how far from the player and on which body,
-    whether the weapon is one and `ranged` as the fact says, and how many animals the herd had;
+    whether the weapon is one and `ranged` as the fact says, how many animals the herd had, and
+    whether a resident had the home, work and shift of their `dead` line;
   - whether the world has the body of a place in the log, but for the player's last place;
   - where a throw landed, how far that is from the player, and whether time passed before it;
   - the reach of a take of an item that was not dropped before;
@@ -594,7 +595,7 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `throw` | `NoSuchBody` for what is carried |
   | `attack` | `NoSuchBody`, also without a weapon |
   | `set_move_input`, `set_flight_input`, `jump` | set the input, ask nothing |
-  | `step` | `NoSuchBody`, changes nothing, keeps the jump and drops a pending attack; aboard the ship it works, and the ship holds still; on a ride it works, and the player is where `ride` says |
+  | `step` | `NoSuchBody`, changes nothing and keeps the jump; aboard the ship it works, and the ship holds still; on a ride it works, and the player is where `ride` says |
   | `flight` | `None` on foot; aboard the ship's flight, with no height |
   | `TakeOff` | `NoSuchBody` at a ship that stands there, else as anywhere |
   | `Land` | `NotAboard` on foot; aboard `NoSuchSite` for every site |

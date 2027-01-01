@@ -327,7 +327,8 @@ pub enum PlayerFact {
     /// The player killed `target`, a resident or an animal, who was at `position` (ADR 0022,
     /// C5): with `weapon`, an item that they carry, or with none. Of an animal `left` is the
     /// count that the kill left its herd with, from which it regrows (C6), and of a resident it
-    /// is `None`.
+    /// is `None`. What such a kill copies of the resident is not in the fact: it is in their
+    /// `dead` line, as what a take copies of an item is in the line of the item.
     Killed {
         target: PathId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -528,10 +529,12 @@ impl State {
     /// Makes the change of a fact of the player, at the time it is now, and puts the fact
     /// in the log, or does nothing if the fact cannot follow those before it.
     ///
-    /// The first take of an item promotes it. For that, `item_kind` is what the item is: for
+    /// The first take of an item promotes it. For that, `found` is what the item is: for
     /// a command what the layers below say, and in a load what the entity line of the item
     /// says, which is taken on trust (`docs/adr/0006-save-format.md`, D13). Its place, the
-    /// rest of its state, is what the take changes.
+    /// rest of its state, is what the take changes. A kill of a resident promotes them in the
+    /// same way: `found` is what they are, for a command what the generator gives, and in a load
+    /// what their `dead` line says. A kill of one without it is refused.
     ///
     /// Moves, waits and `endured`s touch no item. Those at the end of the log have at most one
     /// move, one `endured` and no two waits side by side, so that a player who only looks around,

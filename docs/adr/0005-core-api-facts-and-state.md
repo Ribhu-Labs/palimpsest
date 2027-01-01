@@ -189,7 +189,7 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
     and price of each stored market ([ADR 0010](0010-macro-tick-and-market.md), P12), and the
     percentage of each shift by the ID of its market ([ADR 0011](0011-narrator-interface.md)), and
     of what was killed, the count and time of each hunted herd, the numbers of its animals that
-    are dead and the ID of each dead resident
+    are dead and the ID, home, work and shift of each dead resident
     ([ADR 0022](0022-life-wildlife-and-combat.md), C9). It
     leaves out the fact log, the fields that [ADR 0006](0006-save-format.md), "Consequences", says
     do not go into it, and what the header of a save says of the format, the setting and the

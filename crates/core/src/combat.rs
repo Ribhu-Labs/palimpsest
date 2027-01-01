@@ -15,8 +15,9 @@ use crate::{
     wildlife::{MOST_IN_A_HERD, regrown},
 };
 
-/// What kills have left behind (ADR 0022, C6 and C7). All of it follows from the `killed`
-/// facts. A save has the herds and the dead as lines too.
+/// What kills have left behind (ADR 0022, C6 and C7). The herds, the numbers and who is dead
+/// follow from the `killed` facts; what a dead resident was is in no fact. A save has the herds
+/// and the dead as lines too.
 #[derive(Clone, Default)]
 pub(crate) struct Kills {
     /// The herds that were hunted, each as its last kill left it.

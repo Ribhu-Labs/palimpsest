@@ -43,8 +43,8 @@ is in `crates/core/src/schedule.rs`, and in `World::with_residents` in `lookup.r
     A pack can leave the optional fields out and still have residents.
 - **D2. The schedule gives a place for every time:** at home, at work, or on the straight line
   between the two. Nothing about a resident is stored, and no fact is made (AGENTS.md, rule 8:
-  computed state), but that the player killed one: they are gone
-  ([ADR 0022](0022-life-wildlife-and-combat.md), C7).
+  computed state), until the player kills one: then they are gone, and the save holds their home,
+  work and shift ([ADR 0022](0022-life-wildlife-and-combat.md), C7).
 - **S2. The shift has the way in it.** A resident leaves home when the shift starts and is home
   again when it ends. `away` is the lesser of `hour - start` and `end - hour`, in seconds.
   - If `away` is 0 or less, they are at the centre of the home building, exactly.
@@ -91,7 +91,10 @@ is in `crates/core/src/schedule.rs`, and in `World::with_residents` in `lookup.r
   standard generator gives no such resident, but another generator could. No query gives an error
   for that: what has no parent in the world is not in the world
   ([ADR 0005](0005-core-api-facts-and-state.md), D12), and an error would refuse every `nearby`
-  around the settlement.
+  around the settlement. So too a resident whose ID is not directly in the site, or whose shift
+  does not start in the day and end on it: a kill copies their state into the save, and a load
+  refuses such a state (ADR 0022, C8;
+  `a_resident_with_what_no_resident_can_have_is_left_out`).
 
 ## Considered options
 
