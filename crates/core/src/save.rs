@@ -13,7 +13,8 @@ use crate::{
     command::{CommandError, REACH, in_reach},
     fact::{
         Cause, ChangedMarket, Fact, FactKind, MacroFact, Place, PlayerFact, Position, ShipPlace,
-        State, StoredDemand, StoredItem, StoredMarket, StoredPurse, StoredShip, UsedItem,
+        State, StoredDemand, StoredHerd, StoredItem, StoredMarket, StoredPurse, StoredShip,
+        UsedItem,
     },
     generators::{GenerateError, GeneratorSet},
     jump,
@@ -211,7 +212,9 @@ struct EntityLine<S> {
 }
 
 /// Lines with one ID are in the order of these.
+const DEAD: &str = "dead";
 const DEMAND: &str = "demand";
+const HERD: &str = "herd";
 const ITEM: &str = "item";
 const MARKET: &str = "market";
 const PLAYER: &str = "player";
@@ -226,6 +229,11 @@ struct PlayerState {
     position: Position,
 }
 
+/// A killed resident. Their ID says all that is stored of them.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeadState {}
+
 /// The state of any entity, to write it.
 #[derive(Serialize)]
 #[serde(untagged)]
@@ -233,6 +241,8 @@ enum AnyState<'a> {
     Item(&'a StoredItem),
     Market(&'a StoredMarket),
     Demand(&'a StoredDemand),
+    Herd(&'a StoredHerd),
+    Dead(DeadState),
     Used(&'a UsedItem),
     Ship(&'a StoredShip),
     Player(PlayerState),
@@ -299,6 +309,11 @@ pub(crate) fn write(
     entities.extend(markets.map(|(id, market)| (id, MARKET, AnyState::Market(market))));
     let demand = state.demand().iter();
     entities.extend(demand.map(|(id, demand)| (id, DEMAND, AnyState::Demand(demand))));
+    let kills = state.kills();
+    let herds = kills.herds.iter();
+    entities.extend(herds.map(|(id, herd)| (id, HERD, AnyState::Herd(herd))));
+    let dead = kills.dead.iter();
+    entities.extend(dead.map(|id| (id, DEAD, AnyState::Dead(DeadState {}))));
     let used = state.used().iter();
     entities.extend(used.map(|(id, used)| (id, USED, AnyState::Used(used))));
     let ship = state.ship().into_iter();
@@ -385,6 +400,8 @@ pub(crate) fn read(
     let mut markets = BTreeMap::new();
     let mut demand = BTreeMap::new();
     let mut used = BTreeMap::new();
+    let mut herds = BTreeMap::new();
+    let mut dead = BTreeSet::new();
     let mut ship: Option<(PathId, StoredShip)> = None;
     let mut purse = None;
     // A tick of a rule can come next for the whole hours after the first of these and up to the
@@ -469,6 +486,14 @@ pub(crate) fn read(
                     MARKET => {
                         let market: StoredMarket = state_of(line, text)?;
                         markets.insert(id.clone(), market);
+                    }
+                    HERD => {
+                        let herd: StoredHerd = state_of(line, text)?;
+                        herds.insert(id.clone(), herd);
+                    }
+                    DEAD => {
+                        let DeadState {} = state_of(line, text)?;
+                        dead.insert(id.clone());
                     }
                     DEMAND => {
                         let shift: StoredDemand = state_of(line, text)?;
@@ -656,6 +681,8 @@ pub(crate) fn read(
         ("used items", *state.used() == used),
         ("ship", state.ship() == ship.as_ref()),
         ("purse", state.purse() == purse.as_ref()),
+        ("herds", state.kills().herds == herds),
+        ("the dead", state.kills().dead == dead),
     ] {
         if !same {
             return Err(LoadError::Facts { what });
@@ -804,6 +831,7 @@ fn follow(
                 | PlayerFact::Bought { .. }
                 | PlayerFact::Boarded { .. }
                 | PlayerFact::Refitted { .. }
+                | PlayerFact::Killed { .. }
         )
     {
         return Err(CommandError::Aboard.to_string());
@@ -847,6 +875,8 @@ fn follow(
         }
         // Where the item landed is not where the player was.
         PlayerFact::Threw { position, .. } => return check_centre(position),
+        // Where the target was is not where the player was.
+        PlayerFact::Killed { position, .. } => return check_centre(position),
         PlayerFact::Waited { .. }
         | PlayerFact::Used { .. }
         | PlayerFact::Slept

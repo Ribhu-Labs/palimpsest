@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize, Serializer, ser::Error};
 
 use crate::{
     clock::GameTime,
+    combat::Kills,
     command::CommandError,
     determinism::{ContentHasher, NonFinite},
     life::{LEAST_SLEEP, Life},
@@ -275,6 +276,18 @@ pub enum PlayerFact {
         returned: u32,
         balance: u64,
     },
+    /// The player killed `target`, a resident or an animal, who was at `position` (ADR 0022,
+    /// C5): with `weapon`, an item that they carry, or with none. Of an animal `left` is the
+    /// count that its herd has from then on, and of a resident it is `None`.
+    Killed {
+        target: PathId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        weapon: Option<PathId>,
+        ranged: bool,
+        position: Position,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        left: Option<u64>,
+    },
 }
 
 /// What changes macro state only. A save has these as they are here, as it has those of the
@@ -381,6 +394,15 @@ pub(crate) struct StoredPurse {
     pub ticket: Option<Ticket>,
 }
 
+/// A herd that was hunted, as the last kill in it left it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StoredHerd {
+    pub count: u64,
+    /// Of that kill.
+    pub time: GameTime,
+}
+
 /// The ride that the player is on, as its `boarded` fact says it.
 #[derive(Clone)]
 pub(crate) struct StoredRide {
@@ -423,6 +445,8 @@ pub(crate) struct State {
     /// The time of the last fact that holds the fuel of the ship, or the start of the game. The
     /// tank refills from then on.
     fuelled: GameTime,
+    /// It follows from the facts.
+    kills: Kills,
 }
 
 impl State {
@@ -448,6 +472,7 @@ impl State {
             narrated: BTreeMap::new(),
             life: Life::default(),
             fuelled: GameTime::default(),
+            kills: Kills::default(),
         }
     }
 
@@ -489,10 +514,30 @@ impl State {
                 | PlayerFact::Bought { .. }
                 | PlayerFact::Boarded { .. }
                 | PlayerFact::Refitted { .. }
+                | PlayerFact::Killed { .. }
         ) {
             self.on_foot()?;
         }
         match &kind {
+            PlayerFact::Killed {
+                target,
+                weapon,
+                ranged,
+                left,
+                ..
+            } => {
+                match weapon {
+                    Some(item) if !self.player.carried.contains(item) => {
+                        return Err(CommandError::NotCarried(item.clone()));
+                    }
+                    // Without a weapon nobody attacks at range.
+                    None if *ranged => return Err(CommandError::BadKill(target.clone())),
+                    _ => {}
+                }
+                if !self.kills.add(target, *left, time) {
+                    return Err(CommandError::BadKill(target.clone()));
+                }
+            }
             PlayerFact::Moved { to } => {
                 self.player.position = to.clone();
                 self.replace(|kind| matches!(kind, PlayerFact::Moved { .. }));
@@ -844,6 +889,10 @@ impl State {
     }
 
     /// The promoted items.
+    pub fn kills(&self) -> &Kills {
+        &self.kills
+    }
+
     pub fn items(&self) -> &BTreeMap<PathId, StoredItem> {
         &self.items
     }
@@ -985,6 +1034,33 @@ impl State {
             hasher.str(to.as_str());
             hasher.u64(arrival.0);
             hash_position(&mut hasher, place)?;
+        }
+        // Without a kill the hash is that of a game before there were kills.
+        let Kills {
+            herds,
+            numbers,
+            dead,
+        } = &self.kills;
+        if !herds.is_empty() {
+            hasher.str("herds");
+            hasher.len(herds.len());
+        }
+        for (id, StoredHerd { count, time }) in herds {
+            hasher.str(id.as_str());
+            hasher.u64(*count);
+            hasher.u64(time.0);
+        }
+        for (herd, killed) in numbers {
+            hasher.str(herd.as_str());
+            hasher.len(killed.len());
+            killed.iter().for_each(|&k| hasher.u64(k));
+        }
+        if !dead.is_empty() {
+            hasher.str("dead");
+            hasher.len(dead.len());
+        }
+        for id in dead {
+            hasher.str(id.as_str());
         }
         Ok(hasher.finish())
     }

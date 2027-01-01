@@ -5,6 +5,7 @@ use std::{cell::Cell, f64::consts::PI};
 
 use crate::{
     clock::GameTime,
+    combat::Kills,
     generators::Resident,
     live::{STEP, walk_speed},
     lookup::dot,
@@ -13,11 +14,12 @@ use crate::{
     system::Bodies,
 };
 
-/// The game that asks: its time, and how many schedules it has evaluated.
+/// The game that asks: its time, how many schedules it has evaluated, and what it has killed.
 #[derive(Clone, Copy)]
 pub(crate) struct Now<'a> {
     pub time: GameTime,
     pub evaluations: &'a Cell<u64>,
+    pub kills: &'a Kills,
 }
 
 /// The local hour of a site at a game time.

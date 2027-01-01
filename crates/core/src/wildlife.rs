@@ -5,7 +5,7 @@
 use std::{
     array,
     cmp::Reverse,
-    collections::BinaryHeap,
+    collections::{BTreeSet, BinaryHeap},
     f64::consts::{FRAC_PI_2, TAU},
     num::NonZeroU32,
 };
@@ -22,6 +22,7 @@ use crate::{
     path_id::{Layer, PathId},
     record::RecordType,
     region::Region,
+    schedule::Now,
 };
 
 /// Goes into the seeds of what is drawn here. No generator has this name.
@@ -34,6 +35,11 @@ const TILES: u32 = 8;
 /// A tile is split into cells, so that a cell holds few animals of a herd: at most this many
 /// times in two along each side.
 const MOST_SPLITS: u32 = 24;
+/// The most animals that a herd has: 4 in each cell of all tiles at the most splits.
+pub(crate) const MOST_IN_A_HERD: u64 = (4 * TILES * TILES) as u64 * (1 << (2 * MOST_SPLITS));
+const _: () = assert!(MOST_IN_A_HERD == 1 << 56);
+/// A herd that was hunted regrows its mean count in this long (ADR 0022, C6).
+const REGROWTH: GameTime = GameTime(360 * GameTime::DAY.0);
 /// An animal keeps to a circle about its home whose radius is at most this, in metres.
 const ROAM: f64 = 20.0;
 /// It takes this long to go round, or up to twice as long.
@@ -58,6 +64,16 @@ pub const ANIMAL_DISTANCE: f64 = 300.0;
 /// IDs come first. Then it cuts these by distance and radius.
 pub const MOST_ANIMALS: usize = 64;
 
+/// What a herd of this mean count has regrown to, `since` after a kill that left it with
+/// `left`, if the season allows as many. A herd at zero stays there.
+pub(crate) fn regrown(left: u64, since: GameTime, mean: u64) -> u64 {
+    if left == 0 {
+        return 0;
+    }
+    let more = u128::from(since.0) * u128::from(mean) / u128::from(REGROWTH.0);
+    u64::try_from(u128::from(left) + more).unwrap_or(u64::MAX)
+}
+
 /// The animals of one species that live in one region. Computed, never stored.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -66,7 +82,7 @@ pub struct Herd {
     pub id: PathId,
     pub species: PathId,
     /// How many animals it has at the game time, 1 or more. Their IDs are that of the herd plus
-    /// each number below this.
+    /// each of the lowest numbers that have not been killed, as many as this.
     pub count: u64,
 }
 
@@ -80,6 +96,9 @@ struct Grazing<'a> {
     /// Each tile has 2 to this power cells along each side.
     splits: u32,
     count: u64,
+    /// The numbers below this that are not among `killed` are those of the living animals.
+    below: u64,
+    killed: Option<&'a BTreeSet<u64>>,
 }
 
 impl World<'_> {
@@ -111,8 +130,9 @@ impl World<'_> {
         ground: &Ground,
         region: Region,
         species: &'a [Species],
-        time: GameTime,
+        now: Now<'a>,
     ) -> Result<Vec<Grazing<'a>>, GenerateError> {
+        let time = now.time;
         let parent = ground.body.child(&region.slot())?;
         let side = ground.radius * FRAC_PI_2 / f64::from(ground.region_grid.get());
         let mut land = None;
@@ -159,9 +179,22 @@ impl World<'_> {
             let wave = 1.0 + SWING * libm::sin(TAU * (start + year));
             // A mean of 1 or more stays 1 or more. A number too large for a count, or none, is
             // cut to what the cells hold, or gives 0.
-            let count = ((mean * wave).round() as u64).min(4 * cells(splits));
+            let mut count = ((mean * wave).round() as u64).min(4 * cells(splits));
+            if let Some(hunted) = now.kills.herds.get(&id) {
+                let since = GameTime(time.0.saturating_sub(hunted.time.0));
+                let mean = (mean as u64).min(MOST_IN_A_HERD);
+                count = count.min(regrown(hunted.count, since, mean));
+            }
             if count == 0 {
                 continue;
+            }
+            let killed = now.kills.numbers.get(&id);
+            // Each killed number that is in the way moves the end on by one.
+            let mut below = count;
+            for &k in killed.into_iter().flatten() {
+                if k < below {
+                    below += 1;
+                }
             }
             // The order in which the animals are dealt to the tiles.
             for last in (1..tiles.len()).rev() {
@@ -174,6 +207,8 @@ impl World<'_> {
                 tiles,
                 splits,
                 count,
+                below,
+                killed,
             });
         }
         Ok(found)
@@ -181,6 +216,11 @@ impl World<'_> {
 }
 
 impl Grazing<'_> {
+    /// Whether animal `k` of the herd is there.
+    fn lives(&self, k: u64) -> bool {
+        k < self.below && !self.killed.is_some_and(|killed| killed.contains(&k))
+    }
+
     /// Each tile has this many cells.
     fn cells_of_a_tile(&self) -> u64 {
         1 << (2 * self.splits)
@@ -272,7 +312,7 @@ impl World<'_> {
     pub(crate) fn animal_with_id(
         &self,
         id: &PathId,
-        time: GameTime,
+        now: Now,
     ) -> Result<Option<Entity>, GenerateError> {
         let k = id.slot().parse::<u64>().ok();
         let way = way(id).filter(|_| id.layer() == Layer::Gen);
@@ -294,12 +334,12 @@ impl World<'_> {
         let Some(region) = Region::from_slot(region, ground.region_grid) else {
             return Ok(None);
         };
-        let herds = self.grazing(&ground, region, &species, time)?;
-        let Some(herd) = herds.first().filter(|herd| k < herd.count) else {
+        let herds = self.grazing(&ground, region, &species, now)?;
+        let Some(herd) = herds.first().filter(|herd| herd.lives(k)) else {
             return Ok(None);
         };
         // `00` is no number of an animal, and there is nothing under one.
-        Ok(Some(self.animal(&ground, herd, k, time)?).filter(|animal| animal.id == *id))
+        Ok(Some(self.animal(&ground, herd, k, now.time)?).filter(|animal| animal.id == *id))
     }
 
     /// The [`MOST_ANIMALS`] of the body that are nearest under `from`, of those that can be
@@ -310,8 +350,9 @@ impl World<'_> {
         &self,
         ground: &Ground,
         from: [f64; 3],
-        time: GameTime,
+        now: Now,
     ) -> Result<Vec<Entity>, GenerateError> {
+        let time = now.time;
         let species = self.species(&ground.body)?;
         if species.is_empty() {
             return Ok(Vec::new());
@@ -324,7 +365,7 @@ impl World<'_> {
         // smaller than the distance.
         let mut herds = Vec::new();
         for region in regions {
-            herds.extend(self.grazing(ground, region, &species, time)?);
+            herds.extend(self.grazing(ground, region, &species, now)?);
         }
 
         let here = unit(from);
@@ -363,8 +404,11 @@ impl World<'_> {
             let sub = y * (1 << herd.splits) + x;
             let dealt = sub.wrapping_mul(UNDEAL) & (herd.cells_of_a_tile() - 1);
             let cell = dealt * herd.tiles.len() as u64 + tile as u64;
-            // At most 4.
-            for k in (cell..herd.count).step_by(herd.cells() as usize) {
+            // At most 4, and those whose numbers stand in for killed ones.
+            for k in (cell..herd.below).step_by(herd.cells() as usize) {
+                if !herd.lives(k) {
+                    continue;
+                }
                 let at = self.roaming(ground, herd, k, time);
                 let id = herd.id.child(&k.to_string())?;
                 found.push((apart(at.direction).to_bits(), id, h, k));
@@ -431,6 +475,11 @@ impl Core {
     /// The herds in the region with this ID at [`Core::time`], in the order of their species.
     /// Empty for an ID that is no region of the game, and where nothing lives.
     pub fn herds(&self, region: &PathId) -> Result<Vec<Herd>, GenerateError> {
+        self.herds_at(region, self.now())
+    }
+
+    /// [`Core::herds`] at the time of `now`.
+    pub(crate) fn herds_at(&self, region: &PathId, now: Now) -> Result<Vec<Herd>, GenerateError> {
         let world = self.world();
         let Some((body, slot, None)) = way(region).filter(|_| region.layer() == Layer::Gen) else {
             return Ok(Vec::new());
@@ -446,7 +495,7 @@ impl Core {
         let Some(region) = Region::from_slot(slot, ground.region_grid) else {
             return Ok(Vec::new());
         };
-        let herds = world.grazing(&ground, region, &species, self.time())?;
+        let herds = world.grazing(&ground, region, &species, now)?;
         let herd = |herd: Grazing| Herd {
             id: herd.id,
             species: herd.species.id.clone(),

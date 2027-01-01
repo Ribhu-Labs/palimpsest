@@ -6,10 +6,10 @@ use std::{num::NonZeroU32, path::Path, sync::LazyLock};
 
 use palimpsest_core::{
     clock::GameTime,
-    command::{Command, CommandError, Core, Event},
-    fact::Position,
+    command::{Command, CommandError, Core, Event, MOST_WAIT},
+    fact::{Cause, Fact, FactKind, MacroFact, PlayerFact, Position},
     frame::Frame,
-    generators::Body,
+    generators::{Body, SiteKind},
     lookup::{Entity, EntityKind},
     path_id::PathId,
     region::Region,
@@ -184,7 +184,7 @@ fn a_blow_does_not_reach_farther_than_its_weapon() {
             &raised(&grazer.position, gap + 2.0 * MIDDLE - EYES),
         );
         let events = attack(&mut core, weapon, &grazer.position);
-        assert_eq!(events != [], reaches, "{gap}: {events:?}");
+        assert_eq!(!events.is_empty(), reaches, "{gap}: {events:?}");
     }
 }
 
@@ -458,4 +458,364 @@ fn an_attack_from_a_far_place_stops_no_later_step() {
         go(&mut core, &start);
         assert!(core.step().is_ok(), "{coordinates:?}");
     }
+}
+
+const GRAZER: &str = "auth:/rim/lode/pebble/grazer";
+
+/// The records of the pack `kill`, changed, in place of it. Each pair is a text that they have
+/// once and what takes its place.
+fn changed(changes: &[(&str, &str)]) -> Setting {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/saves/v1-kill");
+    let records = include_str!("fixtures/saves/v1-kill/pack/records/world.toml");
+    let mut text = records.to_owned();
+    for (old, new) in changes {
+        assert_eq!(text.matches(old).count(), 1, "{old}");
+        text = text.replace(old, new);
+    }
+    let path = fixtures.join("setting.toml");
+    let setting = Setting::load_with_text(&path, "kill", "records/world.toml", &text);
+    setting.unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// The region of an animal's herd.
+fn region_of(herd: &PathId) -> PathId {
+    let region = herd.as_str().rsplit_once('/').unwrap().0;
+    id(region)
+}
+
+fn population(core: &Core, herd: &PathId) -> u64 {
+    core.population(&region_of(herd), &id(GRAZER)).unwrap()
+}
+
+/// Animal `k` of a herd.
+fn individual(herd: &PathId, k: u64) -> PathId {
+    herd.child(&k.to_string()).unwrap()
+}
+
+fn wait(core: &mut Core, mut units: u64) {
+    // A single wait is at most `MOST_WAIT`.
+    while units > 0 {
+        let duration = GameTime(units.min(MOST_WAIT.0));
+        core.command(Command::Wait { duration }).unwrap();
+        units -= duration.0;
+    }
+}
+
+/// Goes to the animal and kills it with the pick, which the player carries.
+fn hunt(core: &mut Core, animal: &Entity) {
+    go(core, &animal.position);
+    assert_eq!(
+        attack(core, Some(&id(PICK)), &animal.position),
+        killed(&animal.id)
+    );
+}
+
+/// The last `count` facts, without their numbers.
+fn last(core: &Core, count: usize) -> Vec<&FactKind> {
+    let facts = core.facts();
+    facts[facts.len() - count..]
+        .iter()
+        .map(Fact::kind)
+        .collect()
+}
+
+fn the_kill(core: &Core) -> &Fact {
+    let killed = |fact: &&Fact| matches!(fact.kind(), FactKind::Player(PlayerFact::Killed { .. }));
+    core.facts().iter().rfind(killed).expect("a kill")
+}
+
+#[test]
+fn a_kill_is_a_fact_of_the_player_with_the_place_and_the_count_left() {
+    let mut core = game();
+    let pick = fetch(&mut core, PICK);
+    let bolt = fetch(&mut core, BOLT);
+    for (weapon, ranged, blows) in [
+        (None, false, 6),
+        (Some(&pick), false, 1),
+        (Some(&bolt), true, 1),
+    ] {
+        let grazer = animals(&core).swap_remove(0);
+        go(&mut core, &grazer.position);
+        let before = population(&core, &grazer.parent);
+        for _ in 1..blows {
+            assert_eq!(attack(&mut core, weapon, &grazer.position), hit(&grazer.id));
+        }
+        assert_eq!(
+            attack(&mut core, weapon, &grazer.position),
+            killed(&grazer.id)
+        );
+        let fact = the_kill(&core);
+        assert_eq!(fact.cause(), &Cause::Player);
+        assert_eq!(fact.time(), core.time());
+        let expected = PlayerFact::Killed {
+            target: grazer.id.clone(),
+            weapon: weapon.cloned(),
+            ranged,
+            position: grazer.position.clone(),
+            left: Some(before - 1),
+        };
+        assert_eq!(fact.kind(), &FactKind::Player(expected));
+        // Behind the wait and the move of the steps.
+        let behind = last(&core, 3);
+        assert!(
+            matches!(
+                &behind[..],
+                [
+                    FactKind::Player(PlayerFact::Waited { .. }),
+                    FactKind::Player(PlayerFact::Moved { .. }),
+                    FactKind::Player(PlayerFact::Killed { .. }),
+                ]
+            ),
+            "{behind:?}"
+        );
+        assert_eq!(population(&core, &grazer.parent), before - 1);
+    }
+}
+
+/// C6 of ADR 0022: the one that was killed is gone, and not the one with the highest number.
+#[test]
+fn the_living_animals_of_a_herd_are_the_lowest_numbers_that_were_not_killed() {
+    let mut core = game();
+    fetch(&mut core, PICK);
+    let grazer = animals(&core).swap_remove(0);
+    let herd = grazer.parent.clone();
+    let count = population(&core, &herd);
+    let k: u64 = grazer.id.slot().parse().unwrap();
+    assert!(k + 1 < count);
+    assert_eq!(core.entity(&individual(&herd, count)), Ok(None));
+
+    hunt(&mut core, &grazer);
+
+    assert_eq!(core.entity(&grazer.id), Ok(None));
+    assert!(animals(&core).iter().all(|one| one.id != grazer.id));
+    assert_eq!(animals(&core).len(), 64);
+    // Of `count - 1` animals, one has the number `count - 1`.
+    assert!(
+        core.entity(&individual(&herd, count - 1))
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(core.entity(&individual(&herd, count)), Ok(None));
+    let herds = core.herds(&region_of(&herd)).unwrap();
+    assert_eq!(herds[0].count, count - 1);
+}
+
+/// The mean count of a herd: over a season, whose wave goes as far above it as below it.
+fn mean(herd: &PathId) -> u64 {
+    let mut core = game();
+    let mut sum = 0;
+    for _ in 0..360 {
+        sum += population(&core, herd);
+        wait(&mut core, GameTime::DAY.0);
+    }
+    (sum + 180) / 360
+}
+
+/// C6 of ADR 0022.
+#[test]
+fn a_hunted_herd_grows_by_its_mean_count_in_360_days_up_to_the_count_of_the_season() {
+    let mut core = game();
+    fetch(&mut core, PICK);
+    let herd = animals(&core).swap_remove(0).parent;
+    let mean = mean(&herd);
+    // More than one a day, so that a few days show it.
+    assert!((361..1_000).contains(&mean), "{mean}");
+    for _ in 0..4 {
+        let mut near = animals(&core).into_iter();
+        let grazer = near.find(|one| one.parent == herd).unwrap();
+        hunt(&mut core, &grazer);
+    }
+    let (left, since) = (population(&core, &herd), core.time().0);
+    let mut grown = false;
+    for units in [
+        1,
+        GameTime::DAY.0,
+        GameTime::DAY.0,
+        GameTime::DAY.0 / 2,
+        30 * GameTime::DAY.0,
+    ] {
+        wait(&mut core, units);
+        // The same game without a kill.
+        let mut whole = game();
+        wait(&mut whole, core.time().0);
+        let natural = population(&whole, &herd);
+        let passed = core.time().0 - since;
+        let formula = left + passed * mean / (360 * GameTime::DAY.0);
+        assert_eq!(
+            population(&core, &herd),
+            natural.min(formula),
+            "after {passed}"
+        );
+        grown |= formula > left;
+    }
+    assert!(grown);
+    // The numbers of the killed ones stay free.
+    let killed: Vec<PathId> = (core.facts().iter())
+        .filter_map(|fact| match fact.kind() {
+            FactKind::Player(PlayerFact::Killed { target, .. }) => Some(target.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(killed.len(), 4);
+    for target in killed {
+        assert_eq!(core.entity(&target), Ok(None), "{target}");
+    }
+}
+
+#[test]
+fn a_herd_that_was_hunted_to_zero_stays_there() {
+    // About one animal to a region.
+    let sparse = changed(&[("density = 2_000.0", "density = 6.0")]);
+    let mut core = Core::new_game(sparse, 7).unwrap();
+    fetch(&mut core, PICK);
+    // A herd of one or two near the camp.
+    let grazer = animals(&core).swap_remove(0);
+    let herd = grazer.parent.clone();
+    let count = population(&core, &herd);
+    assert!((1..4).contains(&count), "{count}");
+    hunt(&mut core, &grazer);
+    for left in (0..count - 1).rev() {
+        assert_eq!(population(&core, &herd), left + 1);
+        let mut near = animals(&core).into_iter();
+        let grazer = near.find(|one| one.parent == herd).unwrap();
+        hunt(&mut core, &grazer);
+    }
+    assert_eq!(population(&core, &herd), 0);
+    for _ in 0..24 {
+        wait(&mut core, 30 * GameTime::DAY.0);
+        assert_eq!(population(&core, &herd), 0);
+        for k in 0..8 {
+            assert_eq!(core.entity(&individual(&herd, k)), Ok(None), "{k}");
+        }
+    }
+}
+
+/// A game with a resident of a generated settlement next to the player, who carries the pick.
+fn by_a_resident() -> (Core, Entity) {
+    let mut core = game();
+    fetch(&mut core, PICK);
+    for face in 0..6 {
+        for (i, j) in (0..5).flat_map(|i| (0..5).map(move |j| (i, j))) {
+            let region = id(&format!("gen:/rim/lode/pebble/r{face}-{i}-{j}"));
+            for site in core.contents(&region).unwrap() {
+                if site.kind != EntityKind::Site(SiteKind::Settlement) {
+                    continue;
+                }
+                go(&mut core, &site.position);
+                let mut found = core.nearby(100.0).unwrap().into_iter();
+                if let Some(resident) = found.find(|one| one.kind == EntityKind::Resident) {
+                    go(&mut core, &resident.position);
+                    return (core, resident);
+                }
+            }
+        }
+    }
+    panic!("no resident");
+}
+
+/// C7 of ADR 0022.
+#[test]
+fn a_killed_resident_is_in_no_answer_and_has_no_schedule() {
+    let (mut core, resident) = by_a_resident();
+    let (pick, position) = (id(PICK), resident.position.clone());
+    let (heading, pitch) = aim(&core, &raised(&position, 0.9));
+    core.attack(Some(pick.clone()), heading, pitch).unwrap();
+    assert_eq!(core.step(), Ok(killed(&resident.id)));
+    let expected = PlayerFact::Killed {
+        target: resident.id.clone(),
+        weapon: Some(pick),
+        ranged: false,
+        position,
+        left: None,
+    };
+    assert_eq!(the_kill(&core).kind(), &FactKind::Player(expected));
+    for hours in [0, 12, 24 * 30] {
+        wait(&mut core, hours * GameTime::HOUR.0);
+        let evaluations = core.schedule_evaluations();
+        assert_eq!(core.entity(&resident.id), Ok(None));
+        assert_eq!(core.schedule_evaluations(), evaluations);
+        let near = core.nearby(300.0).unwrap();
+        assert!(near.iter().all(|one| one.id != resident.id));
+        assert!(near.iter().any(|one| one.kind == EntityKind::Resident));
+        let site = id(resident.id.as_str().rsplit_once('/').unwrap().0);
+        let mut inside = core.contents(&site).unwrap();
+        for building in inside.clone() {
+            inside.extend(core.contents(&building.id).unwrap());
+        }
+        assert!(inside.iter().all(|one| one.id != resident.id));
+    }
+}
+
+/// Steps in which more than the kill happens: an item lands, an hour ends and a market changes.
+/// The kill comes last, and a replay and a load give the same game.
+#[test]
+fn a_kill_comes_behind_what_was_due_and_behind_what_landed() {
+    // A market in the camp whose stock changes in each tick.
+    let market = "[[market]]\nid = 'auth:/rim/lode/pebble/r0-3-3/site-1/market'\ngood = 'wire'\n\
+                  stock = 2000\ntarget_stock = 9000\ncapacity = 60000\nproduction_per_tick = 47\n\
+                  consumption_per_tick = 31\nbase_price = 250\nmin_price = 20\nmax_price = 5000\n";
+    let comment = "# Each kills anything here with one hit.";
+    let setting = changed(&[(comment, &format!("{market}{comment}"))]);
+    let mut core = Core::new_game(setting.clone(), 7).unwrap();
+    let pick = fetch(&mut core, PICK);
+    let lamp = fetch(&mut core, LAMP);
+    let grazer = animals(&core).swap_remove(0);
+    go(&mut core, &grazer.position);
+    let to_the_hour = GameTime::HOUR.0 - core.time().0 - 24;
+    wait(&mut core, to_the_hour);
+    // Straight down, so that it lands in the next step.
+    core.throw(lamp.clone(), 0.0, -std::f64::consts::FRAC_PI_2)
+        .unwrap();
+    let events = attack(&mut core, Some(&pick), &grazer.position);
+    let target = grazer.id.clone();
+    let landed = Event::ItemLanded { item: lamp };
+    assert_eq!(events, [landed, Event::Killed { target }]);
+    assert_eq!(core.time().0, GameTime::HOUR.0);
+    let behind = last(&core, 5);
+    assert!(
+        matches!(
+            &behind[..],
+            [
+                FactKind::Player(PlayerFact::Waited { .. }),
+                FactKind::Player(PlayerFact::Moved { .. }),
+                FactKind::Macro(MacroFact::Markets(_)),
+                FactKind::Player(PlayerFact::Threw { .. }),
+                FactKind::Player(PlayerFact::Killed { .. }),
+            ]
+        ),
+        "{behind:?}"
+    );
+    let again = Core::replay(setting.clone(), 7, core.facts()).unwrap();
+    assert_eq!(again.state_hash(), core.state_hash());
+    assert_eq!(again.entity(&grazer.id), Ok(None));
+    let (loaded, _) = Core::load(setting, &core.save().unwrap()).unwrap();
+    assert_eq!(loaded.state_hash(), core.state_hash());
+}
+
+/// C5 of ADR 0022.
+#[test]
+fn the_step_in_which_the_player_dies_kills_nothing() {
+    let vacuum = changed(&[
+        (
+            "environment.pressure = 60_000.0",
+            "environment.pressure = 0.0",
+        ),
+        ("environment.oxygen = 0.21", "environment.oxygen = 0.0"),
+    ]);
+    let mut core = Core::new_game(vacuum.clone(), 7).unwrap();
+    let pick = fetch(&mut core, PICK);
+    let grazer = animals(&core).swap_remove(0);
+    go(&mut core, &grazer.position);
+    // When the player dies there, in a copy of the game.
+    let mut copy = Core::replay(vacuum.clone(), 7, core.facts()).unwrap();
+    wait(&mut copy, GameTime::DAY.0);
+    assert!(copy.condition().dead);
+    let to = copy.time().0 - core.time().0 - 24;
+    wait(&mut core, to);
+    assert!(!core.condition().dead);
+    assert_eq!(attack(&mut core, Some(&pick), &grazer.position), []);
+    assert!(core.condition().dead);
+    assert!(core.entity(&grazer.id).unwrap().is_some());
+    let kill = |fact: &Fact| matches!(fact.kind(), FactKind::Player(PlayerFact::Killed { .. }));
+    assert!(!core.facts().iter().any(kill));
 }

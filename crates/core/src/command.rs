@@ -240,6 +240,14 @@ pub enum Event {
     },
 }
 
+/// What an attack hits in a step.
+struct Blow {
+    target: Target,
+    damage: u32,
+    /// The fact, if this kills the target.
+    death: PlayerFact,
+}
+
 /// Why a command or a live step did nothing, or why [`Core::gravity`] has no answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -284,6 +292,9 @@ pub enum CommandError {
     NoAim,
     /// This item is no weapon.
     NoWeapon(PathId),
+    /// A `killed` of this target cannot be in the log where it is, which only a save that no game
+    /// wrote, or a log that no game made, can say.
+    BadKill(PathId),
     /// The player is aboard the ship.
     Aboard,
     /// The player is not aboard the ship.
@@ -433,8 +444,9 @@ impl fmt::Display for CommandError {
                 write!(f, "a sleep is at least {hours} standard hours")
             }
             Self::InTheAir(id) => write!(f, "{id} is in the air"),
-            Self::NoAim => f.write_str("a throw needs a finite heading and pitch"),
+            Self::NoAim => f.write_str("a throw and an attack need a finite heading and pitch"),
             Self::NoWeapon(id) => write!(f, "{id} is no weapon"),
+            Self::BadKill(id) => write!(f, "no game can have killed {id} here"),
             Self::Aboard => f.write_str("the player is aboard the ship"),
             Self::NotAboard => f.write_str("the player is not aboard the ship"),
             Self::NoShip => f.write_str("there is no ship"),
@@ -683,6 +695,10 @@ impl Core {
                             core.live.follow(core.state.player());
                             done
                         })
+                    }
+                    // Nor this: how the fight went is not in the log.
+                    PlayerFact::Killed { .. } => {
+                        (core.check_kill(&kind)).and_then(|()| core.state.act(kind, None))
                     }
                     // Nor this: how it flew is not in the log. What it lies in is checked
                     // against the world, as for a drop.
@@ -1385,12 +1401,9 @@ impl Core {
         self.setting.weapon(&stored.item_kind)
     }
 
-    /// What an attack hits at `time`, from where the player is, and the weapon that it is with.
-    fn strike(
-        &self,
-        attack: &Attack,
-        time: GameTime,
-    ) -> Result<Option<(Target, Weapon)>, CommandError> {
+    /// What an attack hits at `time`, from where the player is, if it hits, and what its death
+    /// would then be.
+    fn strike(&self, attack: &Attack, time: GameTime) -> Result<Option<Blow>, CommandError> {
         let player = self.player();
         let weapon = match &attack.weapon {
             None => UNARMED,
@@ -1402,10 +1415,7 @@ impl Core {
             },
         };
         let world = self.world();
-        let now = Now {
-            time,
-            evaluations: &self.evaluations,
-        };
+        let now = Now { time, ..self.now() };
         // Far enough that whatever a part of is in reach of the eyes has its position within.
         let radius = weapon.reach + combat::WIDEST + combat::EYES;
         let found = world.nearby(&player.position, radius, now)?;
@@ -1423,7 +1433,80 @@ impl Core {
         let eyes = combat::eyes(&player.position);
         let seed = self.state.seed();
         let found = combat::hit(seed, time.0, eyes, attack.aim, weapon, targets.collect());
-        Ok(found.map(|target| (target, weapon)))
+        let Some(target) = found else { return Ok(None) };
+        let left = match combat::herd_of(&target.id) {
+            Some((herd, _)) => Some(self.left_of(&herd, now)?),
+            None => None,
+        };
+        let death = PlayerFact::Killed {
+            target: target.id.clone(),
+            weapon: attack.weapon.clone(),
+            ranged: weapon.ranged,
+            position: target.position.clone(),
+            left,
+        };
+        Ok(Some(Blow {
+            target,
+            damage: weapon.damage,
+            death,
+        }))
+    }
+
+    /// What a kill at `now` leaves of the herd with this ID, which has an animal then.
+    fn left_of(&self, herd: &PathId, now: Now) -> Result<u64, CommandError> {
+        let region = herd
+            .as_str()
+            .rsplit_once('/')
+            .map_or("", |(region, _)| region);
+        let region: PathId = region.parse().expect("the ID of a herd of the game");
+        let herds = self.herds_at(&region, now).map_err(LookupError::from)?;
+        let found = herds.into_iter().find(|found| found.id == *herd);
+        Ok(found.map_or(0, |found| found.count.saturating_sub(1)))
+    }
+
+    /// Whether the world has the kill that this `killed` says, at the time it is (C8). What the
+    /// log alone can tell of it is in [`State::act`].
+    fn check_kill(&self, fact: &PlayerFact) -> Result<(), CommandError> {
+        let PlayerFact::Killed {
+            target,
+            weapon,
+            ranged,
+            position,
+            left,
+        } = fact
+        else {
+            return Ok(());
+        };
+        // A load asks this of the log alone, and a command of the state.
+        if self.state.aboard() {
+            return Err(CommandError::Aboard);
+        }
+        let wrong = || CommandError::BadKill(target.clone());
+        let with = match weapon {
+            None => Some(UNARMED),
+            Some(item) => self.weapon(item),
+        };
+        if with.is_none_or(|with| with.ranged != *ranged) {
+            return Err(wrong());
+        }
+        let found = self.world().entity(target, self.now());
+        let found = found.map_err(LookupError::from)?;
+        let there = found.is_some_and(|found| {
+            matches!(found.kind, EntityKind::Animal | EntityKind::Resident)
+                && found.position == *position
+        });
+        if !there {
+            return Err(wrong());
+        }
+        let herd = combat::herd_of(target);
+        let now = match herd {
+            Some((herd, _)) => Some(self.left_of(&herd, self.now())?),
+            None => None,
+        };
+        if *left != now {
+            return Err(wrong());
+        }
+        Ok(())
     }
 
     /// Takes one live step, a sixtieth of a second of the player's motion, in which the game
@@ -1467,8 +1550,21 @@ impl Core {
         let is_due = is_late || arrives || to.0 / GameTime::HOUR.0 > now.0 / GameTime::HOUR.0;
         let mut outcome = Vec::new();
         let mut down = Vec::new();
+        // The step in which the player dies resolves no attack.
+        let mut struck = None;
+        let mut death = None;
+        if let Some(blow) = blow.filter(|_| !self.dead()) {
+            let from = &self.live.player.position;
+            if self.live.wounds.hurt(&blow.target, blow.damage, from) {
+                let target = blow.target.id;
+                death = Some((blow.death, Event::Killed { target }));
+            } else {
+                let target = blow.target.id;
+                struck = Some(Event::Hit { target });
+            }
+        }
         // The step in which the player dies goes into the log.
-        if is_due || !threw.is_empty() || self.dead() {
+        if is_due || !threw.is_empty() || death.is_some() || self.dead() {
             if arrives {
                 // The steps since the last commit are a wait, which the arrival splits.
                 let passed = self.live.take_time();
@@ -1486,21 +1582,17 @@ impl Core {
                 let done = self.state.act(fact, None);
                 done.expect("an item in the air is carried");
             }
+            if let Some((fact, event)) = death {
+                let done = self.state.act(fact, None);
+                done.expect("a living target, and a weapon that the player carries");
+                struck = Some(event);
+            }
             self.follow();
         }
         // The step in which the player dies resolves no attack.
-        let blow = blow.filter(|_| !self.dead()).map(|(target, weapon)| {
-            let from = &self.live.player.position;
-            let kills = self.live.wounds.hurt(&target, weapon.damage, from);
-            if kills {
-                Event::Killed { target: target.id }
-            } else {
-                Event::Hit { target: target.id }
-            }
-        });
         self.endure(harm);
         let landed = landed.then_some(Event::Landed);
-        let events = outcome.into_iter().chain(down).chain(blow);
+        let events = outcome.into_iter().chain(down).chain(struck);
         Ok(events.chain(landed).collect())
     }
 
@@ -1658,6 +1750,7 @@ impl Core {
         Now {
             time: self.time(),
             evaluations: &self.evaluations,
+            kills: self.state.kills(),
         }
     }
 

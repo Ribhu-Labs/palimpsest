@@ -8605,3 +8605,618 @@ fn a_replay_refuses_what_a_load_refuses_of_a_changed_log_of_jumps() {
         }
     });
 }
+
+/// Kills, herds and the dead (ADR 0022, "Attack and hunting"; ADR 0006).
+mod kill {
+    use std::f64::consts::FRAC_PI_2;
+
+    use palimpsest_core::generators::SiteKind;
+
+    use super::*;
+
+    const KILL_GOLDEN: &str = include_str!("../../../golden/saves/v1-kill.jsonl");
+
+    const GUN: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/bolt-gun";
+    const PICK: &str = "auth:/rim/lode/pebble/r0-3-3/site-1/pick";
+    const GRAZER: &str = "auth:/rim/lode/pebble/grazer";
+
+    /// The setting of the sample save `golden/saves/v1-kill.jsonl`.
+    static WITH_KILL: LazyLock<Setting> = LazyLock::new(|| {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let setting = Setting::load(&fixtures.join("saves/v1-kill/setting.toml"));
+        setting.unwrap_or_else(|e| panic!("{e}"))
+    });
+
+    /// [`WITH_KILL`] with these in place of texts of the records of its pack, and these records
+    /// behind them.
+    fn changed(changes: &[(&str, &str)], more: &str) -> Setting {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/saves/v1-kill");
+        let mut text = include_str!("fixtures/saves/v1-kill/pack/records/world.toml").to_owned();
+        for (old, new) in changes {
+            assert_eq!(text.matches(old).count(), 1, "{old}");
+            text = text.replace(old, new);
+        }
+        text += more;
+        let path = fixtures.join("setting.toml");
+        let setting = Setting::load_with_text(&path, "kill", "records/world.toml", &text);
+        setting.unwrap_or_else(|e| panic!("{e}"))
+    }
+
+    /// The records of another sample pack from its record of this type on.
+    fn records_from(records: &str, of: &str) -> String {
+        let at = records.find(of).unwrap_or_else(|| panic!("no {of}"));
+        format!("\n{}", &records[at..])
+    }
+
+    fn game_of(setting: &Setting) -> Core {
+        Core::new_game(setting.clone(), 7).unwrap()
+    }
+
+    fn apart(a: &Position, b: &Position) -> f64 {
+        let off = [0, 1, 2].map(|k| a.coordinates[k] - b.coordinates[k]);
+        off.iter().map(|x| x * x).sum::<f64>().sqrt()
+    }
+
+    /// The animal that is nearest to the player.
+    fn grazer(core: &Core) -> Entity {
+        let here = &core.player().position;
+        let near = core.nearby(300.0).unwrap().into_iter();
+        let animals = near.filter(|one| one.kind == EntityKind::Animal);
+        animals
+            .min_by(|a, b| apart(&a.position, here).total_cmp(&apart(&b.position, here)))
+            .expect("an animal")
+    }
+
+    /// Attacks straight down, and takes the step.
+    fn strike(core: &mut Core, weapon: Option<&str>) -> Vec<Event> {
+        core.attack(weapon.map(id), 0.0, -FRAC_PI_2).unwrap();
+        core.step().unwrap()
+    }
+
+    /// Goes to the nearest animal and attacks it.
+    fn hunt(core: &mut Core, weapon: Option<&str>) -> (Entity, Vec<Event>) {
+        let animal = grazer(core);
+        go(core, &animal.position);
+        let events = strike(core, weapon);
+        (animal, events)
+    }
+
+    /// Goes to a resident of a generated settlement of the moon.
+    fn to_a_resident(core: &mut Core) -> Option<Entity> {
+        for face in 0..6 {
+            for (i, j) in (0..5).flat_map(|i| (0..5).map(move |j| (i, j))) {
+                let region = id(&format!("gen:/rim/lode/pebble/r{face}-{i}-{j}"));
+                for site in core.contents(&region).unwrap() {
+                    if site.kind != EntityKind::Site(SiteKind::Settlement) {
+                        continue;
+                    }
+                    go(core, &site.position);
+                    let mut found = core.nearby(100.0).unwrap().into_iter();
+                    if let Some(resident) = found.find(|one| one.kind == EntityKind::Resident) {
+                        go(core, &resident.position);
+                        return Some(resident);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// The session that made `golden/saves/v1-kill.jsonl`: both weapons and the lamp taken, a
+    /// grazer killed with the pick and one with the bolt gun, a resident killed, and an hour's
+    /// wait.
+    fn kill_session() -> Core {
+        let mut core = game_of(&WITH_KILL);
+        for item in [GUN, PICK, LAMP] {
+            fetch(&mut core, &id(item));
+        }
+        for weapon in [PICK, GUN] {
+            let (target, events) = hunt(&mut core, Some(weapon));
+            assert_eq!(events, [Event::Killed { target: target.id }]);
+        }
+        let resident = to_a_resident(&mut core).expect("a resident");
+        let target = resident.id;
+        assert_eq!(strike(&mut core, Some(PICK)), [Event::Killed { target }]);
+        wait(&mut core, HOUR);
+        core
+    }
+
+    /// The facts `killed` of a log, each with its place in it.
+    fn kills(core: &Core) -> Vec<(usize, PlayerFact)> {
+        let facts = core.facts().iter().enumerate();
+        let kills = facts.filter_map(|(at, fact)| match fact.kind() {
+            FactKind::Player(kind @ PlayerFact::Killed { .. }) => Some((at, kind.clone())),
+            _ => None,
+        });
+        kills.collect()
+    }
+
+    fn target_of(kill: &PlayerFact) -> (&PathId, Option<u64>) {
+        let PlayerFact::Killed { target, left, .. } = kill else {
+            panic!("{kill:?}");
+        };
+        (target, *left)
+    }
+
+    #[test]
+    fn the_sample_save_with_a_kill_loads_and_holds_the_session() {
+        let load = Core::load(WITH_KILL.clone(), KILL_GOLDEN.as_bytes());
+        let (core, report) = load.unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(report.differences, with_added(KILL_GOLDEN, vec![]));
+        assert_eq!(text(&core), written_now(KILL_GOLDEN));
+        for kind in ["\"killed\":", "\"kind\":\"herd\"", "\"kind\":\"dead\""] {
+            assert!(KILL_GOLDEN.contains(kind), "{kind}");
+        }
+
+        let [(_, picked), (_, shot), (_, murdered)] = &kills(&core)[..] else {
+            panic!("{:?}", core.facts());
+        };
+        let (first, left) = target_of(picked);
+        let (second, fewer) = target_of(shot);
+        assert_eq!(fewer, left.map(|left| left - 1));
+        let (resident, none) = target_of(murdered);
+        assert_eq!(none, None);
+        assert!(resident.slot().starts_with("resident-"), "{resident}");
+        for target in [first, second, resident] {
+            assert_eq!(core.entity(target), Ok(None), "{target}");
+        }
+        // Two fewer than in the same game without a kill.
+        let region = id("gen:/rim/lode/pebble/r0-3-3");
+        let mut whole = game_of(&WITH_KILL);
+        wait(&mut whole, core.time().0);
+        let [natural, now] = [&whole, &core].map(|c| c.population(&region, &id(GRAZER)).unwrap());
+        assert_eq!(now, natural - 2);
+        assert_eq!(fewer, Some(now));
+    }
+
+    #[test]
+    fn the_session_makes_the_sample_save_with_a_kill() {
+        let core = kill_session();
+        assert_eq!(text(&core), written_now(KILL_GOLDEN));
+        let replayed = Core::replay(WITH_KILL.clone(), 7, core.facts()).unwrap();
+        assert_eq!(text(&replayed), written_now(KILL_GOLDEN));
+        assert_eq!(replayed.state_hash(), core.state_hash());
+    }
+
+    /// A4 of Issue 310.
+    #[test]
+    fn a_save_in_the_middle_of_a_fight_loads_with_every_target_whole() {
+        let mut core = game_of(&WITH_KILL);
+        let (target, events) = hunt(&mut core, None);
+        let hit = [Event::Hit {
+            target: target.id.clone(),
+        }];
+        assert_eq!(events, hit);
+        for _ in 0..4 {
+            assert_eq!(strike(&mut core, None), hit);
+        }
+        // One more blow would kill it.
+        let saved = text(&core);
+        assert!(
+            !saved.contains("killed") && !saved.contains("herd"),
+            "{saved}"
+        );
+        let (mut again, _) = Core::load(WITH_KILL.clone(), saved.as_bytes()).unwrap();
+        assert_eq!(text(&again), saved);
+        assert_eq!(again.state_hash(), core.state_hash());
+        for _ in 0..5 {
+            assert_eq!(strike(&mut again, None), hit);
+        }
+        let killed = [Event::Killed { target: target.id }];
+        assert_eq!(strike(&mut again, None), killed);
+        assert_eq!(strike(&mut core, None), killed);
+    }
+
+    fn act(core: &mut Core, act: u8) {
+        match act {
+            0 => drop(hunt(core, Some(PICK))),
+            1 => drop(hunt(core, Some(GUN))),
+            2 => drop(hunt(core, None)),
+            3 => wait(core, 200 * HOUR),
+            4 => {
+                if to_a_resident(core).is_some() {
+                    strike(core, Some(PICK));
+                }
+            }
+            5 => drop(strike(core, None)),
+            _ => unreachable!(),
+        }
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(32))]
+
+        /// A3 of Issue 310.
+        #[test]
+        fn a_game_with_kills_saves_loads_and_replays_the_same(acts in vec(0..6_u8, 0..12)) {
+            let mut core = game_of(&WITH_KILL);
+            for item in [GUN, PICK] {
+                fetch(&mut core, &id(item));
+            }
+            for one in acts {
+                act(&mut core, one);
+            }
+            let saved = text(&core);
+            let (again, report) = Core::load(WITH_KILL.clone(), saved.as_bytes()).unwrap();
+            prop_assert_eq!(report.differences, vec![]);
+            prop_assert_eq!(&text(&again), &saved);
+            prop_assert_eq!(again.state_hash(), core.state_hash());
+            // The log of the save has the steps that the game has not committed.
+            let replayed = Core::replay(WITH_KILL.clone(), 7, again.facts());
+            let replayed = replayed.unwrap_or_else(|error| panic!("{error}"));
+            prop_assert_eq!(&text(&replayed), &saved);
+            prop_assert_eq!(replayed.state_hash(), core.state_hash());
+        }
+    }
+
+    /// The header of the sample at the start of a game, and its line of the player.
+    fn start_of_a_log() -> String {
+        let mut lines = KILL_GOLDEN.lines();
+        let header = lines.next().unwrap();
+        let (before, after) = header.split_once("\"time\":").unwrap();
+        let (_, after) = after.split_once(',').unwrap();
+        let player = lines.find(|line| line.contains("\"kind\":\"player\""));
+        format!("{before}\"time\":0,{after}\n{}\n", player.unwrap())
+    }
+
+    fn fact_line(seq: usize, time: u64, kind: &str) -> String {
+        format!(r#"{{"fact":{{"seq":{seq},"time":{time},"cause":"player","kind":{kind}}}}}"#)
+    }
+
+    /// A save whose log has these facts, each with its time.
+    fn with_log(facts: &[(u64, String)]) -> String {
+        let lines = facts.iter().enumerate();
+        let lines = lines.map(|(seq, (time, kind))| fact_line(seq, *time, kind) + "\n");
+        start_of_a_log() + &lines.collect::<String>()
+    }
+
+    /// A `killed` with these in place of what follows its target.
+    fn killed(target: &str, rest: &str) -> String {
+        format!(
+            r#"{{"killed":{{"target":"{target}","position":{{"body":"auth:/rim/lode/pebble","coordinates":[1500.0,0.0,0.0]}},{rest}}}}}"#
+        )
+    }
+
+    fn animal(k: &str, left: u64) -> String {
+        let target = format!("gen:/rim/lode/pebble/r0-3-3/herd-grazer/{k}");
+        killed(&target, &format!(r#""ranged":false,"left":{left}"#))
+    }
+
+    const RESIDENT: &str = "gen:/rim/lode/pebble/r0-0-0/site-0/resident-1";
+
+    fn wait_of(units: u64) -> String {
+        format!(r#"{{"waited":{{"duration":{units}}}}}"#)
+    }
+
+    fn load_kill(save: &str) -> Option<LoadError> {
+        Core::load(WITH_KILL.clone(), save.as_bytes()).err()
+    }
+
+    /// The last of the facts is refused for this.
+    fn refused(facts: &[(u64, String)], message: &str) {
+        let save = with_log(facts);
+        match load_kill(&save) {
+            Some(LoadError::Line {
+                line,
+                message: found,
+            }) => {
+                assert_eq!(line, facts.len() + 2, "{found}");
+                assert!(found.contains(message), "{found}");
+            }
+            other => panic!("{other:?}: {save}"),
+        }
+    }
+
+    /// All of the facts can follow each other: the load gets as far as the lines, which do not
+    /// have the kills.
+    fn good(facts: &[(u64, String)], what: &'static str) {
+        let error = load_kill(&with_log(facts));
+        assert_eq!(error, Some(LoadError::Facts { what }), "{facts:?}");
+    }
+
+    const NO_KILL: &str = "no game can have killed";
+
+    #[test]
+    fn a_load_refuses_a_second_kill_of_one_target() {
+        let second = [
+            (0, animal("1", 5)),
+            (0, wait_of(1_000)),
+            (1_000, animal("1", 4)),
+        ];
+        refused(&second, NO_KILL);
+        let resident = killed(RESIDENT, r#""ranged":false"#);
+        refused(&[(0, resident.clone()), (0, resident.clone())], NO_KILL);
+        good(&[(0, resident)], "the dead");
+        good(&[(0, animal("1", 5)), (0, animal("2", 4))], "herds");
+    }
+
+    #[test]
+    fn a_load_refuses_a_kill_in_a_herd_at_zero() {
+        let facts = [
+            (0, animal("1", 0)),
+            (0, wait_of(1_000)),
+            (1_000, animal("2", 0)),
+        ];
+        refused(&facts, NO_KILL);
+    }
+
+    #[test]
+    fn a_load_refuses_a_count_that_is_not_one_less_at_the_same_time() {
+        for left in [3, 5] {
+            refused(&[(0, animal("1", 5)), (0, animal("2", left))], NO_KILL);
+        }
+    }
+
+    /// The most that a herd of any world grows back in a unit of time is 2^56 animals in 360
+    /// days.
+    #[test]
+    fn a_load_refuses_a_count_above_what_any_herd_grows_back() {
+        let after = |units: u64, left: u64| {
+            [
+                (0, animal("1", 5)),
+                (0, wait_of(units)),
+                (units, animal("2", left)),
+            ]
+        };
+        let most = (1_u64 << 56) / (360 * GameTime::DAY.0);
+        good(&after(1, 5 + most - 1), "time");
+        refused(&after(1, 5 + most), NO_KILL);
+        // A season can take any number.
+        good(&after(1, 0), "time");
+        refused(&[(0, animal("1", 1 << 56))], NO_KILL);
+        good(&[(0, animal("1", (1 << 56) - 1))], "herds");
+    }
+
+    #[test]
+    fn a_load_refuses_a_weapon_that_is_not_carried_and_a_shot_without_one() {
+        let with = |rest: &str| {
+            let target = "gen:/rim/lode/pebble/r0-3-3/herd-grazer/1";
+            [(0, killed(target, rest))]
+        };
+        let rest = format!(r#""weapon":"{PICK}","ranged":false,"left":5"#);
+        refused(&with(&rest), "the player does not carry");
+        refused(&with(r#""ranged":true,"left":5"#), NO_KILL);
+    }
+
+    #[test]
+    fn a_load_refuses_a_count_for_what_is_no_animal_and_none_for_one() {
+        let animal_without = "gen:/rim/lode/pebble/r0-3-3/herd-grazer/1";
+        refused(&[(0, killed(animal_without, r#""ranged":false"#))], NO_KILL);
+        for target in [
+            RESIDENT,
+            // No number of an animal.
+            "gen:/rim/lode/pebble/r0-3-3/herd-grazer/01",
+            "auth:/rim/lode/pebble/r0-3-3/herd-grazer/1",
+        ] {
+            refused(
+                &[(0, killed(target, r#""ranged":false,"left":5"#))],
+                NO_KILL,
+            );
+        }
+    }
+
+    fn with_line_of(save: &str, part: &str, by: &str) -> String {
+        let old = save.lines().find(|line| line.contains(part)).expect(part);
+        let new = if by.is_empty() {
+            String::new()
+        } else {
+            format!("{by}\n")
+        };
+        save.replacen(&format!("{old}\n"), &new, 1)
+    }
+
+    #[test]
+    fn a_load_refuses_herds_and_dead_that_the_facts_do_not_lead_to() {
+        let save = KILL_GOLDEN;
+        let line = |part: &str| save.lines().find(|line| line.contains(part)).expect(part);
+        let herd = line("\"kind\":\"herd\"");
+        let dead = line("\"kind\":\"dead\"");
+        let facts = |what| Some(LoadError::Facts { what });
+        assert_eq!(load_kill(&with_line_of(save, herd, "")), facts("herds"));
+        let (before, after) = herd.split_once("\"count\":").unwrap();
+        let (count, after) = after.split_once(',').unwrap();
+        let count: u64 = count.parse().unwrap();
+        let more = format!("{before}\"count\":{},{after}", count + 1);
+        assert_eq!(load_kill(&with_line_of(save, herd, &more)), facts("herds"));
+        assert_eq!(load_kill(&with_line_of(save, dead, "")), facts("the dead"));
+        let other = dead.replace("/resident-", "/resident-9");
+        assert_eq!(
+            load_kill(&with_line_of(save, dead, &other)),
+            facts("the dead")
+        );
+    }
+
+    /// The game of `core` has no kill: a save with one appended to its log is refused for this,
+    /// and so is a replay.
+    fn refuses_a_kill(core: &Core, setting: &Setting, kill: &PlayerFact, message: &str) {
+        let seq = core.facts().len();
+        let kind = serde_json::to_string(kill).unwrap();
+        let mut save = text(core);
+        let line = save.lines().count() + 1;
+        save += &(fact_line(seq, core.time().0, &kind) + "\n");
+        match Core::load(setting.clone(), save.as_bytes()).err() {
+            Some(LoadError::Line {
+                line: at,
+                message: found,
+            }) => assert_eq!((at, found.as_str()), (line, message)),
+            other => panic!("{other:?}"),
+        }
+        let mut facts = core.facts().to_vec();
+        facts.push(Fact::by_player(seq as u64, core.time(), kill.clone()));
+        let replay = Core::replay(setting.clone(), 7, &facts).map(drop);
+        assert_eq!(replay, Err(ReplayError::Fact { seq: seq as u64 }));
+    }
+
+    /// The `killed` that a blow at the nearest animal would write, were it to kill.
+    fn kill_of(core: &Core) -> PlayerFact {
+        let animal = grazer(core);
+        let region = animal.parent.as_str().rsplit_once('/').unwrap().0;
+        let herds = core.herds(&id(region)).unwrap();
+        let herd = herds.iter().find(|herd| herd.id == animal.parent).unwrap();
+        PlayerFact::Killed {
+            target: animal.id,
+            weapon: None,
+            ranged: false,
+            position: animal.position,
+            left: Some(herd.count - 1),
+        }
+    }
+
+    /// The kill itself is one that the world has: what refuses it is how the player is.
+    #[test]
+    fn a_load_and_a_replay_refuse_a_kill_by_the_dead_the_aboard_and_the_riding() {
+        let vacuum = changed(
+            &[
+                (
+                    "environment.pressure = 60_000.0",
+                    "environment.pressure = 0.0",
+                ),
+                ("environment.oxygen = 0.21", "environment.oxygen = 0.0"),
+            ],
+            "",
+        );
+        let mut core = game_of(&vacuum);
+        wait(&mut core, 30 * GameTime::DAY.0);
+        assert!(core.condition().dead);
+        refuses_a_kill(&core, &vacuum, &kill_of(&core), "the player is dead");
+
+        let records = include_str!("fixtures/saves/v1-ship/pack/records/ship.toml");
+        // The ship lifts off a lighter moon only.
+        let light = [("gm = 1.0e7", "gm = 2.25e6")];
+        let flying = changed(&light, &records_from(records, "[[ship]]"));
+        let mut core = game_of(&flying);
+        let ship = core.ship().unwrap().unwrap().position;
+        go(&mut core, &ship);
+        core.command(Command::TakeOff).unwrap();
+        refuses_a_kill(
+            &core,
+            &flying,
+            &kill_of(&core),
+            "the player is aboard the ship",
+        );
+
+        let records = include_str!("fixtures/saves/v1-ride/pack/records/ride.toml");
+        let riding = changed(&[], &records_from(records, "[[player]]"));
+        let mut core = game_of(&riding);
+        let camp = entity(&core, &id(CAMP)).position;
+        go(&mut core, &camp);
+        buy(&mut core, LOOP, END).unwrap();
+        core.command(Command::Board).unwrap();
+        let riding_error = CommandError::Riding.to_string();
+        refuses_a_kill(&core, &riding, &kill_of(&core), &riding_error);
+    }
+
+    /// What a replay gives for the log of the session with its fact `at` changed, and nothing
+    /// behind it.
+    fn replay_of(core: &Core, at: usize, kind: PlayerFact) -> Result<(), ReplayError> {
+        let mut facts = core.facts()[..=at].to_vec();
+        facts[at] = Fact::by_player(at as u64, facts[at].time(), kind);
+        Core::replay(WITH_KILL.clone(), 7, &facts).map(drop)
+    }
+
+    #[test]
+    fn a_replay_refuses_a_kill_that_the_world_does_not_have() {
+        let core = kill_session();
+        let kills = kills(&core);
+        let [(at, animal), _, (third, resident)] = &kills[..] else {
+            panic!("{kills:?}");
+        };
+        let refused = |at: usize| Err(ReplayError::Fact { seq: at as u64 });
+        let PlayerFact::Killed {
+            target,
+            weapon,
+            ranged,
+            position,
+            left,
+        } = animal.clone()
+        else {
+            panic!("{animal:?}");
+        };
+        let kill = |target: &PathId, weapon: &Option<PathId>, ranged, position: &Position, left| {
+            PlayerFact::Killed {
+                target: target.clone(),
+                weapon: weapon.clone(),
+                ranged,
+                position: position.clone(),
+                left,
+            }
+        };
+        let good = kill(&target, &weapon, ranged, &position, left);
+        assert_eq!(replay_of(&core, *at, good), Ok(()));
+
+        let mut moved = position.clone();
+        moved.coordinates[0] += 1.0;
+        let nobody = target.as_str().rsplit_once('/').unwrap().0;
+        let nobody = id(&format!("{nobody}/999999"));
+        let lamp = Some(id(LAMP));
+        let gun = Some(id(GUN));
+        let fewer = left.map(|left| left - 1);
+        for (what, changed) in [
+            ("a count", kill(&target, &weapon, ranged, &position, fewer)),
+            ("no count", kill(&target, &weapon, ranged, &position, None)),
+            ("a place", kill(&target, &weapon, ranged, &moved, left)),
+            ("nobody", kill(&nobody, &weapon, ranged, &position, left)),
+            ("no weapon", kill(&target, &lamp, ranged, &position, left)),
+            ("not ranged", kill(&target, &gun, false, &position, left)),
+            ("ranged", kill(&target, &weapon, true, &position, left)),
+        ] {
+            assert_eq!(replay_of(&core, *at, changed), refused(*at), "{what}");
+        }
+
+        // A site is there too, and is nobody.
+        let site = entity(&core, &id(CAMP));
+        let camp = kill(&site.id, &None, false, &site.position, None);
+        assert_eq!(replay_of(&core, *at, camp), refused(*at));
+
+        // The resident with a count.
+        let PlayerFact::Killed {
+            target,
+            weapon,
+            position,
+            ..
+        } = resident.clone()
+        else {
+            panic!("{resident:?}");
+        };
+        let counted = kill(&target, &weapon, false, &position, Some(5));
+        assert_eq!(replay_of(&core, *third, counted), refused(*third));
+    }
+
+    #[test]
+    fn a_replay_refuses_a_second_kill_and_a_weapon_that_is_not_carried() {
+        let mut core = kill_session();
+        let (_, first) = kills(&core)[0].clone();
+        let replay = |core: &Core, kill: PlayerFact| {
+            let mut facts = core.facts().to_vec();
+            let seq = facts.len() as u64;
+            facts.push(Fact::by_player(seq, core.time(), kill));
+            let refused = Err(ReplayError::Fact { seq });
+            assert_eq!(
+                Core::replay(WITH_KILL.clone(), 7, &facts).map(drop),
+                refused
+            );
+        };
+        replay(&core, first);
+
+        // The pick lies on the ground, and the world has all else that the kill says.
+        put(&mut core, &id(PICK)).unwrap();
+        let PlayerFact::Killed {
+            target,
+            position,
+            left,
+            ..
+        } = kill_of(&core)
+        else {
+            unreachable!();
+        };
+        let weapon = Some(id(PICK));
+        let kill = PlayerFact::Killed {
+            target,
+            weapon,
+            ranged: false,
+            position,
+            left,
+        };
+        replay(&core, kill);
+    }
+}

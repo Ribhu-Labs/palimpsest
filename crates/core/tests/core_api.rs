@@ -4149,7 +4149,7 @@ fn a_throw_needs_a_carried_item_a_finite_aim_and_a_gravity() {
     }
     assert_eq!(
         CommandError::NoAim.to_string(),
-        "a throw needs a finite heading and pitch"
+        "a throw and an attack need a finite heading and pitch"
     );
     let other = id("auth:/corrowan/gone");
     let error = CommandError::NotCarried(other.clone());

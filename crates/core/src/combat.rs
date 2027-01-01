@@ -1,14 +1,74 @@
 //! What an attack hits, and the wounds that a fight leaves in the live level
 //! (`docs/adr/0022-life-wildlife-and-combat.md`, "Attack and hunting").
 
-use std::{collections::BTreeMap, f64::consts::TAU};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    f64::consts::TAU,
+};
 
 use crate::{
+    clock::GameTime,
     determinism::{Rng, child_seed},
-    fact::Position,
+    fact::{Position, StoredHerd},
     lookup::{dot, length, plane_at, unit, within},
-    path_id::PathId,
+    path_id::{Layer, PathId},
+    wildlife::{MOST_IN_A_HERD, regrown},
 };
+
+/// What kills have left behind (ADR 0022, C6 and C7). All of it follows from the `killed`
+/// facts. A save has the herds and the dead as lines too.
+#[derive(Clone, Default)]
+pub(crate) struct Kills {
+    /// The herds that were hunted, each as its last kill left it.
+    pub herds: BTreeMap<PathId, StoredHerd>,
+    /// By herd, the numbers of the animals that were killed.
+    pub numbers: BTreeMap<PathId, BTreeSet<u64>>,
+    /// The residents who were killed.
+    pub dead: BTreeSet<PathId>,
+}
+
+impl Kills {
+    /// Adds the kill of `target` at `time`, which left its herd with `left` animals, or changes
+    /// nothing and says no where no game can have made it after the kills before it (C8).
+    pub fn add(&mut self, target: &PathId, left: Option<u64>, time: GameTime) -> bool {
+        let (Some((herd, k)), Some(left)) = (herd_of(target), left) else {
+            return herd_of(target).is_none() && left.is_none() && self.dead.insert(target.clone());
+        };
+        if (self.numbers.get(&herd)).is_some_and(|killed| killed.contains(&k)) {
+            return false;
+        }
+        // The count before this kill is at most this, whatever the world.
+        let most = match self.herds.get(&herd) {
+            None => MOST_IN_A_HERD,
+            Some(before) => {
+                let since = GameTime(time.0.saturating_sub(before.time.0));
+                // In no time nothing grows, and nothing of the season changes.
+                if since.0 == 0 && before.count != left.saturating_add(1) {
+                    return false;
+                }
+                regrown(before.count, since, MOST_IN_A_HERD).min(MOST_IN_A_HERD)
+            }
+        };
+        // A herd at zero has nothing to kill.
+        if left >= most {
+            return false;
+        }
+        let herd_now = StoredHerd { count: left, time };
+        self.herds.insert(herd.clone(), herd_now);
+        self.numbers.entry(herd).or_default().insert(k);
+        true
+    }
+}
+
+/// The herd and the number of the animal that `id` is the ID of, if it is the ID of one.
+pub(crate) fn herd_of(id: &PathId) -> Option<(PathId, u64)> {
+    let (herd, number) = id.path().rsplit_once('/')?;
+    let herd = PathId::new(id.layer(), herd).ok()?;
+    let k = number.parse::<u64>().ok()?;
+    let animal = id.layer() == Layer::Gen && herd.slot().starts_with("herd-");
+    // `00` is no number of an animal.
+    (animal && k.to_string() == number).then_some((herd, k))
+}
 
 /// Goes into the seeds of what is drawn here. No generator has this name.
 const COMBAT: &str = "combat";
@@ -47,6 +107,8 @@ pub(crate) struct Weapon {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Target {
     pub id: PathId,
+    /// What it stands on.
+    pub position: Position,
     pub centre: [f64; 3],
     pub radius: f64,
     pub health: u32,
@@ -58,6 +120,7 @@ impl Target {
         let radius = across / 2.0;
         Self {
             id,
+            position: position.clone(),
             centre: above(position, radius),
             radius,
             health,
@@ -174,8 +237,13 @@ mod tests {
 
     fn ball(name: &str, centre: [f64; 3], radius: f64) -> Target {
         let id = format!("gen:/rim/lode/pebble/{name}").parse().unwrap();
+        let body = "auth:/rim/lode/pebble".parse().unwrap();
         Target {
             id,
+            position: Position {
+                body,
+                coordinates: centre,
+            },
             centre,
             radius,
             health: 1,

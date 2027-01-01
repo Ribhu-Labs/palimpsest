@@ -264,7 +264,7 @@ impl World<'_> {
         if let Some(vehicle) = self.vehicle_with_id(id, now.time)? {
             return Ok(Some(vehicle));
         }
-        if let Some(animal) = self.animal_with_id(id, now.time)? {
+        if let Some(animal) = self.animal_with_id(id, now)? {
             return Ok(Some(animal));
         }
         let inside = |ground: &Ground, site: &Site| {
@@ -343,7 +343,7 @@ impl World<'_> {
         }
         let vehicles = self.vehicles_near(&ground, now.time)?.into_iter();
         found.extend(vehicles.filter(near));
-        let animals = self.animals_near(&ground, from.coordinates, now.time)?;
+        let animals = self.animals_near(&ground, from.coordinates, now)?;
         let close = |e: &Entity| near(e) && within(&e.position, from, ANIMAL_DISTANCE);
         found.extend(animals.into_iter().filter(close));
         Ok(found)
@@ -503,7 +503,13 @@ impl World<'_> {
         let Content::Resident(residents) = made else {
             unreachable!("the resident generator makes residents");
         };
-        let mut residents = residents.into_iter().filter(wanted).peekable();
+        // The killed are gone: nothing is evaluated for them (ADR 0022, C7).
+        let alive = |resident: &Resident| !now.kills.dead.contains(&resident.id);
+        let mut residents = residents
+            .into_iter()
+            .filter(wanted)
+            .filter(alive)
+            .peekable();
         if residents.peek().is_none() {
             return Ok(found);
         }
