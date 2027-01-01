@@ -955,3 +955,4 @@ beside them.
   pad (#320).
 - How the page of the trips and the panel of a ride look on a display and feel with a real pad
   (#306).
+- How the page of the jumps looks on a display and feels with a real pad (#321).
