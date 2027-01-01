@@ -435,8 +435,9 @@ that in #320, each with the same mark for the points of that Issue's implementer
     of that of the condition (D10).
 - **D13. Take-off and landing** (#320). On foot the ship action of the table (D8) takes off. Aboard
   it opens the page "Landing" of the paged panel, and choosing a site there lands. What the core
-  refuses of either is [ADR 0020](0020-ships-flight-and-the-drive.md), "Take-off and landing", and the
-  client shows the reason in `Refused`. `godot/take_off.gd` is the feature (D1), `godot/landing.gd`
+  refuses of either is [ADR 0020](0020-ships-flight-and-the-drive.md), "Take-off and landing", and on a
+  ride [ADR 0021](0021-transport-network-and-fast-travel.md), D35, and the client shows the reason in
+  `Refused`. `godot/take_off.gd` is the feature (D1), `godot/landing.gd`
   the page, and `godot/tests/session_take_off.gd` holds what follows, in the setting
   `godot/tests/fixtures/take_off/`, but for what is marked read.
   - **The page** is among those of the panel just while the player is aboard, after the others, so
@@ -452,9 +453,11 @@ that in #320, each with the same mark for the points of that Issue's implementer
     live step runs: a take-off or a landing passes its own 30 game minutes and no more. What is held
     as it lifts counts only after it was let go of, by the rule of a change of mode (D8), and a game
     that stopped (K4) stays stopped.
-  - **The mark** says on foot that the player is near enough to the ship to take off in it. The
-    binding answers that, by the core's `SHIP_REACH` (`at_ship` in `crates/godot/src/ship.rs`), and
-    the client measures nothing. Whether the ship can lift off there, only the take-off says (read).
+  - **The mark** says, while the player is not aboard, that they are near enough to the ship to take
+    off in it. The binding answers that, by the core's `SHIP_REACH` (`at_ship` in
+    `crates/godot/src/ship.rs`), and the client measures nothing. Whether they can take off there, only
+    the take-off says (read): the mark looks neither at the weight of the ship nor at a ride, which
+    #306 brings to the client.
     Implementer: the mark stands where the panel of the flight is aboard (D12), and names no key
     (read).
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).

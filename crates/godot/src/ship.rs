@@ -45,8 +45,9 @@ impl Core {
         }))
     }
 
-    /// Whether the player on foot is near enough to the ship to take off in it, within
-    /// `SHIP_REACH` of the core: a `bool`. Whether the ship can lift off there `take_off` says.
+    /// Whether the player, while not aboard, is within `SHIP_REACH` of the core of the ship: a
+    /// `bool`. Whether they can take off there `take_off` says: this looks neither at a ride nor at
+    /// the weight of the ship.
     #[func]
     fn at_ship(&self) -> Variant {
         // From `nearby`, which is kept until the game changes, and not from `Core::ship` (see
