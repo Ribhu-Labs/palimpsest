@@ -9,7 +9,7 @@ use palimpsest_core::{
     command::{Command, CommandError, Core, Event, MOST_WAIT},
     fact::{Cause, Fact, FactKind, MacroFact, PlayerFact, Position},
     frame::Frame,
-    generators::{Body, SiteKind},
+    generators::{Body, Content, GenerateError, Generator, GeneratorSet, Params, SiteKind},
     lookup::{Entity, EntityKind, LookupError},
     path_id::PathId,
     region::Region,
@@ -471,6 +471,59 @@ fn an_attack_is_refused_where_no_step_on_foot_is_taken() {
         field: "gm",
     };
     refused(&mut core, None, error);
+}
+
+/// A `system` generator of another version, whose bodies have no radius that a frame can start
+/// at.
+struct NoRadius;
+
+impl Generator for NoRadius {
+    fn name(&self) -> &'static str {
+        "system"
+    }
+
+    fn version(&self) -> u32 {
+        2
+    }
+
+    fn generate(
+        &self,
+        world_seed: u64,
+        parent: &PathId,
+        params: &Params,
+    ) -> Result<Content, GenerateError> {
+        let made = GeneratorSet::standard().generate(world_seed, parent, params)?;
+        let Content::System(mut bodies) = made else {
+            panic!("{made:?}");
+        };
+        for body in &mut bodies {
+            body.radius = 0.0;
+        }
+        Ok(Content::System(bodies))
+    }
+}
+
+/// The player of a save stands on a generated body, which such a generator leaves no horizon to
+/// aim along.
+#[test]
+fn an_attack_is_refused_where_there_is_no_horizon() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/packs");
+    let setting = Setting::load(&fixtures.join("wildlife/setting.toml"));
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let mut core = Core::new_game(setting.clone(), 7).unwrap();
+    let above = Position {
+        body: id("gen:/rim/s1-3/planet-2"),
+        coordinates: [1_000.0, 12.0, 9.0],
+    };
+    let to = core.ground(&above).unwrap().unwrap();
+    go(&mut core, &to);
+    assert_eq!(core.attack(None, 0.0, 0.0), Ok(()));
+
+    let mut generators = GeneratorSet::standard();
+    generators.insert(Box::new(NoRadius));
+    let saved = core.save().unwrap();
+    let (mut core, _) = Core::load_with(setting, generators, &saved).unwrap();
+    refused(&mut core, None, CommandError::NoSuchPlace);
 }
 
 /// On the demo's planet a place this near the centre has more regions about it than a query

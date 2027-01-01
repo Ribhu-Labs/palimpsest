@@ -469,10 +469,12 @@ The research team decided for #310 what follows, but for the points marked "Impl
   attacks.
   - It is refused with `Dead`, `InTheAir`, `Riding`, `Aboard`, `NotCarried`, `NoAim`, with
     `NoWeapon` for an item that is no weapon, with `Lacks` or `NoSuchBody` as a step on foot is,
-    and with `NoSuchPlace` where the place of the player has no horizon to aim along (read).
+    and with `NoSuchPlace` where the place of the player has no horizon to aim along, as on a
+    body that a generator gives no usable radius.
     `an_attack_needs_a_carried_weapon_and_a_finite_aim`,
-    `an_attack_is_refused_to_the_dead_the_riding_and_whoever_is_aboard` and
-    `an_attack_is_refused_where_no_step_on_foot_is_taken` in `crates/core/tests/combat.rs`.
+    `an_attack_is_refused_to_the_dead_the_riding_and_whoever_is_aboard`,
+    `an_attack_is_refused_where_no_step_on_foot_is_taken` and
+    `an_attack_is_refused_where_there_is_no_horizon` in `crates/core/tests/combat.rs`.
   - Implementer: an attack that no step has resolved ends with the commands that end a wound (C4).
     A weapon that the player no longer carries at the step hits nothing.
     `an_attack_without_a_step_ends_with_a_command_that_moves_or_passes_time` and
