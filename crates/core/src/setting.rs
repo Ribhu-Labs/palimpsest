@@ -411,22 +411,25 @@ impl Setting {
         let Some(surface) = self.body(body.as_str()) else {
             return Ok(None);
         };
-        self.sites_on(generators, world_seed, body, surface, region)
+        let chances = self.params.region.clone();
+        self.sites_on(generators, world_seed, body, surface, chances, region)
             .map(Some)
     }
 
-    /// [`Setting::sites`] of a body with these regions, whoever made it.
+    /// [`Setting::sites`] of a body with these regions and with these chances of `region`,
+    /// whoever made it.
     pub(crate) fn sites_on(
         &self,
         generators: &GeneratorSet,
         world_seed: u64,
         body: &PathId,
         surface: generators::Body,
+        chances: RegionParams,
         region: Region,
     ) -> Result<Vec<Site>, GenerateError> {
         let params = Params::Region {
             body: surface,
-            params: self.params.region.clone(),
+            params: chances,
         };
         let parent = body.child(&region.slot())?;
         let Content::Region(mut sites) = generators.generate(world_seed, &parent, &params)? else {

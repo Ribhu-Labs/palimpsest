@@ -24,8 +24,8 @@ use palimpsest_core::{
     galaxy_map::{LIGHT_YEAR, LightYears, MapError},
     generators::{
         Biome, BiomeKind, BodyKind, Building, BuildingKind, Cell as SystemCell, Content,
-        GenerateError, Generator, GeneratorSet, Item, Params, Resident, Site, SiteKind, SystemBody,
-        Terrain, Wildlife,
+        GenerateError, Generator, GeneratorSet, Item, Params, RegionParams, Resident, Site,
+        SiteKind, SystemBody, Terrain, Wildlife,
     },
     jump,
     lookup::{Entity, EntityKind, LookupError},
@@ -5488,11 +5488,37 @@ fn shape_of(body: &SystemBody) -> palimpsest_core::generators::Body {
     }
 }
 
+/// What an hour on a body takes from someone whom nothing protects, in points of health: ADR 0022,
+/// E1, written out again.
+fn harm(body: &SystemBody) -> f64 {
+    let e = body.environment;
+    let past = |x: f64| x.max(0.0).ceil();
+    past((10_000.0 - e.pressure * e.oxygen) * 120.0 / 10_000.0)
+        + past(230.0 - e.temperature)
+        + past(e.temperature - 320.0)
+        + past(e.radiation * 1.0e5 - 1.0)
+        + past((e.toxicity - 0.5) * 200.0)
+}
+
+/// The chances of `region` on a generated body: ADR 0019, D21, written out again.
+fn chances_of(body: &SystemBody) -> RegionParams {
+    let mut chances = GENERATED.generator_params().region.clone();
+    let settlement = chances.settlement * ((500.0 - harm(body)).max(0.0) / 500.0);
+    chances.ruin += chances.settlement - settlement;
+    chances.settlement = settlement;
+    chances
+}
+
 /// What the `region` generator gives for a region of a generated body, at seed 7.
 fn region_sites(body: &SystemBody, region: Region) -> Vec<Site> {
+    generated_sites_with(body, region, chances_of(body))
+}
+
+/// [`region_sites`] with these chances.
+fn generated_sites_with(body: &SystemBody, region: Region, chances: RegionParams) -> Vec<Site> {
     let params = Params::Region {
         body: shape_of(body),
-        params: GENERATED.generator_params().region.clone(),
+        params: chances,
     };
     let parent = body.id.child(&region.slot()).unwrap();
     match GeneratorSet::standard().generate(7, &parent, &params) {
@@ -5734,6 +5760,116 @@ fn a_query_about_animals_makes_the_species_and_the_terrain_once() {
     let to = core.ground(&above).unwrap().unwrap();
     core.command(Command::Teleport { to }).unwrap();
     assert_eq!(made(&|| drop(core.nearby(300.0).unwrap())), [0, 2, 0]);
+}
+
+/// Every planet and moon of the generated systems of [`GENERATED`] at seed 7.
+fn generated_bodies() -> impl Iterator<Item = SystemBody> {
+    let cells = (0..16).flat_map(|i| (0..16).map(move |j| format!("gen:/rim/s{i}-{j}")));
+    let bodies = cells.flat_map(|system| system_bodies(&system));
+    bodies.filter(|body| body.region_grid.is_some())
+}
+
+/// The sites that the core has in a region of a body, each with its kind.
+fn sites_in(core: &Core, body: &PathId, region: Region) -> Vec<(PathId, EntityKind)> {
+    let region = body.child(&region.slot()).unwrap();
+    let sites = core.contents(&region).unwrap().into_iter();
+    sites.map(|site| (site.id, site.kind)).collect()
+}
+
+/// Issue 298, A1.
+#[test]
+fn the_harshest_generated_body_has_no_settlement_and_a_harmless_one_the_settings_share() {
+    let harshest = generated_bodies().max_by(|a, b| harm(a).total_cmp(&harm(b)));
+    let harmless = generated_bodies().find(|body| harm(body) == 0.0);
+    let core = new_game(&GENERATED, 7);
+    // Of the four slots of each of 1,000 regions: the share with a settlement, and with a ruin.
+    let shares = |body: &SystemBody| {
+        let grid = body.region_grid.unwrap().get();
+        let mut found = [0_u32; 2];
+        for k in 0..1_000 {
+            let (i, j) = (k % grid, k / grid);
+            for (_, kind) in sites_in(&core, &body.id, Region { face: 0, i, j }) {
+                found[0] += u32::from(kind == EntityKind::Site(SiteKind::Settlement));
+                found[1] += u32::from(kind == EntityKind::Site(SiteKind::Ruin));
+            }
+        }
+        found.map(|count| f64::from(count) / 4_000.0)
+    };
+    let chances = GENERATED.generator_params().region.clone();
+    let [settlements, ruins] = shares(&harshest.unwrap());
+    assert_eq!(settlements, 0.0);
+    let all = chances.settlement + chances.ruin;
+    assert!((ruins - all).abs() < 0.03, "{ruins}");
+    let [settlements, ruins] = shares(&harmless.unwrap());
+    let off = (settlements - chances.settlement).abs();
+    assert!(off < 0.02, "{settlements}");
+    assert!((ruins - chances.ruin).abs() < 0.03, "{ruins}");
+}
+
+/// Issue 298: one region of every generated body, so of every environment that the setting has.
+#[test]
+fn every_generated_body_has_the_sites_that_its_environment_gives() {
+    let core = new_game(&GENERATED, 7);
+    for body in generated_bodies() {
+        let middle = body.region_grid.unwrap().get() / 2;
+        let region = Region {
+            face: 0,
+            i: middle,
+            j: middle,
+        };
+        let expected = region_sites(&body, region).into_iter();
+        let expected: Vec<_> = expected
+            .map(|site| (site.id, EntityKind::Site(site.kind)))
+            .collect();
+        let found = sites_in(&core, &body.id, region);
+        assert_eq!(found, expected, "{}", body.id);
+        // With the setting's chances there would be the same sites, and only settlements turn.
+        let was = generated_sites_with(&body, region, GENERATED.generator_params().region.clone());
+        assert_eq!(found.len(), was.len(), "{}", body.id);
+        for ((id, kind), was) in found.into_iter().zip(was) {
+            assert_eq!(id, was.id);
+            let turned =
+                was.kind == SiteKind::Settlement && kind == EntityKind::Site(SiteKind::Ruin);
+            assert!(turned || kind == EntityKind::Site(was.kind), "{id}");
+            let site = entity(&core, &id).unwrap();
+            let apart = distance(unit(site.position.coordinates), was.direction);
+            assert!(apart < 1e-9, "{id}");
+        }
+    }
+}
+
+/// Issue 298, A2: what harms on a body of a pack does not change its chances.
+#[test]
+fn a_body_of_a_pack_keeps_the_settings_chances_however_it_harms() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/saves/v1");
+    let records = include_str!("fixtures/saves/v1/pack/records/world.toml");
+    let deadly = "environment = { pressure = 0.0, oxygen = 0.0, temperature = 2000.0, \
+                  radiation = 1.0, toxicity = 1.0 }";
+    let records = records.replacen("region_grid", &format!("{deadly}\nregion_grid"), 1);
+    let path = root.join("setting.toml");
+    let setting = Setting::load_with_text(&path, "pack", "records/world.toml", &records);
+    let harsh = setting.unwrap_or_else(|e| panic!("{e}"));
+    for (setting, body) in [
+        (&harsh, "auth:/rim/lode/pebble"),
+        (&DEMO, PLANET),
+        (&DEMO, "auth:/corrowan/dassery/pellerby"),
+    ] {
+        let core = new_game(setting, 7);
+        let mut settlements = 0;
+        for (i, j) in (0..5).flat_map(|i| (0..5).map(move |j| (i, j))) {
+            let region = Region { face: 0, i, j };
+            let found = sites_in(&core, &id(body), region);
+            for site in generated_sites(setting, 7, &id(body), region) {
+                let authored = format!("auth:/{}", site.id.path());
+                if setting.record(RecordType::Site, &authored).is_none() {
+                    let kind = EntityKind::Site(site.kind);
+                    settlements += u32::from(site.kind == SiteKind::Settlement);
+                    assert!(found.contains(&(site.id.clone(), kind)), "{}", site.id);
+                }
+            }
+        }
+        assert!(settlements > 0, "{body}");
+    }
 }
 
 #[test]
