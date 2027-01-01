@@ -229,7 +229,7 @@ struct PlayerState {
     position: Position,
 }
 
-/// A killed resident. Their ID says all that is stored of them.
+/// The state in the line of a killed resident: nothing, as the ID says who is dead.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DeadState {}
@@ -693,8 +693,8 @@ pub(crate) fn read(
     Ok((state, LoadReport { differences }))
 }
 
-/// What a game holds and `world` does not have: the player, regions under them, and what each
-/// item was dropped in or landed in.
+/// What a game holds and `world` does not have, of what the report says: the player, regions
+/// under them, and what each item was dropped in or landed in.
 fn not_here(world: World, state: &State) -> Result<Vec<Difference>, GenerateError> {
     let mut found = Vec::new();
     let player = state.player();

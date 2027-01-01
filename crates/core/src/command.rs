@@ -1,9 +1,9 @@
 //! The core: one game, which changes by commands, live steps and answers of the narrator, and
 //! is read by queries (`docs/adr/0005-core-api-facts-and-state.md`; taking, dropping and saves:
 //! `docs/adr/0006-save-format.md`; live steps: `docs/adr/0008-live-level-and-gravity.md`; the
-//! narrator: `docs/adr/0011-narrator-interface.md`; throwing, the condition of the player and
-//! their death: `docs/adr/0022-life-wildlife-and-combat.md`; take-off, landing and jumps:
-//! `docs/adr/0020-ships-flight-and-the-drive.md`).
+//! narrator: `docs/adr/0011-narrator-interface.md`; throwing, attack and hunting, the condition
+//! of the player and their death: `docs/adr/0022-life-wildlife-and-combat.md`; take-off, landing
+//! and jumps: `docs/adr/0020-ships-flight-and-the-drive.md`).
 
 use std::{cell::Cell, collections::BTreeMap, fmt, iter};
 
@@ -76,8 +76,8 @@ pub enum Command {
     Wait { duration: GameTime },
     /// Takes an item at most [`REACH`] from the player, out of whatever it is in. The player
     /// then carries it. An item that is in the air is refused with `InTheAir`, here, by
-    /// [`Command::Drop`] and by [`Command::Use`]. Aboard the ship a take of an item that is not in
-    /// the air is refused with `Aboard`.
+    /// [`Command::Drop`], [`Command::Use`], [`Core::throw`] and [`Core::attack`]. Aboard the ship
+    /// a take of an item that is not in the air is refused with `Aboard`.
     Take { item: PathId },
     /// Puts an item that the player carries where the player is: in the building there, or
     /// else in the site, or else in the region. Refused with `NoSuchBody` where the world has no
@@ -120,8 +120,8 @@ pub enum Command {
     /// The ship is then at rest and level. While the player is aboard, a live step flies it, as
     /// [`Core::step`] says, and moves the clock, and
     /// [`Command::Take`], [`Command::Drop`], [`Command::ConsultNarrator`],
-    /// [`Command::UseAnomaly`] and [`Core::throw`] are refused with `Aboard`. An item that was
-    /// thrown before flies on, and until it lands it is refused as `InTheAir`.
+    /// [`Command::UseAnomaly`], [`Core::throw`] and [`Core::attack`] are refused with `Aboard`. An
+    /// item that was thrown before flies on, and until it lands it is refused as `InTheAir`.
     TakeOff,
     /// Jumps with the drive to another body. One of the system that the ship is in takes
     /// [`jump::IN_SYSTEM`](crate::jump::IN_SYSTEM) of game time and no fuel, and needs no jump
@@ -156,8 +156,8 @@ pub enum Command {
     /// While the player rides, a live step only passes time, and [`Command::Teleport`],
     /// [`Command::Take`], [`Command::Drop`], [`Command::ConsultNarrator`],
     /// [`Command::UseAnomaly`], [`Command::Sleep`], [`Command::TakeOff`],
-    /// [`Command::BuyTicket`], this command and [`Core::throw`] are refused with `Riding`. The
-    /// ride ends at its arrival, in the wait or the live step that reaches it.
+    /// [`Command::BuyTicket`], this command, [`Core::throw`] and [`Core::attack`] are refused with
+    /// `Riding`. The ride ends at its arrival, in the wait or the live step that reaches it.
     Board,
     /// Changes the module in a bay of the landed ship, which the player is at most
     /// [`SHIP_REACH`](crate::ship::SHIP_REACH) from, at a settlement: a fitted bay gets `module`
@@ -339,14 +339,14 @@ pub enum CommandError {
     /// The ship cannot lift off this body, so it neither takes off from it nor lands on it.
     TooHeavy(PathId),
     /// What the item of a take is, what is at the place of a drop or a consult, where an anomaly,
-    /// the ship or a site to land at is, the ground where a jump ends, or the ground under a live
-    /// step, cannot be told.
+    /// the ship or a site to land at is, the ground where a jump ends, the ground under a live
+    /// step, or what an attack could hit, cannot be told.
     Lookup(LookupError),
-    /// A live step on foot but not on a ride, a throw, a take-off, a landing and [`Core::gravity`]
-    /// need this field of the body that the player is on, and a jump of the body that it goes to,
-    /// and no pack gives it.
+    /// A live step on foot but not on a ride, a throw, an attack, a take-off, a landing and
+    /// [`Core::gravity`] need this field of the body that the player is on, and a jump of the body
+    /// that it goes to, and no pack gives it.
     Lacks { body: PathId, field: &'static str },
-    /// The player is dead, so no command, live step or throw goes on. A load does.
+    /// The player is dead, so no command, live step, throw or attack goes on. A load does.
     Dead,
     /// No game can have a condition as an `endured` says it: with no health left, or with more
     /// than the needs leave, or with a harm that no environment gives. A command does not give
@@ -1359,7 +1359,8 @@ impl Core {
     /// and `pitch`, which are as those of [`Core::throw`]. This is input and no fact: the next
     /// live step resolves it, or drops it if that step is refused, and a later call before that
     /// step takes its place (ADR 0022, C1). Refused with `Dead`, `InTheAir`, `Riding`, `Aboard`,
-    /// `NotCarried`, `NoWeapon`, `NoAim`, and with `Lacks` or `NoSuchBody` as a step on foot.
+    /// `NotCarried`, `NoWeapon`, `NoAim`, `NoSuchPlace`, and with `Lacks` or `NoSuchBody` as a step
+    /// on foot.
     pub fn attack(
         &mut self,
         item: Option<PathId>,
@@ -1723,8 +1724,10 @@ impl Core {
     }
 
     /// How often the game has worked out where a resident is, since it was made or loaded. Only
-    /// [`Core::entity`], [`Core::nearby`] and [`Core::contents`] do that, and a take, which looks
-    /// its item up. A wait does not, however long it is.
+    /// [`Core::entity`], [`Core::nearby`] and [`Core::contents`] do that, a take, which looks
+    /// its item up, a live step that has an attack to resolve, which asks what is near, and
+    /// [`Core::replay`] where it checks the kill of a resident. A wait does not, however long it
+    /// is.
     pub fn schedule_evaluations(&self) -> u64 {
         self.evaluations.get()
     }
@@ -1898,8 +1901,9 @@ impl Core {
 
     /// The save of this game (`docs/adr/0006-save-format.md`), with the live steps in its fact
     /// log, though not in that of the game. How fast the player falls is not in it, nor how fast
-    /// the ship flies, how it is turned or what [`Core::set_flight_input`] set. The caller
-    /// decides where the bytes live.
+    /// the ship flies, how it is turned or what [`Core::set_flight_input`] set. Nor is what a
+    /// target of an attack has lost, or an attack that no step has resolved. The caller decides
+    /// where the bytes live.
     pub fn save(&self) -> Result<Vec<u8>, SaveError> {
         let write = |state: &State| save::write(&self.setting, &self.generators, state);
         self.live.committed(&self.state, write)
@@ -1909,7 +1913,7 @@ impl Core {
     /// an error, and so is one that no game wrote, as far as a load checks that
     /// (`docs/adr/0006-save-format.md`, D13). What this world does not have as the save has it
     /// is no error: the game loads with all that the save has, and the report says what differs,
-    /// with no line for the ship.
+    /// with no line for the ship, a hunted herd or a dead resident.
     pub fn load(setting: Setting, bytes: &[u8]) -> Result<(Self, LoadReport), LoadError> {
         Self::load_with(setting, GeneratorSet::standard(), bytes)
     }

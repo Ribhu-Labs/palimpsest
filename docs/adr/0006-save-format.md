@@ -20,8 +20,8 @@ purse and the fact `bought`, with D5, D7, D8, D9, D11, D12, D13, D15 and W6 here
 `boarded` and `arrived`, with D5, D7, D9, D11, D13, D15 and W6 here, on 2026-12-31 (ADR 0021,
 D31 to D37). #299 added the fact `refitted`, with D5, D7, D8, D9, D11, D13, D15 and W6 here, on
 2026-12-31 ([ADR 0020](0020-ships-flight-and-the-drive.md), D30 to D32). #310 added the fact
-`killed` and the lines `herd` and `dead`, with D5, D7, D8, D9, D11, D12, D13 and D15 here, on
-2027-01-01 ([ADR 0022](0022-life-wildlife-and-combat.md#attack-and-hunting)).
+`killed` and the lines `herd` and `dead`, with D3, D5, D7, D8, D9, D11, D12, D13, D15, W1, W4 and
+W6 here, on 2027-01-01 ([ADR 0022](0022-life-wildlife-and-combat.md#attack-and-hunting)).
 The points marked "implementer" were left open there and settled while building it. "Run" and
 "read" mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
@@ -67,9 +67,12 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   `nearby` leaves out what the player carries.
 - **D3. Promotion.** The first fact that changes an entity copies its whole state into the
   saved layer, and from then on the layers below do not count for it. For an item that is its
-  kind and its place. A query promotes nothing. Implementer: only a take can be the first fact
-  of an item, because a drop needs an item that was taken. An authored item is promoted like a
-  generated one.
+  kind and its place. A kill is the exception: it copies no state of the
+  entity that it kills. A resident gets a `dead` line with nothing in it, and an animal a number
+  that the facts hold, while the line of its herd has the count left and the time
+  ([ADR 0022](0022-life-wildlife-and-combat.md), C6 and C7). A query promotes nothing. Implementer:
+  only a take can be the first fact of an item, because a drop needs an item that was taken. An
+  authored item is promoted like a generated one.
 - **D4. Format 1 is JSON Lines:** one JSON value on each line, written with `serde_json` and
   its `float_roundtrip`.
   - Golden data is append-only by line, and the base gate compares it by line. A binary format
@@ -230,7 +233,7 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
     the log, than the place in the player's line. For this last one the error names the place of
     the player and no line;
   - a move, a take-off, a jump or a landing to the centre of a body, a drop or a throw there, or a
-    player's line with that place.
+    player's line with that place, and a `killed` whose target was there (read);
     Where a thrown item landed is no place of the player
     (`a_load_refuses_a_throw_that_cannot_follow` and the sample save with a throw, in
     `crates/core/tests/saves.rs`);
@@ -321,7 +324,7 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
     the save had two lines with one ID and did not load again (run, #30);
   - a second line of a player, whatever its ID: a game has one, and the load would drop the other.
     Two lines with one ID do not load, but for the player's and their purse's, and for a shift, a
-    market, a ship and an item, which can be used up
+    market, a ship, a hunted herd, a dead resident and an item, which can be used up
     ([below](#the-narrators-facts-and-the-shift)). Their order refuses them (D5), or, for an `item`
     and a `used` line, the facts;
   - a header that names one pack twice;
@@ -342,6 +345,9 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
     So a log with two parents for one place loads, although no new game writes it: a game that
     goes on from a save with a wrong parent writes the right one at its next drop there;
   - whether the world has the item of a take, and whether it is an item there;
+  - of a kill, beyond what C8 of [ADR 0022](0022-life-wildlife-and-combat.md) says: whether the
+    world has the target, whether it was there, how far from the player and on which body,
+    whether the weapon is one and `ranged` as the fact says, and how many animals the herd had;
   - whether the world has the body of a place in the log, but for the player's last place;
   - where a throw landed, how far that is from the player, and whether time passed before it;
   - the reach of a take of an item that was not dropped before;
@@ -545,7 +551,8 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
 
 - **W1. Another version of a generator is a line of the report and no error:** its name and both
   versions. A generator that only one side has is such a line too, with no version on the other
-  side. What was promoted comes from the save, and all else from the generators that are here.
+  side. What was promoted and what was killed come from the save, and all else from the
+  generators that are here.
 - **W2. A promoted item stays where it is.** If what it was dropped in or landed in is gone, it is
   at the same place in the nearest thing around it that is left, and the report says so (W7).
 - **W3. The packs are compared by ID, version and content hash** (D14). The report names a pack
@@ -553,7 +560,8 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   the packs that both sides have, if they are in another order than in the save. The order
   decides which pack sets a field. So an edit that forgot the version is seen, and so is one that
   changes only a comment.
-- **W4. A load keeps every fact and every promoted entity,** whatever became of the packs. A fact
+- **W4. A load keeps every fact, every promoted entity and what was killed,** whatever became
+  of the packs. A fact
   can name a thing that no pack has now.
 - **W5. Severity** medium, for the reasons in #30.
 - **W6. A missing or changed pack never refuses a load.** So the setting can have another player
@@ -586,7 +594,7 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `throw` | `NoSuchBody` for what is carried |
   | `attack` | `NoSuchBody`, also without a weapon |
   | `set_move_input`, `set_flight_input`, `jump` | set the input, ask nothing |
-  | `step` | `NoSuchBody`, changes nothing, keeps the jump; aboard the ship it works, and the ship holds still; on a ride it works, and the player is where `ride` says |
+  | `step` | `NoSuchBody`, changes nothing, keeps the jump and drops a pending attack; aboard the ship it works, and the ship holds still; on a ride it works, and the player is where `ride` says |
   | `flight` | `None` on foot; aboard the ship's flight, with no height |
   | `TakeOff` | `NoSuchBody` at a ship that stands there, else as anywhere |
   | `Land` | `NotAboard` on foot; aboard `NoSuchSite` for every site |
@@ -785,7 +793,8 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
 - `nearby` and `contents` look at every promoted item that is not used up. With hundreds of
   thousands of them that needs an index.
 - Since #30 a new version of a generator makes no older save an error: the load report names the
-  generator and both versions, and what was not promoted is generated again.
+  generator and both versions, and what was not promoted is generated again, but for what was
+  killed.
 
 ## Not verified
 

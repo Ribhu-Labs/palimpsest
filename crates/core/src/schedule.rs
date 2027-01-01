@@ -1,4 +1,4 @@
-//! Where a resident is at a game time, worked out from what the `resident` generator gives
+//! Where a living resident is at a game time, worked out from what the `resident` generator gives
 //! and the time alone (`docs/adr/0009-lazy-resident-schedules.md`).
 
 use std::{cell::Cell, f64::consts::PI};

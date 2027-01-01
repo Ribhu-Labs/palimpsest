@@ -4,8 +4,8 @@
 walking, jumping and falling, of which A8 asks for the fall, and a sky that a human can watch
 move (A15). So the core moves the player in steps of a fixed length, which the client asks for
 on every physics frame. No step is stored: before a command, at a whole game hour, at the outcome of
-a consult, when a thrown item lands, when what harms the player changes or they die, and for a
-save, the steps so far become two facts.
+a consult, when a thrown item lands, when an attack kills, when what harms the player changes
+or they die, and for a save, the steps so far become two facts.
 
 The research team made decisions D1 to D7 on 2026-12-22 under AGENTS.md rule 12 (#29), D8 to
 D13 on 2026-12-23 and D14 on 2026-12-24, in comments there. The points marked "implementer"
@@ -19,7 +19,8 @@ made walking follow gravity in D5 on 2026-12-29, as the research team had decide
 owner confirmed (criterion B23 of milestone 2). #291 brought D2, D3, D4, D8, D11, the points after
 D14 and on a teleport, one point of Consequences and one of "Not verified" in line with the flight
 of the ship on 2026-12-30. #286 changed the opening, D10 and D11 for exposure and death on that
-day. "Run" and
+day. #310 brought the opening, D2, D6 and D10 in line with attack and hunting on 2027-01-01
+([ADR 0022](0022-life-wildlife-and-combat.md#attack-and-hunting)). "Run" and
 "read" mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
 The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The code is in

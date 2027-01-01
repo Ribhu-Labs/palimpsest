@@ -278,7 +278,8 @@ pub enum PlayerFact {
     },
     /// The player killed `target`, a resident or an animal, who was at `position` (ADR 0022,
     /// C5): with `weapon`, an item that they carry, or with none. Of an animal `left` is the
-    /// count that its herd has from then on, and of a resident it is `None`.
+    /// count that the kill left its herd with, from which it regrows (C6), and of a resident it
+    /// is `None`.
     Killed {
         target: PathId,
         #[serde(default, skip_serializing_if = "Option::is_none")]
