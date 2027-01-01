@@ -273,7 +273,8 @@ func _hydrate(seconds: float) -> void:
 		var id: String = entity["id"]
 		var kind: String = entity["kind"]
 		if kind != "animal" and not nodes.has(id):
-			nodes[id] = pieces.make(kind)
+			var layout: Array = core.ship()["layout"] if kind == "ship" else []
+			nodes[id] = pieces.make_ship(layout) if kind == "ship" else pieces.make(kind)
 			$Entities.add_child(nodes[id])
 	overlay.show_readout("Pieces", pieces.refused)
 	var gone := nodes.duplicate()

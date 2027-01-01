@@ -43,10 +43,32 @@ const PIECES: Dictionary[String, Array] = {
 }
 ## For a kind that has no piece.
 const PLAIN_BOX := [[Palette.LIGHT_GREY, Vector3(1, 1, 1), Vector3(0, 0.5, 0)]]
+## How much shorter than its module a box of `module` is along the ship, in metres, so that two in a
+## row can be told apart.
+const SEAM := 0.1
 
 
 static func make(kind: String) -> Node3D:
 	var boxes: Array = PIECES.get(kind, PIECES.get(kind.get_slice("/", 0), PLAIN_BOX))
+	return _build(boxes)
+
+
+## The box of a module of a ship, of `size` in metres along the axes of its node, with its name over
+## it. Its origin is the middle of its base.
+static func module(size: Vector3, name: String) -> Node3D:
+	var box := size - Vector3(0, 0, SEAM)
+	var piece := _build([[Palette.LIGHT_GREY, box, Vector3(0, box.y / 2, 0)]])
+	var label := Label3D.new()
+	label.text = name
+	label.position.y = size.y + 0.5
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.font_size = 48
+	label.pixel_size = 0.01
+	piece.add_child(label)
+	return piece
+
+
+static func _build(boxes: Array) -> Node3D:
 	var piece := Node3D.new()
 	for box: Array in boxes:
 		var material := StandardMaterial3D.new()

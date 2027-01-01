@@ -66,6 +66,18 @@ func make(kind: String) -> Node3D:
 	return _pieces[path].instantiate() if path != "" else Kit.make(kind)
 
 
+## A ship of these modules, as the `layout` of `Core.ship` gives them: each at its place.
+func make_ship(layout: Array) -> Node3D:
+	var ship := Node3D.new()
+	for module: Dictionary in layout:
+		var size: Vector3 = module["size"]
+		var name: String = module["name"]
+		var piece := Kit.module(size, name)
+		piece.position = module["place"]
+		ship.add_child(piece)
+	return ship
+
+
 ## The file that shows a kind, by its path, or empty if the boxes of the kit do. A file for the exact
 ## kind goes before one for the part before its `/`, whichever pack has it.
 func file_for(kind: String) -> String:

@@ -6,6 +6,8 @@ extends "res://tests/client_session.gd"
 const Kit := preload("res://kit.gd")
 
 const SHIP := "auth:/dock/skiff"
+## How much shorter than its module a box is along the ship, in metres, so that two can be told apart.
+const SEAM := 0.1
 const SLIP := "auth:/dock/home/slip"
 ## The world of the fixture, but for its ship and the module kinds that its pack has.
 const WORLD := """
@@ -45,6 +47,7 @@ func _initialize() -> void:
 	_scene.set_physics_process(false)
 	await _stand_at_the_ship()
 	_hold_the_layout()
+	_hold_the_modules("at the start", FIRST)
 	if _failed:
 		quit(1)
 		return
@@ -85,3 +88,45 @@ func _hold_the_layout() -> void:
 	var layout: Array = ship.get("layout", [])
 	var found := layout.map(func(module: Dictionary) -> Array: return [module["kind"], module["name"], module["place"], module["size"]])
 	_expect("the modules that the binding gives", found, Array(FIRST))
+
+
+## The ship's node has one child for each module, at its place, with a box of its size that stands
+## there and its name over it.
+func _hold_the_modules(when: String, modules: Array) -> void:
+	var node: Node3D = _scene.nodes.get(SHIP)
+	if node == null:
+		_expect(when + ": the ship has a node", false, true)
+		return
+	_expect(when + ": a child for each module", node.get_child_count(), modules.size())
+	for i: int in mini(node.get_child_count(), modules.size()):
+		var kind: String = modules[i][0]
+		var size: Vector3 = modules[i][3]
+		var child: Node3D = node.get_child(i)
+		var what := "%s: %s" % [when, kind]
+		_expect(what + " is at its place", child.position, modules[i][2])
+		var box := size - Vector3(0, 0, SEAM)
+		var stands := AABB(Vector3(-box.x / 2, 0, -box.z / 2), box)
+		_expect(what + " is a box of its size that stands there", _box_of(child).is_equal_approx(stands), true)
+		var labels := _labels(child)
+		_expect(what + " has its name on it", labels.map(func(label: Label3D) -> String: return label.text), [modules[i][1]])
+		for label: Label3D in labels:
+			_expect(what + ": the name is over the box", label.position.y > size.y, true)
+			_expect(what + ": the name faces the camera", label.billboard, BaseMaterial3D.BILLBOARD_ENABLED)
+			_expect(what + ": the name is seen", label.is_visible_in_tree() and label.layers & _scene.camera.cull_mask != 0, true)
+
+
+func _labels(node: Node3D) -> Array[Label3D]:
+	var labels: Array[Label3D] = []
+	labels.assign(node.find_children("*", "Label3D", true, false))
+	return labels
+
+
+## The box around what is drawn of a module, from its place.
+func _box_of(module: Node3D) -> AABB:
+	var box := AABB()
+	var first := true
+	for part: MeshInstance3D in module.find_children("*", "MeshInstance3D", true, false):
+		var drawn := module.global_transform.affine_inverse() * part.global_transform * part.get_aabb()
+		box = drawn if first else box.merge(drawn)
+		first = false
+	return box
