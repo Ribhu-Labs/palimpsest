@@ -1,5 +1,5 @@
-## The page of the panel for the jumps of the ship (ADR 0016, D15). The rows, their cut and the
-## panel that opens again are those of the page of the trips. It lists the bodies of this system and
+## The page of the panel for the jumps of the ship (ADR 0016, D15). It extends the page of the
+## trips, for its rows, their cut and the reason of a refusal. It lists the bodies of this system and
 ## the other systems. Choosing a system opens it again with the bodies of that one, after a row that
 ## goes back. Choosing a body jumps to it, under the cover of a take-off (`take_off.gd`).
 extends "res://trips_page.gd"

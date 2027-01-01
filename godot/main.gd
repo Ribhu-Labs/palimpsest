@@ -1,6 +1,6 @@
 ## Plays a game: it gives the core the player's input and one live step on every physics frame but
-## those under the cover of a take-off or a landing (`take_off.gd`), and shows the world around the
-## player. It gives a command, saves and loads only for a key or its control on a pad. On every frame
+## those under the cover of a take-off, a landing or a jump (`take_off.gd`), and shows the world
+## around the player. It gives a command, saves and loads only for a key or its control on a pad. On every frame
 ## it asks the core again, and what it keeps between frames is no state that a save needs: the origin
 ## and the nodes can be made again at any time, and the view is the client's own
 ## (docs/adr/0016-client-rendering-and-floating-origin.md).

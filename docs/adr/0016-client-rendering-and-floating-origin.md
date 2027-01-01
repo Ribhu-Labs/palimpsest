@@ -20,8 +20,8 @@ controls by mode in D8 and its rules are the research team's decision in #279. D
 research team's decision in #296, but for the points marked "implementer" there and its last one,
 which is #412's. D11 is the research team's decision in #311, but for the points marked
 "implementer" there, which are that Issue's. D12 is the research team's decision in #317, D13
-that in #320, and D14 that in #306 and the manager's notes there, each with the same mark for the
-points of that Issue's implementer.
+that in #320, D14 that in #306 and the manager's notes there, and D15 that in #321 and the manager's
+notes in #306, each with the same mark for the points of that Issue's implementer.
 
 ## Decisions
 
@@ -30,7 +30,8 @@ points of that Issue's implementer.
   other keys and, aboard, the flight input (D12), gives the core the move input, and asks for one
   live step
   ([ADR 0008](0008-live-level-and-gravity.md)). A load that works ends the frame (D9), and so do a
-  take-off and a landing, under whose cover the loop stands still (D13). Godot's
+  take-off and a landing, under whose cover the loop stands still (D13), as it does under that of a
+  jump of the ship (D15). Godot's
   physics moves nothing. After the player's death a frame of play ends after the load and the save
   (D10). The scene is read on every drawn frame, as before. Before the step the
   client asks once for an answer of the narrator (M3), and while the panel is open the frame
@@ -415,8 +416,8 @@ points of that Issue's implementer.
     ground, the background is space black (implementer). So by day the sky changes at the switch
     from blue to black in one frame, together with the ground (read). That is accepted
     (implementer): only a ship on a small body flies through that height (the point on the floor,
-    above, says how small), and on a larger one the change comes with a take-off or a landing, which
-    is a jump anyway. How it looks is the owner's to judge (#311, A5).
+    above, says how small), and on a larger one the change comes with a take-off, a landing or a
+    jump of the drive (D15), which is a break in the view anyway. How it looks is the owner's to judge (#311, A5).
   - **The camera** is 8 m behind the ship and 2 m above it along the way that it looks, which is
     that of the ship (D12). The ship is the plain box of D3.
 - **D12. Flying** (#317). `godot/flight.gd` reads the thrust, turning, rolling and assistance of
@@ -494,6 +495,35 @@ points of that Issue's implementer.
     generated line of the demo the origin moves (D2) 69 times in 1,500 frames, and each of those
     frames makes new ground. It takes 153 to 165 ms with the debug library, which the client opens
     with today, and 7.3 to 7.8 ms with a release one. Nothing here changes how the ground is made.
+- **D15. Jumps** (#321). The paged panel has a page "Jump" (`godot/jump_page.gd`), after that of
+  the trips (D14). What the core refuses of a jump, and what one takes, is
+  [ADR 0020](0020-ships-flight-and-the-drive.md), D28 and D36 to D39. `godot/tests/session_jump.gd`
+  holds what follows, in the setting `godot/tests/fixtures/jump/`, in that of the ship and on the
+  demo, but for what is marked read.
+  - **The page** is there on foot too, where it says that the player is not aboard. Aboard it has
+    the fuel, each body of the player's system, and each other system in range that has a body with a
+    `gm`, nearest first, with its distance in light years. Beside each is the time and the fuel of `Core::jump_plan`, or the
+    core's reason. The client computes none of it. Implementer: the row of a system has what the
+    jump to its first body with a `gm` takes; time and fuel go by the systems' distance, so they are
+    those of each of its bodies (read).
+  - **Farther.** A system up to 1.25 times the jump range away is listed too (`FARTHER` in
+    `crates/godot/src/jump.rs`), so that a person sees what is just out of reach, with why.
+    Implementer: where the map does not read so far, because that is more cells than it reads at
+    once, the page lists the systems in range alone.
+  - **No list.** Where the core gives no systems, as for a ship without a drive, its reason stands
+    in their place. The bodies of the player's system are still listed, and a jump to one needs
+    neither drive nor fuel.
+  - **Choosing** a system lists its bodies, after a row that goes back; choosing a body jumps to it.
+    Implementer: no row is greyed. A system that the core refuses a jump to cannot be chosen:
+    choosing it, as choosing a body that the core refuses, opens the page again on its first list
+    with the reason in its first rows, and the line `Refused` has it too.
+  - **Too little fuel.** The core's reason says what the jump takes and what the tank has. Where the
+    tank will have enough, the binding adds how long a wait that is, up to the next minute. Aboard
+    the client has no control that waits (D8); the page of sleeping does (read).
+  - **A jump** that was done puts up the cover of D13, by the same rules, and passes the game time
+    that it takes.
+  - Implementer: the page asks when the panel opens and for each choice on it, and not on a frame.
+    While the panel is open nothing of play moves the player to another body (read).
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
@@ -681,7 +711,8 @@ implementer of #190 where a point is marked so. What a person who makes a piece 
 What a script writes for each method that this part added. ADR 0015, D8, has the rule: each
 argument is given as exactly that type. The methods of the ship and its flight (#302) are not
 listed here: `crates/godot/src/ship.rs` documents them. Nor are those of the transport network
-(D14), which `crates/godot/src/transport.rs` documents.
+(D14), which `crates/godot/src/transport.rs` documents, or of the jumps (D15), which
+`crates/godot/src/jump.rs` documents.
 
 | Method | Arguments | Answer |
 | --- | --- | --- |
@@ -784,6 +815,7 @@ aboard, in the setting `godot/tests/fixtures/ship/`, and holds D11. `godot/tests
 flies by every key and pad control of flight and holds D12. `godot/tests/session_take_off.gd` takes
 off and lands by the client's controls, by key and by pad, and holds D13.
 `godot/tests/session_ride.gd` buys, boards, rides and skips by those controls, and holds D14.
+`godot/tests/session_jump.gd` jumps by those controls, and holds D15.
 
 `godot/tests/session_controls.gd` holds the actions of each mode in D8, that within one mode no control
 belongs to two of them but for the one exception, that an action of another mode does not count, and
