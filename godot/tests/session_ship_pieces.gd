@@ -95,10 +95,12 @@ func _write(path: String, what: Variant) -> void:
 	FileAccess.open(path, FileAccess.WRITE).store_buffer(bytes)
 
 
-## Puts the player of the scene's game at its ship, and lets the scene show it.
+## Puts the player of the scene's game beside its ship, and lets the scene show it. Not on its place,
+## where a node that was never moved would be right by chance.
 func _stand_at_the_ship() -> void:
 	var ship: Dictionary = _scene.core.ship()
 	var at: PackedFloat64Array = ship["position"]
+	at[0] += 5.0
 	_expect("to the ship", _scene.core.teleport(SLIP, at), "ok")
 	await process_frame
 	await process_frame
