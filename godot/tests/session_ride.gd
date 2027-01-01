@@ -7,7 +7,8 @@ extends "res://tests/client_session.gd"
 const PagedPanel := preload("res://panel.gd")
 
 const SETTING := "res://tests/fixtures/ride/setting.toml"
-## With a line more to the moon, that no trip can take, and a mole that a trip of two rides gets to.
+## With three lines more: one to the moon that no trip can take, and two to a mole, which a trip of
+## two rides gets to.
 const NO_WAY := "res://tests/fixtures/ride/no_way/setting.toml"
 const SLIP := "auth:/dock/home/slip"
 const BERTH := "auth:/dock/home/slip/r0-32-32/berth"
@@ -421,7 +422,8 @@ func _ride_a_generated_line() -> void:
 
 
 ## The trip from the berth to the mole is a ride on the tram, a walk and a ride on the barge, and the
-## name of the mole is longer than a row. Each row of the trip buys the ticket of the tram.
+## mole's name is so long that rows of the trip are cut. Each row of the trip buys the ticket of the
+## tram.
 func _buy_by_each_row_of_a_trip() -> void:
 	var setting := ProjectSettings.globalize_path(NO_WAY)
 	_scene.start(Core.new_game(setting, 1))

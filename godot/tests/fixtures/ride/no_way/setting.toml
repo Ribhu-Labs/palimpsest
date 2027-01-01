@@ -1,4 +1,4 @@
-# The two lines of ../pack and one that no trip takes, for godot/tests/session_ride.gd. No
-# narrator.toml is to be beside this file (ADR 0016, M6).
+# The two lines of ../pack and three more, for godot/tests/session_ride.gd: one that no trip takes,
+# and two that make a trip of two rides. No narrator.toml is to be beside this file (ADR 0016, M6).
 id = "dock"
 packs = ["../../ship/pack", "../pack", "pack"]
