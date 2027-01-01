@@ -1665,6 +1665,8 @@ fn a_trip_is_refused_aboard_on_a_ride_and_to_the_dead() {
     wait(&mut core, GameTime::HOUR.0);
     assert!(core.condition().dead);
     assert_refused(&mut core, &stop("c"), CommandError::Dead);
+    // Before what else would refuse it: the player is at `a`.
+    assert_refused(&mut core, &stop("a"), CommandError::Dead);
 }
 
 /// The fares of all rides together are asked for before anything changes, also where the player

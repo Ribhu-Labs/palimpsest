@@ -391,16 +391,17 @@ of `crates/core/src/generators/`. A test named here without a file is in
     (`a_walk_of_no_time_is_no_wait`).
   - For a ride: `BuyTicket`, `Board` and a wait to the arrival.
   - Each is a command as the player's own, with the `endured` that it writes
-    ([ADR 0022](0022-life-wildlife-and-combat.md), E3). So `Travel` and the trip by hand say the
-    same and leave the same game: `travel_leaves_the_game_of_the_trip_by_hand`,
+    ([ADR 0022](0022-life-wildlife-and-combat.md), E3). So, but for a walk that starts in a
+    building (D41), `Travel` and the trip by hand say the same and leave the same game:
+    `travel_leaves_the_game_of_the_trip_by_hand`,
     `travel_rides_a_generated_line_to_a_generated_site_as_by_hand`, and B13 in
     `crates/core/tests/acceptance/b13_one_universe.rs`. The macro ticks of its time run as in
     any wait (`the_macro_ticks_that_a_trip_covers_run_in_order`).
   - Which flavour the player picked is the client's configuration, not state of the game: both
-    leave the same facts, so no save needs the choice and nothing in the core reads it. The
-    client offers `Travel` only where the player picked sim-first.
+    leave the same facts, so no save needs the choice and nothing in the core reads it. A
+    client is to offer `Travel` only where the player picked sim-first.
   - Implementer: `Board` takes the earliest departure (D32), the plan the earliest arrival
-    (D14), and these can differ where a line names a stop twice, or has two stops within
+    (D15), and these can differ where a line names a stop twice, or has two stops within
     `STOP_REACH` of one place. Where `Board` would leave before the plan's departure,
     `Travel` waits to that one and boards then
     (`travel_waits_to_the_departure_of_the_plan_where_board_would_take_an_earlier_one`).
@@ -421,8 +422,9 @@ of `crates/core/src/generators/`. A test named here without a file is in
     line at which the money runs out, also where the player would die before that ride
     (`a_trip_that_costs_more_than_the_player_has_is_refused_before_it_starts`).
   - What `BuyTicket` or `Board` would refuse a ride of the plan for. `Core::foresee` asks their
-    code for the place and the time at which the plan has the player there, so that no rule has
-    a second copy. Today:
+    code for the place and the time at which the plan has the player there. Only the ticket in
+    the way and the money are counted there, as they hang on the rides before. Today a ride of a
+    plan can be refused with:
     - `BetweenBodies`: the plan can ride over a stop on another body, which `Board` does not
       until #305, also where `Board` has a later ride that stays on the body
       (`a_trip_whose_ride_board_refuses_is_refused_before_it_starts`,

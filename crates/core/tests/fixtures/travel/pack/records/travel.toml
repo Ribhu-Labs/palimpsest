@@ -27,7 +27,7 @@ body = "auth:/rim/way/slate"
 position = [1_000_000.0, 0.0, 0.0]
 money = 100
 
-# Where the trip starts, about 400 m from the first stop.
+# Where the trip starts, about 470 m from the first stop.
 [[site]]
 id = "auth:/rim/way/slate/r0-0-0/home"
 name = "Home"
