@@ -543,14 +543,12 @@ The research team decided for #310 what follows, but for the points marked "Impl
     `a_herd_that_was_hunted_to_zero_stays_there` in `crates/core/tests/combat.rs`.
   - The count of W7 and `mean` follow from the generators and packs of the world that the game is
     in, so a change of one can change how many a hunted herd has.
-  - A `killed` holds the place of the animal and the count left, and a replay compares both
-    (C8). So a later change of how `wildlife.rs` computes a place or a count first needs a version
-    of it, whose old value still gives the old answers, as AGENTS.md, rule 6, has it for a
-    generator. A replay compares where a killed resident was too, so a later change of how
-    `schedule.rs` or the walking speed gives a place needs a version first, as for `wildlife.rs`.
-    No such version is built, because there is nothing yet to keep apart (#310, the question of
-    #304). A load keeps the dead numbers and the counts, and asks the world for neither. #314
-    follows this.
+  - A `killed` holds the place and, for an animal, the count left. A replay works both out again
+    and compares them (C8). So a later change of `wildlife.rs`, of `schedule.rs` or of the walking
+    speed can make a replay refuse a log from before it. A load does not ask the world, and holds
+    a count only to the bounds of C8. No version covers this, because a load reports a changed
+    version and does not run the old one. A later Issue has to do nothing but say in its PR if it
+    has this effect.
 - **C7. A killed resident is gone, and promoted.** The kill is a touch, so their full state goes
   into the save ([ADR 0006](0006-save-format.md), D3; `VISION.md`, "Touch, promotion and
   history"): the line `dead` under their ID has their `home`, `work`, `shift_start` and
@@ -584,7 +582,7 @@ The research team decided for #310 what follows, but for the points marked "Impl
   takes the line's state as it is, without knowing whether the world's resident had it; a replay
   refuses a `killed` whose ID is no resident's, and takes the state from the world. The tests of
   `mod kill` in `crates/core/tests/saves.rs`. A replay works the place, of an animal or of a
-  resident, and the count left out again, which is why C6 asks for a version.
+  resident, and the count left out again, so a later change can make it refuse an older log (C6).
 - **C9. Herds, killed numbers and the dead, with their state, are in the state hash only when
   there are any.**
 - **C10. There is no injury.** Nothing but the environment hurts the player (E1). #314 brings
