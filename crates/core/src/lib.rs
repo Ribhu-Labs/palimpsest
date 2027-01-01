@@ -9,6 +9,7 @@
 
 pub mod celestial;
 pub mod clock;
+mod combat;
 pub mod command;
 pub mod determinism;
 pub mod environment;
