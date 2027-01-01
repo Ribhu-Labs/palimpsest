@@ -1,6 +1,6 @@
 ## The node of the ship: a piece or a labelled box for each module, where the core has it (ADR 0018,
 ## D2). The world is one that this script writes under `user://`, and what it expects is worked out
-## from those records by hand.
+## from those records by hand. The ride is in the setting `godot/tests/fixtures/ride/`.
 extends "res://tests/client_session.gd"
 
 const Kit := preload("res://kit.gd")
@@ -53,6 +53,8 @@ func _initialize() -> void:
 	var main_scene: PackedScene = load("res://main.tscn")
 	_scene = main_scene.instantiate()
 	_scene.setting = _world("first", ["cockpit", "tank", "engine"], KINDS.keys())
+	# Beside the fixture, so that no key pressed in a window writes over a save of the demo.
+	_scene.save_file = "user://dock/client.jsonl"
 	root.add_child(_scene)
 	if not _scene.is_node_ready():
 		await _scene.ready
@@ -65,6 +67,7 @@ func _initialize() -> void:
 	await _look_from_behind()
 	await _hold_the_names_in_flight()
 	await _load_a_ship_with_kinds_that_are_gone()
+	await _see_the_names_on_a_ride()
 	if _failed:
 		quit(1)
 		return
@@ -253,6 +256,20 @@ func _load_a_ship_with_kinds_that_are_gone() -> void:
 	_expect("with no kind left the node is kept", _scene.nodes.get(SHIP) == node, true)
 
 
+## On a ride the player looks about from the vehicle, and the names are seen as on foot. The ship
+## stands at the stop that the ride starts at.
+func _see_the_names_on_a_ride() -> void:
+	_scene.start(Core.new_game(ProjectSettings.globalize_path("res://tests/fixtures/ride/setting.toml"), Main.SEED))
+	_expect("a ticket", _scene.core.buy_ticket("auth:/dock/home/slip/tram", "auth:/dock/home/slip/r0-32-32/wharf"), "ok")
+	_expect("on board", _scene.core.board(), "ok")
+	await process_frame
+	await process_frame
+	_expect("it is a ride", _scene.core.ride().is_empty(), false)
+	var node: Node3D = _scene.nodes.get(SHIP)
+	var seen := [] if node == null else _labels(node).map(func(label: Label3D) -> bool: return label.is_visible_in_tree() and label.layers & _scene.camera.cull_mask != 0)
+	_expect("on a ride: the names of the two modules are seen", seen, [true, true])
+
+
 func _load(setting: String, save: String) -> void:
 	_scene.start(Core.load(ProjectSettings.globalize_path(setting), save))
 	await process_frame
@@ -295,6 +312,8 @@ func _hold_the_modules(when: String, modules: Array, seen := true) -> void:
 		var child: Node3D = node.get_child(i)
 		var what := "%s: %s" % [when, kind]
 		_expect(what + " is at its place", child.position, modules[i][2])
+		var place: Vector3 = modules[i][2]
+		_expect(what + " turns with the ship", child.global_transform.is_equal_approx(node.global_transform * Transform3D(Basis.IDENTITY, place)), true)
 		var box := size - Vector3(0, 0, SEAM)
 		var stands := AABB(Vector3(-box.x / 2, 0, -box.z / 2), box)
 		_expect(what + " is a box of its size that stands there", _box_of(child).is_equal_approx(stands), true)
