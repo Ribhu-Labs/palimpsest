@@ -67,6 +67,8 @@ kind builds its row, and adds here what it decides itself. What the client shows
     so that two in a row can be told apart.
   - Implementer: the name of a box is `NAME_OVER` of `godot/kit.gd` over it. The box still hides it from
     a player who stands near its side.
+  - Implementer: a name is seen on foot only. Aboard, the camera looks along the row and the names would
+    lie on each other.
   - Implementer: a module whose kind no pack has now has no box, and a ship with no module to show is
     the plain box.
 - **D3. No ship has an inside to walk in during milestone 2.** Aboard means flying there (#283), so
@@ -196,5 +198,5 @@ at the end of the run of milestone 2, and that Issue starts from here.
 - Nothing was built or run for D1 to D9 but the two `git` commands of D8. No file of a new kind was
   made for them or tried.
 - A `Label3D` in the headless Godot of CI, which draws nothing: `godot/tests/session_ship_pieces.gd`
-  checks its text, its height and that it is visible in the scene. That it is drawn was seen in frames of a
+  checks its text, its height and that the camera sees it on foot and not aboard. That it is drawn was seen in frames of a
   software renderer (#312), and not on a display.

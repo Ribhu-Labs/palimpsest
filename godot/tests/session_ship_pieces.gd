@@ -9,6 +9,7 @@ const SHIP := "auth:/dock/skiff"
 ## How much shorter than its module a box is along the ship, in metres, so that two can be told apart.
 const SEAM := 0.1
 const SLIP := "auth:/dock/home/slip"
+const BERTH := "auth:/dock/home/slip/r0-32-32/berth"
 ## The world of the fixture. What fills it in are the modules of its ship and the module kinds of its
 ## pack.
 const WORLD := """
@@ -62,6 +63,7 @@ func _initialize() -> void:
 	await _change_the_modules()
 	await _show_files()
 	await _look_from_behind()
+	await _hold_the_names_in_flight()
 	await _load_a_ship_with_kinds_that_are_gone()
 	if _failed:
 		quit(1)
@@ -189,6 +191,34 @@ func _look_from_behind() -> void:
 	await process_frame
 	await process_frame
 	_hold_the_camera("aboard", Vector3(0, 11, -14))
+	_hold_the_modules("aboard", FIRST, false)
+
+
+## Aboard, the camera looks along the row and the names would lie on each other, so none is seen: also
+## not those of a node that is made in flight. Lands and takes off again.
+func _hold_the_names_in_flight() -> void:
+	var first := _scene.core
+	var path := _world("second", ["engine", "cockpit"], KINDS.keys())
+	var second: Core = Core.new_game(ProjectSettings.globalize_path(path), Main.SEED)
+	var ship: Dictionary = second.ship()
+	var at: PackedFloat64Array = ship["position"]
+	_expect("to the other ship", second.teleport(SLIP, at), "ok")
+	_expect("off in it", second.take_off(), "ok")
+	_scene.core = second
+	await process_frame
+	await process_frame
+	_hold_the_modules("changed in flight", SECOND, false)
+	_scene.core = first
+	await process_frame
+	await process_frame
+	_expect("landed", first.land(BERTH), "ok")
+	await process_frame
+	await process_frame
+	_hold_the_modules("landed", FIRST)
+	_expect("off again", first.take_off(), "ok")
+	await process_frame
+	await process_frame
+	_hold_the_modules("aboard again", FIRST, false)
 
 
 ## `from` is along the axes of the node of the ship.
@@ -209,7 +239,7 @@ func _load_a_ship_with_kinds_that_are_gone() -> void:
 	var save := ProjectSettings.globalize_path("user://dock/skiff.jsonl")
 	_expect("saved", _scene.core.save(save), "ok")
 	await _load(_world("no-tank", ["cockpit"], ["cockpit", "engine"]), save)
-	_hold_the_modules("without the tank", WITHOUT_TANK)
+	_hold_the_modules("without the tank", WITHOUT_TANK, false)
 	_hold_the_camera("without the tank", Vector3(0, 5, -11))
 	await _load(_world("none", [], []), save)
 	var node: Node3D = _scene.nodes.get(SHIP)
@@ -252,8 +282,8 @@ func _hold_the_layout() -> void:
 
 
 ## The ship's node has one child for each module, at its place, with a box of its size that stands
-## there and its name over it.
-func _hold_the_modules(when: String, modules: Array) -> void:
+## there and its name over it. `seen` is whether the camera sees the names.
+func _hold_the_modules(when: String, modules: Array, seen := true) -> void:
 	var node: Node3D = _scene.nodes.get(SHIP)
 	if node == null:
 		_expect(when + ": the ship has a node", false, true)
@@ -274,7 +304,7 @@ func _hold_the_modules(when: String, modules: Array) -> void:
 			# The lower the name, the farther off its own box hides it from a player who stands beside it.
 			_expect(what + ": the name is a metre over the box", label.position.y >= size.y + 1.0, true)
 			_expect(what + ": the name faces the camera", label.billboard, BaseMaterial3D.BILLBOARD_ENABLED)
-			_expect(what + ": the name is seen", label.is_visible_in_tree() and label.layers & _scene.camera.cull_mask != 0, true)
+			_expect(what + ": the name is seen", label.is_visible_in_tree() and label.layers & _scene.camera.cull_mask != 0, seen)
 
 
 func _labels(node: Node3D) -> Array[Label3D]:

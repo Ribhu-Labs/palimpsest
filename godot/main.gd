@@ -260,6 +260,9 @@ func _move_origin() -> void:
 
 
 func _hydrate(seconds: float) -> void:
+	# Aboard, the camera looks along the row of modules, and their names would lie on each other.
+	const Kit := preload("res://kit.gd")
+	camera.set_cull_mask_value(Kit.NAME_LAYER, space.flight.is_empty())
 	var near := _nearby(HYDRATE)
 	var around := _nearby(DEHYDRATE)
 	# The wider query can be refused alone. What it has is never less than `near`.

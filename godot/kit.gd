@@ -52,6 +52,8 @@ const SEAM := 0.1
 ## How far the name of a module is over its box, in metres. The edge of the box hides it from a player
 ## who stands beside it and near, and the lower the name the farther off that begins.
 const NAME_OVER := 1.0
+## The visual layer of the names of modules, which the camera draws on foot only.
+const NAME_LAYER := 2
 
 
 static func make(kind: String) -> Node3D:
@@ -67,6 +69,7 @@ static func module(size: Vector3, name: String) -> Node3D:
 	var label := Label3D.new()
 	label.text = name
 	label.position.y = size.y + NAME_OVER
+	label.layers = 1 << (NAME_LAYER - 1)
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = 48
 	label.pixel_size = 0.01
