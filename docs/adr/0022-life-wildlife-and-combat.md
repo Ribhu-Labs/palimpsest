@@ -404,7 +404,7 @@ The research team decided for #304 what follows in W7 to W9, but for the points 
   is zero stays zero (`a_count_that_is_zero_stays_zero`,
   `a_count_is_the_same_after_one_wait_or_many_short_ones`). `Core::herds` and `Core::population`
   give it. Nothing of a herd or an animal is stored and no fact is written, but for the herds that
-  were hunted (C6): both are lazy or live, never macro
+  were hunted (C6): a count is computed when it is asked for, and no macro tick steps it
   (`looking_at_the_animals_of_100_regions_writes_no_fact`). No generator makes them, so no generator
   version covers them.
   - Implementer: the biome and the area of a region are read at the middle of each of 8 by 8
@@ -463,7 +463,13 @@ packs give no body an environment, so no body of its records has wildlife
 
 ## Attack and hunting
 
-The research team decided for #310 what follows, but for the points marked "Implementer".
+The research team decided for #310 the outline of what follows, which the Issue lists. The plan that
+the owner approved on 2026-12-31 made it exact, with, among others, the living numbers and the
+formula (C6), the fields of `killed` (C5), no version for `wildlife.rs` (C6) and the limits of C3
+and C7. After the audit rounds the manager decided, and recorded on #310, that the `dead` line holds
+the resident's state, as `VISION.md` has it (C7), and that a herd is macro state and is not promoted
+(C6). The manager added that no version covers `schedule.rs` or the walking speed either (C6). What
+is marked "Implementer" was settled while building.
 
 - **C1. An attack is input, as a jump is, and no fact.** `Core::attack(item, heading, pitch)` takes
   a carried weapon or no item, which is an attack without one, and aims as a throw does. The next
@@ -481,7 +487,9 @@ The research team decided for #310 what follows, but for the points marked "Impl
   - Implementer: an attack that no step has resolved ends with the commands that end a wound (C4).
     A weapon that the player no longer carries at the step hits nothing.
     `an_attack_without_a_step_ends_with_a_command_that_moves_or_passes_time` and
-    `a_weapon_that_is_not_carried_at_the_step_hits_nothing` there.
+    `a_weapon_that_is_not_carried_at_the_step_hits_nothing` there, and
+    `a_command_that_moves_the_player_or_passes_time_drops_the_attack_to_come` in
+    `crates/core/tests/saves.rs`.
 - **C2. A weapon is an item whose `item_kind` has a `damage`.** The other two fields are `reach`,
   in metres, above 0 and 300 at most, and `ranged`. Implementer: `damage` is 1 or more, a weapon
   without `reach` has 2 m, and one without `ranged` is used close up. An attack without a weapon
@@ -495,12 +503,14 @@ The research team decided for #310 what follows, but for the points marked "Impl
     wide as its species' `size`, that of a resident 1.8 m. How far a target is means from the eye
     to the surface of its ball. A resident has 100 of health, an animal 50 for each metre of its
     size, rounded up.
+  - Implementer: the step that resolves an attack takes the eye where the player is before the
+    step, and each target where it is at the step's end.
   - Close up, the attack hits the nearest target in reach, wherever the player aims.
-  - At range, it is aimed at the nearest target in reach whose ball comes into a cone about the
-    aim, which widens by 0.02 m for each metre along it (implementer). Where in the cone the shot goes is drawn from
-    a child seed of the target's ID and the game time, on the pinned generator. It hits if it
-    passes through the ball, and else nothing is hit. A shot from inside a ball goes through it,
-    wherever the aim is.
+  - At range, it is aimed at the nearest target in reach whose ball comes into a cone about the aim,
+    whose radius grows by 0.02 m for each metre along it (implementer). Where in the cone the shot
+    goes is drawn from a child seed of the target's ID and the game time, on the pinned generator.
+    It hits if it passes through the ball, and else nothing is hit. A shot from inside a ball goes
+    through it, wherever the aim is.
   - Of targets that are as near, the one whose ID comes first. So nothing depends on an order of
     calls.
   - Buildings stop no shot and no blow, as they stop no walk. The owner approved this limit
@@ -510,14 +520,17 @@ The research team decided for #310 what follows, but for the points marked "Impl
     `a_ranged_weapon_hits_what_it_is_aimed_at` in `crates/core/tests/combat.rs`, and the unit
     tests of `crates/core/src/combat.rs`.
 - **C4. A fight lives in the live level.** What a target has lost is not stored, not in a save and
-  not a fact. Implementer: it is whole again once the player is more than 300 m from where they
-  last hit it, after a command that passes time or moves the player (`Wait`, `Sleep`, `Teleport`,
-  `UseAnomaly`, `TakeOff`, `JumpTo`, `Land`, `Board`), and in a loaded game. A save and a commit
-  end no wound. `a_command_that_moves_the_player_or_passes_time_ends_the_wounds`,
-  `a_target_is_whole_again_once_the_player_has_walked_away` and `a_save_and_a_drop_end_no_wound`
-  in `crates/core/tests/combat.rs`, and `a_save_in_the_middle_of_a_fight_loads_with_every_target_whole`
-  and `a_use_a_consult_a_ticket_and_a_refit_end_no_wound` in `crates/core/tests/saves.rs`.
-  It is live state, outside the stored state, as the vertical speed is
+  not a fact. It is whole again once the player has left, after a command that passes time or moves
+  the player (`Wait`, `Sleep`, `Teleport`, `UseAnomaly`, `TakeOff`, `JumpTo`, `Land`, `Board`), and
+  in a loaded game. A save and a commit end no wound. Implementer: the player has left once they are
+  more than 300 m from where they last hit it.
+  `a_command_that_moves_the_player_or_passes_time_ends_the_wounds`,
+  `a_target_is_whole_again_once_the_player_has_walked_away` and `a_save_and_a_drop_end_no_wound` in
+  `crates/core/tests/combat.rs`, `a_save_in_the_middle_of_a_fight_loads_with_every_target_whole`,
+  `a_command_that_moves_the_player_or_passes_time_drops_the_attack_to_come` and
+  `a_use_a_consult_a_ticket_and_a_refit_end_no_wound` in `crates/core/tests/saves.rs`, and
+  `a_wound_is_left_behind_by_the_distance_from_the_last_hit` in `crates/core/src/combat.rs`. It is
+  live state, outside the stored state, as the vertical speed is
   ([ADR 0008](0008-live-level-and-gravity.md), D8).
 - **C5. An outcome is the fact `killed`, which is the player's.** It holds `target`, `weapon` (the
   ID of the carried item, absent without one), `ranged`, `position` (where the target was) and, of
@@ -572,21 +585,26 @@ The research team decided for #310 what follows, but for the points marked "Impl
   herd whose `left` is not one less; a `left` above what any herd holds or grows back; a weapon that
   is not carried, or `ranged` without one; `left` for what is no animal of a herd, or none for one
   that is; a kill by a player who is dead, aboard or riding; a `herd` or `dead` line that the facts
-  do not lead to, and a kill of a resident without their `dead` line; and a `dead` line with a
-  state that no resident can have, which is a home or a work that is not directly in the
-  resident's own generated site, or a shift that does not start in the day and end on it. A replay
-  checks what is said of a `killed`, and against the world: that the target is there, alive, at
-  that place and time, that `left` is one less than the herd has, and that the weapon is one and
-  `ranged` as it says. A load has no world, so it takes a `killed` without `left` of an ID that
-  does not have the form of an animal's, and the `dead` line of it, as those of a resident, and it
-  takes the line's state as it is, without knowing whether the world's resident had it; a replay
-  refuses a `killed` whose ID is no resident's, and takes the state from the world. The tests of
-  `mod kill` in `crates/core/tests/saves.rs`. A replay works the place, of an animal or of a
-  resident, and the count left out again, so a later change can make it refuse an older log (C6).
+  do not lead to, and a kill of a resident without their `dead` line; and a `dead` line with a state
+  that no resident can have, which is a home or a work that is not directly in the resident's own
+  generated site, or a shift that does not start in the day and end on it. A replay checks what is
+  said of a `killed`, and against the world: that the target is there, alive, at that place and
+  time, that `left` is one less than the herd has, and that the weapon is one and `ranged` as it
+  says. It does not check that the weapon reaches the target, that the player is on the target's
+  body, or that the damage would kill, as how the fight went is not in the log. A load has no world,
+  so it takes a `killed` without `left` of an ID that does not have the form of an animal's, and the
+  `dead` line of it, as those of a resident, and it takes the line's state as it is, without knowing
+  whether the world's resident had it; a replay refuses a `killed` whose ID is no resident's, and
+  takes the state from the world. The tests of `mod kill` in `crates/core/tests/saves.rs`. A replay
+  works the place, of an animal or of a resident, and the count left out again, so a later change
+  can make it refuse an older log (C6).
 - **C9. Herds, killed numbers and the dead, with their state, are in the state hash only when
-  there are any.**
-- **C10. There is no injury.** Nothing but the environment hurts the player (E1). #314 brings
-  animals that do.
+  there are any.** `the_state_hash_covers_what_was_killed` in `crates/core/tests/combat.rs`,
+  `the_state_hash_covers_the_state_of_a_dead_resident` in `crates/core/tests/saves.rs`, and the
+  recorded hashes of `crates/core/tests/determinism.rs`, of games without a kill.
+- **C10. There is no injury.** Nothing but the environment hurts the player (E1). This Issue brings
+  none, and on 2027-01-01 no open Issue was written to bring one: what #314 takes from the player
+  is health.
 
 **What the acceptance test of B19 relies on,** beside the public API: the setting
 `crates/core/tests/fixtures/saves/v1-kill/setting.toml`, whose packs never change a byte

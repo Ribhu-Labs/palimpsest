@@ -31,7 +31,7 @@ added `FlightState` to D2 on 2026-12-30. #286 brought the opening, D1, D3, D5, D
 with exposure and death on 2026-12-30, and D8 on 2026-12-31;
 [ADR 0022](0022-life-wildlife-and-combat.md#exposure-protection-and-death) says what they are. #303
 added the direction of an entity to that section on 2026-12-31. #285 added the purse to D10 on
-2026-12-31. #310 brought D1, D10 and D12 in line with attack and hunting on 2027-01-01
+2026-12-31. #310 brought D1, D5, D10 and D12 in line with attack and hunting on 2027-01-01
 ([ADR 0022](0022-life-wildlife-and-combat.md#attack-and-hunting)).
 
 ## Decisions

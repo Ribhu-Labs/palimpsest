@@ -777,15 +777,15 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
 
 ## Consequences
 
-- The names of the facts and their fields in `crates/core/src/fact.rs` are the names in the
-  save. Renaming one is a new format. So is renaming a field or a variant of `Cause`, `Position`,
+- The names of the facts and their fields in `crates/core/src/fact.rs` are the names in the save.
+  Renaming one is a new format. So is renaming a field or a variant of `Cause`, `Position`,
   `StoredItem`, `UsedItem`, `Place`, `StoredMarket`, `ChangedMarket`, `StoredDemand`, `StoredShip`,
-  `StoredPurse`, `StoredHerd` or `ShipPlace` there, of `Ticket` in `transport.rs` or of
-  `ShiftDemand` in `narrator.rs`, or the rules `market` and `narrator-fallback`, or a field or a
-  variant of the types of the lines in `crates/core/src/save.rs`, or a kind of entity there
+  `StoredPurse`, `StoredHerd`, `StoredResident` or `ShipPlace` there, of `Ticket` in `transport.rs`
+  or of `ShiftDemand` in `narrator.rs`, or the rules `market` and `narrator-fallback`, or a field or
+  a variant of the types of the lines in `crates/core/src/save.rs`, or a kind of entity there
   (`dead`, `demand`, `herd`, `item`, `market`, `player`, `purse`, `ship` and `used`), and so is
-  another way to write an
-  `AcceptedShift`, a `GameTime`, a `PathId` or a `Version`. The name of a Rust type is in no line.
+  another way to write an `AcceptedShift`, a `GameTime`, a `PathId` or a `Version`. The name of a
+  Rust type is in no line.
 - A new field of `State` goes into the save, the load, and `State::hash`. Four do not, because they
   follow from the facts: the open consult, when the narrator last changed each market, what the
   condition of the player follows from ([ADR 0022](0022-life-wildlife-and-combat.md), D6), and the
