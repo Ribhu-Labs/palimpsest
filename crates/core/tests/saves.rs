@@ -9561,6 +9561,18 @@ mod kill {
         }
     }
 
+    #[test]
+    fn a_load_refuses_a_herd_line_of_other_fields() {
+        let line = r#"{"entity":{"id":"gen:/rim/lode/pebble/r0-3-3/herd-grazer","kind":"herd","state":{"count":5,"time":0}}}"#;
+        let save = |line: &str| with_lines(&format!("{line}\n"), &[(0, animal("1", 5))]);
+        assert_eq!(load_kill(&save(line)), None);
+        let other = save(&line.replace("\"time\":0", "\"time\":0,\"name\":\"x\""));
+        let Some(LoadError::Line { line, message }) = load_kill(&other) else {
+            panic!("{other}");
+        };
+        assert_eq!(line, 3, "{message}");
+    }
+
     /// A load takes the state as the line has it, as it does the kind of a taken item.
     #[test]
     fn the_state_hash_covers_the_state_of_a_dead_resident() {
