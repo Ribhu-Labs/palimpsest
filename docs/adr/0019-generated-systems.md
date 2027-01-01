@@ -257,9 +257,8 @@ The tests that are named here without a file are in `crates/core/tests/core_api.
   - A site is asked for by its region and by its ID, and both take the chances from one place
     (`a_site_of_a_harsh_generated_body_is_the_same_by_its_id_as_in_its_region` in
     `crates/core/src/lookup.rs`).
-  - So the harm values of E1 are now also part of what the world has: a change of one can turn a
-    settlement of a generated body into a ruin, or a ruin into a settlement, with no new version of
-    a generator. What the player touched there is in the save.
+  - So a later change of the harm values of E1 can also change which generated places are
+    settlements.
   - Rejected: no settlement without air. No moon has any (D13), and moons have ports
     (`a_generated_body_has_ports` in `crates/core/tests/transport.rs`).
 
