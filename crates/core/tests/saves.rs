@@ -6065,7 +6065,9 @@ fn left(core: &Core) -> u64 {
 
 /// Two rides: the one of [`ride_session`] waited away to its end, at the yard a ticket back to
 /// the camp, and the start of the ride there.
-/// A ride to its arrival, a little wait, and a second ride that is not over.
+/// The session that made `golden/saves/v1-ride.jsonl`: a new game, at the camp a ticket to the
+/// third stop, a boarding, the ride waited away, a wait of one unit, there a ticket back to the
+/// camp, a boarding, a third of that ride waited away and ten live steps.
 fn two_rides_session() -> Core {
     let mut core = with_ticket(&WITH_RIDE);
     wait(&mut core, 1);
@@ -6079,8 +6081,8 @@ fn two_rides_session() -> Core {
     core
 }
 
-/// The session that made `golden/saves/v1-ride.jsonl`: a new game, at the camp a ticket to the
-/// third stop, a boarding a little later, a third of the ride waited away and ten live steps.
+/// One ride that is not over: a new game, at the camp a ticket to the third stop, a boarding a
+/// little later, a third of the ride waited away and ten live steps.
 fn ride_session() -> Core {
     let mut core = with_ticket(&WITH_RIDE);
     wait(&mut core, 1);
@@ -6125,19 +6127,19 @@ fn the_sample_save_with_a_ride_loads_and_is_written_back() {
     assert_eq!(report.differences, with_added(RIDE_GOLDEN, vec![]));
     assert_eq!(text(&core), written_now(RIDE_GOLDEN));
     let ride = core.ride().expect("a save in the middle of a ride");
-    assert_eq!((ride.line, ride.to), (id(LOOP), id(END)));
+    assert_eq!((ride.line, ride.to), (id(LOOP), id(CAMP)));
     assert!(core.time() < ride.arrival);
-    assert_eq!((core.money(), core.ticket()), (488, None));
+    assert_eq!((core.money(), core.ticket()), (476, None));
     let left = left(&core);
     wait(&mut core, left);
     assert_eq!(core.ride(), None);
-    assert_at_the_end(&core, &entity(&core, &id(END)).position);
+    assert_at_the_end(&core, &entity(&core, &id(CAMP)).position);
 }
 
 /// As `the_session_makes_the_sample_save`.
 #[test]
 fn the_session_makes_the_sample_save_with_a_ride() {
-    let core = ride_session();
+    let core = two_rides_session();
     assert_eq!(text(&core), written_now(RIDE_GOLDEN));
     let (loaded, _) = Core::load(WITH_RIDE.clone(), RIDE_GOLDEN.as_bytes()).unwrap();
     let replayed = Core::replay(WITH_RIDE.clone(), 7, loaded.facts()).unwrap();

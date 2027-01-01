@@ -79,8 +79,8 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   `golden/saves/v1-throw.jsonl`, those of a ship, a take-off and a landing, which are in
   `golden/saves/v1-ship.jsonl`, that of an `endured`, which is in
   `golden/saves/v1-endured.jsonl`, that of a jump, which is in `golden/saves/v1-jump.jsonl`,
-  those of a purse and a purchase, which are in `golden/saves/v1-ticket.jsonl`, and that of a
-  boarding, which is in `golden/saves/v1-ride.jsonl`.
+  those of a purse and a purchase, which are in `golden/saves/v1-ticket.jsonl`, and those of a
+  boarding and an arrival, which are in `golden/saves/v1-ride.jsonl`.
   1. The header: `format`, the ID of the `setting`, the `seed`, the `time`, the version of each
      of the `generators`, and of each of the `packs` in load order its `id`, `version` and
      content `hash` (D14).
@@ -113,7 +113,7 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   and never adds a line to `v1.jsonl` (R15). `v1-market.jsonl` (#32), `v1-narrator.jsonl` (#33),
   `v1-use.jsonl` (#278), `v1-throw.jsonl` (#281), `v1-ship.jsonl` (#283), `v1-endured.jsonl`
   (#286), `v1-jump.jsonl` (#292), `v1-ticket.jsonl` (#285) and `v1-ride.jsonl` (#293) are such
-  files. No sample has an `arrived`: the save of a ride has to be on the ride.
+  files.
 - **D8. `Core::save()` gives bytes,** and `Core::load(setting, bytes)` gives the game and a load
   report. The caller decides where the bytes live. Neither calls the narrator. Implementer:
   - The report says what differs between the save and the world that it is loaded into
@@ -169,8 +169,10 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   has the ship in flight at a body without regions. The core made that file. The session of
   `golden/saves/v1-ticket.jsonl` is there too (#285): a move to the camp, a ticket bought there,
   and a wait. The core made that file. The session of `golden/saves/v1-ride.jsonl` is there too
-  (#293): a move to the camp, a ticket bought there, a wait, a boarding, a wait of a third of the
-  ride and ten live steps. The core made that file.
+  (#293): a move to the camp, a ticket bought there, a wait, a boarding, the ride waited away, the
+  arrival, a short wait, a ticket back to the camp, a wait, a boarding, a wait of a third of that
+  ride and ten live steps. So the save is on a ride and holds an arrival too. The core made that
+  file.
 - **D10. Severity** medium, for the reasons in #27.
 - **D11. A replay checks a take and a drop as the game does** (R8). `Core::replay` turns each move,
   take, drop and purchase into its command and does what the command does. It applies a wait itself,
