@@ -8,6 +8,7 @@ extends "res://tests/session_take_off.gd"
 const JUMP := "res://tests/fixtures/jump/setting.toml"
 const HOME := "auth:/dock/home"
 const HOUR := 3600 * Core.SECOND
+const ROCK := "auth:/dock/lode/rock"
 
 
 func _initialize() -> void:
@@ -37,6 +38,9 @@ func _initialize() -> void:
 		await _choose_the_body_here(column)
 	for column: int in 2:
 		await _see_the_systems(column)
+	for column: int in 2:
+		await _see_a_system_and_go_back(column)
+	await _jump_to(0, "Rock", ROCK, "Lode")
 	if _failed:
 		quit(1)
 		return
@@ -127,12 +131,43 @@ func _system_line(system: Dictionary) -> String:
 	return "%s: %s, fuel %d" % [what, _clock(time), plan["fuel"]]
 
 
+## Choosing a system lists its bodies, in the order of the IDs, after a first row that goes back.
+func _see_a_system_and_go_back(column: int) -> void:
+	var by := "%s, the bodies of Lode" % _by(column)
+	var time := _scene.core.time()
+	await _open_jump(column)
+	await _mark_row(column, "Lode,")
+	await _tap(column, "choose")
+	_expect("%s: on the page of the jumps" % by, _page_title(), "Jump")
+	if _page_title() != "Jump":
+		return
+	var want: Array[String] = ["< Back", "Fuel: 13", "Bodies of Lode:", "Rock, planet: 1 d 17:24, fuel 5", "Lode Sun, star: 1 d 17:24, fuel 5"]
+	_see_the_lines(by, 0, want)
+	_expect("%s: and no other" % by, _lines().size(), want.size())
+	_see_the_fit(by)
+	await _tap(column, "choose")
+	_expect("%s: back on the page of the jumps" % by, _page_title(), "Jump")
+	_see_the_lines(by + ", after back", 0, ["Fuel: 13", "Bodies here:"])
+	await _mark_row(column, "Lode,")
+	await _tap(column, "choose")
+	await _tap(column, "close")
+	await _open_jump(column)
+	_see_the_lines(by + ", closed and opened", 0, ["Fuel: 13", "Bodies here:"])
+	await _tap(column, "close")
+	_expect("%s: nothing is refused" % by, _readout("Refused"), "")
+	_expect("%s: no time passes but that of the steps" % by, _scene.core.time() - time < HOUR, true)
+	_expect("%s: the player is where they were" % by, _scene.core.player_body(), SLIP)
+
+
 ## Chooses the row of a body and jumps: under the cover the place is the core's, the game time and
 ## the fuel went by what the row said, and no frame without the cover shows the body that was left.
-func _jump_to(column: int, name: String, body: String) -> void:
+func _jump_to(column: int, name: String, body: String, system: String = "") -> void:
 	var core := _scene.core
 	var by := "%s, the jump to %s" % [_by(column), name]
 	await _open_jump(column)
+	if system != "":
+		await _mark_row(column, system + ",")
+		await _tap(column, "choose")
 	var said := await _mark_row(column, name + ",")
 	var ship: Dictionary = core.ship()
 	var fuel: int = ship["fuel"]

@@ -46,14 +46,18 @@ impl Core {
         }))
     }
 
-    /// The bodies of the player's system, in the order of the IDs: an `Array[Dictionary]`, each
-    /// with the path ID `id`, the `name` and the `kind` (`star`, `planet` or `moon`).
+    /// The bodies of the system with this path ID, or, for an empty one, of the player's system,
+    /// in the order of the IDs: an `Array[Dictionary]`, each with the path ID `id`, the `name` and
+    /// the `kind` (`star`, `planet` or `moon`).
     #[func]
-    fn system_bodies(&self) -> Array<VarDictionary> {
-        let bodies = self
-            .system_here()
-            .map(|system| self.game.system(&system))
-            .unwrap_or_default();
+    fn system_bodies(&self, system: GString) -> Array<VarDictionary> {
+        let system = if system.is_empty() {
+            self.system_here()
+        } else {
+            path_id(&system).ok()
+        };
+        let bodies = system.map(|system| self.game.system(&system));
+        let bodies = bodies.unwrap_or_default();
         let bodies = bodies.into_iter().map(|body| {
             vdict! {
                 "id" => body.id.as_str(),
