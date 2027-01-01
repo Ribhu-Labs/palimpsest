@@ -1,4 +1,4 @@
-## Which piece shows an entity: the one that a pack has in a file, or else the boxes of the kit
+## Which piece shows an entity, or a part of an animal: the one that a pack has in a file, or else the boxes of the kit
 ## (docs/adr/0016-client-rendering-and-floating-origin.md, "Pieces from a pack"). A pack can come
 ## from anyone, and a small file can crash Godot's parser of glTF or keep it busy for ever. So
 ## `_look_through` looks at the bytes first, and the parser gets only what that lets through.

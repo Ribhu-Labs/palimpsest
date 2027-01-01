@@ -19,6 +19,7 @@ mod transport;
 mod travel;
 mod view;
 mod vitals;
+mod wildlife;
 
 use std::path::Path;
 

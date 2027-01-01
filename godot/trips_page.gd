@@ -58,13 +58,13 @@ func choose(row: int) -> bool:
 	if ask.is_empty():
 		return true
 	var answer := main.core.board() if ask == BOARD else main.core.buy_ticket(ask[0], ask[1])
-	# Not for an empty answer: that stops the game.
-	if answer != "ok" and answer != "":
+	if answer != "ok":
 		_refusal = answer
 		main.panel.open()
 		main.panel.tabs.current_tab = get_index()
 		_refusal = ""
-	# After the panel opened, which clears the line.
+	# After the panel opened, which clears the line. An empty answer stops the game here, and that
+	# hides the panel again.
 	return main.check_answer("Refused", answer)
 
 
