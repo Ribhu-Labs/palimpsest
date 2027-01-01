@@ -200,7 +200,7 @@ func _process(delta: float) -> void:
 	if space.flight.is_empty():
 		camera.rotation = Vector3(pitch, -heading, 0)
 	else:
-		# The camera turns with the ship, whose piece has its front at +Z.
+		# The camera turns with the ship, whose node has its front at +Z.
 		var attitude: Quaternion = space.flight["attitude"]
 		camera.quaternion = attitude * Quaternion(Vector3.UP, PI)
 	sky.position = camera.position

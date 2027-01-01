@@ -628,7 +628,7 @@ implementer of #190 where a point is marked so. What a person who makes a piece 
   ASCII. The kind of an item is a plain name of at most 64 bytes already.
 - **Links are refused** at `pieces`, at the directory below it and at the file, as ADR 0004, D2,
   does for records: Godot follows them (run).
-- **Each file is read once for a game,** kept as a `PackedScene`, and instantiated for each entity.
+- **Each file is read once for a game,** kept as a `PackedScene`, and instantiated for each entity, or module of a ship, that it shows.
   A new game or a load reads it anew. The game stops while it is read: at the start for the kinds
   near the player, and in play when the first entity of another kind, or ship with a module of
   another kind, comes near (read). It took 27 to 49 ms for a file near all of these limits: 4,184,048 bytes, 64 nodes, 65,536 corners and 65,535

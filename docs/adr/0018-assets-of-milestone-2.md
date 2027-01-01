@@ -64,6 +64,8 @@ kind builds its row, and adds here what it decides itself. What the client shows
     (`ModulePlace` in `crates/core/src/ship.rs`).
   - Implementer: a box of the kit is shorter than its module along the ship by `SEAM` of `godot/kit.gd`,
     so that two in a row can be told apart.
+  - Implementer: the name of a box is `NAME_OVER` of `godot/kit.gd` over it. The box still hides it from
+    a player who stands near its side.
   - Implementer: a module whose kind no pack has now has no box, and a ship with no module to show is
     the plain box.
 - **D3. No ship has an inside to walk in during milestone 2.** Aboard means flying there (#283), so
