@@ -918,6 +918,48 @@ fn a_hunted_herd_grows_by_its_mean_count_in_360_days_up_to_the_count_of_the_seas
     }
 }
 
+/// C8: the count that a kill leaves is that of the time of its fact, which is the end of its
+/// step, also when the herd grows within the step.
+#[test]
+fn a_kill_counts_what_the_herd_has_at_the_end_of_its_step() {
+    let mut core = game();
+    fetch(&mut core, PICK);
+    let herd = animals(&core).swap_remove(0).parent;
+    let of_the_herd = |core: &Core| animals(core).into_iter().find(|one| one.parent == herd);
+    for _ in 0..3 {
+        let grazer = of_the_herd(&core).unwrap();
+        hunt(&mut core, &grazer);
+    }
+    let grazer = of_the_herd(&core).unwrap();
+    go(&mut core, &grazer.position);
+    let saved = core.save().unwrap();
+    let count = population(&core, &herd);
+    let after = |units| {
+        let mut core = Core::load(KILL.clone(), &saved).unwrap().0;
+        wait(&mut core, units);
+        core
+    };
+    // The least wait after which the herd has grown.
+    let (mut short, mut long) = (0, 2 * GameTime::DAY.0);
+    assert!(population(&after(long), &herd) > count);
+    while short + 1 < long {
+        let middle = short.midpoint(long);
+        if population(&after(middle), &herd) > count {
+            long = middle;
+        } else {
+            short = middle;
+        }
+    }
+    // The herd grows within the step that follows this wait, and that step kills one.
+    let mut core = after(short);
+    assert_eq!(population(&core, &herd), count);
+    assert_eq!(
+        attack(&mut core, Some(&id(PICK)), &grazer.position),
+        killed(&grazer.id)
+    );
+    assert_eq!(population(&core, &herd), count);
+}
+
 #[test]
 fn a_herd_that_was_hunted_to_zero_stays_there() {
     // About one animal to a region.

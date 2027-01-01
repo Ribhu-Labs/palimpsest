@@ -317,14 +317,25 @@ mod tests {
         }
     }
 
-    /// C3 of ADR 0022: the numbers of a resident as a target, and of the eyes of the player.
+    /// C3 of ADR 0022: the numbers of the targets, of the eyes of the player and of a blow
+    /// without a weapon.
     #[test]
-    fn a_resident_is_a_ball_of_1_8_m_with_100_of_health_and_the_eyes_are_at_1_7_m() {
+    fn the_numbers_of_the_targets_the_eyes_and_a_bare_blow() {
         let stood = ball("a", [10.0, 0.0, 0.0], 0.0);
         let target = Target::resident(stood.id, &stood.position);
         let found = (target.radius, target.centre, target.health);
         assert_eq!(found, (0.9, [10.9, 0.0, 0.0], 100));
         assert_eq!(eyes(&stood.position), [11.7, 0.0, 0.0]);
+        // 50 of health for each metre of an animal's size.
+        let stood = ball("a", [10.0, 0.0, 0.0], 0.0);
+        let animal = Target::animal(stood.id, &stood.position, 100.0);
+        assert_eq!((animal.radius, animal.health), (50.0, 5_000));
+        // A blow without a weapon reaches 2 m.
+        let blow = |surface: f64| {
+            let one = vec![ball("a", [1.0 + surface, 0.0, 0.0], 1.0)];
+            hit(7, 0, [0.0; 3], AHEAD, UNARMED, one).is_some()
+        };
+        assert!(blow(2.0) && !blow(2.001));
     }
 
     #[test]
@@ -375,8 +386,9 @@ mod tests {
                 .filter(|&time| hit(7, time, [0.0; 3], AHEAD, far(200.0), one.clone()).is_some());
             hits.count()
         };
-        // Up to 50 m the cone is no wider than the ball.
+        // Up to 50 m the cone is no wider than the ball, and beyond that it is.
         assert_eq!(shots(0.0, 50.0), 1_000);
+        assert!(shots(0.0, 50.1) < 1_000);
         // One shot in four goes through a circle of half the radius of the cone.
         assert!(
             (200..300).contains(&shots(0.0, 100.0)),
