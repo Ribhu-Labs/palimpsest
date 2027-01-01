@@ -2629,7 +2629,9 @@ fn harmful(environment: &str) -> Setting {
             )
         })
         .concat();
-    let text = format!("{places}{}{huts}{}", sites(), tram());
+    // And a leg of an hour, whose arrival is on a whole hour.
+    let slow = line_text(PLANET, "slow", &STOPS[..2], [60, 2, 1]);
+    let text = format!("{places}{}{huts}{}{slow}", sites(), tram());
     let path = root.join("settings/demo/setting.toml");
     let setting = Setting::load_with_text(&path, "demo", "records/places.toml", &text);
     setting.unwrap_or_else(|e| panic!("{e}"))
@@ -2789,6 +2791,84 @@ fn a_rider_who_arrives_just_in_time_lives_and_the_wait_goes_on() {
     assert!(!steps_.core.condition().dead);
     steps_.assert_arrived();
     steps_.assert_saved();
+}
+
+/// ADR 0022, E2 and E3: only what is carried protects, and `endured` is written when the harm
+/// changes. A suit that was thrown before the boarding is not carried, also in the live step in
+/// which it lands and the ride arrives.
+#[test]
+fn an_item_that_lands_in_the_step_of_the_arrival_protects_nobody() {
+    let suit = id("auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/crane-shed/suit");
+    let setting = radiation(3);
+    // Where the step ends past the arrival, and the line: a ride of the slow one ends on a
+    // whole hour, so that the step passes its tick too.
+    for (past, slot, hour) in [(0, "tram", false), (14, "tram", false), (0, "slow", true)] {
+        // On the ride, with the suit in the air. No building is at the destination.
+        let riding = || {
+            let mut core = Core::new_game(setting.clone(), SEED).unwrap();
+            let place = entity(&core, &suit).unwrap().position;
+            go_to(&mut core, place);
+            core.command(Command::Take { item: suit.clone() }).unwrap();
+            let line = on_planet(slot);
+            let mut at = ticket_at(core, &line, STOPS[0], STOPS[1], STOPS[1], 1);
+            at.wait_for(|_, _| true);
+            at.core.throw(suit.clone(), 0.0, 0.5).unwrap();
+            at.board();
+            assert_eq!(at.core.condition().radiation, 3);
+            at
+        };
+        let landed = Event::ItemLanded { item: suit.clone() };
+        let mut probe = riding();
+        let mut flies = 1;
+        while !probe.core.step().unwrap().contains(&landed) {
+            flies += 1;
+        }
+
+        let mut waits = riding();
+        let boarded = waits.core.facts().len();
+        let left = waits.left();
+        wait(&mut waits.core, left + past);
+        waits.assert_arrived();
+
+        let mut steps_ = riding();
+        let left = steps_.left();
+        wait(&mut steps_.core, left + past - flies * STEP);
+        steps(&mut steps_.core, flies - 1);
+        let before = steps_.core.time().0;
+        let events = steps_.core.step().unwrap();
+        let to = steps_.to.clone();
+        assert_eq!(events, [Event::Arrived { to }, landed.clone()]);
+        assert_eq!(before / HOUR < steps_.core.time().0 / HOUR, hour);
+        assert_eq!(steps_.core.time(), waits.core.time());
+
+        // The arrival, what is left of the step, and then the landing: no `endured`.
+        let facts = facts_from(&steps_.core, boarded);
+        let arrived = facts.iter().position(|(_, f)| *f == PlayerFact::Arrived);
+        let behind: Vec<_> = facts[arrived.unwrap() + 1..]
+            .iter()
+            .map(|(_, f)| f)
+            .collect();
+        let rest = PlayerFact::Waited {
+            duration: GameTime(past),
+        };
+        match behind[..] {
+            [PlayerFact::Threw { .. }] => assert_eq!(past, 0),
+            [waited, PlayerFact::Threw { .. }] => assert_eq!(*waited, rest),
+            _ => panic!("{past} {hour}: {facts:?}"),
+        }
+        let harm = |core: &Core| {
+            let mut facts = facts_from(core, 0);
+            facts.retain(|(_, fact)| matches!(fact, PlayerFact::Endured { .. }));
+            facts
+        };
+        assert_eq!(harm(&steps_.core), harm(&waits.core), "{past} {hour}");
+        assert_eq!(steps_.core.condition(), waits.core.condition());
+        assert!(steps_.core.player().carried.is_empty());
+        steps_.assert_saved();
+        // A save has an item in the air as carried, so this one comes down first.
+        assert_eq!(steps(&mut waits.core, flies), std::slice::from_ref(&landed));
+        waits.assert_saved();
+    }
 }
 
 /// A8 of #293.
@@ -3069,10 +3149,19 @@ proptest! {
     #[test]
     fn a_replay_of_a_log_with_a_ride_gives_the_same_state(
         way in proptest::collection::vec(any_way(), 0..8),
+        throws in any::<bool>(),
     ) {
         for mut at in rides() {
+            if throws {
+                at = with_flask(at);
+                at.core.throw(id(FLASK), 0.0, 0.5).unwrap();
+            }
             at.board();
             go_the_way(&mut at.core, &way);
+            if throws {
+                // A save has an item in the air as carried, so it comes down first.
+                steps(&mut at.core, 1_000);
+            }
             at.assert_saved();
         }
     }
