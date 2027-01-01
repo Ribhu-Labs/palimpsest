@@ -1357,8 +1357,9 @@ impl Core {
 
     /// Attacks with `item`, a weapon that the player carries, or with none, toward `heading`
     /// and `pitch`, which are as those of [`Core::throw`]. This is input and no fact: the next
-    /// live step that is not refused resolves it, and a later call before that takes its place
-    /// (ADR 0022, C1). Refused with `Dead`, `InTheAir`, `Riding`, `Aboard`, `NotCarried`,
+    /// live step resolves it, and a later call before that takes its place (ADR 0022, C1). A
+    /// step that is refused keeps it, but for one that is refused because what it could hit
+    /// cannot be told, which drops it. Refused with `Dead`, `InTheAir`, `Riding`, `Aboard`, `NotCarried`,
     /// `NoWeapon`, `NoAim`, and with `Lacks` or `NoSuchBody` as a step on foot.
     pub fn attack(
         &mut self,
@@ -1518,7 +1519,8 @@ impl Core {
     /// `Dead` where the player is dead, with
     /// `EndOfTime` at the end of time, with `Lacks` for a player on foot on a body without `gm`,
     /// with `NoSuchBody` for one on foot on a body that is gone or has no regions (neither of the
-    /// two on a ride), with `Lookup` where the ground cannot be told, and with `NoSuchPlace` where
+    /// two on a ride), with `Lookup` where the ground, or what an attack could hit, cannot be
+    /// told, and with `NoSuchPlace` where
     /// it leads to no place or, aboard, to a velocity that is no number. The
     /// next command, a save, a [`Core::pump`] with an outcome, or a step that reaches a whole game
     /// hour, the end of the time for an answer or the arrival of a ride, or in which a thrown item

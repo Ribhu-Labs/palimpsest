@@ -341,7 +341,7 @@ of `crates/core/src/generators/`. A test named here without a file is in
   | --- | --- | --- |
   | `Teleport`, `UseAnomaly` | refused | it would leave the vehicle and the ride behind |
   | `Take`, `Drop`, a throw | refused | there is no state for a thing on a moving vehicle |
-  | an attack ([ADR 0022](0022-life-wildlife-and-combat.md), C1) | refused | a live step on a ride only passes time (D36), so nothing would resolve it |
+  | an attack ([ADR 0022](0022-life-wildlife-and-combat.md), C1) | refused | as for a throw: a player on a ride makes no kill (C5 there) |
   | `ConsultNarrator`, `BuyTicket` | refused | the player is on their way, and deals with no market or stop |
   | `Sleep` | refused | a sleep over the arrival would be two waits with `arrived` between, and a load asks for one wait before a sleep |
   | `TakeOff`, `Refit` | refused | the ship is not on the vehicle (`a_load_refuses_a_refit_on_a_ride` holds that of `Refit`) |

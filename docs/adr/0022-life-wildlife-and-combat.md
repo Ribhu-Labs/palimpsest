@@ -485,8 +485,8 @@ The research team decided for #310 what follows, but for the points marked "Impl
     to the surface of its ball. A resident has 100 of health, an animal 50 for each metre of its
     size, rounded up.
   - Close up, the attack hits the nearest target in reach, wherever the player aims.
-  - At range, it is aimed at the nearest target in reach inside a cone about the aim, which widens
-    by 0.02 m for each metre along it (implementer). Where in the cone the shot goes is drawn from
+  - At range, it is aimed at the nearest target in reach whose ball comes into a cone about the
+    aim, which widens by 0.02 m for each metre along it (implementer). Where in the cone the shot goes is drawn from
     a child seed of the target's ID and the game time, on the pinned generator. It hits if it
     passes through the ball, and else nothing is hit. A shot from inside a ball goes through it,
     wherever the aim is.
