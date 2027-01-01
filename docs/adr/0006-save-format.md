@@ -487,7 +487,10 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   ship, `Take`, `Drop`, `UseAnomaly`, `BuyTicket`,
   `Board`, `ConsultNarrator`, `TakeOff` and `throw` are refused with `Aboard` before the world is
   asked.
-  Each other call does aboard what it does on foot, but where its row says otherwise.
+  Each other call does aboard what it does on foot, but where its row says otherwise. On a ride
+  what ADR 0021, D35, refuses with `Riding` is refused before the world is asked too, and each
+  other call does what it does on foot, but where its row says otherwise (run:
+  `each_call_has_an_answer_on_a_ride_where_a_generated_body_is_gone_or_has_no_regions`).
 
   | Call | There |
   | :--- | :--- |
@@ -497,7 +500,7 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `Drop` | `NoSuchBody` for what is carried |
   | `throw` | `NoSuchBody` for what is carried |
   | `set_move_input`, `set_flight_input`, `jump` | set the input, ask nothing |
-  | `step` | `NoSuchBody`, changes nothing, keeps the jump; aboard the ship it works, and the ship holds still |
+  | `step` | `NoSuchBody`, changes nothing, keeps the jump; aboard the ship it works, and the ship holds still; on a ride it works, and the player is where `ride` says |
   | `flight` | `None` on foot; aboard the ship's flight, with no height |
   | `TakeOff` | `NoSuchBody` at a ship that stands there, else as anywhere |
   | `Land` | `NotAboard` on foot; aboard `NoSuchSite` for every site |

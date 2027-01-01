@@ -4988,6 +4988,126 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
     }
 }
 
+/// ADR 0006, W6, for a rider on a generated body that is gone or has no regions now.
+#[test]
+fn each_call_has_an_answer_on_a_ride_where_a_generated_body_is_gone_or_has_no_regions() {
+    let galaxy = include_str!("fixtures/saves/v1-generated/pack/records/galaxy.toml");
+    // The fare of a line over a planet is more than the sample's purse, and the ride would kill
+    // a rider without a suit.
+    let worn = id(&format!("{HUT}/suit"));
+    let records = format!(
+        "{}\n[[item_kind]]\nid = 'suit'\nname = 'Suit'\n\
+         protects = ['oxygen', 'temperature', 'radiation', 'toxins']\n\
+         [[item]]\nid = '{worn}'\nkind = 'suit'\nposition = [2.0, -1.0]\n",
+        RIDE_PACK.replace("money = 500", "money = 1_000_000")
+    );
+    let base: [(&str, &[(&str, &str)]); 2] = [
+        (MANIFEST, &[("world.toml", PACK)]),
+        (RIDE_MANIFEST, &[("ride.toml", &records)]),
+    ];
+    let systems: (&str, &[(&str, &str)]) = (
+        include_str!("fixtures/saves/v1-generated/pack/pack.toml"),
+        &[("galaxy.toml", galaxy)],
+    );
+    let whole = setting_of_packs("ride-generated-whole", &[base[0], base[1], systems]);
+    let without_grid = setting_of_packs("ride-generated-without-grid", &base);
+
+    // On the generated planet, from the first stop of a line of it to the second.
+    let planet = id(GEN_PLANET);
+    let mut core = Core::new_game(whole.clone(), 7).unwrap();
+    let ports = core.ports(&planet).unwrap();
+    let number = ports[1].id.slot().strip_prefix("port-").unwrap();
+    let line = planet.child(&format!("line-{number}")).unwrap();
+    let stops = core.line(&line).unwrap().stops;
+    let from = entity(&core, &stops[0]).position;
+    fetch(&mut core, &worn);
+    go(&mut core, &from);
+    buy(&mut core, line.as_str(), stops[1].as_str()).unwrap();
+    board(&mut core);
+    let riding = text(&core);
+
+    for (setting, has_body) in [(&without_grid, false), (&whole, true)] {
+        let generators = || {
+            let mut set = GeneratorSet::standard();
+            if has_body {
+                set.insert(Box::new(NoRegions));
+            }
+            set
+        };
+        let (mut core, report) = load_changed(setting, generators(), &riding);
+        let body = planet.clone();
+        let no_body = || CommandError::NoSuchBody(body.clone());
+        assert!(report.contains(&Difference::PlayerBody { body: body.clone() }));
+
+        // Without a way the rider is where they boarded.
+        let here = core.player().position.clone();
+        let ride = core.ride().expect("a ride");
+        assert_eq!(ride.position, here);
+        assert_at_the_end(&core, &from);
+        assert_eq!(core.boarding(), Err(CommandError::Riding));
+
+        // What asks for the player's place, or for their body.
+        assert_eq!(core.gravity(), Err(no_body()));
+        assert_eq!(core.flight(), Ok(None));
+        assert_eq!(core.region(&here), None);
+        assert_eq!(core.ground(&here), Ok(None));
+        assert_eq!(core.grounds(&body, &[here.coordinates]), Ok(vec![None]));
+        assert_eq!(core.environment(&body).is_some(), has_body);
+        assert_eq!(core.species(&body), Ok(vec![]));
+        assert_eq!(core.biome(&body, here.coordinates), Ok(None));
+        let region = Core::new_game(whole.clone(), 7).unwrap().region(&from);
+        let region = region.unwrap();
+        assert_eq!(core.herds(&region), Ok(vec![]));
+        let species = body.child("species-1").unwrap();
+        assert_eq!(core.population(&region, &species), Ok(0));
+        assert_eq!(core.ports(&body), Ok(vec![]));
+        assert_eq!(core.line(&line), None);
+        assert_eq!(core.nearby(10_000.0), Ok(vec![]));
+        // The map asks the player's system, which is gone without the grid.
+        let near = core.systems_near(20.0);
+        if has_body {
+            assert!(!near.unwrap().is_empty());
+        } else {
+            assert_eq!(near, Err(MapError::NotOnMap));
+        }
+        assert!(core.sky().is_err());
+
+        // What is refused, before the world is asked.
+        let [item, market] = [id(LAMP), id(MARKET)];
+        for command in [
+            Command::Teleport { to: here.clone() },
+            Command::Take { item: item.clone() },
+            Command::Drop { item: item.clone() },
+            Command::UseAnomaly,
+            Command::ConsultNarrator { market },
+            Command::Board,
+            Command::BuyTicket {
+                line: line.clone(),
+                to: stops[1].clone(),
+            },
+            Command::TakeOff,
+            Command::Sleep {
+                duration: LEAST_SLEEP,
+            },
+        ] {
+            assert_unchanged(&mut core, command, CommandError::Riding);
+        }
+        assert_eq!(core.throw(item, 0.0, 1.0), Err(CommandError::Riding));
+
+        // A live step works and the clock moves, and so does a wait, up to the arrival.
+        let before = core.time();
+        assert_eq!(core.step(), Ok(vec![]));
+        assert!(core.time() > before);
+        assert_eq!(core.player().position, here);
+        let left = left(&core);
+        wait(&mut core, left);
+        assert_eq!(core.ride(), None);
+        assert_ne!(core.player().position, here);
+        assert_eq!(core.step(), Err(no_body()));
+        load_changed(setting, generators(), &text(&core));
+    }
+}
+
 /// Nothing that these visits to generated systems write outlives the next visit, so the save after
 /// a hundred visits is that after one. The acceptance test of B4 compares a hundred visits with
 /// ten.
