@@ -35,6 +35,11 @@ const FIRST: Array[Array] = [
 	["module/tank", "Long tank", Vector3(0, 0, 0), Vector3(3, 9, 6)],
 	["module/engine", "Wide engine", Vector3(0, 0, -4.5), Vector3(6, 3, 3)],
 ]
+## The same for the ship of the second game, whose modules are fewer and in another order.
+const SECOND: Array[Array] = [
+	["module/engine", "Wide engine", Vector3(0, 0, 1.5), Vector3(6, 3, 3)],
+	["module/cockpit", "Cockpit", Vector3(0, 0, -1.5), Vector3(3, 3, 3)],
+]
 
 
 func _initialize() -> void:
@@ -48,6 +53,7 @@ func _initialize() -> void:
 	await _stand_at_the_ship()
 	_hold_the_layout()
 	_hold_the_modules("at the start", FIRST)
+	await _change_the_modules()
 	if _failed:
 		quit(1)
 		return
@@ -75,12 +81,51 @@ func _write(path: String, what: Variant) -> void:
 	FileAccess.open(path, FileAccess.WRITE).store_buffer(bytes)
 
 
+## Puts the player of the scene's game at its ship, and lets the scene show it.
 func _stand_at_the_ship() -> void:
 	var ship: Dictionary = _scene.core.ship()
 	var at: PackedFloat64Array = ship["position"]
 	_expect("to the ship", _scene.core.teleport(SLIP, at), "ok")
 	await process_frame
 	await process_frame
+
+
+## The binding has no refit yet, so a second game whose ship has other modules takes the place of the
+## first, without `start`, which would make every node anew.
+func _change_the_modules() -> void:
+	var node: Node3D = _scene.nodes.get(SHIP)
+	var children := _ids(node)
+	await process_frame
+	_expect("with the same modules the ship keeps its node", _scene.nodes.get(SHIP) == node, true)
+	node = _scene.nodes.get(SHIP)
+	_expect("and its children", _ids(node), children)
+
+	var first := _scene.core
+	var path := _world("second", ["engine", "cockpit"], KINDS.keys())
+	_scene.core = Core.new_game(ProjectSettings.globalize_path(path), Main.SEED)
+	await _stand_at_the_ship()
+	_hold_the_modules("changed", SECOND)
+	_see_the_node_where_the_core_has_it("changed")
+	_scene.core = first
+	await process_frame
+	await process_frame
+	_hold_the_modules("changed back", FIRST)
+	_see_the_node_where_the_core_has_it("changed back")
+
+
+func _ids(node: Node3D) -> Array:
+	return node.get_children().map(func(child: Node) -> int: return child.get_instance_id()) if node != null else []
+
+
+func _see_the_node_where_the_core_has_it(when: String) -> void:
+	var node: Node3D = _scene.nodes.get(SHIP)
+	_expect(when + ": one node under the entities for the ship", node != null and node.get_parent() == _scene.get_node("Entities"), true)
+	var near: Array[Dictionary] = _scene.core.nearby(200.0, _scene.origin)
+	for entity: Dictionary in near:
+		if entity["id"] == SHIP and node != null:
+			_expect(when + ": the node is at the place of the ship", node.position, entity["place"])
+			var turn: Quaternion = entity["turn"]
+			_expect(when + ": the node is turned as the ship", node.quaternion.is_equal_approx(turn), true)
 
 
 func _hold_the_layout() -> void:

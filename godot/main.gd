@@ -272,8 +272,16 @@ func _hydrate(seconds: float) -> void:
 	for entity: Dictionary in near:
 		var id: String = entity["id"]
 		var kind: String = entity["kind"]
+		# The node of the ship is made of its modules, and anew when they are others.
+		var layout: Array = []
+		if kind == "ship":
+			var ship: Variant = core.ship()
+			if ship is Dictionary:
+				layout = ship["layout"]
+			if nodes.has(id) and nodes[id].get_meta("layout") != layout:
+				nodes[id].free()
+				nodes.erase(id)
 		if kind != "animal" and not nodes.has(id):
-			var layout: Array = core.ship()["layout"] if kind == "ship" else []
 			nodes[id] = pieces.make_ship(layout) if kind == "ship" else pieces.make(kind)
 			$Entities.add_child(nodes[id])
 	overlay.show_readout("Pieces", pieces.refused)

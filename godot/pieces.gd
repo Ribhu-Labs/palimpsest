@@ -66,9 +66,11 @@ func make(kind: String) -> Node3D:
 	return _pieces[path].instantiate() if path != "" else Kit.make(kind)
 
 
-## A ship of these modules, as the `layout` of `Core.ship` gives them: each at its place.
+## A ship of these modules, as the `layout` of `Core.ship` gives them: each at its place. The node
+## has the layout that it was made from as its metadata `layout`, by which the caller sees a change.
 func make_ship(layout: Array) -> Node3D:
 	var ship := Node3D.new()
+	ship.set_meta("layout", layout)
 	for module: Dictionary in layout:
 		var size: Vector3 = module["size"]
 		var name: String = module["name"]
