@@ -9352,10 +9352,57 @@ mod kill {
         let most = (1_u64 << 56) / (360 * GameTime::DAY.0);
         good(&after(1, 5 + most - 1), "time");
         refused(&after(1, 5 + most), NO_KILL);
+        // Nor does any herd hold more than 2^56, however long it grows, also where what has
+        // grown passes any number.
+        for long in [400 * GameTime::DAY.0, 1 << 62] {
+            good(&after(long, (1 << 56) - 1), "time");
+            refused(&after(long, 1 << 56), NO_KILL);
+        }
         // A season can take any number.
         good(&after(1, 0), "time");
         refused(&[(0, animal("1", 1 << 56))], NO_KILL);
         good(&[(0, animal("1", (1 << 56) - 1))], "herds");
+    }
+
+    /// C6: a herd regrows by its mean count, 2^56 at most, which only a body far larger than any
+    /// moon comes to.
+    #[test]
+    fn a_hunted_herd_regrows_by_a_mean_of_2_to_the_56_at_most() {
+        let giant = "\n[[body]]\nid = \"auth:/rim/lode/giant\"\nname = \"Giant\"\nkind = \"moon\"\n\
+                     radius = 1.0e11\nregion_grid = 5\nenvironment.pressure = 60_000.0\n\
+                     environment.oxygen = 0.21\nenvironment.temperature = 285.0\n\
+                     environment.radiation = 0.0\nenvironment.toxicity = 0.0\n\
+                     \n[[species]]\nid = \"auth:/rim/lode/giant/grazer\"\n\
+                     body_plan = \"quadruped\"\nsize = 1.2\ndiet = \"plants\"\n\
+                     behaviour = \"herd\"\nspeed = 0.0\ndensity = 1.0e4\nbiomes = [\
+                     \"equatorial-lowland\", \"equatorial-highland\", \"temperate-lowland\", \
+                     \"temperate-highland\", \"polar-lowland\", \"polar-highland\"]\n\
+                     proportions = [0.4, 0.5, 0.3]\ncolour = 0\n";
+        // The default waves are too short for such a body.
+        let long = "\n[[generator_params]]\nid = \"terrain\"\nparams.wavelength = 1.0e9\n";
+        let setting = changed(&[], &format!("{giant}{long}"));
+        // A save of a herd that a kill left with one animal.
+        let region = "gen:/rim/lode/giant/r0-0-0";
+        let herd = format!(
+            "{{\"entity\":{{\"id\":\"{region}/herd-grazer\",\"kind\":\"herd\",\
+             \"state\":{{\"count\":1,\"time\":0}}}}}}\n"
+        );
+        let target = format!("{region}/herd-grazer/0");
+        let kill = killed(&target, r#""ranged":false,"left":1"#);
+        let save = with_lines(&herd, &[(0, kill)]);
+        let (mut core, _) = Core::load(setting, save.as_bytes()).unwrap();
+        wait(&mut core, 1);
+        let count = core.population(&id(region), &id("auth:/rim/lode/giant/grazer"));
+        assert_eq!(count.unwrap(), 1 + (1 << 56) / (360 * GameTime::DAY.0));
+    }
+
+    #[test]
+    fn a_load_refuses_a_kill_of_a_target_at_the_centre_of_a_body() {
+        let at_the_centre = animal("1", 5).replace("[1500.0,0.0,0.0]", "[0.0,0.0,0.0]");
+        refused(
+            &[(0, at_the_centre)],
+            "a position has three finite coordinates",
+        );
     }
 
     #[test]
