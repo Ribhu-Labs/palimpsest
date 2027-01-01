@@ -9024,6 +9024,34 @@ mod kill {
         }
     }
 
+    /// A3 of Issue 310 for a target on its way: a replay asks where they were at the time of the
+    /// kill.
+    #[test]
+    fn a_game_with_the_kill_of_a_walking_resident_replays_the_same() {
+        let mut core = game_of(&WITH_KILL);
+        fetch(&mut core, &id(PICK));
+        let resident = to_a_resident(&mut core).expect("a resident").id;
+        let site = id(resident.as_str().rsplit_once('/').unwrap().0);
+        // Directly in the site is who walks between home and work.
+        let walker = loop {
+            let mut inside = core.contents(&site).unwrap().into_iter();
+            if let Some(found) = inside.find(|one| one.kind == EntityKind::Resident) {
+                break found;
+            }
+            assert!(core.time().0 < 2 * GameTime::DAY.0, "nobody walks");
+            wait(&mut core, 60 * GameTime::SECOND.0);
+        };
+        go(&mut core, &walker.position);
+        let target = walker.id;
+        assert_eq!(strike(&mut core, Some(PICK)), [Event::Killed { target }]);
+        let saved = text(&core);
+        assert_eq!(lines_of(&saved, "dead").len(), 1);
+        let (loaded, _) = Core::load(WITH_KILL.clone(), saved.as_bytes()).unwrap();
+        let again = Core::replay(WITH_KILL.clone(), 7, loaded.facts()).unwrap();
+        assert_eq!(text(&again), saved);
+        assert_eq!(again.state_hash(), core.state_hash());
+    }
+
     /// The header of the sample at the start of a game, and its line of the player.
     fn start_of_a_log() -> String {
         let mut lines = KILL_GOLDEN.lines();

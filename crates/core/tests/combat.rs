@@ -990,9 +990,12 @@ fn an_animal_of_a_generated_species_on_a_generated_body_is_killed() {
     };
     assert_eq!(count(&core.herds(&region).unwrap()), count(&before) - 1);
     let saved = core.save().unwrap();
-    let (loaded, report) = Core::load(setting, &saved).unwrap();
+    let (loaded, report) = Core::load(setting.clone(), &saved).unwrap();
     assert_eq!(report.differences, []);
     assert_eq!(loaded.state_hash(), core.state_hash());
+    // The animal walks: a replay asks where it was at the time of the kill.
+    let again = Core::replay(setting, 7, loaded.facts()).unwrap();
+    assert_eq!(again.state_hash(), core.state_hash());
 }
 
 /// C9 of ADR 0022. Each pair of games differs in one thing that only what was killed holds: which
