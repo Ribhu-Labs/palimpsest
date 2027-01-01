@@ -66,6 +66,13 @@ id = "auth:/dock/gulf"
 name = "Gulf"
 position = [1.000000e+17, 1.000000e+17, -4.635758e+16]
 
+# No `gm`, so no ship can arrive at it. Its ID comes before that of the sun.
+[[body]]
+id = "auth:/dock/gulf/dust"
+name = "Gulf Dust"
+kind = "planet"
+radius = 40_000.0
+
 [[body]]
 id = "auth:/dock/gulf/sun"
 name = "Gulf Sun"

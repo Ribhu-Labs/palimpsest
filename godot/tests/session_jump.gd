@@ -16,6 +16,8 @@ const DEMO := "res://tests/fixtures/setting.toml"
 const HOUR := 3600 * Core.SECOND
 const ROCK := "auth:/dock/lode/rock"
 const GULF := "auth:/dock/gulf/sun"
+## A body that no ship can arrive at.
+const DUST := "auth:/dock/gulf/dust"
 const MINUTE := 60 * Core.SECOND
 
 
@@ -50,6 +52,7 @@ func _initialize() -> void:
 		await _see_a_system_and_go_back(column)
 	for column: int in 2:
 		await _choose_a_refused_system(column)
+		await _choose_a_refused_body_of_a_system(column)
 	await _jump_to(0, "Rock", ROCK, "Lode")
 	for column: int in 2:
 		await _choose_a_system_short_of_fuel(column)
@@ -452,9 +455,21 @@ func _wait_for_the_fuel(column: int) -> void:
 	await _tap(column, "close")
 
 
+## A body that the core refuses, chosen from the list of another system: the page opens again on its
+## first list, with the reason in its first rows.
+func _choose_a_refused_body_of_a_system(column: int) -> void:
+	await _open_jump(column)
+	await _mark_row(column, "Gulf,")
+	await _tap(column, "choose")
+	await _mark_row(column, "Gulf Dust,")
+	var first_list: Array[String] = ["Fuel: 13", "Bodies here:"]
+	await _see_a_refusal(column, "%s, Gulf Dust" % _by(column), DUST + " has no gm", first_list)
+
+
 ## Chooses the marked row, which is refused: the panel is open again on the page with the reason in
-## its first rows, the overlay has it, and nothing changed. The next opening does not have it.
-func _see_a_refusal(column: int, by: String, reason: String) -> void:
+## its first rows and `after` below it, the overlay has it, and nothing changed. The next opening does
+## not have it.
+func _see_a_refusal(column: int, by: String, reason: String, after: Array[String] = []) -> void:
 	var core := _scene.core
 	var body := core.player_body()
 	var place := core.player_position()
@@ -464,7 +479,9 @@ func _see_a_refusal(column: int, by: String, reason: String) -> void:
 	_expect("%s: the panel is open on the page of the jumps" % by, _page_title(), "Jump")
 	if _page_title() != "Jump":
 		return
-	_see_the_lines(by, 0, [reason])
+	var want: Array[String] = [reason]
+	want.append_array(after)
+	_see_the_lines(by, 0, want)
 	_see_the_fit(by)
 	_expect("%s: the reason in the overlay" % by, _readout("Refused"), reason)
 	_expect("%s: no cover" % by, _cover_shows(), false)
