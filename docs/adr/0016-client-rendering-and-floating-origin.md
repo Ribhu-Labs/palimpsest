@@ -490,6 +490,10 @@ points of that Issue's implementer.
     is left, so the ride is skipped to its arrival. The core refuses a wait of more than 30 standard
     days, so a ride with more than that left is not skipped (read, `godot/walk.gd`). The pages of the
     panel send what they send anywhere, and the core says what a ride refuses (read).
+  - **What a ride costs a frame** (run: headless, nothing rendered, one aarch64 core): on a
+    generated line of the demo the origin moves (D2) 69 times in 1,500 frames, and each of those
+    frames makes new ground. It takes 153 to 165 ms with the debug library, which the client opens
+    with today, and 7.3 to 7.8 ms with a release one. Nothing here changes how the ground is made.
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
