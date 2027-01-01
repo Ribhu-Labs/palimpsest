@@ -69,7 +69,9 @@ fn kill(core: &mut Core, weapon: &str, target: &Entity) {
     let killed = Event::Killed {
         target: target.id.clone(),
     };
-    assert_eq!(core.step().unwrap(), [killed]);
+    // A later rule can make more happen in the same step.
+    let events = core.step().unwrap();
+    assert!(events.contains(&killed), "{events:?}");
 }
 
 fn apart(a: &Position, b: &Position) -> f64 {
