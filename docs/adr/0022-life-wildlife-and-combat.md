@@ -190,8 +190,8 @@ AGENTS.md rule 12, and the owner decided E8 to E10 on 2026-12-30. E4 and the poi
     would walk into a harm and see nothing happen until the harm had taken what the needs had
     already taken.
 - **E5. Death needs no fact:** the player is dead when their health is 0, and when that is follows
-  from the facts. A wait is cut at that moment. After it every command, live step and throw is
-  refused with `Dead`, and only a load goes back (`a_wait_is_cut_where_the_player_dies`,
+  from the facts. A wait is cut at that moment. After it every command, live step, throw and
+  attack is refused with `Dead`, and only a load goes back (`a_wait_is_cut_where_the_player_dies`,
   `a_dead_player_can_only_load`). Rejected: a respawn, which `VISION.md` does not mention.
   - A sleep that death cuts writes no `slept`, and a take-off that it cuts no `took_off`
     (`a_sleep_and_a_take_off_that_death_cuts_write_no_more`).
@@ -447,7 +447,85 @@ The research team decided for #304 what follows in W7 to W9, but for the points 
 
 Left out: destruction of habitat, which `VISION.md` has among what changes populations. Research
 found nothing in milestone 2 that destroys habitat, as building is milestone 3 (#294, Open
-questions). Hunting comes with a later Issue, and no animal acts on where the player is. The demo's
+questions). Hunting is in the next section, and no animal acts on where the player is. The demo's
 packs give no body an environment, so no body of its records has wildlife
 (`a_body_without_an_environment_or_without_ground_has_no_wildlife`,
 `the_demo_has_no_herd_on_its_planet_or_moon`).
+
+## Attack and hunting
+
+The research team decided for #310 what follows, but for the points marked "Implementer".
+
+- **C1. An attack is input, as a jump is, and no fact.** `Core::attack(item, heading, pitch)` takes
+  a carried weapon or no item, which is an attack without one, and aims as a throw does. The next
+  live step resolves it. There is one attack a step at most, a later call takes the place of the
+  one before, and nothing else limits how often the player attacks.
+  - It is refused wherever `Core::throw` is (`Dead`, `InTheAir`, `Riding`, `Aboard`,
+    `NotCarried`, `NoAim`, `NoSuchPlace`, `Lookup`, `Lacks`, `NoSuchBody`), and with `NoWeapon`
+    for an item that is no weapon.
+  - Implementer: an attack that no step has resolved ends where wounds end (C4). A weapon that the
+    player no longer carries at the step hits nothing.
+- **C2. A weapon is an item whose `item_kind` has a `damage`.** The other two fields are `reach`,
+  in metres, above 0 and 300 at most, and `ranged`. Implementer: `damage` is 1 or more, a weapon
+  without `reach` has 2 m, and one without `ranged` is used close up. An attack without a weapon
+  is close up, with 10 of damage and 2 m of reach. There is no ammunition. No generated site holds
+  a weapon, as none holds what protects (E7), so `site` keeps its version.
+- **C3. What can be hit: the animals and the residents that `Core::nearby` gives.** So no animal is
+  hit beyond 300 m or beyond the 64 nearest (W9).
+  - Implementer: the attack starts at the player's eye, 1.7 m above their position, where the
+    client's camera is. A target is a ball that stands on its position: that of an animal is as
+    wide as its species' `size`, that of a resident 1.8 m. How far a target is means from the eye
+    to the surface of its ball. A resident has 100 of health, an animal 50 for each metre of its
+    size, rounded up.
+  - Close up, the attack hits the nearest target in reach, wherever the player aims.
+  - At range, it is aimed at the nearest target in reach inside a cone about the aim, which widens
+    by 0.02 m for each metre along it (implementer). Where in the cone the shot goes is drawn from
+    a child seed of the target's ID and the game time, on the pinned generator. It hits if it
+    passes through the ball, and else nothing is hit.
+  - Of targets that are as near, the one whose ID comes first. So nothing depends on an order of
+    calls.
+  - Buildings stop no shot and no blow, as they stop no walk. The owner approved this limit
+    (#310).
+- **C4. A fight lives in the live level.** What a target has lost is not stored, not in a save and
+  not a fact. Implementer: it is whole again once the player is more than 300 m from where they
+  last hit it, after a command that passes time or moves the player (`Wait`, `Sleep`, `Teleport`,
+  `UseAnomaly`, `TakeOff`, `JumpTo`, `Land`, `Board`), and in a loaded game. A save and a commit
+  end no wound.
+- **C5. An outcome is the fact `killed`, which is the player's.** It holds `target`, `weapon` (the
+  ID of the carried item, absent without one), `ranged`, `position` (where the target was) and, of
+  an animal only, `left`, the count that its herd has left. The step that kills writes it, behind
+  what was due and behind the items that landed. The step in which the player dies kills nothing,
+  and a player who is aboard or riding makes none. A step says `Hit` or `Killed`. There is no loot
+  and no meat.
+- **C6. The living animals of a herd are the lowest `count` numbers that have not been killed.**
+  The killed numbers follow from the `killed` facts and are rebuilt by a load.
+  - A herd that was hunted has the save line `herd` under its ID, with the `count` that the last
+    kill left and its `time`. From then on the count is the smaller of the count of W7 and
+    `count + floor(time since the kill × mean / 360 standard days)`, where `mean` is the whole
+    number that W7 makes the count from, 2^56 at most. A herd at zero stays at zero.
+    Implementer: the period.
+  - No version covers how `wildlife.rs` computes animals, and this needs none: what a fact says of
+    an animal is later asked only as "this number of this herd is dead", so a change of the
+    computation changes no count and no dead number (#310, the question of #304). #314 follows
+    this.
+- **C7. A killed resident is gone.** They have the save line `dead` under their ID, with nothing
+  in it. No query gives them and their schedule is not evaluated. There is no corpse, nobody takes
+  their place, and killing them has no consequence until law and factions come, in milestone 3.
+  The owner approved both limits (#310).
+- **C8. What a load refuses, from the log alone** ([ADR 0006](0006-save-format.md), D13): a second
+  `killed` of one target; a kill in a herd at zero; a kill at the time of the one before it in the
+  herd whose `left` is not one less; a later `left` above what any herd grows back; a weapon that
+  is not carried, or `ranged` without one; `left` for what is no animal of a herd, or none for one
+  that is; a kill by a player who is dead, aboard or riding; and `herd` and `dead` lines that the
+  facts do not lead to. A replay checks the same, and against the world: that the target is there,
+  alive, at that place and time, that `left` is one less than the herd has, and that the weapon is
+  one and `ranged` as it says.
+- **C9. Herds, killed numbers and the dead are in the state hash only when there are any.**
+- **C10. There is no injury.** Nothing but the environment hurts the player (E1). #314 brings
+  animals that do.
+
+**What the acceptance test of B19 relies on,** beside the public API: the setting
+`crates/core/tests/fixtures/saves/v1-kill/setting.toml`, whose packs never change a byte
+([ADR 0006](0006-save-format.md), D15), with its seed-1 game, its species, its two weapons, which
+kill anything there with one hit, and its settlement with residents; the forms of the IDs of
+animals and residents; and the period and formula of C6.
