@@ -546,7 +546,7 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `JumpTo` | `NotAboard` on foot; aboard it refuses as `jump_plan` does, and else leaves, also from a body of a pack that is gone |
   | `jump_plan` | asks for the goal and for where the ship is, not for the player on foot: `NoSuchBody` for a goal that the world lacks, `AlreadyThere` for the ship's own, `NotInSystem` for one of another system, else a plan |
   | `BuyTicket` | `TicketHeld` with a ticket; else `NoSuchLine` for a line that the game has not, as a generated one of such a body, `NoSuchStop` for a stop that the line has not, and else `NotAtStop` |
-  | `Refit`, `refit_plan` | `NotAtSettlement` at a ship that stands there, else as anywhere |
+  | `Refit`, `refit_plan` | `Riding` on a ride; else `NotAtSettlement` at a ship that stands there, else as anywhere |
   | `ship` | gives the ship |
   | `Board`, `boarding` | `Riding` on a ride; else `NoTicket` without one; else `NoSuchLine`, `NoSuchStop` or `NotAtStop`, as for a purchase (`boarding_is_refused_where_the_world_has_no_regions`) |
   | `landing_sites` | none while the ship is at such a body |
