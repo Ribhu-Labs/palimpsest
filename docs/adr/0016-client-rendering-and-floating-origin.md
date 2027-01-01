@@ -606,6 +606,13 @@ What a person needs in the client to check A15. The research team decided M1 to 
     list, and each page keeps its own mark while the panel is open
     (`_turn_the_pages` and `_stop_at_the_ends_of_the_list` in
     `godot/tests/session_travel_realms.gd`).
+  - Implementer (#321): the titles are smaller than the rows, 12 px against 15, with 3 px on each
+    side (`godot/panel.gd`). So eight titles are whole in the title bar, without the scroll buttons
+    that hide some: the six of today and "Skills" and "Refit" (#324, #326). At 15 px less room
+    beside them would not do it: the letters of the eight alone take 395 px of the 368. In a
+    Linux container, with its monospace font, the eight take 364 px, so a ninth page, or a wider
+    font, needs another choice. `godot/tests/session_jump.gd` holds the eight, with two pages that
+    it adds, and `godot/tests/session_take_off.gd` the six.
 - **M5. An anomaly** has no look of its own: it is shown as a site. The line `Anomaly` and the names in the
   travel panel are how a player finds one. The line shows what is within the core's `ANOMALY_REACH`.
 - **M6. The narrator of `narrator.toml`.** `Core.read_narrator` sets the HTTP provider
@@ -950,6 +957,7 @@ beside them.
 - What a crash between the steps of a save leaves (D9): read, no session ends the client there.
 - That the overlay fits (D8) with other fonts than those of the Linux host, such as those of a Mac. With
   the fonts of that host it has 4 px to spare.
+- That the titles of eight pages fit (M4) with other fonts than those they were measured with.
 - How the overlay looks with several faults at once. Its last lines can then be below the window.
 - A piece from a pack on a Mac, with a graphics card, or in an exported client.
 - Whether Godot's parser reads outside its memory without a crash, for a file that the check lets
