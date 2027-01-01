@@ -1,19 +1,24 @@
-//! The drive: a jump of the ship to another body (`docs/adr/0020-ships-flight-and-the-drive.md`,
-//! "The jump").
+//! The drive: a jump of the ship to another body, of its system or of another
+//! (`docs/adr/0020-ships-flight-and-the-drive.md`, "The jump" and "Between systems").
 
 use crate::{
     clock::GameTime,
     command::{CommandError, Core},
-    fact::{Position, ShipPlace},
+    fact::{Position, ShipPlace, StoredShip},
+    galaxy_map::{LightYears, MapError, light_years, place},
     lookup::{LookupError, dot, unit},
     path_id::PathId,
-    ship::arrival_place,
+    ship::{arrival_place, jump_range},
     sky,
     system::{Bodies, system_of},
 };
 
 /// The game time of a jump inside a system.
 pub const IN_SYSTEM: GameTime = GameTime(2 * GameTime::HOUR.0);
+
+/// A jump between systems takes this, and [`PER_LIGHT_YEAR`] for each light year.
+const BETWEEN: u64 = 12 * GameTime::HOUR.0;
+const PER_LIGHT_YEAR: u64 = 6 * GameTime::HOUR.0;
 
 /// What a jump takes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,30 +31,21 @@ pub struct JumpPlan {
 
 impl Core {
     /// What a jump of the ship to `body` takes, or why there can be none. It refuses what
-    /// [`Command::JumpTo`](crate::command::Command::JumpTo) refuses of the ship, the body and the
-    /// clock. A player on the ground, or a dead one, can ask too, so that a trip can be planned
-    /// before the take-off. It changes nothing.
+    /// [`Command::JumpTo`](crate::command::Command::JumpTo) refuses of the ship, the body, the
+    /// fuel and the clock. A player on the ground, or a dead one, can ask too, so that a trip can
+    /// be planned before the take-off. It changes nothing.
     pub fn jump_plan(&self, body: &PathId) -> Result<JumpPlan, CommandError> {
-        self.course(body, self.after_a_jump()?)?;
-        Ok(JumpPlan {
-            time: IN_SYSTEM,
-            fuel: 0,
-        })
+        Ok(self.course(body, false)?.0)
     }
 
-    /// The time at which a jump that starts now ends.
-    pub(crate) fn after_a_jump(&self) -> Result<GameTime, CommandError> {
-        let ends = self.time().0.checked_add(IN_SYSTEM.0);
-        ends.map(GameTime).ok_or(CommandError::EndOfTime)
-    }
-
-    /// Where a jump to `body` that ends at `arrives` puts the ship, and the fuel that the ship
-    /// has left then; or why there can be none.
+    /// What a jump to `body` takes, where it puts the ship, and the fuel that the ship has left
+    /// then; or why there can be none. The jump starts now, or, for a replay, which has let its
+    /// time pass already, it ends now.
     pub(crate) fn course(
         &self,
         body: &PathId,
-        arrives: GameTime,
-    ) -> Result<(Position, u32), CommandError> {
+        replayed: bool,
+    ) -> Result<(JumpPlan, Position, u32), CommandError> {
         let (_, ship) = self.current_ship()?.ok_or(CommandError::NoShip)?;
         let here = match &ship.place {
             ShipPlace::Flown => &self.player().position,
@@ -63,22 +59,85 @@ impl Core {
         if here.body == *body {
             return Err(CommandError::AlreadyThere(body.clone()));
         }
-        if system_of(body) != system_of(&here.body) {
-            return Err(CommandError::NotInSystem(body.clone()));
-        }
+        let inside = system_of(body) == system_of(&here.body);
+        let plan = if inside {
+            JumpPlan {
+                time: IN_SYSTEM,
+                fuel: 0,
+            }
+        } else {
+            self.between(&ship, &here.body, body)?
+        };
         let radius = found.radius.ok_or_else(no_body)?;
         let gm = found.gm.ok_or_else(|| CommandError::Lacks {
             body: body.clone(),
             field: "gm",
         })?;
-        // Where the line cannot be told, over the same place of the body as of the one before.
-        let up = towards(bodies, body, &here.body, arrives);
+        let now = self.time();
+        let starts = if replayed {
+            GameTime(now.0.saturating_sub(plan.time.0))
+        } else {
+            now
+        };
+        let arrives = starts.0.checked_add(plan.time.0).map(GameTime);
+        let arrives = arrives.ok_or(CommandError::EndOfTime)?;
+        let there = ship.fuel;
+        let left = there.checked_sub(plan.fuel);
+        let left = left.ok_or(CommandError::TooLittleFuel {
+            needed: plan.fuel,
+            there,
+            ready: None,
+        })?;
+        // The places of two systems are not in one frame, so no line leads from one to the other.
+        let up = inside.then(|| towards(bodies, body, &here.body, arrives));
+        // Where there is no line, over the same place of the body as of the one before.
         let over = Position {
             body: body.clone(),
-            coordinates: up.unwrap_or_else(|| unit(here.coordinates)),
+            coordinates: up.flatten().unwrap_or_else(|| unit(here.coordinates)),
         };
-        Ok((arrival_place(&world, &over, gm, radius)?, ship.fuel))
+        Ok((plan, arrival_place(&world, &over, gm, radius)?, left))
     }
+
+    /// What a jump from the system of the body `from` to that of `body` takes, or why the drive
+    /// of `ship` cannot make it (ADR 0020, D36 and D37).
+    fn between(
+        &self,
+        ship: &StoredShip,
+        from: &PathId,
+        body: &PathId,
+    ) -> Result<JumpPlan, CommandError> {
+        let range = jump_range(&self.kinds(&ship.modules)).ok_or(CommandError::NoJumpDrive)?;
+        let world = self.world();
+        let place = |system: &PathId| place(&world, system).map_err(LookupError::from);
+        let off_here = || CommandError::Map(MapError::NotOnMap);
+        let from = system_of(from).ok_or_else(off_here)?;
+        let here = place(&from)?.ok_or_else(off_here)?;
+        let off_there = || CommandError::OffTheMap(body.clone());
+        let goal = system_of(body).ok_or_else(off_there)?;
+        // Another realm has another frame.
+        if realm(&goal) != realm(&from) {
+            return Err(off_there());
+        }
+        let there = place(&goal)?.ok_or_else(off_there)?;
+        let distance = light_years(here, there);
+        if distance > range {
+            return Err(CommandError::OutOfRange {
+                body: body.clone(),
+                distance: LightYears(distance),
+                range: LightYears(range),
+            });
+        }
+        let on_the_way = libm::ceil(distance * PER_LIGHT_YEAR as f64) as u64;
+        Ok(JumpPlan {
+            time: GameTime(BETWEEN + on_the_way),
+            fuel: libm::ceil(distance) as u32,
+        })
+    }
+}
+
+/// The realm of a system, which is the first step of its path.
+fn realm(system: &PathId) -> &str {
+    system.path().split('/').next().unwrap_or_default()
 }
 
 /// The unit vector from the centre of `target` to that of `from` at `time`, along the axes of

@@ -155,7 +155,7 @@ impl Core {
     }
 
     /// The module kinds with these IDs. `None` for one that no pack has now.
-    fn kinds(&self, modules: &[String]) -> Vec<Option<ModuleKind>> {
+    pub(crate) fn kinds(&self, modules: &[String]) -> Vec<Option<ModuleKind>> {
         let kinds = modules.iter().map(|id| self.setting().module_kind(id));
         kinds.collect()
     }
@@ -458,7 +458,7 @@ fn fuel_capacity(kinds: &[Option<ModuleKind>]) -> u32 {
 }
 
 /// The longest jump range of these modules.
-fn jump_range(kinds: &[Option<ModuleKind>]) -> Option<f64> {
+pub(crate) fn jump_range(kinds: &[Option<ModuleKind>]) -> Option<f64> {
     let ranges = kinds.iter().flatten().filter_map(|kind| kind.jump_range);
     // By comparing, as in `live`: `f64::max` is banned in the core.
     ranges.reduce(|a, b| if b > a { b } else { a })

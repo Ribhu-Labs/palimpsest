@@ -21,6 +21,7 @@ use palimpsest_core::{
     fact::{Cause, ChangedMarket, Fact, FactKind, MacroFact, PlayerFact, Position},
     flight::{self, Attractor, Input, Motion, arrival_radius},
     frame::Frame,
+    galaxy_map::{LIGHT_YEAR, LightYears, MapError},
     generators::{
         Biome, BiomeKind, BodyKind, Building, BuildingKind, Cell as SystemCell, Content,
         GenerateError, Generator, GeneratorSet, Item, Params, Resident, Site, SiteKind, SystemBody,
@@ -7335,10 +7336,7 @@ fn a_jump_that_cannot_be_is_refused_and_changes_nothing() {
     let nothing = |body| CommandError::NoSuchBody(id(body));
     for (body, error) in [
         (MOONS[0], here),
-        (
-            "auth:/rim/far/rock",
-            CommandError::NotInSystem(id("auth:/rim/far/rock")),
-        ),
+        ("auth:/rim/far/rock", CommandError::NoJumpDrive),
         ("auth:/rim/lode/gone", nothing("auth:/rim/lode/gone")),
         ("auth:/rim/lode", nothing("auth:/rim/lode")),
         ("auth:/rim/player", nothing("auth:/rim/player")),
@@ -7443,4 +7441,298 @@ fn a_log_with_a_jump_that_no_game_can_have_is_not_replayed() {
     let to = flown.player().position.clone();
     teleport(&mut flown, &to);
     refused(flown.facts().to_vec());
+}
+
+// Jumps between systems (Issue 308).
+
+/// A ship, with a drive of `range` if one is given and a tank of `tank` units, at the camp of
+/// [`SMALL`], whose realm has generated systems, with Lode at the origin of their frame.
+fn far_records(tank: u32, range: Option<f64>) -> String {
+    let mut records = SMALL
+        .replacen(
+            "name = 'Rim'\n",
+            "name = 'Rim'\nsystem_grid = 16\n",
+            1,
+        )
+        .replacen(
+            "name = 'Lode'\n",
+            "name = 'Lode'\nposition = [0.0, 0.0, 0.0]\n",
+            1,
+        );
+    for (moon, gm) in [("Pebble", G1), ("Pebble 2", G1)] {
+        let named = format!("name = '{moon}'\n");
+        records = records.replacen(&named, &format!("{named}gm = {gm:?}\n"), 1);
+    }
+    let drive = range.map_or(String::new(), |range| {
+        format!(
+            "[[module_kind]]\nid = 'drive'\nname = 'Drive'\nrole = 'jump-drive'\nmass = 500.0\n\
+             price = 7\nsize = [1, 1, 1]\njoins = ['front', 'back']\njump_range = {range:?}\n"
+        )
+    });
+    let fitted = if range.is_some() { ", 'drive'" } else { "" };
+    format!(
+        "{records}[[ship]]
+id = 'auth:/rim/tern'
+name = 'Tern'
+site = 'auth:/rim/lode/pebble/r0-3-3/site-1'
+position = [-20.0, 0.0]
+mass = 1_000.0
+bays = 4
+modules = ['tank'{fitted}, 'engine']
+[[module_kind]]
+id = 'engine'
+name = 'Engine'
+role = 'engine'
+mass = 1_000.0
+price = 1
+size = [1, 1, 1]
+joins = ['front']
+thrust = 30_000.0
+[[module_kind]]
+id = 'tank'
+name = 'Tank'
+role = 'fuel-tank'
+mass = 500.0
+price = 1
+size = [1, 1, 1]
+joins = ['front', 'back']
+fuel_capacity = {tank}
+{drive}"
+    )
+}
+
+/// A system of a pack this many light years from Lode, with a moon, `rock`.
+fn system_at(name: &str, light_years: f64) -> String {
+    let x = light_years * LIGHT_YEAR;
+    format!(
+        "{}[[system]]\nid = 'auth:/rim/{name}'\nname = '{name}'\nposition = [{x:?}, 0.0, 0.0]\n",
+        moon_of(name)
+    )
+}
+
+/// A moon of the system of a pack with this name.
+fn moon_of(system: &str) -> String {
+    format!(
+        "[[body]]\nid = 'auth:/rim/{system}/rock'\nname = 'Rock'\nkind = 'moon'\n\
+         radius = 1_500.0\nregion_grid = 5\ngm = 2.25e6\n"
+    )
+}
+
+fn rock(system: &str) -> PathId {
+    id(&format!("auth:/rim/{system}/rock"))
+}
+
+/// What a plan of a jump between systems has to give for this many hours and units.
+fn takes(core: &Core, body: &PathId) -> (u64, u32) {
+    let plan = core.jump_plan(body).unwrap_or_else(|e| panic!("{body}: {e}"));
+    (plan.time.0, plan.fuel)
+}
+
+/// Checks that the plan and the command refuse a jump to `body` with this, and change nothing.
+fn no_jump(core: &mut Core, body: &PathId, error: CommandError) {
+    let before = all(core);
+    assert_eq!(core.jump_plan(body), Err(error.clone()), "{body}");
+    assert_eq!(all(core), before, "{body}");
+    refused_unchanged(core, Command::JumpTo { body: body.clone() }, error);
+}
+
+#[test]
+fn a_jump_between_systems_takes_12_hours_and_6_more_and_a_unit_for_each_light_year() {
+    const HOUR: u64 = GameTime::HOUR.0;
+    for (name, distance, hours, fuel) in [
+        ("none", 0.0, 12 * HOUR, 0),
+        ("a-quarter", 0.25, 13 * HOUR + HOUR / 2, 1),
+        ("four", 4.0, 36 * HOUR, 4),
+        ("the-range", 20.0, 132 * HOUR, 20),
+    ] {
+        let records = far_records(40, Some(20.0)) + &system_at("near", distance);
+        let setting = setting_of(&format!("far-{name}"), &records);
+        let mut core = in_flight(&setting, 7);
+        let near = core.systems_near(distance).unwrap();
+        let found = near.iter().find(|near| near.id == id("auth:/rim/near"));
+        assert_eq!(found.map(|near| near.distance), Some(distance), "{name}");
+        let [before, had] = [core.time().0, u64::from(wren(&core).fuel)];
+
+        assert_eq!(takes(&core, &rock("near")), (hours, fuel), "{name}");
+        jump_to(&mut core, "auth:/rim/near/rock");
+        assert_eq!(core.time().0, before + hours, "{name}");
+        assert_eq!(u64::from(wren(&core).fuel), had - u64::from(fuel), "{name}");
+        assert_eq!(core.player().position.body, rock("near"), "{name}");
+        let last = core.facts().last().unwrap().kind().clone();
+        let jumped = PlayerFact::Jumped {
+            to: core.player().position.clone(),
+            fuel: 40 - fuel,
+        };
+        assert_eq!(last, FactKind::Player(jumped), "{name}");
+        let replayed = replay(&setting, 7, core.facts()).unwrap();
+        assert_eq!(replayed.state_hash(), core.state_hash(), "{name}");
+    }
+}
+
+/// The places of two systems are not in one frame, so the ship arrives over the same place of the
+/// goal as it was over the body that it left.
+#[test]
+fn a_jump_between_systems_arrives_over_the_same_place_of_the_goal() {
+    let records = far_records(40, Some(20.0)) + &system_at("near", 3.0);
+    let setting = setting_of("far-place", &records);
+    let mut core = in_flight(&setting, 7);
+    for coordinates in [[900.0, -2_000.0, 300.0], [0.0, 0.0, -5_000.0]] {
+        for (from, to) in [(MOONS[0], "auth:/rim/near/rock"), ("auth:/rim/near/rock", MOONS[0])] {
+            teleport(&mut core, &at(from, coordinates));
+            jump_to(&mut core, to);
+            let arrived = core.player().position.clone();
+            let expected = arrival_along(&core, to, unit(coordinates));
+            assert_eq!(arrived.body, expected.body);
+            let apart = distance(arrived.coordinates, expected.coordinates);
+            assert!(apart < 1.0e-9, "{arrived:?} {expected:?}");
+        }
+    }
+}
+
+/// R5 and A6: why a jump is not possible, one answer for each case.
+#[test]
+fn a_jump_between_systems_that_cannot_be_says_why_and_changes_nothing() {
+    let away = format!(
+        "{}[[system]]\nid = 'auth:/rim/dark'\nname = 'Dark'\n\
+         [[realm]]\nid = 'auth:/other'\nname = 'Other'\n\
+         [[system]]\nid = 'auth:/other/there'\nname = 'There'\nposition = [0.0, 0.0, 0.0]\n\
+         [[body]]\nid = 'auth:/other/there/rock'\nname = 'Rock'\nkind = 'moon'\n\
+         radius = 1_500.0\ngm = 1.0\n",
+        moon_of("dark")
+    );
+    let systems = system_at("near", 8.0) + &system_at("edge", 20.0) + &system_at("past", 20.5);
+    let records = far_records(40, Some(20.0)) + &systems + &away;
+    let setting = setting_of("far-refused", &records);
+    let mut core = in_flight(&setting, 7);
+
+    let off_the_map = |body: &str| (id(body), CommandError::OffTheMap(id(body)));
+    let past = CommandError::OutOfRange {
+        body: rock("past"),
+        distance: LightYears(20.5),
+        range: LightYears(20.0),
+    };
+    for (body, error) in [
+        (rock("past"), past),
+        off_the_map("auth:/rim/dark/rock"),
+        off_the_map("auth:/other/there/rock"),
+    ] {
+        no_jump(&mut core, &body, error);
+    }
+    assert_eq!(takes(&core, &rock("edge")).1, 20);
+
+    // The tank holds 40: 16 are gone, and 20 more, and 8 do not fit into the 4 that are left.
+    jump_to(&mut core, "auth:/rim/near/rock");
+    jump_to(&mut core, MOONS[0]);
+    jump_to(&mut core, "auth:/rim/edge/rock");
+    let before = all(&core);
+    for body in [id(MOONS[0]), rock("near")] {
+        let needed = if body == id(MOONS[0]) { 20 } else { 12 };
+        let found = core.jump_plan(&body);
+        assert!(
+            matches!(found, Err(CommandError::TooLittleFuel { needed: n, there: 4, .. }) if n == needed),
+            "{found:?}"
+        );
+        assert_eq!(all(&core), before);
+    }
+
+    // The system that the ship is in is not on the map.
+    teleport(&mut core, &at("auth:/rim/dark/rock", [0.0, 0.0, 5_000.0]));
+    let not_on_map = CommandError::Map(MapError::NotOnMap);
+    no_jump(&mut core, &rock("near"), not_on_map);
+
+    // No drive: another system is out of reach, and a body of the own one is not.
+    let records = far_records(40, None) + &system_at("near", 3.0) + &away;
+    let setting = setting_of("far-no-drive", &records);
+    let mut core = in_flight(&setting, 7);
+    for body in [rock("near"), rock("dark")] {
+        no_jump(&mut core, &body, CommandError::NoJumpDrive);
+    }
+    assert_eq!(takes(&core, &id(MOONS[1])), (jump::IN_SYSTEM.0, 0));
+}
+
+/// A plan from the ground measures from the system of the ship, not from that of the player.
+#[test]
+fn a_plan_measures_from_the_system_of_the_ship_also_when_the_player_is_elsewhere() {
+    let systems = system_at("near", 8.0) + &system_at("far", 27.0);
+    let setting = setting_of("far-away", &(far_records(40, Some(20.0)) + &systems));
+    let mut core = new_game(&setting, 7);
+    let above = at("auth:/rim/near/rock", [0.0, 0.0, 1_600.0]);
+    let to = core.ground(&above).unwrap().unwrap();
+    teleport(&mut core, &to);
+    assert_eq!(takes(&core, &rock("near")).1, 8);
+    let here = CommandError::AlreadyThere(id(MOONS[0]));
+    assert_eq!(core.jump_plan(&id(MOONS[0])), Err(here));
+    // 19 light years from the player, 27 from the ship.
+    assert!(matches!(
+        core.jump_plan(&rock("far")),
+        Err(CommandError::OutOfRange { distance, .. }) if distance == LightYears(27.0)
+    ));
+}
+
+/// The furthest that a drive reaches takes less than the longest wait, in one fact of each.
+#[test]
+fn the_longest_jump_takes_less_than_the_longest_wait() {
+    let records = far_records(100, Some(100.0)) + &system_at("far", 100.0);
+    let setting = setting_of("far-longest", &records);
+    let mut core = in_flight(&setting, 7);
+    let longest = (12 + 6 * 100) * GameTime::HOUR.0;
+    assert_eq!(takes(&core, &rock("far")), (longest, 100));
+    assert!(longest < MOST_WAIT.0);
+    jump_to(&mut core, "auth:/rim/far/rock");
+    assert_eq!(wren(&core).fuel, 0);
+    let replayed = replay(&setting, 7, core.facts()).unwrap();
+    assert_eq!(replayed.state_hash(), core.state_hash());
+}
+
+/// A2: the macro ticks that a jump between systems covers ran, in order and before its fact, and
+/// a replay reaches the same state.
+#[test]
+fn a_jump_between_systems_runs_the_ticks_that_it_covers_and_replays_to_the_same_state() {
+    let records = far_records(40, Some(20.0))
+        + &system_at("near", 4.25)
+        + "[[item_kind]]\nid = 'ore'\nname = 'Ore'\n"
+        + &market_text(
+            "auth:/rim/lode/pebble/r0-3-3/site-1/market",
+            [50, 50, 100, 3, 1, 10, 5, 20],
+        );
+    let setting = setting_of("far-ticks", &records);
+    let [mut jumping, mut waiting] = [in_flight(&setting, 7), in_flight(&setting, 7)];
+    // 37.5 hours, from the half hour at which the take-off ends: the hours 1 to 38.
+    let ticks = jumping.macro_ticks();
+    let facts = jumping.facts().len();
+    jump_to(&mut jumping, "auth:/rim/near/rock");
+    wait(&mut waiting, 37 * GameTime::HOUR.0 + GameTime::HOUR.0 / 2);
+    assert_eq!(jumping.macro_ticks(), ticks + 38);
+    let (last, before) = jumping.facts()[facts..].split_last().unwrap();
+    assert_eq!(before, &waiting.facts()[facts..]);
+    assert!(before.len() > 2, "the ticks made no facts: {before:?}");
+    let times: Vec<_> = before.iter().map(Fact::time).collect();
+    assert!(times.is_sorted(), "{times:?}");
+    assert!(matches!(
+        last.kind(),
+        FactKind::Player(PlayerFact::Jumped { .. })
+    ));
+    let replayed = replay(&setting, 7, jumping.facts()).unwrap();
+    assert_eq!(replayed.state_hash(), jumping.state_hash());
+    assert_eq!(replayed.facts(), jumping.facts());
+}
+
+/// The demo's ship, from the demo's start: to a generated star and back.
+#[test]
+fn the_demo_ship_jumps_from_the_demos_system_to_a_generated_star_and_back() {
+    let mut core = in_flight(&DEMO, 7);
+    let home = core.player().position.body.clone();
+    let range = wren(&core).jump_range.expect("the demo's ship has a drive");
+    let near = core.systems_near(range).unwrap();
+    let there = near.iter().find(|near| near.id.layer() == Layer::Gen).unwrap();
+    let (star, distance) = (there.id.child("star").unwrap(), there.distance);
+    assert_eq!(core.body(&star).unwrap().region_grid, None);
+    for target in [star.clone(), home.clone()] {
+        let fuel = wren(&core).fuel;
+        jump_to(&mut core, target.as_str());
+        assert_eq!(core.player().position.body, target);
+        assert_eq!(fuel - wren(&core).fuel, distance.ceil() as u32);
+    }
+    let replayed = replay(&DEMO, 7, core.facts()).unwrap();
+    assert_eq!(replayed.state_hash(), core.state_hash());
 }

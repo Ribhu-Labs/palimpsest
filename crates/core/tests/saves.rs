@@ -4893,11 +4893,11 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
             let to_planet = match (has_body, at_the_ship) {
                 (false, _) => Err(CommandError::NoSuchBody(planet.clone())),
                 (true, true) => Ok(IN_SYSTEM),
-                (true, false) => Err(CommandError::NotInSystem(planet.clone())),
+                (true, false) => Err(CommandError::NoJumpDrive),
             };
             assert_eq!(core.jump_plan(&planet).map(|plan| plan.time), to_planet);
             let to_pebble = if at_the_ship {
-                Err(CommandError::NotInSystem(id(MOON)))
+                Err(CommandError::NoJumpDrive)
             } else {
                 Err(CommandError::AlreadyThere(id(MOON)))
             };

@@ -36,6 +36,19 @@ pub(crate) fn designation(id: &PathId) -> String {
 /// The metres in a light year.
 pub const LIGHT_YEAR: f64 = 9_460_730_472_580_800.0;
 
+/// A length in light years, as a refusal of a jump gives it. Equal by its bits, so that the
+/// refusal can be [`Eq`].
+#[derive(Clone, Copy, Debug)]
+pub struct LightYears(pub f64);
+
+impl PartialEq for LightYears {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.to_bits() == other.0.to_bits()
+    }
+}
+
+impl Eq for LightYears {}
+
 /// The most cells of a system grid that one query reads.
 pub const MOST_CELLS: u64 = 10_000;
 
@@ -87,8 +100,8 @@ impl Core {
     /// them, in the order of their distances and then of their IDs. Empty for a range that is
     /// negative or NaN. It writes nothing (ADR 0019, D19).
     pub fn systems_near(&self, range: f64) -> Result<Vec<NearSystem>, MapError> {
-        let world = self.world();
         let system = system_of(&self.player().position.body).ok_or(MapError::NotOnMap)?;
+        let world = self.world();
         let here = place(&world, &system)?.ok_or(MapError::NotOnMap)?;
         // Nothing is within NaN, and the cells that the range reaches could not be told.
         if range.is_nan() {
@@ -97,8 +110,7 @@ impl Core {
         // A system with a place is directly under its realm.
         let realm = system.path().split('/').next().unwrap_or_default();
         let distance = |there: [f64; 3]| {
-            let [x, y, z] = [0, 1, 2].map(|axis| there[axis] - here[axis]);
-            let distance = (x * x + y * y + z * z).sqrt() / LIGHT_YEAR;
+            let distance = light_years(here, there);
             (distance <= range).then_some(distance)
         };
         let mut found = Vec::new();
@@ -149,8 +161,14 @@ impl Core {
     }
 }
 
+/// The straight line between two places of one realm, in light years.
+pub(crate) fn light_years(from: [f64; 3], to: [f64; 3]) -> f64 {
+    let [x, y, z] = [0, 1, 2].map(|axis| to[axis] - from[axis]);
+    (x * x + y * y + z * z).sqrt() / LIGHT_YEAR
+}
+
 /// The place of the system with this ID in the frame of its realm, if it is on the map.
-fn place(world: &World, system: &PathId) -> Result<Option<[f64; 3]>, GenerateError> {
+pub(crate) fn place(world: &World, system: &PathId) -> Result<Option<[f64; 3]>, GenerateError> {
     match world.setting.record(RecordType::System, system.as_str()) {
         Some(record) => match record.floats("position") {
             Some(position) => Ok(Some(position)),
