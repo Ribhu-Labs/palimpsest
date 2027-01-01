@@ -7,6 +7,7 @@
 //! `save.rs` and of `shared.rs` hold (D7 there).
 
 mod entities;
+mod jump;
 mod market;
 mod narrator;
 mod player;
