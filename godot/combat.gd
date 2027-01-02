@@ -78,7 +78,6 @@ func show_lines() -> void:
 	if main.core != _of:
 		_of = main.core
 		_line.hide()
-		_white_for.clear()
 	for outcome: Dictionary in main.core.take_outcomes():
 		var kind: String = outcome["outcome"]
 		var id: String = outcome["id"]
