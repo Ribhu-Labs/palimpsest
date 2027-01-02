@@ -47,9 +47,9 @@ pub fn answer(setting: &Setting, query: &Query) -> Option<Answer> {
     );
     let any = format!(
         "<p>The form takes any ID of a site in a region. In the game there is such a site only if \
-         {region} makes it from the same seed and it is of the kind shown there. The game runs it \
-         with the parameters of the setting, except that for a generated body it takes the chances \
-         from those of the setting and the body's environment."
+         {region} makes it from the same seed and it is of the kind shown there. The game runs that \
+         generator with the parameters that the preview of the region takes when you change none \
+         of them."
     );
     let notes = match generator.name() {
         "site" => format!("{any}</p>\n"),
@@ -72,9 +72,17 @@ pub fn answer(setting: &Setting, query: &Query) -> Option<Answer> {
             .to_owned(),
         _ => String::new(),
     };
+    let starts = match generator.name() {
+        "region" => {
+            ", but for a generated body with the chances that the game uses there. A chance that \
+             differs from the game's stays when you change the parent or the seed, and one that \
+             is the game's follows them"
+        }
+        _ => "",
+    };
     let mut body = format!(
-        "<p>Version {}. The form starts with the parameters of the setting. What a pack puts in \
-         the place of something generated is not shown.</p>\n{notes}\
+        "<p>Version {}. The form starts with the parameters of the setting{starts}. What a pack \
+         puts in the place of something generated is not shown.</p>\n{notes}\
          <form action=\"/preview\">\n<input type=\"hidden\" name=\"generator\" value=\"{name}\">\n\
          {}<p><button>Run</button></p>\n</form>\n",
         generator.version(),
@@ -120,7 +128,8 @@ struct Form<'a> {
 
 impl Form<'_> {
     /// Adds a field and reads it. It has what was typed, or else the value `ours`. `what` says
-    /// which values `read` takes.
+    /// which values `read` takes. A value equal to the hidden `filled.<name>` that
+    /// [`Form::chance`] adds counts as not typed.
     fn field<T>(
         &mut self,
         name: &str,
@@ -128,7 +137,9 @@ impl Form<'_> {
         what: &str,
         read: impl FnOnce(&str) -> Option<T>,
     ) -> Option<T> {
-        let text = self.typed.get(name).map_or(ours, |typed| typed);
+        let filled = self.typed.get(format!("filled.{name}").as_str());
+        let typed = self.typed.get(name).filter(|typed| filled != Some(*typed));
+        let text = typed.map_or(ours, |typed| typed);
         self.fields += &format!(
             "<p><label>{name}<br>\n<input name=\"{name}\" value=\"{}\" size=\"64\"> \
              <small>{what}</small></label></p>\n",
@@ -148,6 +159,16 @@ impl Form<'_> {
         self.field(name, &format!("{ours:?}"), what, read)
     }
 
+    /// A [`Form::float`] whose `ours` follows from the parent and the seed. A browser sends every
+    /// field, so a hidden one beside it holds this `ours`, and a value that comes back equal to it
+    /// counts as not typed, also one that a user typed.
+    fn chance(&mut self, name: &str, ours: f64, what: &str) -> Option<f64> {
+        let value = self.float(name, ours, what);
+        self.fields +=
+            &format!("<input type=\"hidden\" name=\"filled.{name}\" value=\"{ours:?}\">\n");
+        value
+    }
+
     /// `most` is the generator's, which refuses a larger number.
     fn integer(&mut self, name: &str, ours: u32, most: u32) -> Option<u32> {
         let what = format!("a whole number from 0 to {most}");
@@ -160,7 +181,7 @@ impl Form<'_> {
         self.field("parent", ours, what, |text| {
             let site = generated(text)?;
             let (region, _) = site.path().rsplit_once('/')?;
-            let (body, slot) = bodies.of_region(region)?;
+            let (_, body, slot) = bodies.of_region(region)?;
             Region::from_slot(slot, body.region_grid)?;
             Some(site)
         })
@@ -210,15 +231,17 @@ impl Bodies<'_> {
         environment.ok().flatten()
     }
 
-    /// The body that the path of a region has before its slot, and that slot. A body of a pack
-    /// and a generated one never have the same path.
-    fn of_region(self, region: &str) -> Option<(Body, &str)> {
+    /// The body that the path of a region has before its slot, with its ID, and that slot. A body
+    /// of a pack and a generated one never have the same path.
+    fn of_region(self, region: &str) -> Option<(PathId, Body, &str)> {
         let (body, slot) = region.rsplit_once('/')?;
-        let in_layer = |layer| self.get(&PathId::new(layer, body).ok()?);
-        Some((
-            in_layer(Layer::Auth).or_else(|| in_layer(Layer::Gen))?,
-            slot,
-        ))
+        let in_layer = |layer| {
+            let id = PathId::new(layer, body).ok()?;
+            let body = self.get(&id)?;
+            Some((id, body))
+        };
+        let (id, body) = in_layer(Layer::Auth).or_else(|| in_layer(Layer::Gen))?;
+        Some((id, body, slot))
     }
 }
 
@@ -344,17 +367,23 @@ fn inputs(form: &mut Form, setting: &Setting, set: &GeneratorSet, name: &str) ->
             let what = "the path ID of a region, in the layer gen, of a body with regions";
             let parent = form.field("parent", &region, what, |text| {
                 let parent = generated(text)?;
-                let (body, _) = bodies.of_region(parent.path())?;
-                Some((parent, body))
+                let (id, body, _) = bodies.of_region(parent.path())?;
+                Some((parent, id, body))
             });
+            // Those of the game on the parent's body, and of the setting while there is none.
+            let chances = parent.as_ref().and_then(|(_, id, _)| {
+                let chances = setting.region_chances_in_game(set, bodies.seed, id);
+                chances.ok()
+            });
+            let chances = chances.unwrap_or_else(|| ours.region.clone());
             let what = format!(
                 "a number from 0 to {MOST_CHANCE}. The four together are at most {MOST_CHANCE}"
             );
-            let settlement = form.float("params.settlement", ours.region.settlement, &what);
-            let ruin = form.float("params.ruin", ours.region.ruin, &what);
-            let cave = form.float("params.cave", ours.region.cave, &what);
-            let wild = form.float("params.wild", ours.region.wild, &what);
-            let (parent, body) = parent?;
+            let settlement = form.chance("params.settlement", chances.settlement, &what);
+            let ruin = form.chance("params.ruin", chances.ruin, &what);
+            let cave = form.chance("params.cave", chances.cave, &what);
+            let wild = form.chance("params.wild", chances.wild, &what);
+            let (parent, _, body) = parent?;
             let params = RegionParams {
                 settlement: settlement?,
                 ruin: ruin?,

@@ -406,6 +406,19 @@ impl Setting {
             .bodies()
             .habitat(id)
     }
+
+    /// The chances with which a game of this seed runs the generator `region` on the body with
+    /// this ID. The editors' preview asks this.
+    pub fn region_chances_in_game(
+        &self,
+        generators: &GeneratorSet,
+        world_seed: u64,
+        id: &PathId,
+    ) -> Result<RegionParams, GenerateError> {
+        World::new(self, generators, world_seed)
+            .bodies()
+            .region_chances(id)
+    }
 }
 
 impl World<'_> {
