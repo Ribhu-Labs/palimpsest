@@ -1,0 +1,4 @@
+# The setting of the acceptance test of B13 (docs/adr/0021-transport-network-and-fast-travel.md).
+# It has no generated line: the region generator makes no settlement here, so no body has a port.
+id = "travel"
+packs = ["pack"]

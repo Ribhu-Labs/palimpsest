@@ -5,14 +5,14 @@ timetables, fares and capacity, and fast travel over it. What it calls a station
 (D3). Later Issues of the network and of fast travel add their decisions to this record.
 
 The research team made these decisions under AGENTS.md rule 12, D1 to D11 in #277, D12 to
-D16 in #284, D17 to D20 in #289, D21 to D25 in #295, D26 to D30 in #285 and D31 to D38 in
-#293. The points marked "implementer" were left open there and settled while building it.
+D16 in #284, D17 to D20 in #289, D21 to D25 in #295, D26 to D30 in #285, D31 to D38 in
+#293 and D39 to D41 in #300. The points marked "implementer" were left open there and settled while building it.
 The words "line", "stop", "vehicle", "departure", "trip", "purse", "ticket" and "ride" are in
 [CONTEXT.md](../../CONTEXT.md). The code is in `crates/core/src/transport.rs`, that of D12 to
-D16 in `crates/core/src/trip.rs`, and the generators of D17 and D21 in `port.rs` and `line.rs`
+D16 in `crates/core/src/trip.rs`, that of D39 to D41 in `command.rs`, and the generators of D17 and D21 in `port.rs` and `line.rs`
 of `crates/core/src/generators/`. A test named here without a file is in
 `crates/core/tests/transport.rs` for D1 to D11, D17 to D23 and D26 to D38, and in
-`crates/core/tests/trip.rs` for D12 to D16, D24 and D25.
+`crates/core/tests/trip.rs` for D12 to D16, D24, D25 and D39 to D41.
 
 ## Decisions
 
@@ -159,7 +159,8 @@ of `crates/core/src/generators/`. A test named here without a file is in
     (D15).
   - Neither bound counts the other sites of a body
     (`a_body_with_many_sites_gives_the_same_plan`). A plan looks up the stops of the lines and
-    the site that it goes to (`World::site_with_id`), passes over all records of the setting
+    the site that it goes to (`World::site_with_id`), takes the height of the ground at each of
+    them (D28), passes over all records of the setting
     once, to find the lines of the packs, and works out the ports of the bodies of D24.
 
 - **D17. A body has a short list of ports, the settlements that generated lines join, and a
@@ -280,9 +281,13 @@ of `crates/core/src/generators/`. A test named here without a file is in
 - **D28. A ticket is sold to a player at a stop of the line: within `STOP_REACH` of the centre of
   its site,** the distance at which an anomaly is used
   (`a_ticket_is_sold_within_5_m_of_the_centre_of_a_stop_and_not_farther`). `Board` takes the
-  same distance (D31). The trip planner is unchanged (D13): the demo's player starts within this
-  distance of the first stop, and the first plan of the demo still walks there and misses the
-  departure at time 0.
+  same distance (D31). The trip planner walks from where a ticket is sold, as before (D13): the
+  demo's player starts within this distance of the first stop, and the first plan of the demo
+  still walks there and misses the departure at time 0.
+  - But it plans no ride that a sale would refuse for this distance (#300): none to a stop whose
+    centre on the ground is within `STOP_REACH` of that of the stop where the ride would be
+    boarded. Where the walk speed is low such a ride would arrive before the walk
+    (`a_trip_plans_no_ride_to_a_stop_within_reach_of_where_it_is_boarded`).
 - **D29. A refused purchase changes nothing.** It is refused if the player holds a ticket, the
   game has no such line, the stop is none of the line's, the player is at no stop of it, or has
   less than the fare (`what_cannot_be_bought_is_refused_and_changes_nothing`,
@@ -346,6 +351,7 @@ of `crates/core/src/generators/`. A test named here without a file is in
   | `Sleep` | refused | a sleep over the arrival would be two waits with `arrived` between, and a load asks for one wait before a sleep |
   | `TakeOff`, `Refit` | refused | the ship is not on the vehicle (`a_load_refuses_a_refit_on_a_ride` holds that of `Refit`) |
   | `Board` | refused | they ride already |
+  | `Travel` | refused | its walks end in a `Teleport` and its rides start with a `BuyTicket` (D39) |
   | `JumpTo`, `Land` | `NotAboard` | they are for the player aboard, and a ride is on foot |
   | `Wait` | works | it is how the ride is skipped |
   | `Use` | works | the item is with the player |
@@ -376,6 +382,67 @@ of `crates/core/src/generators/`. A test named here without a file is in
 - **D38. A trip that is asked for on a ride is planned as on foot from where the vehicle is.**
   Implementer (`a_trip_asked_on_a_ride_is_planned_from_the_vehicle`): the Issue that needs
   another answer decides it.
+
+- **D39. `Command::Travel { to }`, the sim-first flavour of fast travel, is a composition** of
+  the commands that a player gives for the trip that `Core::trip` plans (D12). It adds no fact
+  of its own and no kind of save line, so replay and load need nothing new.
+  - For a walk of the plan: a wait of its time, then a teleport to the centre of the site. A walk
+    of no time, to a site at the same place, is the teleport alone
+    (`a_walk_of_no_time_is_no_wait`).
+  - For a ride: `BuyTicket`, `Board` and a wait to the arrival.
+  - Each is a command as the player's own, with the `endured` that it writes
+    ([ADR 0022](0022-life-wildlife-and-combat.md), E3). So, but for a walk that starts in a
+    building (D41), `Travel` and the trip by hand say the same and leave the same game:
+    `travel_leaves_the_game_of_the_trip_by_hand`,
+    `travel_rides_a_generated_line_to_a_generated_site_as_by_hand`, and B13 in
+    `crates/core/tests/acceptance/b13_one_universe.rs`. The macro ticks of its time run as in
+    any wait (`the_macro_ticks_that_a_trip_covers_run_in_order`).
+  - Which flavour the player picked is the client's configuration, not state of the game: both
+    leave the same facts, so no save needs the choice and nothing in the core reads it. A
+    client is to offer `Travel` only where the player picked sim-first.
+  - Implementer: `Board` takes the earliest departure (D32), the plan the earliest arrival
+    (D15), and these can differ where a line names a stop twice, or has two stops within
+    `STOP_REACH` of one place. Where `Board` would leave before the plan's departure,
+    `Travel` waits to that one and boards then
+    (`travel_waits_to_the_departure_of_the_plan_where_board_would_take_an_earlier_one`).
+    Elsewhere `Board` waits by itself (D31).
+- **D40. A trip that `Travel` refuses changes nothing:** every refusal comes before the first of
+  its commands.
+  - A dead player, one on a ride, and one aboard the ship, until the ship is in trips (#313)
+    (`a_trip_is_refused_aboard_on_a_ride_and_to_the_dead`).
+  - What the plan refuses, as `CommandError::Trip`
+    (`a_trip_that_the_plan_refuses_is_refused_with_its_reason`), and a plan without a leg, as
+    `AtDestination` (`a_trip_to_where_the_player_is_is_refused`).
+  - A held ticket is used for the first ride, and its fare is not paid again, if it is for that
+    line and stop (`a_held_ticket_for_the_first_ride_is_used_and_not_paid_again`). Any other
+    ticket is `TicketHeld` for a trip that rides
+    (`a_held_ticket_for_another_ride_refuses_a_trip_that_rides`). A trip that only walks keeps
+    it (`a_trip_that_only_walks_keeps_the_ticket`).
+  - The fares of all rides together are more than the player has: `NotEnoughMoney`, with the
+    line at which the money runs out, also where the player would die before that ride
+    (`a_trip_that_costs_more_than_the_player_has_is_refused_before_it_starts`).
+  - What `BuyTicket` or `Board` would refuse a ride of the plan for. `Core::foresee` asks their
+    code for the place and the time at which the plan has the player there. Only the ticket in
+    the way and the money are counted there, as they hang on the rides before. Today a ride of a
+    plan can be refused with:
+    - `BetweenBodies`: the plan can ride over a stop on another body, which `Board` does not
+      until #305, also where `Board` has a later ride that stays on the body
+      (`a_trip_whose_ride_board_refuses_is_refused_before_it_starts`,
+      `a_trip_whose_ride_board_would_make_later_than_planned_is_refused`).
+    - `NotAtStop`: a plan sets out from below a player in the air (D13), and no ticket is sold
+      up there (`a_trip_that_starts_with_a_ride_is_refused_above_the_stop_as_the_ticket_is`).
+  - The check reads the world as it is before the trip. A later Issue whose macro tick can make a
+    command of the trip refuse on the way (#301, a suspended line) decides what `Travel` does
+    then.
+- **D41. On the way.**
+  - A death ends the trip there, and the command answers `Ok` with the events so far, as `Board`
+    does for one in its wait (D34). A walk is a wait and then a teleport, so a player who dies in
+    it is where they set out (`a_trip_ends_where_the_player_dies`).
+  - A walk has the harm of the body, less what carried items keep off, as a ride has (D36): a
+    building at its start does not protect, or a wait there would protect for the whole way. The
+    facts are those of a player who steps out of the building, waits and is then there. The wait
+    for a vehicle is a wait where the player stands, and a building protects there as it does for
+    `Board` (`a_building_does_not_protect_the_walk_of_a_trip`).
 
 ## The demo
 
@@ -435,3 +502,23 @@ market and no ship. It relies on:
 
 It takes a departure with a free seat from `Core::departures`, waits to it and boards exactly
 then, and asserts nothing about boarding before or after a departure.
+
+## What the acceptance test of B13 relies on
+
+`crates/core/tests/acceptance/b13_one_universe.rs` changes only by the owner's decision once it
+is on `main`. It has a setting of its own, `crates/core/tests/fixtures/travel/`: one body that
+harms nobody, two lines of packs, a market and no ship, and the `region` parameter `settlement`
+at 0, so that no body has a port or a generated line. It relies on:
+
+- the fields of a line, site, body, player, market, item kind and `generator_params` record;
+- `Core::trip`, whose plan from the first site to the goal is a walk, a ride, a walk and a ride,
+  with the `line`, `to`, `departure` and `arrival` of each leg and the fare of the trip;
+- the commands `Travel`, `Teleport`, `Wait`, `BuyTicket` and `Board`, where `Board` alone takes
+  the departure of the plan, and `Core::ride`;
+- `Core::entity` of a site, whose position is its centre, `Core::time`, `Core::player`,
+  `Core::money`, `Core::ticket`, `Core::market`, `Core::facts`, with the line in the fact
+  `boarded`, and `Core::state_hash`;
+- a line with the fields it has today running to its timetable: a later Issue that lets a line
+  stop, or a ride end early, does so for a line that asks for it.
+
+It asserts nothing about a trip from aboard, about risk, or about a ride that ends early.
