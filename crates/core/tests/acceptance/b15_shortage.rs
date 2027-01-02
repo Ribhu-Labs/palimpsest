@@ -4,7 +4,7 @@
 //! second in a debug build (ADR 0021). The setting is that of a sample save: a line that a market
 //! supplies, a slower way round it, no ship, and a market that the news of the recorded fake
 //! turns both ways. Not looked at: where the vehicles of a stopped line are, who is on one, and
-//! what a trip does when its line stops on the way.
+//! what a trip does when its line stops on the way, or whether a held ticket of it boards.
 
 use std::{
     path::Path,
@@ -151,6 +151,7 @@ fn a_line_stops_when_its_market_runs_out_and_runs_again_when_stock_returns() {
     // It stays so while the stock does.
     wait(&mut core, 2 * HOUR);
     assert!(!leaves_the_depot(&core, SUPPLIED));
+    assert!(leaves_the_depot(&core, ROUND));
 
     // Stock returns with the news, at the next tick.
     hear_the_news(&mut core);
@@ -179,6 +180,7 @@ fn a_line_stops_when_its_market_runs_out_and_runs_again_when_stock_returns() {
     let all = [both[0].clone(), both[1].clone(), change(26 * HOUR, true)];
     assert_eq!(changes(&core), all);
     assert!(!leaves_the_depot(&core, SUPPLIED));
+    assert!(leaves_the_depot(&core, ROUND));
     assert_eq!(ridden(&core), [id(ROUND)]);
 }
 
