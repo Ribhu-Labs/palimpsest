@@ -125,6 +125,12 @@ func _see_the_colour(id: String) -> void:
 		_expect("and stays so", _coloured(id), parts)
 	await _draw_after(1)
 	_expect("after that it has its own colour", _coloured(id), 0)
+	# Then the node is left alone: a drawn frame does not go through its parts.
+	var part: MeshInstance3D = wildlife.nodes[id].find_children("*", "MeshInstance3D", true, false)[0]
+	part.material_overlay = StandardMaterial3D.new()
+	_scene._process(0)
+	_expect("and is left alone", part.material_overlay != null, true)
+	part.material_overlay = null
 
 
 ## The camp has three weapons and a stone, all in reach of the start.
@@ -577,12 +583,16 @@ func _limit_the_flash() -> void:
 		_scene._process(0)
 	_expect("drawn frames do not end it", _coloured(first) > 0, true)
 	await _frames(Combat.FLASH - 2)
+	# A second blow on the same one, while it is white, and one on another.
+	_blow(first)
 	_blow(second)
 	_expect("a blow soon after starts no flash", [_coloured(first) > 0, _coloured(second)], [true, 0])
 	await _draw_after(1)
 	_expect("and the first is still white", _coloured(first) > 0, true)
 	await _draw_after(1)
 	_expect("for no longer than it would have been", [_coloured(first), _coloured(second)], [0, 0])
+	_blow(first)
+	_expect("nor on the same one once it is over", _coloured(first), 0)
 	await _frames(Combat.APART - Combat.FLASH - 1)
 	_blow(second)
 	_expect("none begins a step too soon", _coloured(second), 0)

@@ -26,10 +26,11 @@ var _mark: ColorRect
 var _line: PanelContainer
 var _text: Label
 var _white: StandardMaterial3D
-## Whom the last flash was on, by its path ID.
+## Whom the flash is on, by its path ID, until its white is taken off.
 var _flashed := ""
 ## The physics frame in which the last flash began, also one of a game that was left. `main.gd`
-## takes a live step in each physics frame but those that it ends early, as at a load.
+## takes a live step in each physics frame but those that it ends early, as at a load, and runs none
+## under the cover of a take-off, a landing or a jump. The count goes on there too.
 var _began := -APART
 ## The game that the line is of.
 var _of: Core
@@ -72,14 +73,16 @@ func _ready() -> void:
 ## else drop the attack.
 func _fight() -> void:
 	if main.controls.just_pressed("attack"):
-		main.check_answer("Refused", main.core.attack(vitals.in_hand(), main.origin, main.heading, main.pitch))
+		# An empty answer has stopped the game, which is then asked nothing more.
+		if not main.check_answer("Refused", main.core.attack(vitals.in_hand(), main.origin, main.heading, main.pitch)):
+			return
 	if main.controls.just_pressed("throw"):
 		var item := vitals.in_hand()
 		if item != "":
 			main.check_answer("Refused", main.core.throw(item, main.heading, main.pitch))
 
 
-## The core keeps what its steps told since the last call, also those with the panel open.
+## The binding keeps what the steps told since the last call, also those with the panel open.
 func show_lines() -> void:
 	_mark.visible = main.controls.aiming() and not main.core.condition()["dead"]
 	if main.core != _of:
@@ -116,3 +119,5 @@ func _colour(white: bool) -> void:
 	if node != null:
 		for mesh: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
 			mesh.material_overlay = _white if white else null
+	if not white:
+		_flashed = ""

@@ -124,8 +124,8 @@ func _read_narrator() -> void:
 	check_answer("Narrator", core.read_narrator(path).trim_prefix(path.get_base_dir() + "/"))
 
 
-## Shows why the core refused a command or a step, or that it did not. An empty answer means that
-## the call failed: that ends the game (ADR 0015, D8). Says whether the game goes on.
+## Shows why the core refused a command, an attack, a throw or a step, or that it did not. An empty
+## answer means that the call failed: that ends the game (ADR 0015, D8). Says whether the game goes on.
 func check_answer(caption: String, answer: String) -> bool:
 	if answer == "":
 		_stop("The game has stopped, because a call failed. Godot's log may have the reason.")
