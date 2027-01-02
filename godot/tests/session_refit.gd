@@ -67,6 +67,7 @@ func _initialize() -> void:
 		await _swap_add_and_take_out(column)
 	await _see_the_refusals_of_the_place()
 	await _refuse_a_bay_that_is_none()
+	await _see_no_empty_bay_in_a_full_ship()
 	await _see_no_empty_bay_without_the_ship_record()
 	await _see_no_ship()
 	await _fit_the_page_of_the_demo()
@@ -134,12 +135,12 @@ func _swap_add_and_take_out(column: int) -> void:
 	var by := "%s, the changes" % _by(column)
 	await _start()
 	await _to_the_ship()
-	# Another size, so another box.
-	await _change(column, "Bay 3:", "Heavy engine,", "Bay 3: Heavy engine")
+	# Another size, so another box. Chosen by the second row of the option.
+	await _change(column, "Bay 3:", "Heavy engine,", "Bay 3: Heavy engine", 1)
 	_see_the_ship(by + ", the swap", ["cockpit", "tank", "heavy-engine"], 90, 3500.0, 60000.0, 25, "none")
 	_see_the_module(by + ", the swap", 2, "Heavy engine", Vector3(3, 3, 6))
-	# The last module: its bay is then the empty one.
-	await _change(column, "Bay 3:", "Take it out", "Bay 3: empty")
+	# The last module: its bay is then the empty one. Chosen by the warning, its fifth row.
+	await _change(column, "Bay 3:", "Take it out", "Bay 3: empty", 4)
 	_see_the_ship(by + ", the last one out", ["cockpit", "tank"], 110, 2000.0, 0.0, 25, "none")
 	await _open_ship(column)
 	# Two bays are empty now, and only the first takes a module.
@@ -158,7 +159,7 @@ func _swap_add_and_take_out(column: int) -> void:
 	# Refused: nothing changes.
 	await _open_ship(column)
 	await _choose_row(column, "Bay 2:")
-	await _see_a_refused_choice(column, by, "Gilded tank,", "the player cannot pay for the module gilded")
+	await _see_a_refused_choice(column, by, "Gilded tank,", "the player cannot pay for the module gilded", 1)
 	# The same size, and as many modules as before.
 	await _change(column, "Bay 2:", "Tank,", "Bay 2: Tank")
 	_see_the_ship(by + ", a swap of one size", ["cockpit", "tank"], 110, 2000.0, 0.0, 25, "none")
@@ -166,12 +167,13 @@ func _swap_add_and_take_out(column: int) -> void:
 
 
 ## On the page: the bay that starts with `bay`, and there the option that starts with `option`. The
-## panel is then open on the bays, with `marked` marked, and it is closed here.
-func _change(column: int, bay: String, option: String, marked: String) -> void:
+## panel is then open on the bays, with `marked` marked, and it is closed here. The option is chosen by
+## the row `down` of its text, from 0.
+func _change(column: int, bay: String, option: String, marked: String, down: int = 0) -> void:
 	var by := "%s, %s in %s" % [_by(column), option, bay]
 	await _open_ship(column)
 	await _choose_row(column, bay)
-	await _mark_start(column, option)
+	await _mark_start(column, option, down)
 	var start := option.replace(" ", "")
 	var said := _lines().filter(func(line: String) -> bool: return line.begins_with(start))
 	var time := _scene.core.time()
@@ -192,12 +194,13 @@ func _change(column: int, bay: String, option: String, marked: String) -> void:
 
 ## Chooses an option that the core refuses: the panel opens again on the same bay with the reason in
 ## its first rows, the overlay has it, and nothing changed.
-func _see_a_refused_choice(column: int, by: String, option: String, reason: String) -> void:
+func _see_a_refused_choice(column: int, by: String, option: String, reason: String, down: int = 0) -> void:
 	var core := _scene.core
 	var ship: Dictionary = core.ship()
 	var money := core.money()
 	var bay := _lines().filter(func(line: String) -> bool: return line.begins_with("Bay"))
-	await _choose_row(column, option)
+	await _mark_start(column, option, down)
+	await _tap(column, "choose")
 	_expect("%s, refused: the panel is open on the page of the ship" % by, _page_title(), "Ship")
 	_see_the_lines(by + ", refused", 0, [reason, "< Back"])
 	_expect("%s, refused: the same bay" % by, _lines().filter(func(line: String) -> bool: return line.begins_with("Bay")), bay)
@@ -277,6 +280,18 @@ func _refuse_a_bay_that_is_none() -> void:
 	])
 
 
+## With a module in each of its four bays the page lists no empty one.
+func _see_no_empty_bay_in_a_full_ship() -> void:
+	await _start()
+	await _to_the_ship()
+	_expect("a drive for the engine", _scene.core.refit(2, "drive"), "ok")
+	_expect("and an engine behind it", _scene.core.refit(3, "engine"), "ok")
+	await _open_ship(0)
+	var rows := _lines().filter(func(line: String) -> bool: return line.begins_with("Bay"))
+	_expect("with four modules: the bays", rows, ["Bay1:Cockpit", "Bay2:Tank", "Bay3:Drive", "Bay4:Engine"])
+	await _tap(0, "close")
+
+
 ## A save loaded where no pack has the record of the ship: its modules are listed, and no empty bay.
 func _see_no_empty_bay_without_the_ship_record() -> void:
 	await _start()
@@ -351,12 +366,15 @@ func _choose_row(column: int, text: String) -> void:
 	await _tap(column, "choose")
 
 
-## Moves the mark, which is on the first row, to the first row that starts with `text`.
-func _mark_start(column: int, text: String) -> void:
+## Moves the mark, which is on the first row, to the first row that starts with `text`, or `down` rows
+## below it, which its text takes too.
+func _mark_start(column: int, text: String, down: int = 0) -> void:
 	var rows := _rows()
 	for i: int in rows.size():
 		if rows[i].begins_with(text):
-			for step: int in i:
+			for row: String in rows.slice(i + 1, i + down + 1):
+				_expect("\"%s\" goes on in the row \"%s\"" % [text, row], row.begins_with("  "), true)
+			for step: int in i + down:
 				await _tap(column, "down")
 			return
 	_expect("a row starts with \"%s\": %s" % [text, rows], false, true)
