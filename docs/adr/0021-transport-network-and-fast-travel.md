@@ -237,13 +237,25 @@ of `crates/core/src/generators/`. A test named here without a file is in
   - A setting lists the kinds that `line` makes among those of its entities
     ([ADR 0018](0018-assets-of-milestone-2.md), D7), for every setting
     (`every_kind_of_a_generated_line_is_a_kind_of_the_setting`).
-- **D23. Generated lines are computed by each query and never stored, and every query of a line
-  and the trip plan take them as they take those of packs** (D1;
+- **D23. Generated lines are computed from the layers below and never stored, and every query of
+  a line and the trip plan take them as they take those of packs** (D1;
   `every_query_of_a_line_gives_a_generated_one` and
   `a_generated_body_has_lines_between_its_ports`). A `line` record of a pack at the path of a
   generated line replaces it, as a whole, and the others stay
   (`an_authored_line_replaces_the_generated_one_at_its_path` in `crates/core/tests/packs.rs`).
-  - Implementer: nothing is cached. The PR of #295 has the measured times.
+  - Implementer (#410): a `Core` keeps the generated lines of the body that was asked for last, and
+    makes those of a body again only after those of another were asked for
+    (`the_lines_of_a_body_are_made_once_until_those_of_another_are_asked_for` and
+    `the_lines_of_two_bodies_asked_for_in_turn_are_those_that_a_fresh_core_gives`). The client asks
+    for lines many times for one body, and making them is most of what those queries took. They
+    follow from the setting, the generators and the seed of the core and from the body, through its
+    environment too ([ADR 0019](0019-generated-systems.md), D21), and a core changes none of the
+    first three (read). So nothing makes the kept lines stale, and no save has them. The PR of #410
+    has the measured times.
+  - Rejected: keeping only the lines near the player, as every line of a body joins the port of the
+    lowest slot (D21), so its buildings are needed for any of them.
+  - The stops of the kept lines are looked up again at each query, which costs little beside what
+    making the lines did.
 - **D24. Implementer: a plan has the generated lines of the bodies that it can ride on:** the
   one where the player is, the one that the trip goes to, and those that a line with seats of a
   pack joins to another body. A generated line stays on its body, so no line of another body can

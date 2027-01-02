@@ -32,7 +32,7 @@ use crate::{
     schedule::Now,
     setting::Setting,
     ship::{self, FlightState, SHIP_REACH},
-    transport::{Boarding, STOP_REACH, Ticket, Track},
+    transport::{Boarding, KeptLines, STOP_REACH, Ticket, Track},
     trip::{Trip, TripError},
 };
 
@@ -56,6 +56,8 @@ pub struct Core {
     /// The way of the vehicle that the player is on, made when the ride starts. `None` without a
     /// ride, and on one for which the world no longer has a way.
     track: Option<Track>,
+    /// The generated lines of one body (ADR 0021, D23). In no save.
+    kept_lines: KeptLines,
     /// Whether the wait that runs is a walk of [`Command::Travel`]. Only during that command.
     walking: bool,
     /// How many schedules were evaluated. In no save, as the two below.
@@ -627,6 +629,7 @@ impl Core {
         Ok(Self {
             live: Live::new(state.player()),
             track: None,
+            kept_lines: KeptLines::default(),
             walking: false,
             state,
             setting,
@@ -1778,7 +1781,10 @@ impl Core {
     }
 
     pub(crate) fn world(&self) -> World<'_> {
-        World::new(&self.setting, &self.generators, self.state.seed())
+        World {
+            kept_lines: Some(&self.kept_lines),
+            ..World::new(&self.setting, &self.generators, self.state.seed())
+        }
     }
 
     /// The setting that the game was made with or loaded into. With it a caller asks the other
@@ -2087,6 +2093,7 @@ impl Core {
             generators,
             live: Live::new(state.player()),
             track: None,
+            kept_lines: KeptLines::default(),
             walking: false,
             state,
             evaluations: Cell::new(0),

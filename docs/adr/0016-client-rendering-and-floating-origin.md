@@ -500,7 +500,7 @@ another Issue is from that one.
   - **On a ride** a panel in the place of that of the flight (D12) has the line, the stop that the
     ride goes to and the time left, all as the core gives them on every drawn frame. The client
     keeps nothing of how far the ride is (read, `godot/ride.gd`). Implementer: the names are asked
-    once a ride, as the core works a generated line out anew for its name (read, `godot/ride.gd`).
+    once a ride (read, `godot/ride.gd`).
   - **The mode** of a ride (D8, whose actions `godot/tests/session_controls.gd` holds) sends no
     command of play but the wait, which asks for the time that is left, so the ride is skipped to
     its arrival. The core refuses a wait of more than 30 standard days, so a ride with more than
