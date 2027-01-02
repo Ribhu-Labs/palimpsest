@@ -20,8 +20,8 @@ tick. A test named here without a file is in
 
 - **D1. The network is generated or authored and never stored.** Timetables, vehicles and seats
   are formulas of game time, as a resident's schedule is ([ADR 0009](0009-lazy-resident-schedules.md)).
-  No query of them makes a fact, and a wait stores nothing of them:
-  `after_a_wait_every_vehicle_is_where_its_timetable_puts_it_and_nothing_was_stepped` in
+  No query of them makes a fact, and a wait stores nothing of them but which lines are suspended
+  (D42): `after_a_wait_every_vehicle_is_where_its_timetable_puts_it_and_nothing_was_stepped` in
   `crates/core/tests/acceptance/b11_timetable.rs`. The generator `line` makes the ground lines
   of D21.
 - **D2. A `line` record is directly under a system or a body.** `crates/core/src/record.rs` has
@@ -151,7 +151,7 @@ tick. A test named here without a file is in
   - Implementer: the lines of a plan that have seats name at most 128 stops, each as often as a
     line names it (`MOST_STOPS` in `crates/core/src/trip.rs`;
     `a_network_of_more_stops_than_the_most_is_refused`). They are those of the packs in the
-    system and the generated ones of D24. This bounds the stops, the lines and the rides from a
+    system and the generated ones of D24, but for the suspended ones (D43). This bounds the stops, the lines and the rides from a
     stop together.
   - Implementer: the search keeps at most 10,000 ways
     (`a_search_that_would_keep_more_ways_than_the_most_is_refused`). The bound on stops is not
@@ -247,7 +247,7 @@ tick. A test named here without a file is in
   - Implementer: nothing is cached. The PR of #295 has the measured times.
 - **D24. Implementer: a plan has the generated lines of the bodies that it can ride on:** the
   one where the player is, the one that the trip goes to, and those that a line with seats of a
-  pack joins to another body. A generated line stays on its body, so no line of another body can
+  pack, which is not suspended (D43), joins to another body. A generated line stays on its body, so no line of another body can
   take the player anywhere. Tests:
   `generated_lines_count_on_each_body_that_a_line_can_take_the_player_to`,
   `generated_lines_of_another_system_count_for_nothing` and
@@ -305,7 +305,7 @@ tick. A test named here without a file is in
 - **D30. Implementer: a ticket to a stop on another body is sold**
   (`a_ticket_to_a_stop_on_another_body_is_sold`). A ride stays on a body (D34), so such a
   ticket is of no use until a ride goes between bodies (#305), and no other can be bought while
-  it is held.
+  it is held and its line runs (D44).
 
 - **D31. `Command::Board` works at any time at a stop of the ticket's line.** It lets time pass,
   as a wait does, to the first departure from now on, now included, that goes towards the
@@ -471,7 +471,9 @@ tick. A test named here without a file is in
     `Board` (`a_building_does_not_protect_the_walk_of_a_trip`).
 
 - **D42. A line that a market supplies is suspended while the market has no stock (#301).** The
-  `line` record can name the market in `supplied_by`; a line without the field always runs. The
+  `line` record can name the market in `supplied_by`; a line without the field always runs. Only a
+  tick suspends a line (`run_ticks` in `crates/core/src/market.rs`), so one whose market starts
+  with no stock runs until the first. The
   loader refuses a value that is no market of the setting
   (`a_line_that_no_market_of_the_setting_supplies_is_reported` in `crates/core/tests/packs.rs`).
   - The rule `transport` runs in each macro tick after the rule `market`
@@ -603,6 +605,9 @@ It asserts nothing about a trip from aboard, about risk, or about a ride that en
 ([ADR 0006](0006-save-format.md), D15): a moon that harms nobody, a line that a market supplies, a
 slower way round it, no ship, and no settlement. It relies on:
 
+- the market formulas ([ADR 0010](0010-macro-tick-and-market.md), P7), a tick at every whole hour
+  (D1 there), and one shift of the narrator for a market in a standard day
+  ([ADR 0011](0011-narrator-interface.md), D3);
 - the fields of a line, site, body, player, market, narrator prompt and `generator_params` record,
   with `supplied_by` (D42);
 - `Core::departures`, `Core::trip`, `Core::entity` of a site, whose position is its centre,

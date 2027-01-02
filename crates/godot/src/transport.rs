@@ -24,10 +24,10 @@ impl Core {
         i64::try_from(self.game.money()).unwrap_or(i64::MAX)
     }
 
-    /// The next `count` departures at the stops that the player is at, of all lines, in the order
-    /// of their times: an `Array[Dictionary]`, each with the path IDs `line` and `to`, the stop that
-    /// the vehicle goes to next, their names `name` and `to_name`, the `time` that it leaves at, in
-    /// time units, and the `fare` of the line.
+    /// The next `count` departures at the stops that the player is at, of all lines that run, in the
+    /// order of their times: an `Array[Dictionary]`, each with the path IDs `line` and `to`, the
+    /// stop that the vehicle goes to next, their names `name` and `to_name`, the `time` that it
+    /// leaves at, in time units, and the `fare` of the line.
     #[func]
     fn departures(&self, count: i64) -> Variant {
         let count = usize::try_from(count).unwrap_or(0);
@@ -124,7 +124,8 @@ impl Core {
         }))
     }
 
-    /// Boards with the ticket: time passes to the departure that `boarding` gives.
+    /// Boards with the ticket: time passes to the departure that `boarding` gives. Nothing is
+    /// boarded where a tick on the way suspends the line.
     #[func]
     fn board(&mut self) -> GString {
         self.act(Ok(Command::Board))

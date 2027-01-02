@@ -191,7 +191,8 @@ animals that hurt on the same day
     (D33 there), and the ID,
     item kind and place of each promoted item ([ADR 0006](0006-save-format.md)), of one that is used
     up the ID and item kind alone ([ADR 0022](0022-life-wildlife-and-combat.md), D8), the ID, stock
-    and price of each stored market ([ADR 0010](0010-macro-tick-and-market.md), P12), and the
+    and price of each stored market ([ADR 0010](0010-macro-tick-and-market.md), P12), each
+    suspended line with its hour ([ADR 0021](0021-transport-network-and-fast-travel.md), D42), the
     percentage of each shift by the ID of its market ([ADR 0011](0011-narrator-interface.md)), and
     of what was killed, the count and time of each hunted herd, the numbers of its animals that
     are dead and the ID, home, work and shift of each dead resident

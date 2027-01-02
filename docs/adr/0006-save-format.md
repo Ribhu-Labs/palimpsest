@@ -196,7 +196,7 @@ the ship. Its D2 has one exception, which D8 here names: `LoadError::Differs` lo
   there too (#310): two weapons and a lamp taken in a camp, a grazer killed with each weapon, a
   resident of a settlement killed, and a wait of an hour. The core made that file. The session of
   `golden/saves/v1-lines.jsonl` is there too (#301): a ticket for a line, a wait to the tick that
-  suspends it, a ticket for another line in its place, and news of the market twice, a day apart,
+  suspends it, a ticket for another line in its place, and news of the market twice, on two days,
   that lets the line run and then suspends it again. The core made that file.
 - **D10. Severity** medium, for the reasons in #27.
 - **D11. A replay checks a take and a drop as the game does** (R8). `Core::replay` turns each move,
@@ -221,7 +221,8 @@ the ship. Its D2 has one exception, which D8 here names: `LoadError::Differs` lo
   each, and the ID and the item kind of one that is used up
   (`the_state_hash_covers_the_used_items` in `crates/core/tests/life.rs`). What the player carries
   follows from the places. It covers the stored markets
-  ([ADR 0010](0010-macro-tick-and-market.md), P12), the shifts, the ship and the purse too
+  ([ADR 0010](0010-macro-tick-and-market.md), P12), the suspended lines with the hour of each, the
+  shifts, the ship and the purse too
   (`the_state_hash_covers_the_purse` in `crates/core/tests/saves.rs`), and, while there are any,
   the hunted herds, the numbers of the killed animals and the dead with their state
   ([ADR 0022](0022-life-wildlife-and-combat.md), C9).
@@ -278,7 +279,7 @@ the ship. Its D2 has one exception, which D8 here names: `LoadError::Differs` lo
     `crates/core/tests/transport.rs`);
   - a purchase after which the price and the balance together are not what the player had: the
     balance before it, or, at the first one, an amount that a `player` record can give; and a
-    purchase while a ticket is held. A line of the purse that the facts do not lead to, one of
+    purchase while a ticket of a line that runs is held. A line of the purse that the facts do not lead to, one of
     another ID than the player's, and one before the line of the player
     (`a_load_refuses_a_purchase_that_cannot_be` and
     `a_load_refuses_a_purse_line_that_the_facts_do_not_give`, in `crates/core/tests/saves.rs`);

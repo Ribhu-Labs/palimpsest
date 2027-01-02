@@ -11,7 +11,7 @@ on 2026-12-23, and P1 to P17 on 2026-12-24, in comments there. The last of them,
 relies on", one of the considered options and Consequences in line with the narrator's shift on
 2026-12-24 and 2026-12-25 ([ADR 0011](0011-narrator-interface.md)). The numbers are those of the
 Issue. #286 brought D11 in line with exposure on 2026-12-31, and #314 with animals
-that hurt on 2027-01-01. #301 brought D2, D4, D11 and one of the Consequences in line with a
+that hurt on 2027-01-01. #301 brought D2, D4, D5, D11 and one of the Consequences in line with a
 second rule of the tick, `transport`. "Run" and "read" mean what they mean in
 [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md), and "worked out" is arithmetic.
 

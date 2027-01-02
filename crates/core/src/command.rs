@@ -189,8 +189,9 @@ pub enum Command {
     /// way of a harm, and then does as [`Command::Teleport`] to the site. For a ride it does as
     /// [`Command::BuyTicket`], but not for a held ticket of the first ride, then as
     /// [`Command::Board`], at the departure of the plan, and waits to the arrival. It ends where
-    /// the player dies, or where it would ride a line that a macro tick has suspended on the way
-    /// (D45), and says what happened up to there.
+    /// the player dies, where it would ride a line that a macro tick has suspended on the way, or
+    /// where the line of another held ticket runs again on the way (D45), and says what happened
+    /// up to there.
     ///
     /// Refused with `Riding`, `Aboard`, `Trip`, `AtDestination` where the plan has no leg,
     /// `TicketHeld`, `NotEnoughMoney`, what `BuyTicket` and `Board` give for a ride of the plan
