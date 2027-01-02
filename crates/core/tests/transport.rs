@@ -1689,8 +1689,9 @@ fn the_lines_of_two_bodies_asked_for_in_turn_are_those_that_a_fresh_core_gives()
     }
 }
 
-/// The `line` generator, which counts how often it runs.
-struct CountsLines(Rc<Cell<u32>>);
+/// The `line` generator, which counts how often it runs, and fails for a generated body where the
+/// second field says so.
+struct CountsLines(Rc<Cell<u32>>, bool);
 
 impl Generator for CountsLines {
     fn name(&self) -> &'static str {
@@ -1708,21 +1709,31 @@ impl Generator for CountsLines {
         params: &Params,
     ) -> Result<Content, GenerateError> {
         self.0.set(self.0.get() + 1);
+        if self.1 && parent.as_str().starts_with("gen:/") {
+            // A test has no other way to make the error.
+            return Err("".parse::<PathId>().unwrap_err().into());
+        }
         GeneratorSet::standard().generate(world_seed, parent, params)
     }
 }
 
-#[test]
-fn the_lines_of_a_body_are_made_once_until_those_of_another_are_asked_for() {
+/// A game of the demo with that generator, and its count.
+fn counting_lines(fails_for_generated: bool) -> (Core, Rc<Cell<u32>>) {
     let setting = demo_with("");
     let runs = Rc::new(Cell::new(0));
     let mut set = GeneratorSet::standard();
-    set.insert(Box::new(CountsLines(runs.clone())));
+    set.insert(Box::new(CountsLines(runs.clone(), fails_for_generated)));
     let save = Core::new_game(setting.clone(), SEED)
         .unwrap()
         .save()
         .unwrap();
     let (core, _) = Core::load_with(setting, set, &save).unwrap();
+    (core, runs)
+}
+
+#[test]
+fn the_lines_of_a_body_are_made_once_until_those_of_another_are_asked_for() {
+    let (core, runs) = counting_lines(false);
     let [planet, generated] = port_of_a_pack_body_and_of_a_generated_one(&core);
 
     runs.set(0);
@@ -1741,9 +1752,27 @@ fn the_lines_of_a_body_are_made_once_until_those_of_another_are_asked_for() {
     assert!(!core.departures(&generated, 4).is_empty());
     assert!(!core.lines_at(&generated).unwrap().is_empty());
     assert_eq!(runs.get(), 2, "another body");
-    // Only the lines of the body asked for last are kept.
+    // Only the lines that were made last are kept.
     assert!(core.line(&line).is_some());
     assert_eq!(runs.get(), 3, "the first body again");
+}
+
+#[test]
+fn a_body_whose_lines_fail_is_not_kept() {
+    let (core, runs) = counting_lines(true);
+    let [planet, generated] = port_of_a_pack_body_and_of_a_generated_one(&core);
+
+    let lines = core.lines_at(&planet).unwrap();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.id.as_str().starts_with("gen:"))
+    );
+    runs.set(0);
+    assert!(core.lines_at(&generated).is_err());
+    assert!(core.lines_at(&generated).is_err(), "asked again");
+    assert_eq!(core.lines_at(&planet).unwrap(), lines);
+    assert_eq!(runs.get(), 2, "the failing body twice, the kept one not");
 }
 
 // -- the purse and the ticket -----------------------------------------------------
