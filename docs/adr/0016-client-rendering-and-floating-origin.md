@@ -348,7 +348,8 @@ another Issue is from that one.
     is. Left and right stop at the ends, as the mark of a page does. The panel has a line for it.
   - **Sleeping** is the line of a page of the paged panel (`godot/sleep.gd`), before that of the
     trips (D14).
-    Implementer: it asks for 8 hours, and the core says whether that can be.
+    Implementer: it asks for 8 hours, and the core says whether that can be. On a ride a sleep
+    can be shorter than asked ([ADR 0021](0021-transport-network-and-fast-travel.md), D35).
   - **After a death** the panel says so, and names the key and the button that load. Implementer:
     the node of `vitals.gd` is the first under `Features`, so its `act` ends the frame before any
     key of play, and before the step. The paged panel still opens, for the earlier save (D9), and
