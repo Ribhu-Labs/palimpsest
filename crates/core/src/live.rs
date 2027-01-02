@@ -12,10 +12,10 @@ use crate::{
     fact::{Player, PlayerFact, Position, State},
     flight::{self, Attractor, Input, Motion},
     frame::Frame,
-    lookup::{Ground, LookupError, World, dot, has_direction, unit, within},
+    lookup::{Ground, LookupError, World, dot, has_direction, unit},
     path_id::PathId,
     system::Bodies,
-    wildlife::{ANIMAL_DISTANCE, Acting},
+    wildlife::Acting,
 };
 
 /// The motion of one live step, in seconds.
@@ -197,14 +197,6 @@ impl Live {
         self.attack = None;
         self.wounds = Wounds::default();
         self.acting.clear();
-    }
-
-    /// Ends what the player has left behind: wounds, and the acting of animals.
-    pub fn keep_near(&mut self) {
-        let at = &self.player.position;
-        self.wounds.keep_near(at);
-        self.acting
-            .retain(|_, one| within(&one.position, at, ANIMAL_DISTANCE));
     }
 
     /// The gravity at the player, their zenith, and the unit vector along their horizon toward

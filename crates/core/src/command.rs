@@ -1596,7 +1596,7 @@ impl Core {
         let (landed, threw) = self.live.step(&world, now, aboard, ride)?;
         // Only now: a refused step changes nothing.
         self.live.acting = acting;
-        self.live.keep_near();
+        self.live.wounds.keep_near(&self.live.player.position);
         let mut harm = self.harm(&world);
         let to = self.time();
         let consult = self.state.consult();

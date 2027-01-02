@@ -1719,7 +1719,11 @@ proptest! {
 fn a_hunter_follows_who_it_has_noticed_until_it_is_300_m_behind() {
     // The player walks at 4 m/s, 333 m in 5000 steps.
     for (speed, keeps) in [(3.9, true), (0.1, false)] {
-        let setting = fight(&beast("pack-hunter", "meat", 0.01, speed, 2.0), 0.0);
+        // Regions of 157 m, so that the home of a hunter that follows is soon in none that is
+        // near the player.
+        let species = beast("pack-hunter", "meat", 0.01, speed, 100.0);
+        let changes = [("region_grid = 100", "region_grid = 1_000")];
+        let setting = changed_fight(&species, 0.0, &changes);
         let mut core = Core::new_game(setting.clone(), 7).unwrap();
         let hunter = beside_a_beast(&mut core, speed * 9.0, 0.0).expect("a hunter");
         core.step().unwrap();
@@ -1742,9 +1746,44 @@ fn a_hunter_follows_who_it_has_noticed_until_it_is_300_m_behind() {
         assert!(apart(here, hunter.position.coordinates) > 300.0, "{speed}");
         let found = entity(&core, &hunter.id);
         assert_eq!(found != roams(&core), keeps, "{speed}");
+        // One that is still acting has come behind the player, and does not stand where the
+        // player left its notice.
+        if let Some(found) = found.filter(|_| keeps) {
+            let away = apart(found.position.coordinates, here);
+            assert!(away < 60.0, "{away}");
+        }
         let near = animals_near(&core, ANIMAL_DISTANCE);
         assert_eq!(near.iter().any(|one| one.id == hunter.id), keeps, "{speed}");
     }
+}
+
+/// N1: one that `Core::nearby` no longer gives, as 64 are nearer, does not stay where it fled to,
+/// also where only those that roam are nearer.
+#[test]
+fn an_animal_that_64_others_are_nearer_than_acts_no_more() {
+    // Grazers that flee within 10 m, and 64 of them are within some 50 m.
+    let setting = fight(&beast("grazer", "plants", 1.0, 2.0, 8_000.0), 0.0);
+    let mut core = Core::new_game(setting.clone(), 7).unwrap();
+    core.set_move_input([0.0, 1.0], 0.0);
+    let mut seen = BTreeSet::new();
+    for step in 0..3_000 {
+        core.step().unwrap();
+        if step % 30 == 0 {
+            let near = animals_near(&core, ANIMAL_DISTANCE).into_iter();
+            seen.extend(near.map(|one| one.id));
+        }
+    }
+    let still = roaming(&setting, &core);
+    let near: BTreeSet<PathId> = animals_near(&core, ANIMAL_DISTANCE)
+        .into_iter()
+        .map(|one| one.id)
+        .collect();
+    let mut gone = 0;
+    for one in seen.difference(&near) {
+        assert_eq!(entity(&core, one), entity(&still, one), "{one}");
+        gone += 1;
+    }
+    assert!(gone > MOST_ANIMALS, "{gone}");
 }
 
 /// N1: what ends a fight ends acting, and what does not, keeps it.
@@ -1946,6 +1985,8 @@ fn a_bite_has_its_reach_its_interval_its_chance_and_its_damage() {
                     break;
                 }
             }
+            // With a speed of 0 it neither moves nor turns.
+            assert_eq!(entity(&core, &hunter.id).as_ref(), Some(&hunter), "{size}");
             if !near {
                 assert_eq!(at, [] as [u32; 0], "{size}");
                 continue;
@@ -2053,6 +2094,40 @@ fn an_attack_is_at_where_the_step_brings_an_animal() {
         }
     }
     panic!("it did not come");
+}
+
+/// N4: an animal attacks from where the step has brought it.
+#[test]
+fn a_hunter_bites_from_where_the_step_has_brought_it() {
+    // It goes 0.05 m a step, and attacks within 1.25 m.
+    let setting = fight(&beast("pack-hunter", "meat", 0.5, 3.0, 2.0), 0.0);
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let hunter = beside_a_beast(&mut core, 1.0, 0.0).expect("a hunter").id;
+    for _ in 0..120 {
+        core.step().unwrap();
+    }
+    let place = |core: &Core| entity(core, &hunter).expect("the hunter").position;
+    let away = |core: &Core| {
+        let player = core.player().position.coordinates;
+        apart(place(core).coordinates, player)
+    };
+    // Straight away from it, until it is just in reach.
+    let [_, y, z] = core.player().position.coordinates;
+    let [_, b, c] = place(&core).coordinates;
+    let heading = (y - b).atan2(z - c);
+    core.set_move_input([0.0, 1.0], heading);
+    while away(&core) < 1.21 {
+        core.step().unwrap();
+    }
+    // Then as fast as it: it stays in reach, and was out of it before each of its moves.
+    core.set_move_input([0.0, 0.75], heading);
+    let mut bites = 0;
+    for _ in 0..1_200 {
+        bites += hurts(&mut core).0.len();
+        let away = away(&core);
+        assert!(1.2 < away && away < 1.25, "{away}");
+    }
+    assert!(bites > 0);
 }
 
 /// The step at which this animal first hurts a player who stands 0.5 m from it, counted from

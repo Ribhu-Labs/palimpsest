@@ -633,7 +633,8 @@ the plan of iteration 39, on #314, made it exact. What is marked "Implementer" w
 building.
 
 - **N1. Acting is live state alone,** kept where the wounds are (C4). It ends with the commands
-  that C4 names and with a load, and for one animal when it is farther than 300 m from the player.
+  that C4 names and with a load, and for one animal when a step begins with it farther than 300 m
+  from the player.
   It is in no save, no fact and no hash, and no herd changes by it. An animal that no rule
   has moved stays on its roaming place (W9), which does not change. Nothing acts while the player
   is aboard or on a ride. At most `wildlife::MOST_ANIMALS` act: the animals of `Core::nearby` are
@@ -642,8 +643,10 @@ building.
   place is the one that `Core::nearby` and `Core::entity` give and that an attack of the player aims at.
   `acting_ends_with_what_ends_a_wound`,
   `a_hunter_follows_who_it_has_noticed_until_it_is_300_m_behind`,
-  `only_the_animals_that_nearby_gives_act`, `an_animal_that_the_season_takes_away_acts_no_more`
-  and `nothing_acts_aboard_or_riding` in `crates/core/tests/wildlife.rs`, and
+  `only_the_animals_that_nearby_gives_act`,
+  `an_animal_that_64_others_are_nearer_than_acts_no_more`,
+  `an_animal_that_the_season_takes_away_acts_no_more` and `nothing_acts_aboard_or_riding` in
+  `crates/core/tests/wildlife.rs`, and
   `a_save_in_the_middle_of_a_fight_has_the_hits_and_no_acting_animal` in
   `crates/core/tests/saves.rs`.
 - **N2. The numbers (implementer).** `size` and `speed` are those of the species. A distance is a
@@ -663,7 +666,8 @@ building.
 
 - **N3. What each behaviour does.** A pack hunter and a flier that eats meat hunt: once one has
   noticed the player it follows, and stands when it is near enough. A grazer and any other flier
-  flee: away from the player while they are within its distance, and else it stands where it is. A
+  flee: away from the player while they are within its distance, and once they are farther, one
+  that has fled stands where it is. A
   herd flees together: once one of it is within that distance, those of N2 go the same way, away
   from the player as seen from the middle of them. A flier rises toward its height as it goes,
   and spends its speed on that first. An animal moves at most at its `speed` in the time of
@@ -679,8 +683,9 @@ building.
   attack of the player is resolved (C1); then those that are alive and in reach attack, but not a player whom
   a harm has killed in that step. So the fact `killed` of a step comes before its `endured`. A
   step that is refused changes nothing, animals included. `a_kill_comes_before_the_bites_of_its_step`,
-  `an_attack_is_at_where_the_step_brings_an_animal`, `the_step_of_a_death_by_harm_has_no_bite` and
-  `a_refused_step_moves_no_animal` in `crates/core/tests/wildlife.rs`.
+  `an_attack_is_at_where_the_step_brings_an_animal`,
+  `a_hunter_bites_from_where_the_step_has_brought_it`, `the_step_of_a_death_by_harm_has_no_bite`
+  and `a_refused_step_moves_no_animal` in `crates/core/tests/wildlife.rs`.
 - **N5. An attack of an animal** is due by its ID and the game time alone, and whether it hits is
   drawn from a child seed of both. No cool-down is kept, and nothing is stored of it. The player
   is hurt where they are, whatever they carry: what protects keeps off harms (E2), not bites.

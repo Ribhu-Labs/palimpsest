@@ -9843,13 +9843,17 @@ mod fight {
         let to = core.ground(&to).unwrap().unwrap();
         core.command(Command::Teleport { to }).unwrap();
         let mut hits = 0;
-        while hits < 2 {
+        for _ in 0..3_000 {
             let events = core.step().unwrap();
             hits += events
                 .iter()
                 .filter(|one| matches!(one, Event::Hurt { .. }))
                 .count();
+            if hits == 2 {
+                break;
+            }
         }
+        assert_eq!(hits, 2);
         let health = core.condition().health;
         assert_eq!(health, 60);
         let endured: Vec<_> = (core.facts().iter())

@@ -618,10 +618,6 @@ impl World<'_> {
                     ground: under(one),
                 });
             }
-            // One that cannot move stays on its roaming place.
-            if speed == 0.0 {
-                continue;
-            }
             let acted = now.acting.contains_key(&one.id);
             // The way that it goes, and how far at most.
             let step = match manner {
