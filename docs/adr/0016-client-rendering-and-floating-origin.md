@@ -480,8 +480,10 @@ another Issue is from that one.
   after that of sleeping. `godot/ride.gd` is the feature (D1) of a ride, and
   `godot/tests/session_ride.gd` holds what follows, in the setting `godot/tests/fixtures/ride/` and
   on the generated lines of the demo, but for what is marked read.
-  - **A stop** of the player is a site within 5 m that a vehicle of a line leaves: the core's
-    `STOP_REACH`, as no query says at which stop the player is.
+  - **A stop** of the player is a site within 5 m that a line stops at: the core's `STOP_REACH`, as
+    no query says at which stop the player is. Where no vehicle leaves it, as with a suspended line
+    (ADR 0021, D43), the page says so and not that no stop is there (`_see_a_suspended_line` in
+    `godot/tests/session_ride.gd`).
   - **The page** has the money of the player and the next 4 departures at the stop, each with its
     time, line, next stop and fare. For each other stop of the lines there it has the trip of
     `Core::trip`: fare and risk, and each walk and ride with when it starts and ends, or the reason

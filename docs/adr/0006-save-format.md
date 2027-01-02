@@ -3,9 +3,9 @@
 `VISION.md` wants a dropped item to stay where it is for good (A2), a save that visits do
 not grow (A3), and saves that every later version can read. So an item that the player
 takes is copied into the saved layer, and a save is a text file of what is stored: the
-header, the player, the promoted entities, the markets that a macro tick has changed, the shifts
-of what a market uses, the player's purse, the hunted herds, the dead residents, and the fact
-log.
+header, the player, the promoted entities, the markets that a macro tick has changed, the
+suspended lines, the shifts of what a market uses, the player's purse, the hunted herds, the dead
+residents, and the fact log.
 
 The research team made decisions D1 to D10 on 2026-12-22 under AGENTS.md rule 12 (#27), and D11
 to D15 on 2026-12-23 (R8 to R12 in its comments, where R14 and R15 changed D9 and D7). A later
