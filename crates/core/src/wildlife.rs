@@ -625,8 +625,8 @@ impl World<'_> {
                     let up = unit(one.position.coordinates);
                     let over = ground.radius_at(up) * length(less(unit(from), up));
                     let stop = species.size / 2.0 + STOPS_SHORT;
-                    // Out of its reach with no way left over the ground, the player is above it,
-                    // and it goes under them.
+                    // As near over the ground as it comes and still out of reach, as under a player
+                    // high above it: it goes on until it is under them.
                     let most = if over > stop {
                         over - stop
                     } else if far <= species.size / 2.0 + BITES_WITHIN {

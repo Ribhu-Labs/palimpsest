@@ -471,7 +471,7 @@ holds the resident's state, as `VISION.md` has it (C7), and that a herd is macro
 promoted (C6). The manager's record on #310 of 2027-01-01, before the fifth audit round, adds that
 no version covers `schedule.rs` or the walking speed either, that a later Issue has only to say in
 its PR that it has this effect, and that the replay's comparison of the place stays although it goes
-beyond one sentence of the plan (C6), which #314 ended for animals. What is marked "Implementer" was settled while building.
+beyond one sentence of the plan (C6). #314 ended that comparison for animals. What is marked "Implementer" was settled while building.
 
 - **C1. An attack is input, as a jump is, and no fact.** `Core::attack(item, heading, pitch)` takes
   a carried weapon or no item, which is an attack without one, and aims as a throw does. The next

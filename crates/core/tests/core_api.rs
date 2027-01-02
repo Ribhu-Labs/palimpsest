@@ -8412,8 +8412,8 @@ static HUNTED: LazyLock<[Setting; 2]> =
 
 proptest! {
     /// Issue 314, A3: a fight leaves the same log and the same state wherever the commits fell.
-    /// In each the player is hurt. With small hunters they are hurt once or twice and then
-    /// kill one; huge ones kill them. Most cases have the huge ones, whose fights are short.
+    /// In each the player is hurt. With small hunters they are hurt once or more and then kill
+    /// one; huge ones kill them. Most cases have the huge ones, whose fights are short.
     #[test]
     fn the_log_of_a_fight_does_not_depend_on_where_the_commits_fell(
         seed: u64,
