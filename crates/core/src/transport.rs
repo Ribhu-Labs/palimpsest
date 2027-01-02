@@ -780,7 +780,7 @@ impl World<'_> {
         };
         let params = Params::Region {
             body: surface,
-            params: self.setting.generator_params().region.clone(),
+            params: bodies.region_chances(&body)?,
         };
         let Content::Region(sites) = self.generators.generate(self.seed, &parent, &params)? else {
             unreachable!("the region generator makes sites");

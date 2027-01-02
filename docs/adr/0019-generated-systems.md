@@ -4,8 +4,8 @@
 distance to cover, so a realm can hold generated systems, each with a place. A system holds
 bodies, and what works on an authored body has to work on a generated one.
 
-The research team made decisions D1 to D6 (#276), D8 to D15 (#282), D16 (#290) and D18 to
-D20 (#297) under AGENTS.md rule 12. The points marked "implementer" were left open there and settled while building them.
+The research team made decisions D1 to D6 (#276), D8 to D15 (#282), D16 (#290), D18 to
+D20 (#297) and D21 (#298) under AGENTS.md rule 12. The points marked "implementer" were left open there and settled while building them.
 
 ## Decisions
 
@@ -142,6 +142,9 @@ bodies ([ADR 0005](0005-core-api-facts-and-state.md), D12).
   - Implementer (#379): so can a generated body be the parent of `species`, which takes its
     environment from the seed in the form too (the same test).
   - Implementer (#289): so can a generated body be the parent of `port` (the same test).
+  - Ruled by the manager (#298): the preview stays as it is. Its `region` takes the chances of the
+    form, which start at the setting's, also for a generated body: it does not work out those of
+    D21.
 
 A save from before one of these generators gets a line in its load report and needs no
 migration ([ADR 0006](0006-save-format.md), W1; `added_generators` in
@@ -228,6 +231,38 @@ The research team decided this for #297. The tests that are named here without a
   (`the_home_system_of_the_demo_is_in_reach_at_the_place_of_its_record`,
   `the_second_realm_of_the_demo_has_no_generated_systems`).
 
+## How settled a generated body is
+
+The tests that are named here without a file are in `crates/core/tests/core_api.rs`.
+
+- **D21. A generated body is settled by its environment** (#298). For it the core gives the
+  generator `region` other chances than the setting's: settlements are rarer the more the
+  environment harms, and where nobody could live there are none. A body of a pack keeps the
+  setting's chances, whatever its environment
+  (`the_harshest_generated_body_has_no_settlement_and_a_harmless_one_the_settings_share`,
+  `a_body_of_a_pack_keeps_the_settings_chances_however_it_harms`). The chances are an input of
+  `region`, so it keeps version 1.
+  - Implementer: the measure is the harm of
+    [ADR 0022](0022-life-wildlife-and-combat.md), E1, the health that an hour takes from somebody
+    whom nothing protects: it is there already, and it is whole numbers. The function is `settled`
+    in `crates/core/src/system.rs` (its test there is
+    `settlements_lose_a_500th_of_their_chance_for_each_point_of_harm_and_ruins_take_it`, and
+    `every_generated_body_has_the_sites_that_its_environment_gives` holds the core to it). The number that it takes as
+    unlivable is held from below too: the recorded games and the sample save on a generated planet
+    (`determinism`, `saves`, both the setting of `saves/v1-generated` at seed 7) have a settlement
+    on one that is hot and toxic.
+  - Ruled by the manager: what settlements lose goes to ruins, and caves and wilds are not scaled
+    down. `region` picks the kind of a site by a running total, settlements first and ruins second,
+    so every site keeps its ID and place, and only some settlements turn into ruins
+    (`every_generated_body_has_the_sites_that_its_environment_gives`).
+  - A site is asked for by its region and by its ID, and both take the chances from one place
+    (`a_site_of_a_harsh_generated_body_is_the_same_by_its_id_as_in_its_region` in
+    `crates/core/src/lookup.rs`).
+  - So a later change of the harm values of E1 can also change which generated places are
+    settlements.
+  - Rejected: no settlement without air. No generated moon has any (D13), and generated moons
+    have ports (`a_generated_body_has_ports` in `crates/core/tests/transport.rs`).
+
 ## What the acceptance tests of B3, B4 and B5 of milestone 2 rely on
 
 A change that breaks one of these means a change to such a test, which needs the owner's
@@ -302,6 +337,7 @@ these means a change to that test, which needs the owner's decision (AGENTS.md, 
 - How the sizes, the gravity and the environments of D11 and D13 feel: no client shows a
   generated body yet.
 - Terrain on the smallest generated moons: it is not looked at.
+- How settled the generated bodies of D21 feel in play.
 - What `system` costs in a frame of the client. In the core a system of 17 bodies took about
   6 us to make, and a sky query on one of its bodies about 31 us, on one core of the
   development host in a release build (run, #290).

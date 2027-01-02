@@ -14,7 +14,7 @@ use palimpsest_core::{
     fact::{Cause, Fact, FactKind, MacroFact, PlayerFact, Position},
     generators::{
         Body, Content, GeneratorSet, LineParams, LinePort, MOST_PORTS, Params, PortParams,
-        PortSlot, SiteKind,
+        PortSlot, RegionParams, SiteKind,
     },
     life::LEAST_SLEEP,
     lookup::{Entity, EntityKind},
@@ -997,6 +997,23 @@ fn shape_of(core: &Core, body: &str) -> Body {
     }
 }
 
+/// The chances of `region` on a generated body: ADR 0019, D21, and the harm of ADR 0022, E1,
+/// written out again.
+fn chances_of(core: &Core, body: &str) -> RegionParams {
+    let e = core.environment(&id(body)).unwrap();
+    let past = |x: f64| x.max(0.0).ceil();
+    let harm = past((10_000.0 - e.pressure * e.oxygen) * 120.0 / 10_000.0)
+        + past(230.0 - e.temperature)
+        + past(e.temperature - 320.0)
+        + past(e.radiation * 1.0e5 - 1.0)
+        + past((e.toxicity - 0.5) * 200.0);
+    let mut chances = core.setting().generator_params().region.clone();
+    let settlement = chances.settlement * ((500.0 - harm).max(0.0) / 500.0);
+    chances.ruin += chances.settlement - settlement;
+    chances.settlement = settlement;
+    chances
+}
+
 /// The ID and the site of each port of a body, worked out through the public API: for each slot
 /// the first settlement of the first candidate region that has one, and no site twice.
 fn expected_ports(core: &Core, seed: u64, body: &str) -> Vec<(PathId, PathId)> {
@@ -1008,11 +1025,11 @@ fn expected_ports(core: &Core, seed: u64, body: &str) -> Vec<(PathId, PathId)> {
         let settlement = slot.regions.iter().find_map(|&region| {
             let sites = setting.sites(&set, seed, &id(body), region).unwrap();
             // `None` for a generated body, on which no pack of these tests has a site: the sites
-            // are those of the generator `region`.
+            // are those of the generator `region`, with the chances of the body.
             let sites = sites.unwrap_or_else(|| {
                 let params = Params::Region {
                     body: shape,
-                    params: setting.generator_params().region.clone(),
+                    params: chances_of(core, body),
                 };
                 let parent = id(body).child(&region.slot()).unwrap();
                 let made = set.generate(seed, &parent, &params).unwrap();
