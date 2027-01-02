@@ -5808,7 +5808,8 @@ fn the_harshest_generated_body_has_no_settlement_and_a_harmless_one_the_settings
     assert!((ruins - chances.ruin).abs() < 0.03, "{ruins}");
 }
 
-/// Issue 298: one region of every generated body, so of every environment that the setting has.
+/// Issue 298: one region of every generated body of [`GENERATED`] at seed 7, so of every
+/// environment that these have.
 #[test]
 fn every_generated_body_has_the_sites_that_its_environment_gives() {
     let core = new_game(&GENERATED, 7);

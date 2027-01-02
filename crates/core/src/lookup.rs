@@ -897,7 +897,7 @@ footprint = [6.0, 4.0]
         let setting = Setting::load(&path).unwrap_or_else(|e| panic!("{e}"));
         let generators = GeneratorSet::standard();
         let world = World::new(&setting, &generators, 7);
-        // A moon without air at 441 K.
+        // A moon of this setting at seed 7, without air at 441 K.
         let moon = "gen:/rim/s0-1/planet-1-moon-1".parse().unwrap();
         let ground = world.ground(&moon).unwrap().unwrap();
         for i in 0..50 {
