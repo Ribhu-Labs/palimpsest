@@ -10,6 +10,7 @@ use palimpsest_core::{
     frame::Frame,
     generators::GeneratorSet,
     lookup::{EntityKind, within},
+    narrator::FakeProvider,
     path_id::{Layer, PathId},
     region::Region,
     setting::Setting,
@@ -2025,4 +2026,205 @@ fn a_trip_plans_no_ride_to_a_stop_within_reach_of_where_it_is_boarded() {
         by_hand(&mut walked, &plan, None);
         assert_eq!(seen(&travelled), seen(&walked), "{to}");
     }
+}
+
+// -- suspended lines ----------------------------------------------------------
+
+const HOUR: u64 = GameTime::HOUR.0;
+
+/// `line`, which the market at the site `a` supplies.
+fn supplied(line: String) -> String {
+    format!("{line}supplied_by = '{}/market'\n", stop("a"))
+}
+
+/// The market at the site `a`, which the tick of the first hour takes the last unit of. News of
+/// 20 percent less use brings one unit a tick back.
+fn dry_market() -> String {
+    format!(
+        "[[market]]\nid = '{}/market'\ngood = 'cell'\nstock = 1\ntarget_stock = 1\n\
+         capacity = 5\nproduction_per_tick = 9\nconsumption_per_tick = 10\nbase_price = 1\n\
+         min_price = 1\nmax_price = 1\n",
+        stop("a")
+    )
+}
+
+/// `a`, `b` 2 km from it and `c` 20 km from it.
+fn far_stops() -> String {
+    [
+        site("a", 0.0, 0.0),
+        site("b", 2_000.0, 0.0),
+        site("c", 20_000.0, 0.0),
+    ]
+    .concat()
+}
+
+fn ticket(line: &str, to: &str) -> Command {
+    Command::BuyTicket {
+        line: id(&format!("{BALL}/{line}")),
+        to: stop(to),
+    }
+}
+
+fn suspended(line: &str) -> CommandError {
+    CommandError::LineSuspended(id(&format!("{BALL}/{line}")))
+}
+
+fn at_site(core: &Core, name: &str) -> bool {
+    within(
+        &core.player().position,
+        &centre(core, &stop(name)),
+        STOP_REACH,
+    )
+}
+
+/// A line whose next departure from `a` is at this many minutes, with legs of half that.
+fn one_departure(minutes: u32) -> Core {
+    let line = supplied(line("fast", &["a", "b"], [minutes / 2, 1, ROOM, 3]));
+    let mut core = game_at(&[far_stops(), dry_market(), line].concat(), "a");
+    wait(&mut core, MINUTE);
+    core
+}
+
+#[test]
+fn board_leaves_the_player_on_foot_where_a_tick_of_its_wait_suspends_the_line() {
+    // The departure after the tick, and the one at the time of the tick.
+    for minutes in [80, 60] {
+        let mut core = one_departure(minutes);
+        core.command(ticket("fast", "b")).unwrap();
+        let departure = core.boarding().unwrap().departure.time.0;
+        assert_eq!(departure, u64::from(minutes) * MINUTE);
+        let events = core.command(Command::Board).unwrap();
+        let passed = Event::TimePassed { now: core.time() };
+        assert_eq!(events.last(), Some(&passed));
+        assert_eq!(core.time().0, departure);
+        assert_eq!((core.ride(), at_site(&core, "a")), (None, true));
+        assert!(core.ticket().is_some());
+        assert_eq!(core.boarding(), Err(suspended("fast")));
+        assert_eq!(core.command(Command::Board), Err(suspended("fast")));
+    }
+}
+
+#[test]
+fn a_rider_arrives_where_their_line_is_suspended_on_the_way() {
+    let line = supplied(line("fast", &["a", "b"], [80, 1, ROOM, 3]));
+    let mut core = game_at(&[far_stops(), dry_market(), line].concat(), "a");
+    core.command(ticket("fast", "b")).unwrap();
+    core.command(Command::Board).unwrap();
+    wait(&mut core, 80 * MINUTE);
+    assert_eq!((core.ride(), at_site(&core, "b")), (None, true));
+    assert_eq!(core.departures(&stop("b"), 10), []);
+}
+
+#[test]
+fn a_ticket_of_a_suspended_line_stops_no_other_and_is_not_paid_back() {
+    let records = [
+        far_stops(),
+        dry_market(),
+        supplied(line("fast", &["a", "b"], [10, 1, ROOM, 3])),
+        line("slow", &["a", "b"], [30, 1, ROOM, 5]),
+    ]
+    .concat();
+    let game = || {
+        let mut core = game_at(&records, "a");
+        core.command(ticket("fast", "b")).unwrap();
+        wait(&mut core, HOUR);
+        core
+    };
+    let mut core = game();
+    let money = core.money();
+    assert_eq!(core.command(ticket("fast", "b")), Err(suspended("fast")));
+    core.command(ticket("slow", "b")).unwrap();
+    assert_eq!(core.money(), money - 5);
+    assert_eq!(core.ticket().unwrap().line, id(&format!("{BALL}/slow")));
+    assert_replayed_and_loaded(&core);
+
+    // And `Travel` treats the ticket in the same way.
+    let mut core = game();
+    travel(&mut core, &stop("b")).unwrap();
+    assert_eq!((core.money(), core.ticket()), (money - 5, None));
+    assert!(at_site(&core, "b"));
+    assert_replayed_and_loaded(&core);
+}
+
+/// The plan walks to `b` and rides from there. The line is suspended while the player walks.
+#[test]
+fn travel_ends_where_it_would_board_a_line_that_was_suspended_on_the_way() {
+    let line = supplied(line("far", &["b", "c"], [10, 1, ROOM, 3]));
+    let mut core = game_at(&[far_stops(), dry_market(), line].concat(), "a");
+    let plan = trip(&core, "c");
+    assert_eq!(plan.legs.len(), 2);
+    assert!(plan.legs[0].line.is_none() && plan.legs[0].arrival.0 > HOUR);
+    let money = core.money();
+    let events = travel(&mut core, &stop("c")).unwrap();
+    assert!(at_site(&core, "b"));
+    assert_eq!((core.money(), core.ticket()), (money, None));
+    let bought = |e: &Event| matches!(e, Event::TicketBought { .. });
+    assert!(!events.iter().any(bought), "{events:?}");
+    assert_replayed_and_loaded(&core);
+}
+
+/// The wait for the departure is that of `Board`: the trip ends with the ticket.
+#[test]
+fn travel_ends_where_a_tick_of_the_wait_of_board_suspends_the_line() {
+    let mut core = one_departure(80);
+    assert_eq!(trip(&core, "b").legs[0].departure.0, 80 * MINUTE);
+    let events = travel(&mut core, &stop("b")).unwrap();
+    let boarded = |e: &Event| matches!(e, Event::Boarded { .. });
+    assert!(!events.iter().any(boarded), "{events:?}");
+    assert_eq!((core.time().0, at_site(&core, "a")), (80 * MINUTE, true));
+    assert!(core.ticket().is_some());
+    assert_replayed_and_loaded(&core);
+}
+
+/// The plan takes a later departure than `Board` would (D39), so `Travel` waits to it itself.
+#[test]
+fn travel_ends_where_a_tick_of_its_wait_to_a_departure_suspends_the_line() {
+    let records = [
+        three_stops(),
+        dry_market(),
+        supplied(line("loop", &["a", "b", "a", "c"], [10, 4, ROOM, 1])),
+    ]
+    .concat();
+    let mut core = game_at(&records, "a");
+    wait(&mut core, 59 * MINUTE);
+    let departure = trip(&core, "c").legs[0].departure.0;
+    assert_eq!(departure, 65 * MINUTE);
+    let events = travel(&mut core, &stop("c")).unwrap();
+    let boarded = |e: &Event| matches!(e, Event::Boarded { .. });
+    assert!(!events.iter().any(boarded), "{events:?}");
+    assert_eq!((core.time().0, at_site(&core, "a")), (departure, true));
+    assert!(core.ticket().is_some());
+    assert_replayed_and_loaded(&core);
+}
+
+/// The player holds a ticket of a suspended line, which runs again while they walk to the stop of
+/// another: the ticket is then in the way of that ride.
+#[test]
+fn travel_ends_where_the_line_of_a_held_ticket_runs_again_on_the_way() {
+    let records = [
+        far_stops(),
+        dry_market(),
+        supplied(line("fast", &["a", "b"], [10, 1, ROOM, 3])),
+        line("far", &["b", "c"], [10, 1, ROOM, 3]),
+    ]
+    .concat();
+    let mut core = game_at(&records, "a");
+    core.command(ticket("fast", "b")).unwrap();
+    wait(&mut core, HOUR);
+    let news = format!(
+        r#"[{{"reply": {{"answer": "{{\"market\": \"{0}/market\", \"percent\": -20, \"text\": \"News.\"}}"}}}}]"#,
+        stop("a")
+    );
+    let fake = FakeProvider::from_transcript(&news).unwrap();
+    core.set_provider(Some(Box::new(fake)));
+    let market = id(&format!("{}/market", stop("a")));
+    core.command(Command::ConsultNarrator { market }).unwrap();
+    core.pump();
+    let plan = trip(&core, "c");
+    assert!(plan.legs[0].line.is_none() && plan.legs[1].line.is_some());
+    let money = core.money();
+    travel(&mut core, &stop("c")).unwrap();
+    assert!(at_site(&core, "b"));
+    assert_eq!(core.money(), money);
+    assert_eq!(core.ticket().unwrap().line, id(&format!("{BALL}/fast")));
 }

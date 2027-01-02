@@ -12,9 +12,9 @@ use crate::{
     clock::GameTime,
     command::{CommandError, REACH, in_reach},
     fact::{
-        Cause, ChangedMarket, Fact, FactKind, Found, MacroFact, Place, PlayerFact, Position,
-        ShipPlace, State, StoredDemand, StoredHerd, StoredItem, StoredMarket, StoredPurse,
-        StoredResident, StoredShip, UsedItem,
+        Cause, ChangedLine, ChangedMarket, Fact, FactKind, Found, MacroFact, Place, PlayerFact,
+        Position, ShipPlace, State, StoredDemand, StoredHerd, StoredItem, StoredLine, StoredMarket,
+        StoredPurse, StoredResident, StoredShip, UsedItem,
     },
     generators::{GenerateError, GeneratorSet},
     jump,
@@ -216,6 +216,7 @@ const DEAD: &str = "dead";
 const DEMAND: &str = "demand";
 const HERD: &str = "herd";
 const ITEM: &str = "item";
+const SUSPENDED: &str = "line";
 const MARKET: &str = "market";
 const PLAYER: &str = "player";
 const PURSE: &str = "purse";
@@ -236,6 +237,7 @@ enum AnyState<'a> {
     Item(&'a StoredItem),
     Market(&'a StoredMarket),
     Demand(&'a StoredDemand),
+    Line(&'a StoredLine),
     Herd(&'a StoredHerd),
     Dead(&'a StoredResident),
     Used(&'a UsedItem),
@@ -304,6 +306,8 @@ pub(crate) fn write(
     entities.extend(markets.map(|(id, market)| (id, MARKET, AnyState::Market(market))));
     let demand = state.demand().iter();
     entities.extend(demand.map(|(id, demand)| (id, DEMAND, AnyState::Demand(demand))));
+    let lines = state.suspended().iter();
+    entities.extend(lines.map(|(id, line)| (id, SUSPENDED, AnyState::Line(line))));
     let kills = state.kills();
     let herds = kills.herds.iter();
     entities.extend(herds.map(|(id, herd)| (id, HERD, AnyState::Herd(herd))));
@@ -394,13 +398,14 @@ pub(crate) fn read(
     let mut items = BTreeMap::new();
     let mut markets = BTreeMap::new();
     let mut demand = BTreeMap::new();
+    let mut suspended = BTreeMap::new();
     let mut used = BTreeMap::new();
     let mut herds = BTreeMap::new();
     let mut dead = BTreeMap::new();
     let mut ship: Option<(PathId, StoredShip)> = None;
     let mut purse = None;
     // A tick of a rule can come next for the whole hours after the first of these and up to the
-    // second.
+    // second, and one of `transport` also at the first, behind the fact of `market` there.
     let mut hours: Option<(GameTime, GameTime)> = None;
     // The state starts with the line of the player, and the facts change it. The player's
     // place is that of the save from the start, until a fact says where they were, which
@@ -481,6 +486,10 @@ pub(crate) fn read(
                     MARKET => {
                         let market: StoredMarket = state_of(line, text)?;
                         markets.insert(id.clone(), market);
+                    }
+                    SUSPENDED => {
+                        let stored: StoredLine = state_of(line, text)?;
+                        suspended.insert(id.clone(), stored);
                     }
                     HERD => {
                         let herd: StoredHerd = state_of(line, text)?;
@@ -637,6 +646,20 @@ pub(crate) fn read(
                         is_due && consult.as_ref().is_some_and(can_be)
                     }
                     MacroFact::NarratorShift(_) => false,
+                    MacroFact::Lines(changed) => {
+                        let whole = time.0 % GameTime::HOUR.0 == 0;
+                        // The rule `transport` runs after the rule `market`, so where the
+                        // markets of its hour have a fact, the clock of the log is there.
+                        let last = state.facts().last();
+                        let behind_market = last.is_some_and(|fact| {
+                            fact.time() == time
+                                && matches!(fact.kind(), FactKind::Macro(MacroFact::Markets(_)))
+                        });
+                        let in_wait = hours
+                            .is_some_and(|(from, to)| (from < time || behind_market) && time <= to);
+                        let in_order = late.is_none_or(|deadline| time <= deadline);
+                        whole && in_wait && in_order && changes_lines(state, changed)
+                    }
                 };
                 if !can_follow {
                     return Err(cannot_follow());
@@ -683,6 +706,7 @@ pub(crate) fn read(
         ("items", *state.items() == items),
         ("markets", *state.markets() == markets),
         ("demand", *state.demand() == demand),
+        ("suspended lines", *state.suspended() == suspended),
         ("used items", *state.used() == used),
         ("ship", state.ship() == ship.as_ref()),
         ("purse", state.purse() == purse.as_ref()),
@@ -1069,6 +1093,13 @@ fn changes(state: &State, changed: &[ChangedMarket]) -> bool {
         let (stock, price) = (*stock, *price);
         state.markets().get(id) != Some(&StoredMarket { stock, price })
     };
+    !changed.is_empty() && changed.is_sorted_by(|a, b| a.id < b.id) && changed.iter().all(is_new)
+}
+
+/// Whether a tick can have changed these lines: one or more, in the order of the IDs, and each
+/// suspended or let run again that was not so before.
+fn changes_lines(state: &State, changed: &[ChangedLine]) -> bool {
+    let is_new = |line: &ChangedLine| line.suspended != state.suspended().contains_key(&line.id);
     !changed.is_empty() && changed.is_sorted_by(|a, b| a.id < b.id) && changed.iter().all(is_new)
 }
 

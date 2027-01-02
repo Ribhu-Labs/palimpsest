@@ -1,0 +1,91 @@
+# What the sample save golden/saves/v1-lines.jsonl has and v1.jsonl does not. That save has the
+# hash of the files of this pack, so one changed byte, here or in pack.toml, and its load
+# report has a line for the pack. The acceptance test of B15 plays here too.
+
+# Large, so that the walk to the mine takes hours.
+[[body]]
+id = "auth:/rim/lode/slate"
+name = "Slate"
+kind = "moon"
+radius = 1_000_000.0
+region_grid = 1
+
+# No settlement, so no body has a port or a generated line.
+[[generator_params]]
+id = "region"
+params.settlement = 0.0
+
+# At the depot, with money for many tickets.
+[[player]]
+id = "auth:/rim/player"
+body = "auth:/rim/lode/slate"
+position = [1_000_000.0, 0.0, 0.0]
+money = 500
+
+[[site]]
+id = "auth:/rim/lode/slate/r0-0-0/depot"
+name = "Depot"
+kind = "wild"
+position = [0.5, 0.5]
+
+# About 31 km from the depot.
+[[site]]
+id = "auth:/rim/lode/slate/r0-0-0/mine"
+name = "Mine"
+kind = "wild"
+position = [0.52, 0.5]
+
+[[site]]
+id = "auth:/rim/lode/slate/r0-0-0/siding"
+name = "Siding"
+kind = "wild"
+position = [0.5, 0.52]
+
+# Runs dry at the third tick. News of 20 percent less use brings stock back, one unit a tick, and
+# news of 20 percent more takes it again.
+[[market]]
+id = "auth:/rim/lode/slate/r0-0-0/depot/market"
+good = "cell"
+stock = 3
+target_stock = 10
+capacity = 6
+production_per_tick = 9
+consumption_per_tick = 10
+base_price = 100
+min_price = 10
+max_price = 1000
+
+# The quick way to the mine, which the market of the depot supplies. A round takes 34 minutes.
+[[line]]
+id = "auth:/rim/lode/slate/shuttle"
+name = "Shuttle"
+kind = "tram"
+stops = ["auth:/rim/lode/slate/r0-0-0/depot", "auth:/rim/lode/slate/r0-0-0/mine"]
+minutes = 17
+vehicles = 1
+capacity = 100
+fare = 5
+supplied_by = "auth:/rim/lode/slate/r0-0-0/depot/market"
+
+# The slow way round, which nothing supplies.
+[[line]]
+id = "auth:/rim/lode/slate/round"
+name = "Round"
+kind = "bus"
+stops = [
+    "auth:/rim/lode/slate/r0-0-0/depot",
+    "auth:/rim/lode/slate/r0-0-0/siding",
+    "auth:/rim/lode/slate/r0-0-0/mine",
+]
+minutes = 60
+vehicles = 2
+capacity = 100
+fare = 7
+
+[[narrator_prompt]]
+id = "market-news"
+system = "You are the voice of a camp. Answer with one JSON object of the schema."
+request = "News of {good} at {market}, please: {stock} in stock, {price} each."
+fallback_more = "They say {good} goes faster now, by {percent} percent."
+fallback_less = "They say {good} goes slower now, by {percent} percent."
+fallback_same = "No news of {good}."

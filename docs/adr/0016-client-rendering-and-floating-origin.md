@@ -479,11 +479,14 @@ another Issue is from that one.
 - **D14. Trips and rides** (#306). The paged panel has a page "Trips" (`godot/trips_page.gd`),
   after that of sleeping. `godot/ride.gd` is the feature (D1) of a ride, and
   `godot/tests/session_ride.gd` holds what follows, in the setting `godot/tests/fixtures/ride/` and
-  on the generated lines of the demo, but for what is marked read.
-  - **A stop** of the player is a site within 5 m that a vehicle of a line leaves: the core's
-    `STOP_REACH`, as no query says at which stop the player is.
+  on the generated lines of the demo and, for a suspended line, on its authored one, but for what is
+  marked read.
+  - **A stop** of the player is a site within 5 m that a line stops at: the core's `STOP_REACH`, as
+    no query says at which stop the player is. Where no vehicle leaves it, as with a suspended line
+    (ADR 0021, D43), the page says so and not that no stop is there (`_see_a_suspended_line` in
+    `godot/tests/session_ride.gd`).
   - **The page** has the money of the player and the next 4 departures at the stop, each with its
-    time, line, next stop and fare. For each other stop of the lines there it has the trip of
+    time, line, next stop and fare. For each other stop of the lines that leave there it has the trip of
     `Core::trip`: fare and risk, and each walk and ride with when it starts and ends, or the reason
     why the core has no plan. A line that leaves too rarely to be among a stop's 1,000 next
     departures gets none (read, `crates/godot/src/transport.rs`). The client computes none of it
@@ -494,7 +497,7 @@ another Issue is from that one.
     of a trip buys the ticket of its first ride: a walk before it is not bought.
   - **Boarding.** With a ticket the first row says when the vehicle would leave and arrive
     (`Core::boarding`), or why the player cannot board. Choosing it boards: time passes to the
-    departure.
+    departure, and nothing is boarded where a tick on the way suspends the line (ADR 0021, D43).
   - **A refusal.** Implementer: no row is greyed (read). Where the core refuses a choice, the panel
     opens again on this page with the reason in its first rows, and the line `Refused` has it too.
   - **On a ride** a panel in the place of that of the flight (D12) has the line, the stop that the

@@ -1235,7 +1235,14 @@ fn the_field_paths_are_the_fields_that_the_loader_takes() {
     let player = ["body", "position", "money"];
     assert_eq!(RecordType::Player.field_paths("auth:/a/b"), player);
     let line = [
-        "name", "kind", "stops", "minutes", "vehicles", "capacity", "fare",
+        "name",
+        "kind",
+        "stops",
+        "minutes",
+        "vehicles",
+        "capacity",
+        "fare",
+        "supplied_by",
     ];
     assert_eq!(RecordType::Line.field_paths("auth:/a/b/c"), line);
     let species = [
@@ -3673,6 +3680,20 @@ fn a_stop_that_is_no_site_is_reported() {
 }
 
 #[test]
+fn a_line_that_no_market_of_the_setting_supplies_is_reported() {
+    let from = "vehicles = 2 # required";
+    let supplied = |market: &str| format!("{from}\nsupplied_by = '{market}'");
+    let market = "auth:/rim/lode/anvil/r0-0-0/camp/market";
+    let text = WHOLE.replace(from, &supplied(market));
+    load_records(&scratch("line-supplied"), &text).unwrap_or_else(|e| panic!("{e}"));
+    // A site is no market.
+    let camp = "auth:/rim/lode/anvil/r0-0-0/camp";
+    let (place, message) = ship_problem("line-supply", from, &supplied(camp));
+    assert_eq!(place, in_the_record(TRAM, "supplied_by"));
+    assert_eq!(message, format!("no market has the ID {camp}"));
+}
+
+#[test]
 fn a_line_without_a_vehicle_is_reported() {
     let from = "vehicles = 2 # required";
     let (place, message) = ship_problem("line-vehicles", from, "vehicles = 0");
@@ -3956,6 +3977,17 @@ fn the_demo_has_one_line_from_gantry_nine_to_the_margin() {
         "auth:/corrowan/dassery/tannerow/r2-1088-951/anomaly",
     ];
     assert_eq!(core.line(&id(line)).unwrap().stops, stops.map(id));
+}
+
+/// B15 in the demo: the market of the settlement at the line's first stop supplies the line.
+#[test]
+fn the_market_of_gantry_nine_supplies_the_line_of_the_demo() {
+    let setting = demo();
+    let line = "auth:/corrowan/dassery/tannerow/margin-line";
+    let record = setting.record(RecordType::Line, line).unwrap();
+    let market = record.get("supplied_by").and_then(|value| value.as_str());
+    let expected = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/market";
+    assert_eq!(market, Some(expected));
 }
 
 #[test]

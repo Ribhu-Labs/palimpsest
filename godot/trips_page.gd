@@ -1,8 +1,8 @@
 ## The page of the panel for the transport network (ADR 0016, D14): the money of the player, what
-## leaves the stop that they are at, and for each other stop of the lines there the trip of the
-## core's plan. It computes no route, time or cost. Choosing a departure, or a row of a trip, buys a
-## ticket: for a trip that of its first ride. With a ticket, choosing the first row boards. The
-## panel hides before a choice, so it opens again for the reason where the core refuses.
+## leaves the stop that they are at, and for each other stop of the lines that leave there the trip
+## of the core's plan. It computes no route, time or cost. Choosing a departure, or a row of a trip,
+## buys a ticket: for a trip that of its first ride. With a ticket, choosing the first row boards.
+## The panel hides before a choice, so it opens again for the reason where the core refuses.
 extends "res://panel.gd".Page
 
 const Main := preload("res://main.gd")
@@ -11,6 +11,10 @@ const Main := preload("res://main.gd")
 const NEXT := 4
 ## How many characters a row holds, beside the bar that a long list scrolls by.
 const WIDE := 38
+## How near a stop the player is to be at it, in metres, as the core has it.
+# shortcut: a second copy of the core's `STOP_REACH`, which the binding does not give; have it give
+# it once a change there is to reach this page.
+const STOP_REACH := 5.0
 ## What a choice of the row of the boarding asks.
 const BOARD: PackedStringArray = ["board"]
 
@@ -39,7 +43,7 @@ func fill() -> bool:
 		return false
 	var departures: Array[Dictionary] = found
 	if departures.is_empty():
-		_add("No stop of a line is here")
+		_add("No vehicle leaves here" if _at_a_stop() else "No stop of a line is here")
 	for it: Dictionary in departures:
 		var time: int = it["time"]
 		var ask := PackedStringArray([it["line"], it["to"]])
@@ -68,7 +72,25 @@ func choose(row: int) -> bool:
 	return main.check_answer("Refused", answer)
 
 
-## When the ticket's vehicle leaves and arrives, if it is boarded now, or why it cannot be.
+## Whether a site in reach is a stop of a line.
+func _at_a_stop() -> bool:
+	var near: Variant = main.core.nearby(STOP_REACH, main.origin)
+	if near is not Array:
+		return false
+	var found: Array[Dictionary] = near
+	for entity: Dictionary in found:
+		var kind: String = entity["kind"]
+		if not kind.begins_with("site/"):
+			continue
+		var id: String = entity["id"]
+		var of: Variant = main.core.marks(id, main.origin)
+		if of is Dictionary and not (of["lines"] as PackedStringArray).is_empty():
+			return true
+	return false
+
+
+## When the ticket's vehicle leaves and arrives, if it is boarded now, or why it cannot be. A tick
+## of the wait can still suspend its line.
 func _add_boarding() -> void:
 	var found: Variant = main.core.boarding()
 	if found is not Dictionary:

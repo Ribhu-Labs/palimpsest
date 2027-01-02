@@ -574,6 +574,21 @@ fn the_law_holds_at_a_vehicle() {
     at_its_edge(&mut core, &planet(DEMO_GRID), &vehicles[0]);
 }
 
+/// The market that supplies the demo's line has run dry after two of the longest waits.
+#[test]
+fn the_law_holds_at_a_vehicle_of_a_suspended_line() {
+    let mut core = game(&DEMO);
+    for _ in 0..2 {
+        let duration = MOST_WAIT;
+        core.command(Command::Wait { duration }).unwrap();
+    }
+    let line = core.line(&id(LINE)).unwrap();
+    assert_eq!(core.departures(&line.stops[0], 1), []);
+    let vehicles = core.contents(&id(LINE)).unwrap();
+    assert_eq!(vehicles.len(), line.vehicles as usize);
+    at_its_edge(&mut core, &planet(DEMO_GRID), &vehicles[0]);
+}
+
 #[test]
 fn the_law_holds_at_a_vehicle_of_a_generated_line() {
     let mut core = game(&GENERATED);

@@ -1,7 +1,7 @@
 //! The lines of the transport network, those of the packs and the generated ones, where their
 //! vehicles are, and the ports of a body (`docs/adr/0021-transport-network-and-fast-travel.md`).
 
-use std::{cell::RefCell, iter};
+use std::{cell::RefCell, collections::BTreeMap, iter};
 
 use serde::{Deserialize, Serialize};
 
@@ -9,13 +9,14 @@ use crate::{
     clock::GameTime,
     command::{CommandError, Core, MOST_WAIT},
     determinism::{Rng, child_seed},
-    fact::Position,
+    fact::{ChangedLine, Position, State, StoredLine},
     generators::{Content, GenerateError, GeneratorSet, LinePort, Params, Site, SiteKind},
     lookup::{Entity, EntityKind, Ground, LookupError, World, dot, is_step, plane, unit, within},
     path_id::{Layer, PathId},
     record::RecordType,
     region::Region,
-    setting::Setting,
+    schedule::Now,
+    setting::{Record, Setting},
     wildlife::facing,
 };
 
@@ -38,7 +39,8 @@ pub struct Ticket {
     pub to: PathId,
 }
 
-/// What [`Command::Board`](crate::command::Command::Board) would do now.
+/// What [`Command::Board`](crate::command::Command::Board) would do now, unless a tick of its
+/// wait suspends the line.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Boarding {
@@ -164,7 +166,7 @@ impl Core {
     }
 
     /// The departure and the arrival that [`Command::Board`](crate::command::Command::Board)
-    /// would give now, or why it would refuse.
+    /// would give now, or why it would refuse. A tick of the wait can still suspend the line.
     pub fn boarding(&self) -> Result<Boarding, CommandError> {
         if self.condition().dead {
             return Err(CommandError::Dead);
@@ -174,6 +176,7 @@ impl Core {
             return Err(CommandError::Aboard);
         }
         let ticket = self.ticket().ok_or(CommandError::NoTicket)?;
+        self.state().runs(&ticket.line)?;
         self.world()
             .boarding_at(&self.player().position, &ticket, self.time().0)
     }
@@ -222,8 +225,8 @@ impl Core {
         Ok(lines.filter(|line| line.stops.contains(stop)).collect())
     }
 
-    /// The next `count` departures at a stop, from now on, over all lines, in the order of their
-    /// times, then of their lines and then of the stops that they go to. At most
+    /// The next `count` departures at a stop, from now on, over all lines that run, in the order
+    /// of their times, then of their lines and then of the stops that they go to. At most
     /// [`MOST_DEPARTURES`]. The generated lines are not among them where a generator fails.
     pub fn departures(&self, stop: &PathId, count: usize) -> Vec<Departure> {
         let world = self.world();
@@ -236,6 +239,7 @@ impl Core {
         for line in world
             .lines_of_packs()
             .chain(generated.into_iter().flatten())
+            .filter(|line| self.state().runs(&line.id).is_ok())
         {
             let table = Timetable::of(&line);
             for leg in 0..table.legs {
@@ -257,7 +261,8 @@ impl Core {
     }
 
     /// Where the vehicle with this number of a line is at a game time, past or to come. `None` if
-    /// there is no such vehicle.
+    /// there is no such vehicle. While the line is suspended, a time behind the end of the run
+    /// that it was on gives where it stays then.
     pub fn vehicle(
         &self,
         line: &PathId,
@@ -269,6 +274,7 @@ impl Core {
         let Some(line) = line else {
             return Ok(None);
         };
+        let time = moving_time(self.state().suspended(), &line, number, time);
         let (from, to, part) = Timetable::of(&line).way(number, time);
         let (from, to) = (&line.stops[from], &line.stops[to]);
         let body = world.bodies().id_at(body_path(from)).ok();
@@ -292,6 +298,59 @@ impl Core {
             position,
         }))
     }
+}
+
+/// Each line of the setting, in the order of the IDs, and with it the market that supplies it,
+/// if one does, and the stock that this market starts with.
+pub(crate) fn supplies(setting: &Setting) -> Vec<(PathId, Option<(PathId, u32)>)> {
+    let checked = "checked when the setting loaded";
+    let supply = |(id, record): (&str, &Record)| {
+        let market = record.get("supplied_by").map(|market| {
+            let market = market.as_str().expect(checked);
+            let record = setting.record(RecordType::Market, market);
+            let stock = record.and_then(|record| record.integer("stock"));
+            (market.parse().expect(checked), stock.expect(checked))
+        });
+        (id.parse().expect(checked), market)
+    };
+    setting.records(RecordType::Line).map(supply).collect()
+}
+
+/// What the rule `transport` changes in a macro tick, once the rule `market` has run: a line is
+/// suspended while the market that supplies it has no stock. A line that no market supplies any
+/// more runs again.
+pub(crate) fn changes(
+    supplies: &[(PathId, Option<(PathId, u32)>)],
+    state: &State,
+) -> Vec<ChangedLine> {
+    let change = |(id, market): &(PathId, Option<(PathId, u32)>)| {
+        let suspended = market.as_ref().is_some_and(|(market, start)| {
+            let stored = state.markets().get(market);
+            stored.map_or(*start, |market| market.stock) == 0
+        });
+        let changed = suspended != state.suspended().contains_key(id);
+        changed.then(|| ChangedLine {
+            id: id.clone(),
+            suspended,
+        })
+    };
+    supplies.iter().filter_map(change).collect()
+}
+
+/// The time that the place of a vehicle is worked out for: `time`, but for a suspended line no
+/// later than the first time from its suspension on at which the vehicle would start a run. So a
+/// vehicle that was on its way finishes its run, and then stays at that end of the line.
+fn moving_time(
+    suspended: &BTreeMap<PathId, StoredLine>,
+    line: &Line,
+    number: u32,
+    time: GameTime,
+) -> GameTime {
+    let Some(stored) = suspended.get(&line.id) else {
+        return time;
+    };
+    let table = Timetable::of(line);
+    time.min(table.next_run(number, stored.since))
 }
 
 /// Whether the stop is on the body of this ground. By their paths: a generated site of a body of
@@ -413,6 +472,20 @@ impl Timetable {
         let offset = leg * self.leg;
         let first = from.checked_add((offset % headway + headway - from % headway) % headway);
         iter::successors(first, move |time| time.checked_add(headway))
+    }
+
+    /// The first time from `from` on at which the vehicle with this number starts a run: from
+    /// one end of the line to the other.
+    fn next_run(&self, number: u32, from: GameTime) -> GameTime {
+        let cycle = self.cycle();
+        let since = (from.0 % cycle + cycle - u64::from(number) * self.headway) % cycle;
+        let run = self.leg * self.legs / 2;
+        let left = match since {
+            0 => 0,
+            _ if since <= run => run - since,
+            _ => cycle - since,
+        };
+        GameTime(from.0.saturating_add(left))
     }
 
     /// The places in the stops of the line that the vehicle with this number is between at a
@@ -550,7 +623,7 @@ impl World<'_> {
     }
 
     /// The fare of `line`, if a player at `here` can buy a ticket of it to its stop `to`,
-    /// whatever their money and the ticket that they hold.
+    /// whatever their money, the ticket that they hold and whether the line runs.
     pub(crate) fn fare_at(
         &self,
         here: &Position,
@@ -560,7 +633,7 @@ impl World<'_> {
         Ok(self.at_stop(here, line, to)?.line.fare)
     }
 
-    /// What a player at `here` who holds `ticket` boards at `now` or after it.
+    /// What a player at `here` who holds `ticket` boards at `now` or after it, if the line runs.
     pub(crate) fn boarding_at(
         &self,
         here: &Position,
@@ -855,7 +928,7 @@ impl World<'_> {
     pub(crate) fn vehicles_near(
         &self,
         ground: &Ground,
-        time: GameTime,
+        now: Now,
     ) -> Result<Vec<Entity>, GenerateError> {
         let mut found = Vec::new();
         let generated = self.generated_lines(&ground.body)?;
@@ -864,6 +937,7 @@ impl World<'_> {
                 continue;
             };
             for number in 0..line.vehicles {
+                let time = moving_time(now.suspended, &line, number, now.time);
                 found.extend(self.on_line(ground, &line, &stops, number, time)?);
             }
         }
@@ -872,16 +946,12 @@ impl World<'_> {
 
     /// The vehicles of the line with this ID that are on a ground at this time. Empty if it is no
     /// line.
-    pub(crate) fn vehicles_of(
-        &self,
-        id: &PathId,
-        time: GameTime,
-    ) -> Result<Vec<Entity>, GenerateError> {
+    pub(crate) fn vehicles_of(&self, id: &PathId, now: Now) -> Result<Vec<Entity>, GenerateError> {
         let Some(line) = self.line(id)? else {
             return Ok(Vec::new());
         };
         let numbers = 0..line.vehicles;
-        let found = numbers.map(|number| self.vehicle_entity(&line, number, time));
+        let found = numbers.map(|number| self.vehicle_entity(&line, number, now));
         found.filter_map(Result::transpose).collect()
     }
 
@@ -890,7 +960,7 @@ impl World<'_> {
     pub(crate) fn vehicle_with_id(
         &self,
         id: &PathId,
-        time: GameTime,
+        now: Now,
     ) -> Result<Option<Entity>, GenerateError> {
         let parts = id.path().rsplit_once('/');
         let Some((under, slot)) = parts.filter(|_| id.layer() == Layer::Gen) else {
@@ -910,7 +980,7 @@ impl World<'_> {
             },
         };
         match line {
-            Some(line) if number < line.vehicles => self.vehicle_entity(&line, number, time),
+            Some(line) if number < line.vehicles => self.vehicle_entity(&line, number, now),
             _ => Ok(None),
         }
     }
@@ -920,8 +990,9 @@ impl World<'_> {
         &self,
         line: &Line,
         number: u32,
-        time: GameTime,
+        now: Now,
     ) -> Result<Option<Entity>, GenerateError> {
+        let time = moving_time(now.suspended, line, number, now.time);
         let (from, ..) = Timetable::of(line).way(number, time);
         let Ok(body) = self.bodies().id_at(body_path(&line.stops[from])) else {
             return Ok(None);
