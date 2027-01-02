@@ -43,6 +43,7 @@ func _initialize() -> void:
 	_look_at_the_modes()
 	_look_at_the_controls()
 	await _read_in_one_mode()
+	await _read_while_aiming()
 	await _change_the_mode_with_keys_held()
 	await _change_the_mode_with_a_stick_held()
 	await _press_right_after_the_change()
@@ -118,6 +119,40 @@ func _read_in_one_mode() -> void:
 		late.enter(mode)
 		_expect("B held as its mode began does not count for " + action, late.just_pressed(action), false)
 	_press_in_flight(false)
+	await _frames(2)
+	_scene.set_physics_process(true)
+
+
+## While the player aims, what drops throws (ADR 0016, D8): the drop action reads as not pressed,
+## and the throw action as pressed. Without aim the throw action reads as not pressed.
+func _read_while_aiming() -> void:
+	_scene.set_physics_process(false)
+	var foot := Controls.new()
+	for aimed: bool in [false, true]:
+		for code: Key in [KEY_Q, KEY_G]:
+			_key(KEY_R, aimed)
+			await _frames(2)
+			foot.enter(Controls.Mode.FOOT)
+			_key(code, true)
+			await physics_frame
+			var throws := aimed
+			var drops := not aimed and code == KEY_Q
+			_expect("aiming %s, key %d throws" % [aimed, code], foot.just_pressed("throw"), throws)
+			_expect("aiming %s, key %d drops" % [aimed, code], foot.just_pressed("drop"), drops)
+			_key(code, false)
+			_key(KEY_R, false)
+			await _frames(2)
+	# Aim held since the mode began does not count yet, so B drops.
+	_key(KEY_R, true)
+	await _frames(2)
+	var late := Controls.new()
+	late.enter(Controls.Mode.PANEL)
+	late.enter(Controls.Mode.FOOT)
+	_key(KEY_Q, true)
+	await physics_frame
+	_expect("aim held as the mode began does not aim", [late.aiming(), late.just_pressed("drop"), late.just_pressed("throw")], [false, true, false])
+	_key(KEY_Q, false)
+	_key(KEY_R, false)
 	await _frames(2)
 	_scene.set_physics_process(true)
 

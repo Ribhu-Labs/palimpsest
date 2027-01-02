@@ -33,6 +33,7 @@ impl Core {
             Gd::from_object(Self {
                 game: game.into(),
                 differences: report.differences.len() as i64,
+                outcomes: Default::default(),
             })
         }))
     }

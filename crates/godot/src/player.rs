@@ -55,7 +55,11 @@ impl Core {
     /// Takes one live step. It answers as a command does.
     #[func]
     fn step(&mut self) -> GString {
-        said(self.game.step())
+        let done = self.game.step();
+        if let Ok(events) = &done {
+            self.keep(events);
+        }
+        said(done)
     }
 
     /// Lets a number of time units pass, at most 30 standard days in one call. A longer wait is

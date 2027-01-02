@@ -72,6 +72,14 @@ func show_lines() -> void:
 	_panel.show()
 
 
+## The path ID of what is in hand, or an empty text with nothing in hand.
+func in_hand() -> String:
+	var items := _items()
+	if items.is_empty():
+		return ""
+	return items[_in_hand(items)]["id"]
+
+
 func _items() -> Array[Dictionary]:
 	var items: Array[Dictionary] = []
 	var carried: Variant = main.core.carried()

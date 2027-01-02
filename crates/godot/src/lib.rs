@@ -6,6 +6,7 @@
 //! Godot, `godot/tests/`, but for three questions, which the tests at the end of this file, of
 //! `save.rs` and of `shared.rs` hold (D7 there).
 
+mod combat;
 mod entities;
 mod jump;
 mod market;
@@ -21,7 +22,7 @@ mod view;
 mod vitals;
 mod wildlife;
 
-use std::path::Path;
+use std::{collections::VecDeque, path::Path};
 
 use godot::prelude::*;
 use palimpsest_core::{clock::GameTime, command, setting::Setting};
@@ -48,6 +49,8 @@ unsafe impl ExtensionLibrary for Palimpsest {}
 struct Core {
     game: shared::Game,
     differences: i64,
+    /// What the steps told of a fight that `take_outcomes` has not taken.
+    outcomes: VecDeque<combat::Outcome>,
 }
 
 #[godot_api]
@@ -71,6 +74,7 @@ impl Core {
             Gd::from_object(Self {
                 game: game.into(),
                 differences: 0,
+                outcomes: VecDeque::new(),
             })
         }))
     }

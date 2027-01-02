@@ -1,0 +1,104 @@
+## Fighting on the ground (docs/adr/0016-client-rendering-and-floating-origin.md, D16): the attack and
+## the throw, which go with the live step, the mark of the aim, and the last outcome that the core tells:
+## a line, and a colour on whom it names. It decides no hit and keeps no health.
+extends "res://main.gd".Feature
+
+const Main := preload("res://main.gd")
+const Overlay := preload("res://overlay.gd")
+const Palette := preload("res://palette.gd")
+const Vitals := preload("res://vitals.gd")
+const Flight := preload("res://flight.gd")
+const Wildlife := preload("res://wildlife.gd")
+
+## What the line says of an outcome, before what a person sees of whom it names.
+const WORDS: Dictionary[String, String] = {"hit": "HIT", "killed": "KILLED", "hurt": "HURT BY"}
+## On how many drawn frames whoever an outcome names is white.
+const FLASH := 12
+## How far the line is from the bottom of the window, in pixels: above the mark of the take-off, and
+## the panels of a flight and a ride, which are in its column.
+const ABOVE := 140.0
+
+# Made in `_ready`, so that a node that is freed before that leaves nothing behind.
+var _mark: ColorRect
+var _line: PanelContainer
+var _text: Label
+var _white: StandardMaterial3D
+## The drawn frames that each animal or resident is still white, by its path ID.
+var _white_for: Dictionary[String, int] = {}
+## The game that the line is of.
+var _of: Core
+
+@onready var main: Main = owner
+@onready var vitals: Vitals = $"../Vitals"
+
+
+func _ready() -> void:
+	main.stepping.connect(_fight)
+	_mark = ColorRect.new()
+	_mark.color = Palette.SIGNAL_YELLOW
+	_mark.size = Vector2(6, 6)
+	_mark.name = "Mark"
+	add_child(_mark)
+	_mark.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_KEEP_SIZE)
+	_mark.hide()
+	_line = PanelContainer.new()
+	_text = Label.new()
+	Overlay.dress(_line)
+	_text.add_theme_color_override("font_color", Palette.WARM_WHITE)
+	_line.add_child(_text)
+	_line.name = "Line"
+	add_child(_line)
+	_line.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 24)
+	_line.offset_left = -Flight.FROM_THE_RIGHT
+	_line.offset_right = -Flight.FROM_THE_RIGHT
+	_line.offset_top = -ABOVE
+	_line.offset_bottom = -ABOVE
+	_line.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_line.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_line.hide()
+	_white = StandardMaterial3D.new()
+	_white.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_white.albedo_color = Palette.WARM_WHITE
+
+
+## The attack and the throw for the live step. They follow the commands of every feature, which would
+## drop an attack.
+func _fight() -> void:
+	if main.controls.just_pressed("attack"):
+		main.check_answer("Refused", main.core.attack(vitals.in_hand(), main.origin, main.heading, main.pitch))
+	if main.controls.just_pressed("throw"):
+		var item := vitals.in_hand()
+		if item != "":
+			main.check_answer("Refused", main.core.throw(item, main.heading, main.pitch))
+
+
+## The core keeps what its steps told since the last call, also those with the panel open.
+func show_lines() -> void:
+	_mark.visible = main.controls.aiming()
+	if main.core != _of:
+		_of = main.core
+		_line.hide()
+		_white_for.clear()
+	for outcome: Dictionary in main.core.take_outcomes():
+		var kind: String = outcome["outcome"]
+		var id: String = outcome["id"]
+		_text.text = "%-9s%s" % [WORDS[kind], outcome["what"]]
+		_line.show()
+		_white_for[id] = FLASH
+	_colour_the_named()
+
+
+## Makes those white that an outcome named in the last frames, over whatever colour their nodes have.
+func _colour_the_named() -> void:
+	var wildlife: Wildlife = main.get_node("Wildlife")
+	for id: String in _white_for.keys():
+		var left := _white_for[id]
+		var node: Node3D = wildlife.nodes.get(id, main.nodes.get(id))
+		# One that was killed has no node any more.
+		if node != null:
+			for mesh: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
+				mesh.material_overlay = _white if left > 0 else null
+		if left > 0:
+			_white_for[id] = left - 1
+		else:
+			_white_for.erase(id)

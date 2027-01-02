@@ -38,7 +38,20 @@ func enter(mode: Mode) -> void:
 	_mode = mode
 
 
+## While the player aims, what drops throws: `drop` reads as not pressed, and `throw` as pressed for
+## it. The one button of a pad that is both throws once.
 func just_pressed(action: String) -> bool:
+	if action == "throw":
+		return aiming() and (_newly("throw") or _newly("drop"))
+	return _newly(action) and not (action == "drop" and aiming())
+
+
+## Whether the player aims: `aim` is held, and counts.
+func aiming() -> bool:
+	return _counts("aim") and Input.is_action_pressed("aim")
+
+
+func _newly(action: String) -> bool:
 	return _counts(action) and Input.is_action_just_pressed(action)
 
 

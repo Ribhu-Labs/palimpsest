@@ -181,7 +181,8 @@ pub(crate) fn to_godot([east, north, up]: [f64; 3]) -> Vector3 {
     Vector3::new(east as f32, up as f32, -north as f32)
 }
 
-/// `ok`, or why it was not done. The events do not reach Godot (ADR 0015, D8).
+/// `ok`, or why it was not done. The events are dropped, but for what a step tells of a fight,
+/// which `combat.rs` keeps (ADR 0015, D8).
 pub(crate) fn said<T>(done: Result<T, impl ToString>) -> GString {
     done.map_or_else(|why| GString::from(&why.to_string()), |_| "ok".into())
 }
