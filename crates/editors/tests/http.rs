@@ -3912,4 +3912,14 @@ fn a_typed_chance_wins_on_a_generated_body_and_stays_when_the_form_is_sent_again
     let html = page(&editors, &preview("region", &fields));
     assert_eq!(held(&html, "params.settlement"), ours);
     assert_hash(&html, &hash(&html));
+
+    // The text counts, not the number: the game's own, written otherwise, is typed.
+    let written = format!("{}0", bodys[0]);
+    let changed = [
+        ("params.settlement", &written[..]),
+        ("parent", PLANET_REGION),
+    ];
+    let (status, html) = send_form(&editors, &moon, &changed);
+    assert_eq!(status, 200, "{html}");
+    assert_eq!(held(&html, "params.settlement"), written);
 }
