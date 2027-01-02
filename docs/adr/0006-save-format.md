@@ -91,14 +91,15 @@ the ship. Its D2 has one exception, which D8 here names: `LoadError::Differs` lo
   those of a purse and a purchase, which are in `golden/saves/v1-ticket.jsonl`, those of a
   boarding and an arrival, which are in `golden/saves/v1-ride.jsonl`, that of a refit, which is in
   `golden/saves/v1-refit.jsonl`, jumps between systems, which are in
-  `golden/saves/v1-far.jsonl`, and a `killed`, a hunted herd and a dead resident, which are in
-  `golden/saves/v1-kill.jsonl`.
+  `golden/saves/v1-far.jsonl`, a `killed`, a hunted herd and a dead resident, which are in
+  `golden/saves/v1-kill.jsonl`, and a suspended line and the fact of the rule `transport`, which
+  are in `golden/saves/v1-lines.jsonl`.
   1. The header: `format`, the ID of the `setting`, the `seed`, the `time`, the version of each
      of the `generators`, and of each of the `packs` in load order its `id`, `version` and
      content `hash` (D14).
   2. An `entity` line for the player, for each promoted item (of the kind `used` once it is used up,
      [ADR 0022](0022-life-wildlife-and-combat.md), D8), for each stored market, for each shift,
-     for each hunted herd and each dead resident (C6 and C7 there),
+     for each hunted herd and each dead resident (C6 and C7 there), for each suspended line,
      for the ship from its first take-off or refit on ([ADR 0020](0020-ships-flight-and-the-drive.md), D12)
      and for the player's purse from the first fact of it on
      ([ADR 0021](0021-transport-network-and-fast-travel.md), D26),
@@ -126,7 +127,7 @@ the ship. Its D2 has one exception, which D8 here names: `LoadError::Differs` lo
   and never adds a line to `v1.jsonl` (R15). `v1-market.jsonl` (#32), `v1-narrator.jsonl` (#33),
   `v1-use.jsonl` (#278), `v1-throw.jsonl` (#281), `v1-ship.jsonl` (#283), `v1-endured.jsonl`
   (#286), `v1-jump.jsonl` (#292), `v1-ticket.jsonl` (#285), `v1-ride.jsonl` (#293) and
-  `v1-refit.jsonl` (#299) and `v1-kill.jsonl` (#310) are such files.
+  `v1-refit.jsonl` (#299), `v1-kill.jsonl` (#310) and `v1-lines.jsonl` (#301) are such files.
 - **D8. `Core::save()` gives bytes,** and `Core::load(setting, bytes)` gives the game and a load
   report. The caller decides where the bytes live. Neither calls the narrator. Implementer:
   - The report says what differs between the save and the world that it is loaded into
@@ -140,8 +141,8 @@ the ship. Its D2 has one exception, which D8 here names: `LoadError::Differs` lo
     the narrator). It compares each
     fact, its `seq` and its time with what that code makes, and where a fact says that things are
     with where the lines before it put them (D13). At the end it compares the time, the place of the
-    player, the items, the markets, the shifts, the ship, the purse, the hunted herds and the dead
-    with the header and the entity lines. The ride has no line, and neither have the numbers of
+    player, the items, the markets, the shifts, the suspended lines, the ship, the purse, the hunted
+    herds and the dead with the header and the entity lines. The ride has no line, and neither have the numbers of
     the killed animals: they are what the facts leave of them.
   - A save that loads need not replay. `Core::replay` plays a log in the world as it is, and a
     load checks no fact against the world (D13). A replay to the same state is promised only for
@@ -193,7 +194,10 @@ the ship. Its D2 has one exception, which D8 here names: `LoadError::Differs` lo
   system, a wait there, a jump back to the other moon, a landing and a take-off there, a jump to the
   first moon and a wait. The core made that file. The session of `golden/saves/v1-kill.jsonl` is
   there too (#310): two weapons and a lamp taken in a camp, a grazer killed with each weapon, a
-  resident of a settlement killed, and a wait of an hour. The core made that file.
+  resident of a settlement killed, and a wait of an hour. The core made that file. The session of
+  `golden/saves/v1-lines.jsonl` is there too (#301): a ticket for a line, a wait to the tick that
+  suspends it, a ticket for another line in its place, and news of the market twice, a day apart,
+  that lets the line run and then suspends it again. The core made that file.
 - **D10. Severity** medium, for the reasons in #27.
 - **D11. A replay checks a take and a drop as the game does** (R8). `Core::replay` turns each move,
   take, drop and purchase into its command and does what the command does. It applies a wait itself,
@@ -330,8 +334,8 @@ the ship. Its D2 has one exception, which D8 here names: `LoadError::Differs` lo
     ([below](#the-narrators-facts-and-the-shift)). Their order refuses them (D5), or, for an `item`
     and a `used` line, the facts;
   - a header that names one pack twice;
-  - a fact of the rule `market` that no tick can have made there
-    ([below](#markets-and-the-facts-of-a-rule));
+  - a fact of a rule of the tick that no tick can have made there
+    ([markets](#markets-and-the-facts-of-a-rule), [lines](#suspended-lines-and-the-rule-transport));
   - a consult or an outcome that cannot follow the facts before it, and a deadline that passed without
     an outcome ([below](#the-narrators-facts-and-the-shift)).
 - **The ship's line is the ship at the end.** So the first fact of the ship promotes it with the
@@ -376,6 +380,7 @@ the ship. Its D2 has one exception, which D8 here names: `LoadError::Differs` lo
     with its wait;
   - the stock and the price in a fact of the rule `market`, and whether each whole hour of a wait
     has one;
+  - whether a fact of the rule `transport` says what the stock of the markets asks for;
   - whether there is a market where a consult asks about one, whether the player was there, and the
     percentage and the text of a fallback, beyond their range and form;
   - whether any world could have the body of the player's place, or a generator or a pack that
@@ -448,6 +453,11 @@ the ship. Its D2 has one exception, which D8 here names: `LoadError::Differs` lo
   `v1-generated`, and one that puts Lode on the map and gives the ship a jump drive. The same holds
   for its files (#308), and the acceptance test of B9 plays there too
   ([ADR 0020](0020-ships-flight-and-the-drive.md), D41).
+  That of `v1-lines.jsonl` is in `crates/core/tests/fixtures/saves/v1-lines/`: the pack of `v1`,
+  and one with a moon without settlements, a market, a line that it supplies, a second line and the
+  texts for the narrator. The same holds for its files (#301), and the acceptance test of B15 plays
+  there too ([ADR 0021](0021-transport-network-and-fast-travel.md), "What the acceptance test of
+  B15 relies on").
   The record file that `v1-market`, `v1-narrator`, `v1-throw` and `v1-use` each add says at its
   top that with a changed byte the load report is no longer empty. Those reports are not empty
   without one either: each has a line for every generator that the header of its sample does not
@@ -494,6 +504,30 @@ and a rule are is in [ADR 0010](0010-macro-tick-and-market.md).
 - **A stored market whose record is gone** stays in the save, and is no line of the load report. The
   line of the pack says what changed.
 
+## Suspended lines and the rule transport
+
+What the rule does is in [ADR 0021](0021-transport-network-and-fast-travel.md), D42 (#301). This is
+no new format (D7).
+
+- **The lines:**
+
+  ```json
+  {"entity":{"id":"auth:/...","kind":"line","state":{"since":648000}}}
+  {"fact":{"seq":6,"time":648000,"cause":{"rule":"transport"},"kind":{"lines":[{"id":"auth:/...","suspended":true}]}}}
+  ```
+
+  Only a suspended line has an entity line, with the time of the tick that suspended it.
+- **A load** asks of a fact of the rule `transport` what it asks of one of the rule `market`, with
+  one difference: it can have the time of the fact of the rule `market` right before it, as the two
+  rules of one tick do. It names one line at least, in the order of the IDs, each once, and each
+  change is one: no running line runs again, and no suspended one is suspended
+  (`a_fact_of_the_rule_transport_that_cannot_be_there_is_named` and
+  `a_fact_of_the_rule_transport_can_be_the_only_one_of_its_tick` in
+  `crates/core/tests/saves.rs`). It compares no line with the packs.
+- **A load refuses a `bought` and a `boarded` of a line that is suspended there,** and takes a
+  `bought` over a ticket of a suspended line (ADR 0021, D43 and D44;
+  `a_ticket_or_a_ride_of_a_suspended_line_is_refused` there).
+
 ## The narrator's facts and the shift
 
 The research team decided this on 2026-12-23 and 2026-12-24 (#33). What a consult, its outcome and a
@@ -514,7 +548,7 @@ does not know these kinds, or the cause `narrator`, stops and names them.
 - **A save has no other sign of an open request.** The last `consulted` has no outcome behind it, and
   the load works out the deadline from its time.
 - **Lines with one ID** are in the order of their kinds: `dead`, `demand`, `herd`, `item`,
-  `market`, `player`, `purse`, `ship`, `used`. All but `player` and `purse` can share one ID, no kind twice and never
+  `line`, `market`, `player`, `purse`, `ship`, `used`. All but `player` and `purse` can share one ID, no kind twice and never
   `item` with `used`. The line of the player shares its ID with that of the purse, which is behind
   it, and neither of the two shares it with another.
 - **A load asks the log alone,** with the validator that the game has. It refuses, as "the fact
@@ -605,10 +639,10 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `JumpTo` | `NotAboard` on foot; aboard it refuses as `jump_plan` does, and else leaves, also from a body of a pack that is gone |
   | `jump_plan` | asks for the goal and for where the ship is, not for the player on foot: `NoSuchBody` for a goal that the world lacks, `AlreadyThere` for the ship's own, the reasons of ADR 0020, D39, for one of another system, else a plan |
   | `jump_goals` | `NoJumpDrive` for a ship without a drive; it asks for no body |
-  | `BuyTicket` | `TicketHeld` with a ticket; else `NoSuchLine` for a line that the game has not, as a generated one of such a body, `NoSuchStop` for a stop that the line has not, and else `NotAtStop` |
+  | `BuyTicket` | `TicketHeld` with a ticket, but for one of a suspended line (ADR 0021, D44); else `NoSuchLine` for a line that the game has not, as a generated one of such a body, `NoSuchStop` for a stop that the line has not, and else `NotAtStop` |
   | `Refit`, `refit_plan` | `Riding` on a ride; else `NotAtSettlement` at a ship that stands there, else as anywhere |
   | `ship` | gives the ship |
-  | `Board`, `boarding` | `Riding` on a ride; else `NoTicket` without one; else `NoSuchLine`, `NoSuchStop` or `NotAtStop`, as for a purchase (`boarding_is_refused_where_the_world_has_no_regions`) |
+  | `Board`, `boarding` | `Riding` on a ride; else `NoTicket` without one; else `LineSuspended` for a suspended line; else `NoSuchLine`, `NoSuchStop` or `NotAtStop`, as for a purchase (`boarding_is_refused_where_the_world_has_no_regions`) |
   | `landing_sites` | none while the ship is at such a body |
   | `region` | `None` |
   | `ground` | `Ok(None)` |
@@ -783,10 +817,10 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
 - The names of the facts and their fields in `crates/core/src/fact.rs` are the names in the save.
   Renaming one is a new format. So is renaming a field or a variant of `Cause`, `Position`,
   `StoredItem`, `UsedItem`, `Place`, `StoredMarket`, `ChangedMarket`, `StoredDemand`, `StoredShip`,
-  `StoredPurse`, `StoredHerd`, `StoredResident` or `ShipPlace` there, of `Ticket` in `transport.rs`
-  or of `ShiftDemand` in `narrator.rs`, or the rules `market` and `narrator-fallback`, or a field or
+  `StoredPurse`, `StoredHerd`, `StoredResident`, `StoredLine`, `ChangedLine` or `ShipPlace` there, of `Ticket` in `transport.rs`
+  or of `ShiftDemand` in `narrator.rs`, or the rules `market`, `transport` and `narrator-fallback`, or a field or
   a variant of the types of the lines in `crates/core/src/save.rs`, or a kind of entity there
-  (`dead`, `demand`, `herd`, `item`, `market`, `player`, `purse`, `ship` and `used`), and so is
+  (`dead`, `demand`, `herd`, `item`, `line`, `market`, `player`, `purse`, `ship` and `used`), and so is
   another way to write an `AcceptedShift`, a `GameTime`, a `PathId` or a `Version`. The name of a
   Rust type is in no line.
 - A new field of `State` goes into the save, the load, and `State::hash`. Four do not, because they

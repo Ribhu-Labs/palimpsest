@@ -107,7 +107,8 @@ animals that hurt on the same day
   The gate runs the same example, as a documentation test of `Fact`, beside a copy with a
   `MacroFact` that does compile. Implementer:
   - `MacroFact` has one variant for the rule `market`, `Markets`
-    ([ADR 0010](0010-macro-tick-and-market.md), D4), and two for the outcome of a consult,
+    ([ADR 0010](0010-macro-tick-and-market.md), D4), one for the rule `transport`, `Lines`
+    ([ADR 0021](0021-transport-network-and-fast-travel.md), D42), and two for the outcome of a consult,
     `NarratorShift` and `FallbackShift` ([ADR 0011](0011-narrator-interface.md), D4). `State::tick`
     in `fact.rs` makes the change of such a fact, as `State::act` does for one of the player, and
     takes its cause from its kind.
