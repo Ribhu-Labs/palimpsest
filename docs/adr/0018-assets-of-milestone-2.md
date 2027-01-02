@@ -5,7 +5,8 @@ animals. Before the first of them is built, this document says for each kind whe
 or as a file, in which form, what the core has to report, and what is shown until a file exists.
 
 The research team made the decisions under AGENTS.md rule 12, on 2026-12-26 (#204, and #265 with the
-ruling in its comment of that day), on 2026-12-29 (#343), D10 with #303 and D11 with #319. D2, D3 and the work orders of D9 are the
+ruling in its comment of that day), on 2026-12-29 (#343), D10 with #303, D11 with #319 and D12 with
+#318. D2, D3 and the work orders of D9 are the
 owner's decisions: the plan of milestone 2 put them to the owner (#331, section 1, points 1 to 3), who
 agreed on 2026-12-26 (the comment of that day on #265 that records it). The others are not the owner's
 decisions, and the owner can overrule each.
@@ -24,9 +25,9 @@ kind builds its row, and adds here what it decides itself. What the client shows
   | Kind | Code or file | Form and limits | The core reports | Until a file exists |
   | --- | --- | --- | --- | --- |
   | Module of a ship | file | a rigid `.glb`, inside the box of its record | kind, place, direction; the box of each module kind | a box of the record's size, with its name (D2) |
-  | Vehicle of the transport network | file | one rigid piece per kind | kind, place, direction | boxes |
+  | Vehicle of the transport network | file | one rigid piece per kind | kind, place, direction | boxes, with the kind of its line over them (#318) |
   | Drone | file | one rigid piece per kind, like a vehicle | kind, place, direction (#316, R2) | the kit's box (#327) |
-  | Stop of the transport network, and landing place | code | a flat mark made by the client | the place, and for a stop the name of its line | the same |
+  | Stop of the transport network, and landing place | code | a flat mark made by the client | the place, and for a stop the names of its lines | the same |
   | Wildlife | a file for each part of an animal, moved by code | rigid parts, scaled and coloured from the numbers of the species | the animal with its place and direction, and the numbers of its species | a box for each part |
   | Hand weapons, the suit and survival items | file | the limits of an `item` | as for every item | the kit's box for an item |
   | Labels and hazard stripes | code | text and boxes made by the client | the text | the same |
@@ -37,8 +38,8 @@ kind builds its row, and adds here what it decides itself. What the client shows
     (`make` in `godot/pieces.gd`). By the ruling on #265 no Issue of the plan makes the drone such a kind,
     and the plan orders no piece for it (#331, section 6). The Issue that makes it one comes before any
     work order.
-  - *Stops and landing places* are built by #318, whose criteria are written for marks made by code, and
-    the plan orders no file for either.
+  - *Stops and landing places* are marks made by code (#318, D12), and the plan orders no file for
+    either.
   - *Wildlife:* species are generated, so no file can exist for each. A part is made for a body plan and
     not for a species, and code turns the limbs (#319).
   - *Hand weapons, the suit and survival items* are item kinds (#310, #286), and an item kind has an ID
@@ -108,8 +109,8 @@ kind builds its row, and adds here what it decides itself. What the client shows
   can be refused, and no misspelt name is merged and never seen. #280 builds it.
   - Implementer (#295): the vehicles of the kinds that the generator `line` makes are listed for every
     setting ([ADR 0021](0021-transport-network-and-fast-travel.md), D22), also for one whose world
-    can have no generated line. The binding calls each of them `other` until #318 names the kinds
-    of vehicles, so no file for one is taken yet.
+    can have no generated line. The binding calls each `vehicle/<kind of line>` (#318), and a file
+    of a pack can be the piece of one (`godot/tests/session_pieces.gd`).
   - Implementer (#312): a module is no entity of the core. The binding adds `module/<kind>` for each
     module kind of the setting (`godot/tests/session_pieces.gd` holds it).
 - **D8. 64 MiB for all pieces, and scripts as their source, stay.**
@@ -130,9 +131,13 @@ kind builds its row, and adds here what it decides itself. What the client shows
   core, a unit quaternion in the axes of its body (`Entity::direction` in `crates/core/src/lookup.rs`).
   The binding gives it as `turn`, in the axes of the view, and the client gives that to the node and
   keeps none. An entity without one is shown as before. The ship and the animals have one
-  (`an_animal_faces_level_along_the_way_that_it_goes` in `crates/core/tests/wildlife.rs`). Vehicles
-  have none yet: the Issue that shows them fills the same field. Buildings, lockers and residents
-  get none in milestone 2 (`of_what_is_near_on_the_demos_planet_only_the_ship_has_a_direction` in
+  (`an_animal_faces_level_along_the_way_that_it_goes` in `crates/core/tests/wildlife.rs`), and so
+  has a vehicle (#318): it is level and faces the way that it goes on the great circle of its leg,
+  by the formula of the timetable, and while it waits the way that it will leave
+  (`a_vehicle_faces_the_way_that_it_goes_and_turns_round_at_the_end_of_its_line` and
+  `between_any_two_stops_a_vehicle_faces_the_way_that_it_goes` in `crates/core/tests/transport.rs`).
+  Buildings, lockers and residents get none in milestone 2
+  (`of_what_is_near_on_the_demos_planet_only_the_ship_and_the_vehicles_have_a_direction` in
   `crates/core/tests/ship.rs`).
   - The ship's is its attitude while it is flown. Landed, it stands upright on the plane of its site.
   - Implementer: the site gives its top, and where it stands gives the rule for its nose: that of a
@@ -178,6 +183,38 @@ kind builds its row, and adds here what it decides itself. What the client shows
   - Implementer: a `winged` animal stands on its legs where the core has it, and flaps its wings as
     it goes.
 
+- **D12. Vehicles, and the marks of stops and landing places** (#318).
+  `godot/tests/session_transport_view.gd` holds it, in the setting `godot/tests/fixtures/ride/`, but
+  for what is marked read.
+  - A vehicle is the piece for its kind if a pack has one (read, `make` in `godot/pieces.gd`), and
+    else a box of the kit with the kind of its line over it, as a module is (D2).
+  - It is shown where the core puts it in each frame, turned by `turn` (D10). The client moves it by
+    no rule of its own (read, `_hydrate` in `godot/main.gd`).
+  - A stop and a landing place are marks: flat frames that the client makes, about a site where
+    `Core::lines_at` gives a line and about the place that `Core::landing_place` gives. That the
+    frames are flat, and that the marks are no entities and no game truth (AGENTS.md, rule 2), is
+    read (`godot/marks.gd`). Each site near the player has a landing mark, as `Land` takes any site of
+    the body (read, `arrival` in `crates/core/src/ship.rs`). A site where lines stop has a stop mark
+    too, with the names of all of them, also those of a hub.
+  - The frame of a stop is 8 m wide (`STOP` in `godot/marks.gd`), so that it shows on both sides of a
+    vehicle that waits there, turned any way: it leaves at least 2 m of ground free beside either
+    side of the widest vehicle, which is that of `docs/pieces.md` or a wider one of the kit.
+  - Implementer: the frame of a mark, of a stop or of a landing place, is turned to lie along the
+    ground that the core has under its corners. A bar of any frame goes more than 0.22 m over its
+    place and under it, as the ground that is drawn was up to that far off that of the core where
+    ADR 0016, D4 measured it.
+  - A mark is made and freed by the two distances of D3 of
+    [ADR 0016](0016-client-rendering-and-floating-origin.md) (read, `show_marks` in `godot/marks.gd`),
+    and made anew for another game or another origin.
+  - The names of stops and vehicles are drawn aboard too (the manager's ruling of 2027-01-01 on
+    #318), unlike those of modules (`godot/tests/session_ship_pieces.gd` holds that). Implementer: a
+    flight step leaves a ship no lower than 2 percent of the radius over the ground under it
+    ([ADR 0020](0020-ships-flight-and-the-drive.md), D7), and ADR 0016 frees a node at 250 m. A
+    generated body with regions has a radius of 200 km or more (`SMALLEST_RADIUS` in
+    `crates/core/src/generators/system.rs`), so over one that floor is 4 km or more over the ground,
+    and no mark and no vehicle of the ground is there for a pilot to see (worked out). A body of a
+    pack can be smaller: under 12.5 km of radius the floor is less than 250 m over the ground.
+
 ## What stays undecided
 
 Named and not designed (AGENTS.md, rule 1). #204, R5, asks for an Issue on the kinds of milestones 3 and 4
@@ -196,8 +233,12 @@ at the end of the run of milestone 2, and that Issue starts from here.
 
 ## Not verified
 
-- Nothing was built or run for D1 to D9 but the two `git` commands of D8. No file of a new kind was
-  made for them or tried.
+- When D1 to D9 were decided, nothing was built or run for them but the two `git` commands of D8.
+  Modules (D2) and vehicles (D12) have been built since. No pack has a file of a new kind (read,
+  `packs/*/pieces`).
 - A `Label3D` in the headless Godot of CI, which draws nothing: `godot/tests/session_ship_pieces.gd`
   checks its text, its height and that the camera sees it on foot and on a ride, and not aboard. That it is drawn was
-  seen in frames of a software renderer (#312), and not on a display.
+  seen in frames of a software renderer (#312), and not on a display. The same holds of the names of
+  stops and vehicles (#318), whose texts `godot/tests/session_transport_view.gd` checks, and that the
+  camera draws their layer aboard.
+- How the vehicles and the marks look on a display (#318).

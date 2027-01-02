@@ -49,10 +49,11 @@ pub struct Entity {
     /// Which way it faces: the unit quaternion `[x, y, z, w]` that turns its own axes, right,
     /// forward and up, onto those of its body, as
     /// [`Motion::attitude`](crate::flight::Motion::attitude) does. `None` for what has no
-    /// direction: all but the ship and the animals. That of the ship that is flown is its
-    /// attitude. A landed one is level on the plane of its site, or where it stands if the world
-    /// no longer has the site. An animal is level where it is and faces the way that it goes; one
-    /// that stands still faces a way of its own.
+    /// direction: all but the ship, the animals and the vehicles. That of the ship that is flown
+    /// is its attitude. A landed one is level on the plane of its site, or where it stands if the
+    /// world no longer has the site. An animal is level where it is and faces the way that it
+    /// goes; one that stands still faces a way of its own. A vehicle is level where it is and faces
+    /// the way that it goes, and while it waits at a stop the way that it will leave.
     pub direction: Option<[f64; 4]>,
 }
 

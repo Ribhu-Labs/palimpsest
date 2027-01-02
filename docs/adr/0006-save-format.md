@@ -613,6 +613,7 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `ground` | `Ok(None)` |
   | `grounds` | `Ok`, with `None` for each place |
   | `gravity` | `Err(NoSuchBody)` |
+  | `lines_at`, `landing_place` | ask for the body of the site, not the player's: for a site of such a body `lines_at` gives the lines of the packs that stop there and no generated one, and `landing_place` gives `None` (read; no test calls them here) |
   | `nearby` | empty from the world; the promoted items there that W7 gives, and the ship there where the world has the body |
   | `entity`, `contents` | do not ask the player's place, but for what is carried and a flown ship, which is where the player is. A ship is given only where the world has its body |
   | `market`, `line`, `departures`, `vehicle`, `money`, `ticket` | ask the packs and the game, not the player's place |
