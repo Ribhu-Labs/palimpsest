@@ -555,15 +555,14 @@ another Issue is from that one.
   what follows, in the setting `godot/tests/fixtures/refit/` and on the demo, but for what is marked
   read.
   - **The page** has the money, the mass, thrust, fuel capacity and jump range of the ship, and a row
-    for each bay: the filled ones and the first empty one, as only that one takes a module (D30).
+    for each filled bay and for the first empty one, as only that one takes a module (D30).
     Choosing a bay lists each module kind of the setting for it, and for a filled bay a line that
     takes the module out, each with what `Core::refit_plan` gives or why it refuses. The client
-    computes none of it (read). The plan's reach is not shown: the page has the range and the fuel
-    capacity that it comes from.
+    computes none of it (read). The plan's reach (ADR 0020, D34) is not shown (read).
   - **Too heavy.** Where the ship could not take off from here after a refit, the line warns. It does
     not stop the choice (D32).
   - **A line that the core refuses cannot be chosen**, as on the page of the jumps (D15): it has the
-    core's reason, no row is greyed, and choosing it changes nothing and opens the same bay again
+    core's reason, no row is greyed (read), and choosing it changes nothing and opens the same bay again
     with the reason in its first rows and in the line `Refused`.
   - **After a change** the page opens on the bays, with the mark on the bay that was changed, which
     has what moved into it if a module was taken out.
