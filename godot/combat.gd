@@ -1,4 +1,4 @@
-## Fighting on the ground (docs/adr/0016-client-rendering-and-floating-origin.md, D16): the attack and
+## Fighting on the ground (docs/adr/0016-client-rendering-and-floating-origin.md, D17): the attack and
 ## the throw, which go with the live step, the mark of the aim, and the last outcome that the core tells:
 ## a line, and a colour on whom it names. It decides no hit and keeps no health.
 extends "res://main.gd".Feature

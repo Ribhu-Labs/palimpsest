@@ -118,7 +118,10 @@ Pick the hardest test to fool that fits.
    has a generator, a seed and a case count of its own. The gate's seed and case
    count do not reach it, and it saves no counterexample.
    [ADR 0014](adr/0014-editors-front-end-and-browser-test.md), "Changing a
-   field", says why it stays so. A new property test uses `proptest`.
+   field", says why it stays so. A new property test uses `proptest`. One whose
+   case is too slow for the gate's case count may set its own: it calls
+   `TestRunner` itself, because `PROPTEST_CASES` overrides a count that
+   `proptest!` is given, and the gate's seed still reaches it.
 3. **Golden and differential tests** compare with data recorded earlier, or
    on another architecture. The base gate fails a PR that removes or changes a
    line of a golden file. It lets a PR add lines anywhere, and an added line
@@ -367,8 +370,8 @@ On your own machine start a session only with that runner, because Godot alone g
 ([ADR 0017](adr/0017-release-package.md), D6), the container of the verify skill and, on a
 Mac, where the runner does not work, the block in [mac.md](mac.md), "Run one session by hand", and
 the skill `mac-client`, which both set `HOME`. A session that writes to `user://saves` stops if that
-directory is there. Whoever moves the saves changes that check too, and in the A12 session only by the owner's
-decision.
+directory is there. Whoever moves the saves changes that check too, and in the A12 and B26 sessions only by the
+owner's decision.
 The step `acceptance session of the client` does the same with every `.gd` file in
 `godot/tests/acceptance/`, so helpers do not live there. `scripts/test-gate-tests.sh` proves both
 steps with a stand-in for the runner, and

@@ -3487,16 +3487,21 @@ fn a_query_makes_the_buildings_of_a_site_once() {
         assert_eq!(count(&|| _ = core.entity(id).unwrap()), 1, "{id}");
         assert_eq!(count(&|| _ = core.contents(id).unwrap()), 1, "{id}");
     }
-    let near = core.nearby(10_000.0).unwrap();
+    let mut near = Vec::new();
+    let before = runs.get();
+    near.extend(core.nearby(10_000.0).unwrap());
+    let first = runs.get() - before;
     let generated =
         |e: &&Entity| matches!(e.kind, EntityKind::Site(_)) && e.id.layer() == Layer::Gen;
     let sites = near.iter().filter(generated).count();
     assert!(sites > 400 && near.iter().any(resident_kind));
-    // And once for each port of the body: a generated line follows from the number of buildings
-    // of its two ports (ADR 0021, D21), also for a port that the query lists.
+    // The first such query also makes them once for each port of the body: a generated line follows
+    // from the number of buildings of its two ports (ADR 0021, D21), also for a port that the query
+    // lists. The core keeps the lines, so the next one does not (D23).
     let ports = core.ports(&id(PEBBLE)).unwrap().len();
     assert!(ports > 1);
-    assert_eq!(count(&|| _ = core.nearby(10_000.0).unwrap()), sites + ports);
+    assert_eq!(first, sites + ports);
+    assert_eq!(count(&|| _ = core.nearby(10_000.0).unwrap()), sites);
 }
 
 /// S6 of #31. The save is one that no game writes.
@@ -5712,8 +5717,9 @@ fn the_ground_under_many_places_makes_the_system_and_the_terrain_once() {
 }
 
 /// A query about animals makes the species and the system of a body once, and no species where
-/// nothing can live. The animals of `nearby` are on the ground that it makes for the sites; its
-/// lines make the terrain a second time, with animals and without.
+/// nothing can live. The animals of `nearby` are on the ground that it makes for the sites. The
+/// core has the lines of the body from the query before, so they make no terrain again; where it
+/// has none, as in the last case, they make it a second time.
 #[test]
 fn a_query_about_animals_makes_the_species_and_the_terrain_once() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/packs");
@@ -5747,11 +5753,7 @@ fn a_query_about_animals_makes_the_species_and_the_terrain_once() {
         let entity = made(&|| drop(core.entity(&animal).unwrap().unwrap()));
         let herds = made(&|| drop(core.herds(&region).unwrap()));
         let once = [1, 1, systems];
-        assert_eq!(
-            [nearby, entity, herds],
-            [[1, 2, systems], once, once],
-            "{body}"
-        );
+        assert_eq!([nearby, entity, herds], [once, once, once], "{body}");
     }
     let above = Position {
         body: id("auth:/rim/lode/pebble"),
@@ -8410,105 +8412,121 @@ fn hunted(size: f64, density: f64) -> Setting {
 static HUNTED: LazyLock<[Setting; 2]> =
     LazyLock::new(|| [hunted(0.2, 100.0), hunted(100.0, 10_000.0)]);
 
-proptest! {
-    /// Issue 314, A3: a fight leaves the same log and the same state wherever the commits fell.
-    /// In each the player is hurt. With small hunters they are hurt once or more and then kill
-    /// one; huge ones kill them. Most cases have the huge ones, whose fights are short.
-    #[test]
-    fn the_log_of_a_fight_does_not_depend_on_where_the_commits_fell(
-        seed: u64,
-        small in proptest::bool::weighted(0.08),
-        way in 0.0..std::f64::consts::TAU,
-        by in 0.0..0.9,
-        before in 1..200 * STEP,
-        every in 1..40_u32,
-        parts in vec((0..70_u32, any::<bool>()), 2..4),
-        twice: bool,
-        heading in any::<f64>().prop_filter("finite", |x| x.is_finite()),
-        walks: bool,
-    ) {
-        let setting = &HUNTED[usize::from(!small)];
-        let run = |commits: bool| {
-            let mut core = new_game(setting, seed);
-            let now = core.time().0;
-            wait(&mut core, 2 * HOUR - now % HOUR - before);
-            // Beside the nearest of the crowd, as it is now.
-            let here = core.player().position.coordinates;
-            let off = |one: &Entity| {
-                let [a, b] = [one.position.coordinates, here];
-                (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>()
-            };
-            let near = core.nearby(300.0).unwrap().into_iter();
-            let hunters = near.filter(|one| one.kind == EntityKind::Animal);
-            let mut to = hunters.min_by(|a, b| off(a).total_cmp(&off(b))).unwrap().position;
-            to.coordinates[1] += by * way.cos();
-            to.coordinates[2] += by * way.sin();
-            let to = core.ground(&to).unwrap().unwrap();
-            teleport(&mut core, &to);
-            if walks {
-                core.set_move_input([0.0, 0.1], heading);
-            }
-            let cut = |core: &mut Core| {
-                if commits {
-                    // A command that is refused still logs the steps before it, and ends no
-                    // fight. A dead player is refused it too.
-                    assert!(core.command(refused()).is_err());
-                    core.save().unwrap();
+/// Issue 314, A3: a fight leaves the same log and the same state wherever the commits fell. In
+/// each the player is hurt. With small hunters they are hurt once or more and then kill one; huge
+/// ones kill them. About half of the cases have each.
+#[test]
+fn the_log_of_a_fight_does_not_depend_on_where_the_commits_fell() {
+    // A count of its own, which the gate's does not reach: a long fight takes half a second in a
+    // debug build. The gate's seed reaches it.
+    let mut runner = proptest::test_runner::TestRunner::new(ProptestConfig {
+        cases: 56,
+        source_file: Some(file!()),
+        ..ProptestConfig::default()
+    });
+    let inputs = (
+        any::<u64>(),
+        proptest::bool::weighted(0.5),
+        0.0..std::f64::consts::TAU,
+        0.0..0.9,
+        1..200 * STEP,
+        1..40_u32,
+        vec((0..70_u32, any::<bool>()), 2..4),
+        any::<bool>(),
+        any::<f64>().prop_filter("finite", |x| x.is_finite()),
+        any::<bool>(),
+    );
+    let result = runner.run(
+        &inputs,
+        |(seed, small, way, by, before, every, parts, twice, heading, walks)| {
+            let setting = &HUNTED[usize::from(!small)];
+            let run = |commits: bool| {
+                let mut core = new_game(setting, seed);
+                let now = core.time().0;
+                wait(&mut core, 2 * HOUR - now % HOUR - before);
+                // Beside the nearest of the crowd, as it is now.
+                let here = core.player().position.coordinates;
+                let off = |one: &Entity| {
+                    let [a, b] = [one.position.coordinates, here];
+                    (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>()
+                };
+                let near = core.nearby(300.0).unwrap().into_iter();
+                let hunters = near.filter(|one| one.kind == EntityKind::Animal);
+                let mut to = hunters
+                    .min_by(|a, b| off(a).total_cmp(&off(b)))
+                    .unwrap()
+                    .position;
+                to.coordinates[1] += by * way.cos();
+                to.coordinates[2] += by * way.sin();
+                let to = core.ground(&to).unwrap().unwrap();
+                teleport(&mut core, &to);
+                if walks {
+                    core.set_move_input([0.0, 0.1], heading);
                 }
-            };
-            let mut steps = 0;
-            let mut step = |core: &mut Core| {
-                let events = core.step().unwrap();
-                steps += 1;
-                if steps % every == 0 {
-                    cut(core);
-                }
-                events
-            };
-            let hurts = |events: Vec<Event>| {
-                let hurt = |one: &&Event| matches!(one, Event::Hurt { .. });
-                events.iter().filter(hurt).count()
-            };
-            let mut hurt = 0;
-            let wanted = if small && twice { 2 } else { 1 };
-            for _ in 0..3_000 {
-                if hurt < wanted && !core.condition().dead {
-                    hurt += hurts(step(&mut core));
-                }
-            }
-            assert!(hurt >= wanted);
-            for &(count, commit) in &parts {
-                for _ in 0..count {
-                    if !core.condition().dead {
-                        step(&mut core);
+                let cut = |core: &mut Core| {
+                    if commits {
+                        // A command that is refused still logs the steps before it, and ends no
+                        // fight. A dead player is refused it too.
+                        assert!(core.command(refused()).is_err());
+                        core.save().unwrap();
+                    }
+                };
+                let mut steps = 0;
+                let mut step = |core: &mut Core| {
+                    let events = core.step().unwrap();
+                    steps += 1;
+                    if steps % every == 0 {
+                        cut(core);
+                    }
+                    events
+                };
+                let hurts = |events: Vec<Event>| {
+                    let hurt = |one: &&Event| matches!(one, Event::Hurt { .. });
+                    events.iter().filter(hurt).count()
+                };
+                let mut hurt = 0;
+                let wanted = if small && twice { 2 } else { 1 };
+                for _ in 0..3_000 {
+                    if hurt < wanted && !core.condition().dead {
+                        hurt += hurts(step(&mut core));
                     }
                 }
-                if commit {
-                    cut(&mut core);
+                assert!(hurt >= wanted);
+                for &(count, commit) in &parts {
+                    for _ in 0..count {
+                        if !core.condition().dead {
+                            step(&mut core);
+                        }
+                    }
+                    if commit {
+                        cut(&mut core);
+                    }
                 }
-            }
-            let mut kills = 0;
-            if !core.condition().dead {
-                // Without a weapon, at the nearest in reach.
-                core.attack(None, 0.0, 0.0).unwrap();
-                let events = step(&mut core);
-                let killed = |one: &&Event| matches!(one, Event::Killed { .. });
-                kills += events.iter().filter(killed).count();
-            }
-            if small {
-                assert_eq!((kills, core.condition().dead), (1, false));
-            } else {
-                assert_eq!((kills, core.condition().dead), (0, true));
-            }
-            assert!(core.command(refused()).is_err());
-            core
-        };
-        let (whole, cut) = (run(false), run(true));
-        prop_assert_eq!(cut.facts(), whole.facts());
-        prop_assert_eq!(cut.state_hash(), whole.state_hash());
-        prop_assert_eq!(cut.save().unwrap(), whole.save().unwrap());
-        prop_assert_eq!(cut.nearby(300.0), whole.nearby(300.0));
-        let replayed = replay(setting, seed, whole.facts()).unwrap();
-        prop_assert_eq!(replayed.state_hash(), whole.state_hash());
-    }
+                let mut kills = 0;
+                if !core.condition().dead {
+                    // Without a weapon, at the nearest in reach.
+                    core.attack(None, 0.0, 0.0).unwrap();
+                    let events = step(&mut core);
+                    let killed = |one: &&Event| matches!(one, Event::Killed { .. });
+                    kills += events.iter().filter(killed).count();
+                }
+                if small {
+                    assert_eq!((kills, core.condition().dead), (1, false));
+                } else {
+                    assert_eq!((kills, core.condition().dead), (0, true));
+                }
+                assert!(core.command(refused()).is_err());
+                core
+            };
+            let (whole, cut) = (run(false), run(true));
+            prop_assert_eq!(cut.facts(), whole.facts());
+            prop_assert_eq!(cut.state_hash(), whole.state_hash());
+            prop_assert_eq!(cut.save().unwrap(), whole.save().unwrap());
+            prop_assert_eq!(cut.nearby(300.0), whole.nearby(300.0));
+            let replayed = replay(setting, seed, whole.facts()).unwrap();
+            prop_assert_eq!(replayed.state_hash(), whole.state_hash());
+            Ok(())
+        },
+    );
+    result.unwrap_or_else(|error| panic!("{error}"));
 }

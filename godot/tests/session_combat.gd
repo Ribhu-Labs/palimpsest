@@ -1,4 +1,4 @@
-## Fighting on the ground (docs/adr/0016-client-rendering-and-floating-origin.md, D16): the attack
+## Fighting on the ground (docs/adr/0016-client-rendering-and-floating-origin.md, D17): the attack
 ## and the throw by key and by pad, the mark of the aim, and what the client shows of an outcome. It
 ## plays in a setting with a grazer, a pack hunter and three weapons, and for a resident and a
 ## generated species in two other settings, and compares the scene with what the core says. It

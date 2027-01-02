@@ -21,7 +21,7 @@ research team's decision in #296, but for the points marked "implementer" there 
 which is #412's. D11 is the research team's decision in #311, but for the points marked
 "implementer" there, which are that Issue's. D12 is the research team's decision in #317, D13
 that in #320, D14 that in #306 and the manager's notes there, D15 that in #321 and the manager's
-notes in #306, and D16 that in #323 and #311, each with the same mark for the points of that Issue's
+notes in #306, and D17 that in #323 and #311, each with the same mark for the points of that Issue's
 implementer. A point that names another Issue is from that one.
 
 ## Decisions
@@ -44,7 +44,7 @@ implementer. A point that names another Issue is from that one.
     goes on.
   - **A feature of the client is a script and one node under `Features`** (#274), each with the
     same two functions, and the order of the nodes is the order of their commands. The walk's input,
-    and the attack and the throw (D16), come by the signal `stepping`, right before the live step:
+    and the attack and the throw (D17), come by the signal `stepping`, right before the live step:
     they have to follow the commands of every feature, because a use of an anomaly can turn the
     heading that they take, and a command that passes time or moves the player, such as a wait,
     drops an attack that came before it. Take, drop and wait stay before those of the consult and
@@ -216,7 +216,7 @@ implementer. A point that names another Issue is from that one.
   - The keys are actions in `godot/project.godot`, by physical key, but for those of Godot's own
     `ui_` actions. `godot/controls.gd` says which mode reads which action, and the scripts of the
     client read the input through it. All actions of the table are there, so that a later Issue
-    reads its own and leaves the input map alone. Those of combat on foot act (D16); nothing acts
+    reads its own and leaves the input map alone. Those of combat on foot act (D17); nothing acts
     yet on `fire` and `next_target`. There is no mouse look.
   - Each action also has a control on a game controller, a pad (#191; "run" in the point on the
     sticks is by its implementer). `"device":-1` is every pad. Where this document says what a key
@@ -344,7 +344,7 @@ implementer. A point that names another Issue is from that one.
     none yet, so there is no line for them. Implementer: the line of a harm says what it takes in
     an hour, or `ok`, and that of health has the ceiling beside it.
   - **What is in hand** is which carried item the next use takes, and an attack and a throw
-    (D16). It is input, as the heading of the camera is, and no game truth: a load resets it.
+    (D17). It is input, as the heading of the camera is, and no game truth: a load resets it.
     Implementer: it is an item and not a row,
     so a take that sorts before it leaves it in hand; where it is no longer carried, the first one
     is. Left and right stop at the ends, as the mark of a page does. The panel has a line for it.
@@ -502,7 +502,7 @@ implementer. A point that names another Issue is from that one.
   - **On a ride** a panel in the place of that of the flight (D12) has the line, the stop that the
     ride goes to and the time left, all as the core gives them on every drawn frame. The client
     keeps nothing of how far the ride is (read, `godot/ride.gd`). Implementer: the names are asked
-    once a ride, as the core works a generated line out anew for its name (read, `godot/ride.gd`).
+    once a ride (read, `godot/ride.gd`).
   - **The mode** of a ride (D8, whose actions `godot/tests/session_controls.gd` holds) sends no
     command of play but the wait, which asks for the time that is left, so the ride is skipped to
     its arrival. The core refuses a wait of more than 30 standard days, so a ride with more than
@@ -552,7 +552,28 @@ implementer. A point that names another Issue is from that one.
     a system that is still refused shows the reason as it is by then, one that is allowed lists its
     bodies, and a body is jumped to with the time and the fuel that its row said. While the panel is
     open nothing of play moves the player to another body (read).
-- **D16. Fighting on the ground** (#323). `godot/combat.gd` is the feature (D1). It attacks with
+- **D16. The modules of the ship** (#326). The paged panel has a page "Ship" (`godot/ship_page.gd`),
+  after that of the jumps (D15). What a refit is, and what refuses one, is
+  [ADR 0020](0020-ships-flight-and-the-drive.md), D30 to D34. The lists of page titles in
+  `godot/tests/session_ride.gd`, `session_take_off.gd` and `session_jump.gd` hold its place.
+  `godot/tests/session_refit.gd` holds the points below, in the setting
+  `godot/tests/fixtures/refit/` and on the demo, but for what is marked read.
+  - **The page** has the money, the mass, thrust, fuel capacity and jump range of the ship, and a row
+    for each filled bay and for the first empty one, as only that one takes a module (D30).
+    Choosing a bay lists each module kind of the setting for it, and for a filled bay a line that
+    takes the module out, each with what `Core::refit_plan` gives or why it refuses. The client
+    computes none of it (read). The plan's reach (ADR 0020, D34) is not shown (read).
+  - **Too heavy.** Where the ship could not take off from here after a refit, the line warns. It does
+    not stop the choice (D32).
+  - **A line that the core refuses cannot be chosen**, as on the page of the jumps (D15): it has the
+    core's reason, no row is greyed (read), and choosing it changes nothing and opens the same bay again
+    with the reason in its first rows and in the line `Refused`.
+  - **After a change** the page opens on the bays, with the mark on the bay that was changed, which
+    has what moved into it if a module was taken out. A bay that the page then lists no more, as can
+    be where no pack has the record of the ship, leaves the mark on the first row (read).
+  - **The ship's node** follows the change as it does any other
+    ([ADR 0018](0018-assets-of-milestone-2.md), D2).
+- **D17. Fighting on the ground** (#323). `godot/combat.gd` is the feature (D1). It attacks with
   what is in hand, or unarmed with nothing in hand, and throws what is in hand. The core decides
   every hit ([ADR 0022](0022-life-wildlife-and-combat.md)); the client shows what it tells.
   - The aim is the way that the camera looks. While a living player holds `aim`, a mark shows the
@@ -591,7 +612,7 @@ implementer. A point that names another Issue is from that one.
 - **K1. The heading** is an angle from north to east along the axes of the origin's region, as
   the core takes it. It is the client's own number and no state that a save needs, and so is
   the pitch. The core gets the heading with the move input, and both with an attack and a throw
-  (D16). When the origin goes to another region of the body, the
+  (D17). When the origin goes to another region of the body, the
   client adds `turn`, the angle between the north of the two, so that the view and the walk go
   straight on. On another body it stays the same number. Where `turn` has no answer, on foot in no
   region or after a panic, the heading stays. Aboard at a body without regions both places have the
@@ -604,7 +625,7 @@ implementer. A point that names another Issue is from that one.
 - **K3. Take and drop.** The key takes the nearest of the items that the core reports within its
   own reach. Of two equally near it is the first by ID. The other key drops the first of those
   carried, in the order of the IDs. With none the key gives no command. While the player aims it
-  throws instead (D16).
+  throws instead (D17).
 - **K4. An empty answer** means that a call failed inside the binding (ADR 0015, D8). The client
   stops the game and says so. The sky goes, and the other lines, the pieces and the ground stay
   as they were last shown.
@@ -651,11 +672,11 @@ What a person needs in the client to check A15. The research team decided M1 to 
     `godot/tests/session_travel_realms.gd`).
   - Implementer (#321): the titles are smaller than the rows, 12 px against 15, with 3 px on each
     side (`godot/panel.gd`). So eight titles are whole in the title bar, without the scroll buttons
-    that hide some: the six of today and "Skills" and "Refit" (#324, #326). At 15 px less room
-    beside them would not do it: the letters of the eight alone take 395 px of the 368. In a
-    Linux container, with its monospace font, the eight take 364 px, so a ninth page, or a wider
-    font, needs another choice. `godot/tests/session_jump.gd` holds the eight, with two pages that
-    it adds, and `godot/tests/session_take_off.gd` the six.
+    that hide some: the seven of today and "Skills" (#324). At 15 px less room beside them would
+    not do it: the letters of the eight alone take 386 px of the 368. In a Linux container, with
+    its monospace font, the eight take 356 px, so a ninth page, or a wider font, may need another
+    choice. `godot/tests/session_jump.gd` holds the eight, with a page that it adds, and
+    `godot/tests/session_take_off.gd` the seven aboard.
 - **M5. An anomaly** has no look of its own: it is shown as a site. The line `Anomaly` and the names in the
   travel panel are how a player finds one. The line shows what is within the core's `ANOMALY_REACH`.
 - **M6. The narrator of `narrator.toml`.** `Core.read_narrator` sets the HTTP provider
@@ -678,6 +699,8 @@ What a person needs in the client to check A15. The research team decided M1 to 
     to walk, take, drop, wait, save and load. No rule that it tests leads to a consult, but a consult
     bound to one of those keys as well would send one. That is accepted for milestone 1 and left to
     review (#41, comment of 2026-12-25, 19:23; [verification.md](../verification.md#review)).
+  - The B26 session (#326) plays the demo's setting in the same way. The keys that it presses are
+    listed in [ADR 0015](0015-godot-binding-and-headless-tests.md), D8, and consulting is not one.
   - The line is cut (D8) and names the file without its path. A message can have the name of an unknown
     field, so what bounds it is the bound of the file, 64 KiB
     ([ADR 0013](0013-http-narrator-provider.md), D5), though escaping can make the name a few times
@@ -685,7 +708,7 @@ What a person needs in the client to check A15. The research team decided M1 to 
     can fill them by itself. The cut line is enough for milestone 1: for a mistake in the text of the
     file it says in which line to look.
 - **M7. The start stays as it was:** the main scene goes straight into the demo's game, the paged
-  panel is closed, and nothing pauses. The A12 session rests on that (ADR 0015, D8).
+  panel is closed, and nothing pauses. The A12 and B26 sessions rest on that (ADR 0015, D8).
 - **M8. The guide** for the check of A15 is [milestone-1-playtest.md](../milestone-1-playtest.md). It has
   no command of its own and points to `README.md`, so that each command stands in one place.
 
@@ -889,7 +912,8 @@ flies by every key and pad control of flight and holds D12. `godot/tests/session
 off and lands by the client's controls, by key and by pad, and holds D13.
 `godot/tests/session_ride.gd` buys, boards, rides and skips by those controls, and holds D14.
 `godot/tests/session_jump.gd` jumps by those controls, and holds D15.
-`godot/tests/session_combat.gd` fights by key and by pad, and holds D16.
+`godot/tests/session_refit.gd` changes modules by those controls, and holds D16.
+`godot/tests/session_combat.gd` fights by key and by pad, and holds D17.
 `godot/tests/session_wildlife.gd` holds the nodes of animals
 ([ADR 0018](0018-assets-of-milestone-2.md), D11), and `godot/tests/session_ship_pieces.gd` that of the
 ship (ADR 0018, D2). `godot/tests/session_transport_view.gd` holds the vehicles and the marks of stops
@@ -915,7 +939,8 @@ before the last one from its page, and also gives the scene saves of games that 
 another seed, of a player too far away, and of one in no region.
 `godot/tests/acceptance/a12_client_session.gd` is the acceptance test of A12: it plays the main
 scene from the start with the keys alone, saves twice, loads in a scene made anew, and puts the
-first save back.
+first save back. `godot/tests/acceptance/b26_own_ship.gd` is that of B26 (#326): with the keys
+alone it takes the demo's ship to the moon and back and changes one of its modules.
 
 `session_residents.gd`, `session_market_narrator.gd` and `session_travel_realms.gd` came with #41 and
 check M1 to M6, but for what [Not verified](#not-verified) names. The second one plays in settings
@@ -1026,5 +1051,6 @@ beside them.
 - How the page of the trips and the panel of a ride look on a display and feel with a real pad
   (#306).
 - How the page of the jumps looks on a display and feels with a real pad (#321).
+- How the page of the ship looks on a display and feels with a real pad (#326).
 - How a fight looks on a display, and how the aim and the throw feel with a real pad (#323, A6: the
   owner's to judge).

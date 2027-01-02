@@ -6,7 +6,8 @@ will hold what this surface stores. So we put a game behind one type, change wha
 of it only by the start of a game, by commands, by the live steps that reach a time at which
 something is due or in which something happens to what is stored, and by an answer of the narrator,
 make every such change a fact with a cause, and compute what is generated each time it is asked
-for.
+for (but for the lines that a core keeps,
+[ADR 0021](0021-transport-network-and-fast-travel.md), D23).
 
 The research team made decisions D1 to D12 on 2026-12-22 under AGENTS.md rule 12 (#26; D12 is
 R8 of its comment), and D13 on the same day (#84). The points marked "implementer" were left
@@ -145,7 +146,9 @@ animals that hurt on the same day
     the setting because packs are read-only at play time, the generator set because the
     generated layer is a generator's output for a seed and a generator version
     (`VISION.md`, State model). Code that changes either in a running game is a finding
-    against that, not against rule 8.
+    against that, not against rule 8. Since #410 a core keeps the generated lines of one body
+    ([ADR 0021](0021-transport-network-and-fast-travel.md), D23) and would not make them anew
+    after such a change, nor after a state with another seed takes the place of its own.
 - **D6. The player** is an entity that a pack makes: a `player` record with a `body` and a
   `position` ([ADR 0004](0004-content-pack-format.md)). A position is the path ID of a body
   and three coordinates in metres from its centre, which turn with it. The region comes from
@@ -168,10 +171,10 @@ animals that hurt on the same day
   ([ADR 0020](0020-ships-flight-and-the-drive.md), D13), and jump to another body (D24 there).
 - **D8. A move right after a move replaces it.** A `Moved` fact says where the player is
   since when. While it is the last fact, the next move takes its place and its `seq`.
-  `VISION.md` A3 needs it: a player who visits many regions, meets no harm and touches nothing
-  leaves one fact. That is not enough when time passes between the visits, so D13 says the same
-  for moves with waits in between, and for waits. Together they are the one exception to a log
-  that only grows.
+  `VISION.md` A3 needs it: a player who visits many regions, meets no harm, is hurt by no
+  animal and touches nothing leaves one fact. That is not enough when time passes between the
+  visits, so D13 says the same for moves with waits in between, and for waits. Together they are
+  the one exception to a log that only grows.
 - **D9. Lookup through layers.** `Core::entity(id)` and `Core::nearby(radius)` build an
   entity from the generators, with the setting's parameters, or from the authored records.
   Nothing generated is stored, and no query changes the state or adds a fact. The saved
@@ -210,7 +213,8 @@ animals that hurt on the same day
     and checked ([ADR 0011](0011-narrator-interface.md), "Save, load and replay"). Where a thrown
     item landed is taken from the log too
     ([ADR 0022](0022-life-wildlife-and-combat.md), T5), and so is what an `endured` says (E3
-    there). What a `killed` says is checked against the world (C8 there).
+    there). What a `killed` says is checked against the world, but for where an animal was
+    (C8 there).
     A fact that is missing, has another time or `seq`, or goes to a place that the setting
     does not have is an error with its place in the log. So is a fact that D13 would have
     replaced or joined to another.
@@ -293,7 +297,8 @@ animals that hurt on the same day
   `a_vehicle_near_the_player_is_an_entity_under_its_line` and
   `between_two_bodies_a_vehicle_is_on_no_ground` in `crates/core/tests/transport.rs`).
 - **An entity is on the ground,** but for an item in the air
-  ([ADR 0022](0022-life-wildlife-and-combat.md), T3) and the ship while it is flown
+  ([ADR 0022](0022-life-wildlife-and-combat.md), T3), a flier that acts (N2 there) and the ship
+  while it is flown
   ([ADR 0020](0020-ships-flight-and-the-drive.md), D11). Generators and packs give a place in a site in metres from
   its centre, on a plane without a height (ADR 0003, Consequences). The core puts that plane
   against the reference sphere at the centre of the site, and moves each place straight up or
@@ -326,7 +331,8 @@ animals that hurt on the same day
   `habitat`. `sky::position`, `sky::orientation`, `sky::sky`, `Setting::body` and
   `Setting::sites` keep their signatures, for authored systems.
   `Setting::body_in_game` gives the radius and the regions of a body of any system,
-  `Setting::habitat_in_game` the environment of one that can have wildlife, and
+  `Setting::habitat_in_game` the environment of one that can have wildlife,
+  `Setting::region_chances_in_game` the chances of `region` on a body (ADR 0019, D15), and
   `Core::system_position` the place of a generated system in its realm (ADR 0019, D17).
   `Core::body` gives what a body is, not where it is at a time. The test
   `the_core_gives_every_body_and_its_sky_as_sky_and_setting_do` in

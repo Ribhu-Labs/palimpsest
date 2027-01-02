@@ -1,5 +1,5 @@
 //! Fighting on the ground: the attack, the throw, and what a live step tells of a fight (ADR 0016,
-//! D16).
+//! D17).
 
 use godot::prelude::*;
 use palimpsest_core::{command::Event, frame::Frame, path_id::PathId};
@@ -106,7 +106,7 @@ impl Core {
 
 /// The heading and the pitch, as the core takes them from a player at `place`, of the way that has
 /// these along the axes of `frame`. The core aims from the horizon under the player, and the view
-/// is level in the middle of a region (ADR 0016, D16).
+/// is level in the middle of a region (ADR 0016, D17).
 fn from_the_horizon_at(place: [f64; 3], frame: Frame, [heading, pitch]: [f64; 2]) -> (f64, f64) {
     let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     // The axes of the frame, east, north and up, in those of the body.

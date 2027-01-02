@@ -32,7 +32,7 @@ use crate::{
     schedule::Now,
     setting::Setting,
     ship::{self, FlightState, SHIP_REACH},
-    transport::{Boarding, STOP_REACH, Ticket, Track},
+    transport::{Boarding, KeptLines, STOP_REACH, Ticket, Track},
     trip::{Trip, TripError},
     wildlife::{Acting, Hunter},
 };
@@ -57,6 +57,8 @@ pub struct Core {
     /// The way of the vehicle that the player is on, made when the ride starts. `None` without a
     /// ride, and on one for which the world no longer has a way.
     track: Option<Track>,
+    /// The generated lines of one body (ADR 0021, D23). In no save.
+    kept_lines: KeptLines,
     /// Whether the wait that runs is a walk of [`Command::Travel`]. Only during that command.
     walking: bool,
     /// How many schedules were evaluated. In no save, as the two below.
@@ -631,6 +633,7 @@ impl Core {
         Ok(Self {
             live: Live::new(state.player()),
             track: None,
+            kept_lines: KeptLines::default(),
             walking: false,
             state,
             setting,
@@ -1740,7 +1743,7 @@ impl Core {
         let is_due = is_late || arrives || to.0 / GameTime::HOUR.0 > now.0 / GameTime::HOUR.0;
         let mut outcome = Vec::new();
         let mut down = Vec::new();
-        // The step in which the player dies resolves no attack.
+        // A step in which a harm kills the player resolves no attack.
         let mut struck = None;
         let mut death = None;
         let mut bites = Vec::new();
@@ -1839,7 +1842,10 @@ impl Core {
     }
 
     pub(crate) fn world(&self) -> World<'_> {
-        World::new(&self.setting, &self.generators, self.state.seed())
+        World {
+            kept_lines: Some(&self.kept_lines),
+            ..World::new(&self.setting, &self.generators, self.state.seed())
+        }
     }
 
     /// The setting that the game was made with or loaded into. With it a caller asks the other
@@ -1925,8 +1931,8 @@ impl Core {
     }
 
     /// The health, hunger, thirst and fatigue of the player at [`Core::time`], what each harm
-    /// takes from them, and whether they are dead. It follows from the facts of use, sleep and
-    /// exposure and the time since, and is stored nowhere.
+    /// takes from them, and whether they are dead. It follows from the facts of use, sleep,
+    /// exposure and hurts and the time since, and is stored nowhere.
     pub fn condition(&self) -> Condition {
         self.state.life().at(self.time())
     }
@@ -2118,8 +2124,8 @@ impl Core {
     /// The save of this game (`docs/adr/0006-save-format.md`), with the live steps in its fact
     /// log, though not in that of the game. How fast the player falls is not in it, nor how fast
     /// the ship flies, how it is turned or what [`Core::set_flight_input`] set. Nor is what a
-    /// target of an attack has lost, or an attack that no step has resolved. The caller decides
-    /// where the bytes live.
+    /// target of an attack has lost, where an animal that acts is, or an attack that no step has
+    /// resolved. The caller decides where the bytes live.
     pub fn save(&self) -> Result<Vec<u8>, SaveError> {
         let write = |state: &State| save::write(&self.setting, &self.generators, state);
         self.live.committed(&self.state, write)
@@ -2149,6 +2155,7 @@ impl Core {
             generators,
             live: Live::new(state.player()),
             track: None,
+            kept_lines: KeptLines::default(),
             walking: false,
             state,
             evaluations: Cell::new(0),
