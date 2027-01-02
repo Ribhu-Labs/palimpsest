@@ -32,7 +32,8 @@ use crate::{
     schedule::Now,
     setting::Setting,
     ship::{self, FlightState, SHIP_REACH},
-    transport::{Boarding, STOP_REACH, Track},
+    transport::{Boarding, STOP_REACH, Ticket, Track},
+    trip::{Trip, TripError},
 };
 
 /// How far the player reaches to take an item, in metres.
@@ -55,6 +56,8 @@ pub struct Core {
     /// The way of the vehicle that the player is on, made when the ride starts. `None` without a
     /// ride, and on one for which the world no longer has a way.
     track: Option<Track>,
+    /// Whether the wait that runs is a walk of [`Command::Travel`]. Only during that command.
+    walking: bool,
     /// How many schedules were evaluated. In no save, as the two below.
     evaluations: Cell<u64>,
     /// How many macro ticks ran.
@@ -123,8 +126,9 @@ pub enum Command {
     /// The ship is then at rest and level. While the player is aboard, a live step flies it, as
     /// [`Core::step`] says, and moves the clock, and
     /// [`Command::Take`], [`Command::Drop`], [`Command::ConsultNarrator`],
-    /// [`Command::UseAnomaly`], [`Core::throw`] and [`Core::attack`] are refused with `Aboard`. An
-    /// item that was thrown before flies on, and until it lands it is refused as `InTheAir`.
+    /// [`Command::UseAnomaly`], [`Command::Travel`], [`Core::throw`] and [`Core::attack`] are
+    /// refused with `Aboard`. An item that was thrown before flies on, and until it lands it is
+    /// refused as `InTheAir`.
     TakeOff,
     /// Jumps with the drive to another body. One of the system that the ship is in takes
     /// [`jump::IN_SYSTEM`](crate::jump::IN_SYSTEM) of game time and no fuel, and needs no jump
@@ -159,8 +163,9 @@ pub enum Command {
     /// While the player rides, a live step only passes time, and [`Command::Teleport`],
     /// [`Command::Take`], [`Command::Drop`], [`Command::ConsultNarrator`],
     /// [`Command::UseAnomaly`], [`Command::Sleep`], [`Command::TakeOff`],
-    /// [`Command::BuyTicket`], this command, [`Core::throw`] and [`Core::attack`] are refused with
-    /// `Riding`. The ride ends at its arrival, in the wait or the live step that reaches it.
+    /// [`Command::BuyTicket`], [`Command::Travel`], this command, [`Core::throw`] and
+    /// [`Core::attack`] are refused with `Riding`. The ride ends at its arrival, in the wait or
+    /// the live step that reaches it.
     Board,
     /// Changes the module in a bay of the landed ship, which the player is at most
     /// [`SHIP_REACH`](crate::ship::SHIP_REACH) from, at a settlement: a fitted bay gets `module`
@@ -172,6 +177,18 @@ pub enum Command {
     /// `NoSuchModuleKind`, `AlreadyFitted`, `NoJoint`, `CannotPayFor`, `TooMuchMoney` or
     /// `Lookup`.
     Refit { bay: u32, module: String },
+    /// The sim-first flavour of fast travel: makes the trip that [`Core::trip`] plans to the
+    /// site `to`, by what a player would do for it, and leaves their facts (ADR 0021, D39 to
+    /// D41). For a walk of the plan it lets the time of the walk pass, with no building in the
+    /// way of a harm, and then does as [`Command::Teleport`] to the site. For a ride it does as
+    /// [`Command::BuyTicket`], but not for a held ticket of the first ride, then as
+    /// [`Command::Board`], at the departure of the plan, and waits to the arrival. It ends where
+    /// the player dies, and says what happened up to there.
+    ///
+    /// Refused with `Riding`, `Aboard`, `Trip`, `AtDestination` where the plan has no leg,
+    /// `TicketHeld`, `NotEnoughMoney`, what `BuyTicket` and `Board` give for a ride of the plan
+    /// from where and when the player would be there, or `Lookup`.
+    Travel { to: PathId },
 }
 
 /// What a command, a live step or a [`Core::pump`] made happen.
@@ -363,11 +380,13 @@ pub enum CommandError {
     NoSuchStop(PathId),
     /// The player is at no stop of the line with this ID.
     NotAtStop(PathId),
-    /// The player is at this stop, which a ticket was asked to.
+    /// The player is at this stop, which a ticket was asked to, or at this site, which
+    /// [`Command::Travel`] was asked to.
     AtDestination(PathId),
     /// The line with this ID has no seats.
     NoSeats(PathId),
-    /// The fare of the line with this ID is more than the player has.
+    /// The fare of the line with this ID is more than the player has, for [`Command::Travel`]
+    /// after the fares of the rides before it.
     NotEnoughMoney(PathId),
     /// The player already holds a ticket, for the line with this ID.
     TicketHeld(PathId),
@@ -397,6 +416,8 @@ pub enum CommandError {
     CannotPayFor(String),
     /// The player would have more money than the game can count.
     TooMuchMoney,
+    /// A [`Command::Travel`] that [`Core::trip`] has no plan for.
+    Trip(TripError),
 }
 
 /// Why no game starts.
@@ -535,6 +556,7 @@ impl fmt::Display for CommandError {
             }
             Self::CannotPayFor(id) => write!(f, "the player cannot pay for the module {id}"),
             Self::TooMuchMoney => f.write_str("the player cannot hold that much money"),
+            Self::Trip(error) => error.fmt(f),
         }
     }
 }
@@ -603,6 +625,7 @@ impl Core {
         Ok(Self {
             live: Live::new(state.player()),
             track: None,
+            walking: false,
             state,
             setting,
             generators,
@@ -861,6 +884,7 @@ impl Core {
                 | Command::TakeOff
                 | Command::BuyTicket { .. }
                 | Command::Board
+                | Command::Travel { .. }
         ) {
             self.state.on_foot()?;
         }
@@ -872,6 +896,7 @@ impl Core {
                     | Command::Drop { .. }
                     | Command::UseAnomaly
                     | Command::BuyTicket { .. }
+                    | Command::Travel { .. }
             )
         {
             return Err(CommandError::Aboard);
@@ -1027,6 +1052,7 @@ impl Core {
                 let to = self.state.ride().expect("boarded").to.clone();
                 Event::Boarded { line, to }
             }
+            Command::Travel { to } => return self.travel(&to),
             Command::UseAnomaly => {
                 let to = self.other_anomaly()?;
                 return self.apply(Command::Teleport { to });
@@ -1034,6 +1060,106 @@ impl Core {
         };
         self.follow();
         Ok(outcome.into_iter().chain([event]).collect())
+    }
+
+    /// Makes the trip to the site `to` that [`Core::trip`] plans, by the commands that a player
+    /// would give for it, each as their own (ADR 0021, D39), or refuses before the first one.
+    fn travel(&mut self, to: &PathId) -> Result<Vec<Event>, CommandError> {
+        let (trip, ends) = self.foresee(to)?;
+        let mut events = Vec::new();
+        for (leg, end) in trip.legs.into_iter().zip(ends) {
+            match leg.line {
+                None => {
+                    let duration = GameTime(leg.arrival.0 - leg.departure.0);
+                    // A walk of no time, to a site at the same place, is no wait.
+                    if duration.0 > 0 {
+                        self.walking = true;
+                        let lives = self.part(&mut events, Command::Wait { duration });
+                        self.walking = false;
+                        if !lives? {
+                            break;
+                        }
+                    }
+                    self.part(&mut events, Command::Teleport { to: end })?;
+                }
+                Some(line) => {
+                    if self.ticket().is_none() {
+                        let ticket = Command::BuyTicket { line, to: leg.to };
+                        self.part(&mut events, ticket)?;
+                    }
+                    // Where a line names a stop twice, or two of its stops are within reach of one
+                    // place, `Board` can take a departure before that of the plan (D39).
+                    if self.boarding()?.departure.time < leg.departure {
+                        let duration = GameTime(leg.departure.0 - self.time().0);
+                        if !self.part(&mut events, Command::Wait { duration })? {
+                            break;
+                        }
+                    }
+                    if !self.part(&mut events, Command::Board)? {
+                        break;
+                    }
+                    let arrival = self
+                        .ride()
+                        .expect("the player lives, so has boarded")
+                        .arrival;
+                    let duration = GameTime(arrival.0 - self.time().0);
+                    if !self.part(&mut events, Command::Wait { duration })? {
+                        break;
+                    }
+                }
+            }
+        }
+        Ok(events)
+    }
+
+    /// One command of a trip. Says whether the player lives.
+    fn part(&mut self, events: &mut Vec<Event>, command: Command) -> Result<bool, CommandError> {
+        events.extend(self.command(command)?);
+        Ok(!self.dead())
+    }
+
+    /// The plan of a trip to `to` and where each of its legs ends, or why `Travel` does not set
+    /// out: what a command of one of its rides would refuse is asked of the code of that command
+    /// now, for the place and the time that the plan has the player there, so that a refusal
+    /// changes nothing.
+    fn foresee(&self, to: &PathId) -> Result<(Trip, Vec<Position>), CommandError> {
+        let trip = self.trip(to).map_err(CommandError::Trip)?;
+        if trip.legs.is_empty() {
+            return Err(CommandError::AtDestination(to.clone()));
+        }
+        let world = self.world();
+        let (mut money, mut held) = (self.money(), self.ticket());
+        let mut here = self.player().position.clone();
+        let mut ends = Vec::with_capacity(trip.legs.len());
+        for leg in &trip.legs {
+            let site = world.entity(&leg.to, self.now());
+            let site = site.map_err(LookupError::from)?;
+            let end = site.expect("a leg ends at a site").position;
+            if let Some(line) = &leg.line {
+                let ticket = Ticket {
+                    line: line.clone(),
+                    to: leg.to.clone(),
+                };
+                // A held ticket is for the first ride or in its way.
+                match held.take() {
+                    Some(held) if held == ticket => {}
+                    Some(held) => return Err(CommandError::TicketHeld(held.line)),
+                    None => {
+                        let fare = world.fare_at(&here, line, &leg.to)?;
+                        let left = money.checked_sub(fare.into());
+                        money = left.ok_or_else(|| CommandError::NotEnoughMoney(line.clone()))?;
+                    }
+                }
+                // The plan can ride over a stop on another body, which `Board` does not.
+                let found = world.boarding_at(&here, &ticket, leg.departure.0)?;
+                if found.arrival > leg.arrival {
+                    return Err(CommandError::BetweenBodies(line.clone()));
+                }
+            }
+            ends.push(end.clone());
+            here = end;
+        }
+        Ok((trip, ends))
     }
 
     /// What harms the player where they are now, unless something protects them (ADR 0022, E1
@@ -1058,9 +1184,11 @@ impl Core {
             }
         }
         // Last, as it reads the sites about the player: a live step asks each time.
-        // A ride goes through what stands on its way, which protects nobody.
+        // A ride, and a walk of `Travel`, go through what stands on their way, which protects
+        // nobody.
         if harm != Harm::default()
             && self.state.ride().is_none()
+            && !self.walking
             && world.in_building(&player.position)
         {
             return Harm::default();
@@ -1950,6 +2078,7 @@ impl Core {
             generators,
             live: Live::new(state.player()),
             track: None,
+            walking: false,
             state,
             evaluations: Cell::new(0),
             ticks: 0,
