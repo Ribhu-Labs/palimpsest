@@ -106,8 +106,8 @@ func _stand_at_the_ship() -> void:
 	await process_frame
 
 
-## The binding has no refit yet, so a second game whose ship has other modules takes the place of the
-## first, without `start`, which would make every node anew.
+## A second game whose ship has other modules takes the place of the first, without `start`, which
+## would make every node anew.
 func _change_the_modules() -> void:
 	var node: Node3D = _scene.nodes.get(SHIP)
 	var children := _ids(node)
