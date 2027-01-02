@@ -171,10 +171,10 @@ animals that hurt on the same day
   ([ADR 0020](0020-ships-flight-and-the-drive.md), D13), and jump to another body (D24 there).
 - **D8. A move right after a move replaces it.** A `Moved` fact says where the player is
   since when. While it is the last fact, the next move takes its place and its `seq`.
-  `VISION.md` A3 needs it: a player who visits many regions, meets no harm and touches nothing
-  leaves one fact. That is not enough when time passes between the visits, so D13 says the same
-  for moves with waits in between, and for waits. Together they are the one exception to a log
-  that only grows.
+  `VISION.md` A3 needs it: a player who visits many regions, meets no harm, is hurt by no
+  animal and touches nothing leaves one fact. That is not enough when time passes between the
+  visits, so D13 says the same for moves with waits in between, and for waits. Together they are
+  the one exception to a log that only grows.
 - **D9. Lookup through layers.** `Core::entity(id)` and `Core::nearby(radius)` build an
   entity from the generators, with the setting's parameters, or from the authored records.
   Nothing generated is stored, and no query changes the state or adds a fact. The saved

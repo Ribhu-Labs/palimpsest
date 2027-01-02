@@ -695,7 +695,7 @@ building.
   `a_hunter_bites_from_where_the_step_has_brought_it`, `the_step_of_a_death_by_harm_has_no_bite`,
   `a_step_past_the_end_of_time_moves_no_animal` and `a_refused_step_moves_no_animal` in `crates/core/tests/wildlife.rs`.
 - **N5. An attack of an animal** is due by its ID and the game time alone, and whether it hits is
-  drawn from a child seed of both. No cool-down is kept, and nothing is stored of it. The player
+  drawn from a child seed of both. No cool-down is kept or stored. The player
   is hurt where they are, whatever they carry: what protects keeps off harms (E2), not bites.
   `a_bite_has_its_reach_its_interval_its_chance_and_its_damage` and
   `animals_attack_at_moments_of_their_own` there.
