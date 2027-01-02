@@ -3615,6 +3615,19 @@ fn running_out(line: &str, hour: u32) -> String {
     )
 }
 
+/// A market that no tick changes has the stock that it starts with.
+#[test]
+fn a_line_whose_market_no_tick_changes_runs_by_the_stock_that_it_starts_with() {
+    let line = line_text(PLANET, "loop", &STOPS[..2], [30, 1, 40]);
+    // It makes what it uses, at one price.
+    let made = "production_per_tick = 1\n";
+    let mut core = game(&running_out(&line, 1).replace("production_per_tick = 0\n", made));
+    wait(&mut core, 3 * GameTime::HOUR.0);
+    assert_eq!(core.departures(&id(STOPS[0]), 1).len(), 1);
+    let lines = |fact: &Fact| matches!(fact.kind(), FactKind::Macro(MacroFact::Lines(_)));
+    assert!(!core.facts().iter().any(lines), "{:?}", core.facts());
+}
+
 proptest! {
     // Each case makes two games of the demo.
     #![proptest_config(ProptestConfig::with_cases(48))]

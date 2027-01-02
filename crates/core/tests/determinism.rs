@@ -494,8 +494,8 @@ fn the_sample_save_with_a_ship_has_the_recorded_state_hash() {
 }
 
 /// A4 of issue 301. The replay runs the rules of each tick itself and compares their facts with
-/// those of the save, which were recorded: at the third hour both rules have one, and the line of
-/// the setting is suspended at the end.
+/// those of the save, which were recorded: at the third hour both rules have one, and the supplied
+/// line is suspended at the end.
 #[test]
 fn the_sample_save_with_lines_has_the_recorded_state_hash() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");

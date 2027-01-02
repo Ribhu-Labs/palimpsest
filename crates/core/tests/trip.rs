@@ -2077,7 +2077,7 @@ fn at_site(core: &Core, name: &str) -> bool {
     )
 }
 
-/// A line whose next departure from `a` is at this many minutes, with legs of that length too.
+/// A line whose next departure from `a` is at this many minutes, with legs of half that.
 fn one_departure(minutes: u32) -> Core {
     let line = supplied(line("fast", &["a", "b"], [minutes / 2, 1, ROOM, 3]));
     let mut core = game_at(&[far_stops(), dry_market(), line].concat(), "a");

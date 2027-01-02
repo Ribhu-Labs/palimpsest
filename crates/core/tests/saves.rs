@@ -1042,7 +1042,7 @@ fn lines_news() -> FakeProvider {
 
 /// The session that made `golden/saves/v1-lines.jsonl`: the player buys a ticket for the shuttle,
 /// whose market runs dry at the third hour, and one for the round line in its place. News of the
-/// market brings the shuttle back at the fourth hour, and news a day later takes it again.
+/// market brings the shuttle back at the fourth hour, and news on the next day takes it again.
 fn lines_session() -> Core {
     let mut core = Core::new_game(WITH_LINES.clone(), 7).unwrap();
     core.set_provider(Some(Box::new(lines_news())));
@@ -1269,6 +1269,92 @@ fn a_fact_of_the_rule_transport_can_be_the_only_one_of_its_tick() {
     assert_eq!(text(&loaded), text(&core));
 }
 
+/// Both lines of the setting, supplied by one market: one fact stops both, and one brings both
+/// back, in the game, in a load and in a replay.
+#[test]
+fn two_lines_of_one_market_stop_and_run_again_in_one_fact() {
+    let supplied = format!("fare = 7\nsupplied_by = \"{DEPOT_MARKET}\"");
+    let setting = lines_with("both", "fare = 7", &supplied);
+    let mut core = Core::new_game(setting.clone(), 7).unwrap();
+    core.set_provider(Some(Box::new(lines_news())));
+    let depot = entity(&core, &id(DEPOT)).position;
+    go(&mut core, &depot);
+    let changed = |core: &Core, suspended: bool| {
+        let FactKind::Macro(kind) = core.facts().last().unwrap().kind() else {
+            panic!("{:?}", core.facts().last());
+        };
+        let line = |it: &str| format!(r#"{{"id":"{it}","suspended":{suspended}}}"#);
+        let both = format!(r#"{{"lines":[{},{}]}}"#, line(ROUND), line(SHUTTLE));
+        assert_eq!(serde_json::to_string(kind).unwrap(), both);
+    };
+    let same = |core: &Core| {
+        let (loaded, _) =
+            Core::load(setting.clone(), &save(core)).unwrap_or_else(|e| panic!("{e}"));
+        let replayed = Core::replay(setting.clone(), 7, core.facts()).unwrap();
+        for again in [loaded, replayed] {
+            assert_eq!(text(&again), text(core));
+            assert_eq!(again.state_hash(), core.state_hash());
+            let departures = again.departures(&id(DEPOT), 100);
+            assert_eq!(departures, core.departures(&id(DEPOT), 100));
+        }
+    };
+
+    wait(&mut core, 3 * HOUR);
+    changed(&core, true);
+    assert_eq!(core.departures(&id(DEPOT), 100), []);
+    for line in [ROUND, SHUTTLE] {
+        let (line, to) = (id(line), id(MINE));
+        let refused = core.command(Command::BuyTicket {
+            line: line.clone(),
+            to,
+        });
+        assert_eq!(refused, Err(CommandError::LineSuspended(line)));
+    }
+    same(&core);
+
+    let market = id(DEPOT_MARKET);
+    core.command(Command::ConsultNarrator { market }).unwrap();
+    core.pump();
+    wait(&mut core, HOUR);
+    changed(&core, false);
+    let departures = core.departures(&id(DEPOT), 100);
+    for line in [ROUND, SHUTTLE] {
+        assert!(departures.iter().any(|it| it.line == id(line)), "{line}");
+    }
+    same(&core);
+}
+
+proptest! {
+    /// As a save with a ticket, for the one with a suspended line.
+    #[test]
+    fn a_broken_save_with_lines_is_an_error_or_a_game(
+        edits in vec((any::<prop::sample::Index>(), 0..4u8, any::<u8>()), 1..=3),
+    ) {
+        let load = |save: &[u8]| Core::load(WITH_LINES.clone(), save).map(|(core, _)| core);
+        let mut bytes = LINES_GOLDEN.as_bytes().to_vec();
+        for (at, edit, by) in edits {
+            let at = at.index(bytes.len());
+            let digit = b'0' + by % 10;
+            match edit {
+                0 => bytes[at] = by,
+                1 => bytes[at] = digit,
+                2 => _ = bytes.remove(at),
+                _ => bytes.insert(at, digit),
+            }
+        }
+        if let Ok(mut core) = load(&bytes) {
+            let before = save(&core);
+            let again = load(&before).unwrap_or_else(|error| panic!("{error}"));
+            prop_assert_eq!(save(&again), before);
+            let (line, to) = (id(SHUTTLE), id(MINE));
+            _ = core.command(Command::BuyTicket { line, to });
+            _ = core.command(Command::Wait { duration: GameTime(2 * HOUR) });
+            let again = load(&save(&core)).unwrap_or_else(|error| panic!("{error}"));
+            prop_assert_eq!(again.state_hash(), core.state_hash());
+        }
+    }
+}
+
 /// Nor can it follow the deadline of an open consult whose outcome is not in the log.
 #[test]
 fn a_fact_of_the_rule_transport_behind_a_passed_deadline_is_refused() {
@@ -1310,7 +1396,7 @@ fn a_fact_of_the_rule_transport_behind_a_passed_deadline_is_refused() {
     kept.remove(fallback);
     let cut = kept.join("\n") + "\n";
     let refused = Core::load(setting, cut.as_bytes()).map(|_| ());
-    // The line of the fact, which is one higher now that a line is gone.
+    // The number of that line, from 1, is its index from before the fallback went.
     let line = suspends;
     let message = "the fact cannot follow those before it".to_owned();
     assert_eq!(refused, Err(LoadError::Line { line, message }));
