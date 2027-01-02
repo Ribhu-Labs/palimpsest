@@ -43,7 +43,7 @@ func _initialize() -> void:
 	await _take_off_to_jump(0)
 	for column: int in 2:
 		await _see_the_bodies(column)
-	await _fit_two_pages_more()
+	await _fit_a_page_more()
 	await _jump_to(0, "Anvil", ANVIL)
 	await _jump_to(1, "Slip", SLIP)
 	for column: int in 2:
@@ -649,20 +649,19 @@ func _lines() -> Array[String]:
 	return lines
 
 
-## Aboard the panel has room for two pages more than it has: "Skills" and "Refit" are to come (#324,
-## #326).
-func _fit_two_pages_more() -> void:
+## Aboard the panel has room for one page more than it has: "Skills" is to come (#324).
+func _fit_a_page_more() -> void:
 	var tabs := _scene.panel.tabs
 	var added: Array[Node] = []
-	for title: String in ["Skills", "Refit"]:
+	for title: String in ["Skills"]:
 		var more := PagedPanel.Page.new()
 		more.name = title
 		tabs.add_child(more)
 		added.append(more)
 	await _tap(0, "panel")
 	var titles := range(tabs.get_tab_count()).map(func(i: int) -> String: return tabs.get_tab_title(i))
-	_expect("with two pages more: the titles", titles, ["Travel", "Saves", "Sleep", "Trips", "Jump", "Landing", "Skills", "Refit"])
-	_see_the_page("with two pages more")
+	_expect("with a page more: the titles", titles, ["Travel", "Saves", "Sleep", "Trips", "Jump", "Ship", "Landing", "Skills"])
+	_see_the_page("with a page more")
 	await _tap(0, "close")
 	for more: Node in added:
 		tabs.remove_child(more)

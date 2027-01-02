@@ -2,7 +2,7 @@
 ## row is marked, a child of the node `Tabs`, and the name of its node is its title. The panel takes
 ## no input itself: `main.gd` turns its pages, moves its mark, opens and closes it and does what is
 ## chosen, and `take_off.gd` opens it at the page of the landing, so that a press does one thing. A page may
-## open it again on itself after a choice (`trips_page.gd`, `jump_page.gd`).
+## open it again on itself after a choice (`trips_page.gd`, `jump_page.gd`, `ship_page.gd`).
 extends PanelContainer
 
 const Overlay := preload("res://overlay.gd")

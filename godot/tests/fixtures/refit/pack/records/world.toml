@@ -1,0 +1,123 @@
+# A ship at a settlement, with module kinds for each answer of a refit that the page shows.
+
+[[realm]]
+id = "auth:/dock"
+name = "Dock"
+
+[[system]]
+id = "auth:/dock/home"
+name = "Home"
+
+# Gravity is 1 m/s2, so a ship takes off with at least 3 m/s2 of thrust over its mass.
+[[body]]
+id = "auth:/dock/home/slip"
+name = "Slip"
+kind = "planet"
+radius = 100_000.0
+region_grid = 64
+gm = 1.0e10
+rotation_period = 40_000.0
+axial_tilt = 0.0
+
+# Far from the ship.
+[[player]]
+id = "auth:/dock/player"
+body = "auth:/dock/home/slip"
+position = [1.0, 0.0, 0.0]
+money = 100
+
+[[site]]
+id = "auth:/dock/home/slip/r0-32-32/dock"
+name = "Dock"
+kind = "settlement"
+position = [0.5, 0.5]
+
+# No settlement, so no module is changed here.
+[[site]]
+id = "auth:/dock/home/slip/r0-40-32/quay"
+name = "Quay"
+kind = "wild"
+position = [0.5, 0.5]
+
+[[ship]]
+id = "auth:/dock/skiff"
+name = "Skiff"
+site = "auth:/dock/home/slip/r0-32-32/dock"
+position = [0.0, 40.0]
+mass = 1_000.0
+bays = 4
+modules = ["cockpit", "tank", "engine"]
+
+[[module_kind]]
+id = "cockpit"
+name = "Cockpit"
+role = "cockpit"
+mass = 500.0
+price = 5
+size = [1, 1, 1]
+joins = ["back"]
+
+[[module_kind]]
+id = "tank"
+name = "Tank"
+role = "fuel-tank"
+mass = 500.0
+price = 3
+size = [1, 1, 1]
+joins = ["front", "back"]
+fuel_capacity = 25
+
+[[module_kind]]
+id = "engine"
+name = "Engine"
+role = "engine"
+mass = 500.0
+price = 10
+size = [1, 1, 1]
+joins = ["front"]
+thrust = 30_000.0
+
+[[module_kind]]
+id = "heavy-engine"
+name = "Heavy engine"
+role = "engine"
+mass = 1_500.0
+price = 20
+size = [1, 2, 1]
+joins = ["front"]
+thrust = 60_000.0
+
+[[module_kind]]
+id = "drive"
+name = "Drive"
+role = "jump-drive"
+mass = 500.0
+price = 8
+size = [1, 1, 1]
+joins = ["front", "back"]
+jump_range = 15.0
+
+# Too heavy for any engine here to lift.
+[[module_kind]]
+id = "ballast"
+name = "Ballast"
+role = "cargo"
+mass = 20_000.0
+price = 1
+size = [1, 1, 1]
+joins = ["front", "back"]
+
+# Dearer than the player can pay.
+[[module_kind]]
+id = "gilded"
+name = "Gilded tank"
+role = "fuel-tank"
+mass = 500.0
+price = 1_000
+size = [1, 1, 1]
+joins = ["front", "back"]
+fuel_capacity = 40
+
+[[generator_params]]
+id = "terrain"
+params = { amplitude = 10.0, wavelength = 2_000.0, octaves = 1 }

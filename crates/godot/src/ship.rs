@@ -28,6 +28,10 @@ impl Core {
     /// of the `site` where it stands, which is empty while it is flown, its `modules`, the IDs of
     /// their kinds in the order of the bays, and its `fuel`. Empty if the game has no ship.
     ///
+    /// It also has its `mass` in kg, its `thrust` in newtons and its `fuel_capacity` in units of
+    /// fuel, as the core's `ShipState` has them, the `jump_range` in light years, which is not
+    /// there without a drive, and the number of its `bays`, 0 where no pack has its record now.
+    ///
     /// Its `layout` is an `Array[Dictionary]` with each module in that order: its `kind`, as
     /// `entity_kinds` lists it, its `name`, and its `place` and `size`, both `Vector3`s in metres
     /// along the axes of the node of the ship, whose +X is the ship's left, +Y up and +Z forward.
@@ -40,6 +44,11 @@ impl Core {
                 return VarDictionary::new();
             };
             let modules = ship.modules.iter().map(GString::from);
+            let record = self
+                .game
+                .setting()
+                .record(RecordType::Ship, ship.id.as_str());
+            let bays = record.and_then(|record| record.get("bays")?.as_integer());
             let layout = ship.modules.iter().zip(&ship.layout).map(|(id, module)| {
                 let [right, forward, up] = module.offset.map(|metres| metres as f32);
                 vdict! {
@@ -49,7 +58,7 @@ impl Core {
                     "size" => size(module.size),
                 }
             });
-            vdict! {
+            let mut found = vdict! {
                 "id" => ship.id.as_str(),
                 "body" => ship.position.body.as_str(),
                 "position" => &PackedFloat64Array::from(ship.position.coordinates),
@@ -57,8 +66,63 @@ impl Core {
                 "modules" => &modules.collect::<PackedStringArray>(),
                 "layout" => &layout.collect::<Array<VarDictionary>>(),
                 "fuel" => ship.fuel,
+                "mass" => ship.mass,
+                "thrust" => ship.thrust,
+                "fuel_capacity" => ship.fuel_capacity,
+                "bays" => bays.unwrap_or(0),
+            };
+            if let Some(range) = ship.jump_range {
+                found.set("jump_range", range);
             }
+            found
         }))
+    }
+
+    /// The module kinds of the setting, in the order of their IDs: an `Array[Dictionary]`, each
+    /// with the `id`, the `name` and the `price`, in the smallest unit of money.
+    #[func]
+    fn module_kinds(&self) -> Array<VarDictionary> {
+        let setting = self.game.setting();
+        let kinds = setting.records(RecordType::ModuleKind);
+        let kinds = kinds.filter_map(|(id, _)| {
+            let kind = setting.module_kind(id)?;
+            Some(vdict! { "id" => id, "name" => kind.name.as_str(), "price" => kind.price })
+        });
+        kinds.collect()
+    }
+
+    /// What `refit` with these would give now, as the core's `RefitPlan` has it: a `Dictionary`
+    /// with the money `paid` and `returned` and the `balance` that the player then has, the
+    /// `mass`, `thrust`, `fuel_capacity` and `jump_range` as `ship` gives them, and whether the
+    /// ship `can_take_off` from the body that it stands on. A `String` with the reason where the
+    /// refit would be refused.
+    #[func]
+    fn refit_plan(&self, bay: i64, module: GString) -> Variant {
+        answer(bay_number(bay).and_then(|bay| {
+            let plan = self.game.refit_plan(bay, &module.to_string());
+            let plan = plan.map_err(|error| error.to_string())?;
+            let mut found = vdict! {
+                "paid" => plan.paid,
+                "returned" => plan.returned,
+                "balance" => i64::try_from(plan.balance).unwrap_or(i64::MAX),
+                "mass" => plan.mass,
+                "thrust" => plan.thrust,
+                "fuel_capacity" => plan.fuel_capacity,
+                "can_take_off" => plan.can_take_off,
+            };
+            if let Some(range) = plan.jump_range {
+                found.set("jump_range", range);
+            }
+            Ok::<_, String>(found)
+        }))
+    }
+
+    /// Puts the module kind with this ID in this bay, counted from 0, or takes the module there
+    /// out, for an empty `module`.
+    #[func]
+    fn refit(&mut self, bay: i64, module: GString) -> GString {
+        let module = module.to_string();
+        self.act(bay_number(bay).map(|bay| Command::Refit { bay, module }))
     }
 
     /// The box of each module kind of the setting: a `Dictionary` with a `Vector3` by the kind as
@@ -164,6 +228,11 @@ impl Core {
             Ok(found)
         }))
     }
+}
+
+/// A bay as the core takes it. A number that no bay can have gets the core's words for one.
+fn bay_number(bay: i64) -> Result<u32, String> {
+    u32::try_from(bay).map_err(|_| format!("the ship has no bay {bay} to change"))
 }
 
 /// The kind of a piece for the module kind with this ID.
