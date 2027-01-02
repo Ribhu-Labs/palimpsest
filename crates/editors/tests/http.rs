@@ -1999,6 +1999,8 @@ fn a_preview_shows_what_the_core_makes_of_the_values_of_the_setting() {
         let (content, hash) = made(seed, PLANET, params);
         let html = show("line", &[("parent", PLANET)]);
         assert_hash(&html, &hash);
+        let note = "with all but the line generator run as in the game";
+        assert!(html.contains(note), "{html}");
         let Content::Line(lines) = content else {
             panic!("{content:?}")
         };
@@ -2570,8 +2572,9 @@ fn a_preview_in_a_site_says_how_to_see_whether_the_game_has_it() {
     let editors = Editors::start(&demo());
     let note = "<p>The form takes any ID of a site in a region. In the game there is such a site \
                 only if <a href=\"/preview?generator=region\">the region generator</a> makes it \
-                from the same seed, with the parameters of the setting, and it is of the kind \
-                shown there.";
+                from the same seed and it is of the kind shown there. The game runs it with the \
+                parameters of the setting, except that for a generated body it takes the chances \
+                from those of the setting and the body's environment.";
     // Before "Run", after it, and with a seed that is refused.
     for (seed, status) in [
         (&[][..], 200),

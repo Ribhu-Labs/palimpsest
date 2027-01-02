@@ -274,6 +274,9 @@ func _hydrate(seconds: float) -> void:
 	const Wildlife := preload("res://wildlife.gd")
 	var wildlife: Wildlife = $Wildlife
 	wildlife.show_animals(near, around, seconds)
+	const Marks := preload("res://marks.gd")
+	var marks: Marks = $Marks
+	marks.show_marks(near, around)
 	for entity: Dictionary in near:
 		var id: String = entity["id"]
 		var kind: String = entity["kind"]

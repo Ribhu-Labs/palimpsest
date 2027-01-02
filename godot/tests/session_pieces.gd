@@ -19,13 +19,15 @@ const LIMITS: Dictionary[String, Array] = {
 	"item": [Vector3(-0.3, -0.05, -0.3), Vector3(0.3, 0.6, 0.3), 500],
 	"resident": [Vector3(-0.5, -0.05, -0.5), Vector3(0.5, 1.9, 0.5), 2000],
 	"module": [Vector3(-1.5, 0, -1.5), Vector3(1.5, 3, 1.5), 3000],
+	"vehicle": [Vector3(-1.5, -0.5, -6), Vector3(1.5, 4, 6), 5000],
 }
 ## The same numbers for the cases at the limits, typed from the table in `docs/pieces.md` and in its
 ## order, so that a change of `LIMITS` alone is seen.
 const TABLE: Dictionary[String, Array] = {
-	"animal": [0.5, -0.5, 0.5, 500], "site": [2, -0.5, 0.1, 2000], "building": [4.5, -0.5, 6, 5000],
-	"container": [0.7, -0.1, 1.2, 1000], "item": [0.3, -0.05, 0.6, 500],
-	"resident": [0.5, -0.05, 1.9, 2000], "module": [1.5, 0, 3, 3000],
+	"animal": [0.5, 0.5, -0.5, 0.5, 500], "site": [2, 2, -0.5, 0.1, 2000], "building": [4.5, 4.5, -0.5, 6, 5000],
+	"container": [0.7, 0.7, -0.1, 1.2, 1000], "item": [0.3, 0.3, -0.05, 0.6, 500],
+	"resident": [0.5, 0.5, -0.05, 1.9, 2000], "module": [1.5, 1.5, 0, 3, 3000],
+	"vehicle": [1.5, 6, -0.5, 4, 5000],
 }
 ## How far outside of its box a corner can be, in metres: a number is rounded when a node moves it.
 const SLACK := 0.001
@@ -370,6 +372,8 @@ func _find_faults() -> void:
 		# The module kinds of the demo, also one that its ship does not have.
 		"module": "", "module/engine": "", "module/heavy-engine": "",
 		"module/warp-core": UNLISTED, "module/engine/nozzle": "the client has no such kind",
+		# A vehicle of the kind of the demo's pack line, and of a kind that no line can have.
+		"vehicle": "", "vehicle/train": "", "vehicle/rocket": UNLISTED, "vehicle/train/wheel": "the client has no such kind",
 	}
 	# The corners of a part are about its middle, and those of `good` above its place.
 	var corners_of_a_part: Array[Vector3] = []
@@ -410,18 +414,19 @@ func _find_faults() -> void:
 	_expect_piece("module/heavy-engine", too_many, "it has 3001 triangles, more than 3000")
 
 	for kind: String in Kit.PIECES:
-		var side: float = TABLE[kind][0]
-		var bottom: float = TABLE[kind][1]
-		var top: float = TABLE[kind][2]
-		var low := Vector3(-side, bottom, -side)
-		var high := Vector3(side, top, side)
+		var x: float = TABLE[kind][0]
+		var z: float = TABLE[kind][1]
+		var bottom: float = TABLE[kind][2]
+		var top: float = TABLE[kind][3]
+		var low := Vector3(-x, bottom, -z)
+		var high := Vector3(x, top, z)
 		_expect_size(kind, low, high, "")
 		for axis: int in 3:
 			var over := Vector3.ZERO
 			over[axis] = 0.002
 			_expect_size(kind, low - over, high, "a corner is outside its box")
 			_expect_size(kind, low, high + over, "a corner is outside its box")
-		var most: int = TABLE[kind][3]
+		var most: int = TABLE[kind][4]
 		var corners: Array[Vector3] = []
 		for i: int in 3 * most:
 			corners.append(Vector3.ZERO)
@@ -503,8 +508,8 @@ func _check_the_kinds() -> void:
 	_expect("the kinds of the yard", kinds, [
 		"site/settlement", "site/ruin", "site/cave", "site/wild", "site/anomaly", "building/house",
 		"building/workshop", "building/store", "building/ruin", "building/shelter", "container", "item/lamp", "resident",
-		# The vehicles of the three kinds of generated lines, which the binding calls so.
-		"other", "other", "other",
+		# The vehicles of the three kinds of generated lines.
+		"vehicle/tram", "vehicle/train", "vehicle/bus",
 	])
 	for entity: Dictionary in _scene.core.nearby(200.0, _scene.origin):
 		var kind: String = entity["kind"]
@@ -528,12 +533,17 @@ func _show_boxes() -> void:
 
 func _show_pieces() -> void:
 	var bytes := _file(_good())
-	_show({"first/pieces/site.glb": bytes, "second/pieces/building.glb": bytes, "world/pieces/item/lamp.glb": bytes})
+	_show({"first/pieces/site.glb": bytes, "second/pieces/building.glb": bytes, "world/pieces/item/lamp.glb": bytes, "first/pieces/vehicle/train.glb": bytes})
 	var corners := PackedVector3Array(CORNERS)
 	for i: int in corners.size():
 		corners[i] += SHIFT
+	var file := [[corners, 2, Palette.SAFETY_ORANGE.to_html()]]
 	for kind: String in ["site/settlement", "building/house", "building/workshop", "item/lamp"]:
-		_expect("the piece of a file in place of the boxes: " + kind, _seen(kind), [[corners, 2, Palette.SAFETY_ORANGE.to_html()]])
+		_expect("the piece of a file in place of the boxes: " + kind, _seen(kind), file)
+	# The yard has no vehicle near, so the piece is made here.
+	var train := _scene.pieces.make("vehicle/train")
+	_expect("the piece of a file in place of the boxes: vehicle/train", _look_of(train), file)
+	train.free()
 	_expect("no line with good files", _readout("Pieces"), "")
 	_show({"first/pieces/other.glb": bytes})
 	var directory := ProjectSettings.globalize_path("user://yard/first")
@@ -853,6 +863,9 @@ func _line_up(packs: PackedStringArray) -> PackedStringArray:
 	# Or the scene would show its game again.
 	_scene.set_process(false)
 	_scene.overlay.hide()
+	# The marks of a site would stand among the pieces.
+	var marks: Node3D = _scene.get_node("Marks")
+	marks.hide()
 
 	var ids := Kit.PIECES.keys()
 	for pack: String in packs:

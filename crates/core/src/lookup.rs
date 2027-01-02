@@ -49,10 +49,11 @@ pub struct Entity {
     /// Which way it faces: the unit quaternion `[x, y, z, w]` that turns its own axes, right,
     /// forward and up, onto those of its body, as
     /// [`Motion::attitude`](crate::flight::Motion::attitude) does. `None` for what has no
-    /// direction: all but the ship and the animals. That of the ship that is flown is its
-    /// attitude. A landed one is level on the plane of its site, or where it stands if the world
-    /// no longer has the site. An animal is level where it is and faces the way that it goes; one
-    /// that stands still faces a way of its own.
+    /// direction: all but the ship, the animals and the vehicles. That of the ship that is flown
+    /// is its attitude. A landed one is level on the plane of its site, or where it stands if the
+    /// world no longer has the site. An animal is level where it is and faces the way that it
+    /// goes; one that stands still faces a way of its own. A vehicle is level where it is and faces
+    /// the way that it goes, and while it waits at a stop the way that it will leave.
     pub direction: Option<[f64; 4]>,
 }
 
@@ -470,8 +471,15 @@ impl World<'_> {
             radius: ground.radius,
             region_grid: ground.region_grid,
         };
-        self.setting
-            .sites_on(self.generators, self.seed, &ground.body, shape, region)
+        let chances = self.bodies().region_chances(&ground.body)?;
+        self.setting.sites_on(
+            self.generators,
+            self.seed,
+            &ground.body,
+            shape,
+            chances,
+            region,
+        )
     }
 
     /// What [`World::in_site`] gives, and of the residents of a generated settlement those
@@ -878,6 +886,27 @@ footprint = [6.0, 4.0]
 
     fn world(generators: &GeneratorSet) -> World<'_> {
         World::new(&SETTING, generators, 7)
+    }
+
+    /// Issue 298: where the chances of a generated body are not those of the setting, a site has
+    /// one kind, whether its region or its ID is asked.
+    #[test]
+    fn a_site_of_a_harsh_generated_body_is_the_same_by_its_id_as_in_its_region() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let path = root.join("tests/fixtures/saves/v1-generated/setting.toml");
+        let setting = Setting::load(&path).unwrap_or_else(|e| panic!("{e}"));
+        let generators = GeneratorSet::standard();
+        let world = World::new(&setting, &generators, 7);
+        // A moon of this setting at seed 7, without air at 441 K.
+        let moon = "gen:/rim/s0-1/planet-1-moon-1".parse().unwrap();
+        let ground = world.ground(&moon).unwrap().unwrap();
+        for i in 0..50 {
+            let region = Region { face: 0, i, j: 0 };
+            for site in world.sites(&ground, region).unwrap() {
+                let found = world.site_with_id(&site.id).unwrap();
+                assert_eq!(found, Some((ground.body.clone(), site)));
+            }
+        }
     }
 
     /// The IDs that the parents are made from: all that is in some regions of the two moons, these

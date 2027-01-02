@@ -9,7 +9,7 @@ use crate::{
     command::{CommandError, Core, check_place},
     fact::{Place, PlayerFact, Position, ShipPlace, StoredItem, StoredShip},
     flight::{self, arrival_radius},
-    generators::SiteKind,
+    generators::{GenerateError, SiteKind},
     live,
     lookup::{Entity, EntityKind, LookupError, World, dot, unit, within},
     path_id::PathId,
@@ -328,6 +328,12 @@ impl Core {
             }
         }
         Err(refused)
+    }
+
+    /// Where [`Command::Land`](crate::command::Command::Land) puts a ship at the site with this
+    /// ID, whether or not the ship of the game can land there. `None` if it is no site.
+    pub fn landing_place(&self, site: &PathId) -> Result<Option<Position>, GenerateError> {
+        self.world().on_site(site, LANDING)
     }
 
     /// The authored sites of the body that the ship is at, and the sites of the region that it

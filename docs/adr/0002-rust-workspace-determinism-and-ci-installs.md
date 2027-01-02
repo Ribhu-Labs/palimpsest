@@ -376,4 +376,4 @@ D10 on 2026-12-31.
 - The image behind the CI runner's label. `node:24-bookworm` is inferred from
   the images on the host.
 - Real x86_64 hardware. The x86_64 results come from qemu.
-- Whether the whole of milestone 1 fits the workflow's 30 minute limit.
+- Whether the job still fits the workflow's 60 minute limit as the gate grows.

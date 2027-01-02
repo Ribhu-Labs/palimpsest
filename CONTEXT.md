@@ -41,6 +41,7 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | jump | The drive taking the ship to another body, in game time and with the player aboard ([ADR 0020](docs/adr/0020-ships-flight-and-the-drive.md), D24). The command is `JumpTo`. `Core::jump()` is the player's hop, another thing with the same name. |
 | fuel | What the tanks of the ship hold, in whole units. A jump between systems takes one for each light year, and the tanks fill by themselves ([ADR 0020](docs/adr/0020-ships-flight-and-the-drive.md), D36 and D38). |
 | landed | The ship standing at a site, with nobody aboard ([ADR 0020](docs/adr/0020-ships-flight-and-the-drive.md), D13). Not the event `Landed`, which is the player coming down from a jump or a fall. |
+| landing place | Where a landing at a site puts the ship (`Core::landing_place`). |
 | bay | A place for one module of a ship, counted from 0 at the front. A ship's record says how many it has, and they are filled from the front without a gap ([ADR 0020](docs/adr/0020-ships-flight-and-the-drive.md), D30). |
 | refit | Putting a module in a bay of the landed ship, or taking one out, at a settlement, for the prices of the module kinds. The command is `Refit` ([ADR 0020](docs/adr/0020-ships-flight-and-the-drive.md), D30 to D34). |
 | module | A part of a ship, in one of its bays. What a module is, such as an engine, is its module kind: a definition that a `module_kind` record gives, with a plain name as its ID. |
@@ -118,14 +119,14 @@ Issues, PRs and documents. `VISION.md` governs where this file differs.
 | transport network | The lines, stops, vehicles, timetables, fares and capacity that everyone travels by. Macro state. |
 | line | One route of the transport network, with its stops, vehicles, seats and fare. A `line` record of a pack describes it, directly under a system or a body, or the generator `line` makes it between the ports of a body ([ADR 0021](docs/adr/0021-transport-network-and-fast-travel.md)). |
 | stop | A site that a line goes to, at its centre. Not a station, which is a kind of body. |
-| port | A settlement of a body that generated lines join. A body has a few, chosen among its settlements with the generator `port`; computed, never stored ([ADR 0021](docs/adr/0021-transport-network-and-fast-travel.md), D17). |
-| vehicle | What runs on a line. Where it is follows from the game time, and is never stored. While it is on the ground it is an entity, with a slot under its line. |
+| port | A settlement of a body that generated lines join. A body has a few at most, chosen among its settlements with the generator `port`; computed, never stored ([ADR 0021](docs/adr/0021-transport-network-and-fast-travel.md), D17). |
+| vehicle | What runs on a line. Where it is follows from the game time, and is never stored. While it is on the ground it is an entity, with a slot under its line. It faces the way that it goes. |
 | departure | A vehicle leaving a stop at a time, for the next one. |
 | ride | The player on a vehicle, from their boarding to the arrival at the stop of their ticket ([ADR 0021](docs/adr/0021-transport-network-and-fast-travel.md), D31 to D37). Where they are follows from the game time, and they are not aboard, which is said of the ship. |
-| trip | One journey over the transport network or by own means, with route, time and cost. |
+| trip | One journey over the transport network or by own means, with route, time and cost. The core plans it, and the command `Travel` can make it ([ADR 0021](docs/adr/0021-transport-network-and-fast-travel.md), D12 and D39). |
 | purse | The player's money and the ticket that they hold, as a save has them from the first fact of either on. Money is a whole number of its smallest unit ([ADR 0021](docs/adr/0021-transport-network-and-fast-travel.md), D26). |
 | ticket | The right to one ride on a line to one of its stops, bought at one of its other stops for the line's fare. One is held at a time ([ADR 0021](docs/adr/0021-transport-network-and-fast-travel.md), D27 to D30). |
-| sim-first | The fast-travel flavour where the core computes the trip, runs the elapsed time and resolves what happens on the way. |
+| sim-first | The fast-travel flavour where the core computes the trip, runs the elapsed time and resolves what happens on the way. It is the command `Travel`, which leaves the facts of the trip by hand, so the choice of flavour is the client's and no state of the game ([ADR 0021](docs/adr/0021-transport-network-and-fast-travel.md), D39). |
 | world-grounded | The fast-travel flavour where fast travel exists only through in-world transport. |
 | conflict report | The loader's list of which pack set each field of each record. |
 | fallback | The rule- or template-based behavior used when the narrator is unavailable, late or rejected. |

@@ -4464,6 +4464,14 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
                 (Command::Land { site: id(YARD) }, land_at(YARD)),
                 (Command::Land { site: id(CAMP) }, land_at(CAMP)),
                 (
+                    Command::Travel { to: id(CAMP) },
+                    aboard_or(CommandError::Trip(TripError::NoSuchBody(moon.clone()))),
+                ),
+                (
+                    Command::Travel { to: id(YARD) },
+                    aboard_or(CommandError::Trip(TripError::NoSuchSite(id(YARD)))),
+                ),
+                (
                     Command::BuyTicket {
                         line: id(LOOP),
                         to: id(HALT),
@@ -4979,6 +4987,13 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
                     aboard_or(CommandError::NoSuchLine(generated.clone())),
                 ),
             ];
+            let travel = |site: &str, error| {
+                let command = Command::Travel { to: id(site) };
+                (command, aboard_or(CommandError::Trip(error)))
+            };
+            refused.push(travel(CAMP, TripError::NoSuchBody(body.clone())));
+            let gone = TripError::NoSuchSite(id(MOON_SITE));
+            refused.push(travel(MOON_SITE, gone));
             let jump_to = |body: &str| Command::JumpTo { body: id(body) };
             match to_planet {
                 Err(error) if aboard => refused.push((jump_to(GEN_PLANET), error)),
@@ -5139,6 +5154,9 @@ fn each_call_has_an_answer_on_a_ride_where_a_generated_body_is_gone_or_has_no_re
                 to: stops[1].clone(),
             },
             Command::TakeOff,
+            Command::Travel {
+                to: stops[1].clone(),
+            },
             Command::Sleep {
                 duration: LEAST_SLEEP,
             },
@@ -6950,6 +6968,8 @@ fn each_call_has_an_answer_on_a_ride_in_a_changed_world() {
         }
         assert_eq!(core.boarding(), Err(CommandError::Riding), "{name}");
         assert_unchanged(&mut core, Command::Board, CommandError::Riding);
+        let travel = Command::Travel { to: id(END) };
+        assert_unchanged(&mut core, travel, CommandError::Riding);
         assert_eq!(core.step(), Ok(vec![]), "{name}");
         core.nearby(10.0).unwrap();
         let left = left(&core);
