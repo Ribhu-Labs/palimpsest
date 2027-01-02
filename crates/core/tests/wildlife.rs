@@ -2403,6 +2403,24 @@ fn a_step_past_the_end_of_time_moves_no_animal() {
     assert_eq!(animals_near(&core, ANIMAL_DISTANCE), all);
 }
 
+/// N3: once the player is farther than it flees from, one that has fled stands where it is.
+#[test]
+fn a_grazer_that_has_fled_far_enough_stands_where_it_is() {
+    // It flees within 5 m.
+    let setting = fight(&beast("grazer", "plants", 1.0, 1.0, 20.0), 0.0);
+    let mut core = Core::new_game(setting.clone(), 7).unwrap();
+    let grazer = beside_a_beast(&mut core, 4.0, 0.0).expect("a grazer");
+    for _ in 0..200 {
+        core.step().unwrap();
+    }
+    let stands = entity(&core, &grazer.id);
+    for _ in 0..200 {
+        core.step().unwrap();
+    }
+    assert_eq!(entity(&core, &grazer.id), stands);
+    assert_ne!(entity(&roaming(&setting, &core), &grazer.id), stands);
+}
+
 /// N4: a step that is refused changes nothing, animals included.
 #[test]
 fn a_refused_step_moves_no_animal() {
