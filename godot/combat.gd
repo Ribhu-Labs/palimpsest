@@ -62,7 +62,8 @@ func _ready() -> void:
 
 
 ## The attack and the throw for the live step, sent after the commands of every feature, as the
-## walk's input is: one that passes time or moves the player would drop the attack.
+## walk's input is: one that passes time or moves the player, such as a wait in the same frame, would
+## else drop the attack.
 func _fight() -> void:
 	if main.controls.just_pressed("attack"):
 		main.check_answer("Refused", main.core.attack(vitals.in_hand(), main.origin, main.heading, main.pitch))
@@ -74,10 +75,11 @@ func _fight() -> void:
 
 ## The core keeps what its steps told since the last call, also those with the panel open.
 func show_lines() -> void:
-	_mark.visible = main.controls.aiming()
+	_mark.visible = main.controls.aiming() and not main.core.condition()["dead"]
 	if main.core != _of:
 		_of = main.core
 		_line.hide()
+		_white_for.clear()
 	for outcome: Dictionary in main.core.take_outcomes():
 		var kind: String = outcome["outcome"]
 		var id: String = outcome["id"]

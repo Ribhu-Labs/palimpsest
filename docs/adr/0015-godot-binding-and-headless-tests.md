@@ -169,9 +169,10 @@ what #134 added, it means run by the implementer of #134.
   - The third (#384): that what the binding keeps of `nearby` answers as the core does is held by
     the Rust tests at the end of `crates/godot/src/shared.rs`. They use a type that takes no Godot
     type.
-  - The fourth (#323): that an attack goes the way that the camera looks, also straight up and
-    down, is held by the Rust test at the end of `crates/godot/src/combat.rs`. It calls a function
-    that takes no Godot type.
+  - The fourth (#323): how the binding turns the aim of an attack (ADR 0016, D16) is held by the
+    Rust test at the end of `crates/godot/src/combat.rs`, also straight up and down. It checks the
+    turned heading and pitch against its own copy of `Live::aim` of the core, not that an attack
+    goes that way. It calls a function that takes no Godot type.
 - **D8. The binding's shape.** One Godot class, `Core`, which owns one game. Each method
   calls the core's public API and converts values. Beside the game it keeps only how many differences
   the load that made it found ([ADR 0016](0016-client-rendering-and-floating-origin.md), D9),

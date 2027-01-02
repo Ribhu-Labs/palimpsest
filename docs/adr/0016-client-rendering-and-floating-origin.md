@@ -46,8 +46,9 @@ implementer. A point that names another Issue is from that one.
     same two functions, and the order of the nodes is the order of their commands. The walk's input,
     and the attack and the throw (D16), come by the signal `stepping`, right before the live step:
     they have to follow the commands of every feature, because a use of an anomaly can turn the
-    heading that they take, while take, drop and wait stay before those of the consult and the
-    anomaly. See the class `Feature` in `godot/main.gd`.
+    heading that they take, and a command that passes time or moves the player, such as a wait,
+    drops an attack that came before it. Take, drop and wait stay before those of the consult and
+    the anomaly. See the class `Feature` in `godot/main.gd`.
 - **D2. The origin** is a place on the player's body: the body's path ID (`String`) and three
   coordinates (`PackedFloat64Array`), in `godot/main.gd`. The binding keeps none (`CONTEXT.md`,
   "binding"), so each method that gives places takes the coordinates as an argument. The body is
@@ -551,13 +552,36 @@ implementer. A point that names another Issue is from that one.
     a system that is still refused shows the reason as it is by then, one that is allowed lists its
     bodies, and a body is jumped to with the time and the fuel that its row said. While the panel is
     open nothing of play moves the player to another body (read).
+- **D16. Fighting on the ground** (#323). `godot/combat.gd` is the feature (D1). It attacks with
+  what is in hand, or unarmed with nothing in hand, and throws what is in hand. The core decides
+  every hit ([ADR 0022](0022-life-wildlife-and-combat.md)); the client shows what it tells.
+  - The aim is the way that the camera looks. While a living player holds `aim`, a mark shows the
+    middle of the window, and what drops throws (D8). An attack without it goes the same way.
+  - The camera looks along the axes of the view (D2), and the core aims from the horizon under
+    the player. So the binding turns the heading and the pitch of an attack into the core's
+    (`from_the_horizon_at` in `crates/godot/src/combat.rs`). Implementer: without that, at the
+    start of the setting of `godot/tests/session_combat.gd`, a corner of 1.6 km regions on a body
+    of 100 km radius, the two are 0.635 degrees apart (measured by throws of the core), and an
+    arrow that the mark is on can miss (`_strike_far_from_the_middle` there).
+  - A throw is not turned. It starts at the player's feet and falls, so it does not go where the
+    mark points.
+  - The binding keeps what the steps tell of a hit, a kill or a bite until the client takes it,
+    and no more than `MOST_OUTCOMES`. A line in the lower right names the last one, until the next,
+    a new game or a load. Whoever an outcome names is white for `FLASH` drawn frames, and a new
+    game or a load ends that too.
+  - Implementer: neither a species nor a resident has a name, so the line names an animal by its
+    body plan, and says "resident".
+  - `godot/tests/session_combat.gd` holds this, the test at the end of `combat.rs` the turning of
+    the aim, and `_read_while_aiming` in `godot/tests/session_controls.gd` what aim does to `drop`
+    and `throw`.
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
   takes no step either.
 - **K1. The heading** is an angle from north to east along the axes of the origin's region, as
   the core takes it. It is the client's own number and no state that a save needs, and so is
-  the pitch, which the core never gets. When the origin goes to another region of the body, the
+  the pitch. The core gets the heading with the move input, and both with an attack and a throw
+  (D16). When the origin goes to another region of the body, the
   client adds `turn`, the angle between the north of the two, so that the view and the walk go
   straight on. On another body it stays the same number. Where `turn` has no answer, on foot in no
   region or after a panic, the heading stays. Aboard at a body without regions both places have the
@@ -574,28 +598,6 @@ implementer. A point that names another Issue is from that one.
 - **K4. An empty answer** means that a call failed inside the binding (ADR 0015, D8). The client
   stops the game and says so. The sky goes, and the other lines, the pieces and the ground stay
   as they were last shown.
-
-- **D16. Fighting on the ground** (#323). `godot/combat.gd` is the feature (D1). It attacks with
-  what is in hand, or unarmed with nothing in hand, and throws what is in hand. The core decides
-  every hit ([ADR 0022](0022-life-wildlife-and-combat.md)); the client shows what it tells.
-  - The aim is the way that the camera looks. While `aim` is held a mark shows the middle of the
-    window, and what drops throws (D8). An attack without it goes the same way.
-  - The camera looks along the axes of the view (D2), and the core aims from the horizon under
-    the player. So the binding turns the heading and the pitch of an attack into the core's
-    (`from_the_horizon_at` in `crates/godot/src/combat.rs`). Implementer: without that, at the
-    start of the setting of `godot/tests/session_combat.gd`, a corner of 1.6 km regions on a body
-    of 100 km radius, the two are 0.635 degrees apart (measured by throws of the core), and an
-    arrow that the mark is on can miss (`_strike_far_from_the_middle` there).
-  - A throw is not turned. It starts at the player's feet and falls, so it does not go where the
-    mark points.
-  - The binding keeps what the steps tell of a hit, a kill or a bite until the client takes it,
-    and no more than `MOST_OUTCOMES`. A line in the lower right names the last one, until the next,
-    a new game or a load. Whoever an outcome names is white for `FLASH` drawn frames.
-  - Implementer: neither a species nor a resident has a name, so the line names an animal by its
-    body plan, and says "resident".
-  - `godot/tests/session_combat.gd` holds this, the test at the end of `combat.rs` the turning of
-    the aim, and `_read_while_aiming` in `godot/tests/session_controls.gd` what aim does to `drop`
-    and `throw`.
 
 ## The rest of milestone 1
 

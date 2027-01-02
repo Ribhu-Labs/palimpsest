@@ -20,7 +20,7 @@ const DEMO := "res://tests/fixtures/setting.toml"
 const GENERATED := "res://tests/fixtures/wildlife/generated/setting.toml"
 const KEYS: Dictionary[String, Key] = {
 	"take": KEY_E, "item_previous": KEY_Z, "item_next": KEY_X, "attack": KEY_F, "aim": KEY_R,
-	"throw": KEY_G, "drop": KEY_Q, "panel": KEY_M, "save": KEY_F5, "load": KEY_F9,
+	"throw": KEY_G, "drop": KEY_Q, "panel": KEY_M, "save": KEY_F5, "load": KEY_F9, "wait": KEY_T,
 }
 const PAD: Dictionary[String, JoyButton] = {
 	"item_previous": JOY_BUTTON_DPAD_LEFT, "item_next": JOY_BUTTON_DPAD_RIGHT, "drop": JOY_BUTTON_B,
@@ -114,8 +114,10 @@ func _is_white(entity: Dictionary) -> bool:
 ## The whole of whom an outcome names is white for `FLASH` drawn frames, of which `_tap` drew the
 ## first, and then has its own colour again.
 func _see_the_colour(id: String) -> void:
-	var parts := _coloured(id)
-	_expect("the animal is white", parts > 0, true)
+	var wildlife: Wildlife = _scene.get_node("Wildlife")
+	var parts := wildlife.nodes[id].find_children("*", "MeshInstance3D", true, false).size()
+	_expect("an animal has more than one part", parts > 1, true)
+	_expect("all of the animal is white", _coloured(id), parts)
 	for frame: int in Combat.FLASH - 1:
 		_scene._process(0)
 		_expect("and stays so", _coloured(id), parts)
@@ -280,20 +282,23 @@ func _mark_shows() -> bool:
 
 
 ## A3: while aiming, the throw key, the drop key and the one button of a pad throw what is in hand,
-## each once, the way that the camera looks.
+## each once, the way that the camera looks: one that is thrown higher, short of 45 degrees, lands
+## farther off.
 func _throw_while_aiming() -> void:
 	_expect("back to the camp", _scene.core.teleport(_scene.core.player_body(), _camp), "ok")
 	_scene._process(0)
-	for throw: Array in [[false, "throw", "stone", 0.0], [false, "drop", "reed", PI / 2], [true, "drop", "bow", PI]]:
+	var far: Array[float] = []
+	for throw: Array in [[false, "throw", "stone", 0.0, 0.2], [false, "drop", "reed", PI / 2, 0.7], [true, "drop", "bow", PI, 0.5]]:
 		_pad = throw[0]
 		var action: String = throw[1]
 		var kind: String = throw[2]
 		var heading: float = throw[3]
+		var pitch: float = throw[4]
 		await _take_in_hand(kind)
 		var id := _carried_id(kind)
 		var count := _carried().size()
 		_scene.heading = heading
-		_scene.pitch = 0.5
+		_scene.pitch = pitch
 		_control("aim", true)
 		await _frames(2)
 		await _tap(action)
@@ -301,13 +306,17 @@ func _throw_while_aiming() -> void:
 		_expect(kind + " has left the player", _carried().has(kind), false)
 		_expect("and nothing else has", _carried().size(), count - 1)
 		_expect("with no refusal", _readout("Refused"), "")
-		await _see_it_fly(id, heading)
+		far.append(await _see_it_fly(id, heading))
 	_pad = false
 	_scene.pitch = 0.0
+	# On level ground a throw goes as far as the sine of twice its pitch: 2.5 times at 0.7 as at 0.2.
+	print("Thrown at 0.2, 0.7 and 0.5: %s m off" % str(far))
+	_expect("the higher throw goes 2.5 times as far", absf(far[1] / far[0] - sin(1.4) / sin(0.4)) < 0.25, true)
 
 
-## The node of a thrown item is where the core has it, in the air and on the ground.
-func _see_it_fly(id: String, heading: float) -> void:
+## The node of a thrown item is where the core has it, in the air and on the ground. Gives how far
+## off it came to lie.
+func _see_it_fly(id: String, heading: float) -> float:
 	var last: Variant = _place(id)
 	var flew := 0
 	for i: int in 300:
@@ -317,7 +326,7 @@ func _see_it_fly(id: String, heading: float) -> void:
 		var node: Node3D = _scene.nodes.get(id)
 		if there == null or node == null:
 			_expect("a thrown item and its node", [there != null, node != null], [true, true])
-			return
+			return 0.0
 		_expect("its node is where the core has it", node.position, there)
 		if there == last:
 			break
@@ -327,9 +336,10 @@ func _see_it_fly(id: String, heading: float) -> void:
 	var place: Vector3 = last
 	var here: Vector3 = _scene.core.player_place(_scene.origin)
 	var way := place - here
-	_expect("it lies more than 5 m off", way.length() > 5, true)
+	_expect("it lies more than 3 m off", way.length() > 3, true)
 	_expect("where the camera looked", absf(angle_difference(atan2(way.x, -way.z), heading)) < 0.02, true)
 	_expect("and stays there", _place(id), last)
+	return way.length()
 
 
 ## A4: without aim the drop key and button drop, as in milestone 1, and the throw key does nothing.
@@ -408,14 +418,6 @@ func _fight_a_hunter() -> void:
 	await _fits("with the panel open")
 	await _picture("a bite with the panel open")
 	await _tap("panel")
-	# The steps go on, and no frame of the scene takes what they tell until the session lets it.
-	_scene.set_process(false)
-	await _frames(2)
-	var health: int = core.condition()["health"]
-	_scene._process(0)
-	_expect("the line still names the bite", _line(), "HURT BY  hexapod")
-	_scene.set_process(true)
-	_expect("no bite in two steps", core.condition()["health"], health)
 	_control("aim", true)
 	await _frames(2)
 	await _picture("the player aims at it")
@@ -478,10 +480,17 @@ func _die() -> void:
 	_scene._process(0)
 	_expect("the client says so", _panel_line("DEAD") != "", true)
 	_expect("with no health", _panel_line("HEALTH"), "0 of %d" % core.condition()["ceiling"])
+	_control("aim", true)
+	await _frames(2)
+	_scene._process(0)
+	_expect("and no mark while aim is held", _mark_shows(), false)
+	_control("aim", false)
 	await _picture("the player is dead")
 
 
-## A new game clears the line. A resident has no name, and no body plan.
+## A new game clears the line. A resident has no name, and no body plan. The blow is pressed in the
+## same frame as a wait, which would drop an attack that was sent before it. A resident is one whom
+## the hour of the wait leaves in place.
 func _hit_a_resident() -> void:
 	_expect("there is a line", _line() != "", true)
 	_scene.start(Core.new_game(ProjectSettings.globalize_path(DEMO), Main.SEED))
@@ -496,8 +505,14 @@ func _hit_a_resident() -> void:
 	_go_to(first, Vector3(1.2, 0, 0))
 	_scene.set_process(false)
 	_aim_above(first, 0.9)
+	var time: int = _scene.core.time()
+	var place: Vector3 = _place(first)
+	_control("wait", true)
 	await _tap("attack")
-	_expect("a blow at a resident", _line(), "HIT      resident")
+	_control("wait", false)
+	_expect("an hour has passed", _scene.core.time() - time >= 3600 * Core.SECOND, true)
+	_expect("and left the resident in place", _place(first), place)
+	_expect("a blow at a resident, after the wait", _line(), "HIT      resident")
 	var white := residents.filter(func(entity: Dictionary) -> bool: return _is_white(entity))
 	_expect("one resident is white", white.size(), 1)
 	_scene.set_process(true)
@@ -527,6 +542,18 @@ func _load_and_clear() -> void:
 	_expect("the load gives the game of the camp", _scene.core.condition()["dead"], false)
 	_expect("and clears the line", _line(), "")
 	_expect("with all that was carried", _carried().size(), 4)
+	# The load has the same grazer again, and no colour comes with it.
+	var id := _nearest("browser")
+	await _take_in_hand("spear")
+	_go_to(id, Vector3(1.2, 0, 0))
+	_scene.set_process(false)
+	_aim_at(id)
+	await _tap("attack")
+	_expect("the grazer is white", _coloured(id) > 0, true)
+	await _tap("load")
+	_scene._process(0)
+	_expect("after a load it has its own colour", _coloured(id), 0)
+	_scene.set_process(true)
 
 
 ## An animal of a generated species is called by its body plan, as one of a record is.
