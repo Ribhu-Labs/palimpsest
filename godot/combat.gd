@@ -15,7 +15,7 @@ const Wildlife := preload("res://wildlife.gd")
 const WORDS: Dictionary[String, String] = {"hit": "HIT", "killed": "KILLED", "hurt": "HURT BY"}
 ## The least live steps from the start of one flash to the next, whomever each is on: half a second.
 const APART := 30
-## For how many live steps a flash lasts.
+## For how many live steps a flash lasts: the first frame drawn after them ends it.
 const FLASH := 12
 ## How far the line is from the bottom of the window, in pixels: above the mark of the take-off, and
 ## the panels of a flight and a ride, which are in its column.

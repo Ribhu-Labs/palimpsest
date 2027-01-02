@@ -589,13 +589,13 @@ implementer. A point that names another Issue is from that one.
   - The binding keeps what the steps tell of a hit, a kill or a bite until the client takes it,
     and no more than `MOST_OUTCOMES`. A line in the lower right names the last one, until the next,
     a new game or a load.
-  - An outcome makes whom it names white for `FLASH` live steps, but no flash begins sooner than
-    `APART` live steps (half a second) after the last one began, whomever it is on. An outcome in
-    between has no flash, then or later, and does not prolong the one that runs. Of the outcomes
-    that one drawn frame takes, the last whose target has a node counts; one that was killed has
-    none, so it uses up no flash. A new game or a load ends the white and not the count. Why: at a
-    bite a hunter can fill half of the window, which goes from its colour to near white and back,
-    and several hunters can bite within a second.
+  - An outcome makes whom it names white, until the first frame that is drawn `FLASH` live steps
+    later. No flash begins sooner than `APART` live steps (half a second) after the last one began,
+    whomever it is on. An outcome in between has no flash, then or later, and does not prolong the
+    one that runs. Of the outcomes that one drawn frame takes, the last whose target has a node
+    counts; one that was killed has none, so it uses up no flash. A new game or a load ends the
+    white and not the count. Why: at a bite a hunter can fill half of the window, which goes from
+    its colour to near white and back, and several hunters can bite within a second.
   - Implementer: the steps are counted as the physics frames of the engine. `main.gd` takes a live
     step in each but those that it ends early, as at a load. They go on while the panel is open,
     and do not depend on how often a frame is drawn.

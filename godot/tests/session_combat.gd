@@ -561,8 +561,8 @@ func _load_and_clear() -> void:
 
 
 ## No flash begins sooner than `APART` live steps after the last one began, whomever it is on, and a
-## flash lasts `FLASH` of them, however often a frame is drawn. The session draws the frames itself:
-## physics frames pass without one, and `_process` draws one without them.
+## flash ends with the first frame that is drawn `FLASH` of them later. The session draws the frames
+## itself: physics frames pass without one, and `_process` draws one without them.
 func _limit_the_flash() -> void:
 	var grazers := _animals("browser")
 	_expect("there are three grazers", grazers.size() >= 3, true)
@@ -650,8 +650,9 @@ func _blow(id: String) -> void:
 	_expect("the blow lands and is on the line", _line(), "HIT      quadruped")
 
 
-## `_go_to` by way of the camp, which is near every grazer, with no frame drawn. The teleport to it
-## puts back one that has fled, so that `_go_to` reads where it roams.
+## `_go_to` by way of the camp, from where `nearby` gives the grazers of `_limit_the_flash`, with no
+## frame drawn. The teleport to it puts back one that has fled, so that `_go_to` reads where it
+## roams.
 func _go_beside(id: String) -> void:
 	_expect("back to the camp", _scene.core.teleport(_scene.core.player_body(), _camp), "ok")
 	_go_to(id, Vector3(1.2, 0, 0), false)
@@ -681,7 +682,7 @@ func _kill(id: String) -> void:
 
 
 ## Two pack hunters that bite within half a second give one flash, and the line and the health tell
-## both bites. Where the player stands was found by trying: south of the camp, between a herd of one
+## both bites. Where the player stands was found by trying: north of the camp, between a herd of one
 ## region and a herd of the next.
 func _two_bites_close_together() -> void:
 	_scene.set_process(false)
@@ -718,7 +719,7 @@ func _two_bites_close_together() -> void:
 			await _look_at(biter, "one of two hunters bites")
 	_expect("two bites came within half a second", bites > 1 and since < Combat.APART, true)
 	_expect("the second has no flash", hunters.filter(_is_white).size(), 0)
-	# The other one that is at the player bit the second time.
+	# The other one that is in reach of the player bit the second time.
 	var here: Vector3 = _scene.core.player_place(_scene.origin)
 	for hunter: Dictionary in hunters:
 		var id: String = hunter["id"]
