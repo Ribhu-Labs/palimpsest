@@ -249,7 +249,8 @@ The tests that are named here without a file are in `crates/core/tests/core_api.
     `settlements_lose_a_500th_of_their_chance_for_each_point_of_harm_and_ruins_take_it`, and
     `every_generated_body_has_the_sites_that_its_environment_gives` holds the core to it). The number that it takes as
     unlivable is held from below too: the recorded games and the sample save on a generated planet
-    (`determinism`, `saves`) have a settlement on one that is hot and toxic.
+    (`determinism`, `saves`, both the setting of `saves/v1-generated` at seed 7) have a settlement
+    on one that is hot and toxic.
   - Ruled by the manager: what settlements lose goes to ruins, and caves and wilds are not scaled
     down. `region` picks the kind of a site by a running total, settlements first and ruins second,
     so every site keeps its ID and place, and only some settlements turn into ruins
@@ -259,8 +260,8 @@ The tests that are named here without a file are in `crates/core/tests/core_api.
     `crates/core/src/lookup.rs`).
   - So a later change of the harm values of E1 can also change which generated places are
     settlements.
-  - Rejected: no settlement without air. No moon has any (D13), and moons have ports
-    (`a_generated_body_has_ports` in `crates/core/tests/transport.rs`).
+  - Rejected: no settlement without air. No generated moon has any (D13), and generated moons
+    have ports (`a_generated_body_has_ports` in `crates/core/tests/transport.rs`).
 
 ## What the acceptance tests of B3, B4 and B5 of milestone 2 rely on
 

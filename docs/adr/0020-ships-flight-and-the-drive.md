@@ -126,7 +126,8 @@ also says what the Issue does not name, settled while it was built.
   decides (a place high above a market counts as at it), and so are a throw, an attack
   ([ADR 0022](0022-life-wildlife-and-combat.md), C1), `TakeOff`,
   `BuyTicket` ([ADR 0021](0021-transport-network-and-fast-travel.md), D29) and `Board` (there,
-  D34), and `Refit` (D32). A live step flies the ship (D19 and D22). `Teleport`
+  D34), and `Refit` (D32), and until the ship is in trips (#313) `Travel` (there, D40). A live
+  step flies the ship (D19 and D22). `Teleport`
   moves ship and player; `Wait`, `Sleep` and `Use` are as on foot. An item thrown before the
   take-off flies on and lands as [ADR 0022](0022-life-wildlife-and-combat.md), T2, says, and until
   then what T3 refuses of it is refused as that. The tests in `crates/core/tests/core_api.rs` are

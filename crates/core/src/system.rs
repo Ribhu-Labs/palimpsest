@@ -324,12 +324,12 @@ impl<'a> Bodies<'a> {
     }
 }
 
-/// Nobody settles where the environment takes this much health in an hour from somebody whom
-/// nothing protects.
+/// On a generated body nobody settles where the environment takes this much health in an hour
+/// from somebody whom nothing protects.
 const UNLIVABLE: u32 = 500;
 
-/// The chances of the generator `region` on a body with this environment: of `chances`, the
-/// settlements lose more the more the environment harms, and what they lose goes to ruins
+/// The chances of the generator `region` on a generated body with this environment: of `chances`,
+/// the settlements lose more the more the environment harms, and what they lose goes to ruins
 /// (`docs/adr/0019-generated-systems.md`, D21).
 fn settled(chances: &RegionParams, environment: &Environment) -> RegionParams {
     let harm: u32 = harm_of(environment).iter().sum();

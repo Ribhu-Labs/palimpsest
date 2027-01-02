@@ -135,8 +135,8 @@ AGENTS.md rule 12, and the owner decided E8 to E10 on 2026-12-30. E4 and the poi
     changes only where the body or what protects changes.
 - **E2. What protects:** a carried item whose item kind `protects` against a harm, against that
   harm alone; being in a building; and being aboard the ship. The last two stop all four, but on
-  a ride a building does not ([ADR 0021](0021-transport-network-and-fast-travel.md), D36). Nothing
-  is worn by command (`an_item_protects_against_what_its_kind_names_and_nothing_else`,
+  a ride a building does not ([ADR 0021](0021-transport-network-and-fast-travel.md), D36), nor on
+  a walk of `Travel` (there, D41). Nothing is worn by command (`an_item_protects_against_what_its_kind_names_and_nothing_else`,
   `a_building_protects_over_and_under_its_footprint`,
   `beside_the_ship_and_during_a_take_off_the_ship_does_not_protect`).
   - Implementer: "in a building" is what a drop there is
@@ -525,7 +525,8 @@ beyond one sentence of the plan (C6). What is marked "Implementer" was settled w
     and the unit tests of `crates/core/src/combat.rs`.
 - **C4. A fight lives in the live level.** What a target has lost is not stored, not in a save and
   not a fact. It is whole again once the player has left, after a command that passes time or moves
-  the player (`Wait`, `Sleep`, `Teleport`, `UseAnomaly`, `TakeOff`, `JumpTo`, `Land`, `Board`), and
+  the player (`Wait`, `Sleep`, `Teleport`, `UseAnomaly`, `TakeOff`, `JumpTo`, `Land`, `Board`,
+  `Travel`), and
   in a loaded game. A save and a commit end no wound, and a command that is refused ends neither a
   wound nor an attack to come. Implementer: the player has left once they are more than 300 m from
   where they last hit it. `a_command_that_moves_the_player_or_passes_time_ends_the_wounds`,

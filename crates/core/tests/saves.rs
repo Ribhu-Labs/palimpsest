@@ -4464,6 +4464,14 @@ fn each_call_has_an_answer_where_the_world_has_no_regions_on_foot_and_aboard() {
                 (Command::Land { site: id(YARD) }, land_at(YARD)),
                 (Command::Land { site: id(CAMP) }, land_at(CAMP)),
                 (
+                    Command::Travel { to: id(CAMP) },
+                    aboard_or(CommandError::Trip(TripError::NoSuchBody(moon.clone()))),
+                ),
+                (
+                    Command::Travel { to: id(YARD) },
+                    aboard_or(CommandError::Trip(TripError::NoSuchSite(id(YARD)))),
+                ),
+                (
                     Command::BuyTicket {
                         line: id(LOOP),
                         to: id(HALT),
@@ -4979,6 +4987,13 @@ fn each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions() {
                     aboard_or(CommandError::NoSuchLine(generated.clone())),
                 ),
             ];
+            let travel = |site: &str, error| {
+                let command = Command::Travel { to: id(site) };
+                (command, aboard_or(CommandError::Trip(error)))
+            };
+            refused.push(travel(CAMP, TripError::NoSuchBody(body.clone())));
+            let gone = TripError::NoSuchSite(id(MOON_SITE));
+            refused.push(travel(MOON_SITE, gone));
             let jump_to = |body: &str| Command::JumpTo { body: id(body) };
             match to_planet {
                 Err(error) if aboard => refused.push((jump_to(GEN_PLANET), error)),
@@ -5139,8 +5154,8 @@ fn each_call_has_an_answer_on_a_ride_where_a_generated_body_is_gone_or_has_no_re
                 to: stops[1].clone(),
             },
             Command::TakeOff,
-            Command::Sleep {
-                duration: LEAST_SLEEP,
+            Command::Travel {
+                to: stops[1].clone(),
             },
             refit_command(0, ""),
         ] {
@@ -5155,8 +5170,13 @@ fn each_call_has_an_answer_on_a_ride_where_a_generated_body_is_gone_or_has_no_re
         assert_eq!(core.step(), Ok(vec![]));
         assert!(core.time() > before);
         assert_eq!(core.player().position, here);
-        let left = left(&core);
-        wait(&mut core, left);
+        // So does a sleep in the seat, up to just before the arrival, and then no more.
+        let duration = GameTime(u64::MAX);
+        core.command(Command::Sleep { duration }).unwrap();
+        assert_eq!(core.player().position, here);
+        assert_unchanged(&mut core, Command::Sleep { duration }, CommandError::Riding);
+        assert_eq!(left(&core), 1);
+        wait(&mut core, 1);
         assert_eq!(core.ride(), None);
         assert_ne!(core.player().position, here);
         assert_eq!(core.step(), Err(no_body()));
@@ -6394,6 +6414,15 @@ fn a_load_refuses_a_ride_that_cannot_be() {
         vec![boarded.clone(), harmed(1_000_000)],
         // A death on the way, which makes no arrival.
         vec![harmed(1), boarded.clone(), wait(2 * takes)],
+        // A sleep on the way, and one that ends just before the arrival.
+        vec![boarded.clone(), wait(LEAST_SLEEP.0), PlayerFact::Slept],
+        vec![
+            boarded.clone(),
+            wait(takes - 1),
+            PlayerFact::Slept,
+            wait(1),
+            PlayerFact::Arrived,
+        ],
     ] {
         let (changed, loaded) = load_after(&save, &facts);
         match loaded {
@@ -6498,6 +6527,17 @@ fn a_load_refuses_a_ride_that_cannot_be() {
         assert_eq!(loaded, Err(LoadError::Facts { what }), "{changed}");
     }
 
+    // A sleep on a ride has its wait behind the boarding, and ends before the arrival.
+    let short = CommandError::SleepTooShort.to_string();
+    for facts in [
+        vec![boarded.clone(), PlayerFact::Slept],
+        vec![boarded.clone(), wait(LEAST_SLEEP.0 - 1), PlayerFact::Slept],
+        vec![wait(LEAST_SLEEP.0), boarded.clone(), PlayerFact::Slept],
+    ] {
+        refused(&facts, &short);
+    }
+    refused(&[boarded.clone(), wait(takes), PlayerFact::Slept], CANNOT);
+
     // What a rider cannot do, between the boarding and the arrival.
     let riding = CommandError::Riding.to_string();
     let market = id(MARKET);
@@ -6512,7 +6552,6 @@ fn a_load_refuses_a_ride_that_cannot_be() {
             position: parked.clone(),
         }],
         vec![PlayerFact::Consulted { market }],
-        vec![wait(LEAST_SLEEP.0), PlayerFact::Slept],
         vec![PlayerFact::Bought {
             line: id(LOOP),
             to: id(END),
@@ -6641,6 +6680,10 @@ fn a_replay_refuses_a_ride_that_cannot_be() {
     let seq = arrival as u64;
     assert_eq!(late, [1, 24, HOUR].map(|_| Err(ReplayError::Fact { seq })));
     refused(&[(0, PlayerFact::Arrived)], 0);
+    // A sleep on the way without its wait.
+    let mut slept = facts[..=boarding].to_vec();
+    slept.push((slept[boarding].0, PlayerFact::Slept));
+    refused(&slept, boarding + 1);
     // A move on the way.
     let mut moved = facts[..=boarding].to_vec();
     let to = core.player().position.clone();
@@ -6950,6 +6993,8 @@ fn each_call_has_an_answer_on_a_ride_in_a_changed_world() {
         }
         assert_eq!(core.boarding(), Err(CommandError::Riding), "{name}");
         assert_unchanged(&mut core, Command::Board, CommandError::Riding);
+        let travel = Command::Travel { to: id(END) };
+        assert_unchanged(&mut core, travel, CommandError::Riding);
         assert_eq!(core.step(), Ok(vec![]), "{name}");
         core.nearby(10.0).unwrap();
         let left = left(&core);

@@ -2524,15 +2524,16 @@ fn what_a_rider_cannot_do_is_refused_and_changes_nothing() {
             },
             Command::Board,
             Command::TakeOff,
+            // These rides are shorter than a sleep.
             Command::Sleep {
                 duration: LEAST_SLEEP,
-            },
-            Command::Sleep {
-                duration: GameTime(1),
             },
         ] {
             assert_refused(&mut at.core, command, CommandError::Riding);
         }
+        let duration = GameTime(1);
+        let short = Command::Sleep { duration };
+        assert_refused(&mut at.core, short, CommandError::SleepTooShort);
         assert_eq!(at.core.throw(flask, 0.0, 0.0), Err(CommandError::Riding));
         // A ride is on foot.
         let body = id(MOON);
@@ -2818,6 +2819,134 @@ fn a_player_sleeps_after_a_ride() {
     }
 }
 
+/// Ten hours a leg, and one vehicle.
+fn night() -> String {
+    line_text(PLANET, "night", &STOPS[..2], [600, 1, 1_000])
+}
+
+/// A generated line of the demo's planet whose ride is longer than a sleep.
+const LONG_LINE: &str = "gen:/corrowan/dassery/tannerow/line-4";
+
+/// Rides that are long enough for a sleep: on a line of a pack, and on a generated one.
+fn long_rides() -> [At; 2] {
+    let core = shop(Some(10), &night());
+    let to = STOPS[1];
+    let authored = ticket_at(core, &on_planet("night"), STOPS[0], to, to, 1);
+    let core = shop(Some(1_000_000), "");
+    let stops = core.line(&id(LONG_LINE)).unwrap().stops;
+    let [from, to] = [stops[0].as_str(), stops[1].as_str()];
+    let generated = ticket_at(core, LONG_LINE, from, to, to, 1);
+    [authored, generated]
+}
+
+/// Sleeps on the ride, asking for `asked`, and checks that the player slept for `slept` in their
+/// seat, and that a load and a replay give this.
+fn sleep_on(at: &mut At, asked: u64, slept: u64) {
+    let woken = at.core.time().0 + slept;
+    let duration = GameTime(asked);
+    let events = at.core.command(Command::Sleep { duration }).unwrap();
+    let now = GameTime(woken);
+    assert_eq!(events, [Event::TimePassed { now }], "{asked} {}", at.line);
+    assert_eq!(at.core.time(), now);
+    let last = facts_from(&at.core, 0).pop();
+    assert_eq!(last, Some((woken, PlayerFact::Slept)));
+    assert_eq!(at.core.condition().fatigue, 0);
+    at.assert_rides_along();
+    at.assert_saved();
+}
+
+#[test]
+fn a_sleep_on_a_ride_that_ends_before_the_arrival_is_as_long_as_asked() {
+    for mut at in long_rides() {
+        at.board();
+        let boarded = at.core.time().0;
+        wait(&mut at.core, 1);
+        sleep_on(&mut at, LEAST_SLEEP.0, LEAST_SLEEP.0);
+        // The wait before the sleep is one fact with its wait, behind the boarding.
+        let facts = facts_from(&at.core, 0);
+        let [.., (_, boarding), wait_and_sleep, _] = &facts[..] else {
+            panic!("{facts:?}");
+        };
+        assert!(
+            matches!(boarding, PlayerFact::Boarded { .. }),
+            "{boarding:?}"
+        );
+        assert_eq!(*wait_and_sleep, (boarded, waited(1 + LEAST_SLEEP.0)));
+        let left = at.left();
+        wait(&mut at.core, left);
+        at.assert_arrived();
+        at.assert_saved();
+    }
+}
+
+/// The player wakes in their seat, and the next wait or live step makes the arrival.
+#[test]
+fn a_sleep_on_a_ride_ends_just_before_the_arrival() {
+    for ask in 0..6 {
+        for steps_there in [false, true] {
+            for mut at in long_rides() {
+                at.board();
+                let left = at.left();
+                let asked = [
+                    left - 2,
+                    left - 1,
+                    left,
+                    MOST_WAIT_UNITS,
+                    MOST_WAIT_UNITS + 1,
+                    u64::MAX,
+                ][ask];
+                sleep_on(&mut at, asked, asked.min(left - 1));
+                let events = if steps_there {
+                    steps(&mut at.core, 1)
+                } else {
+                    let duration = GameTime(2);
+                    at.core.command(Command::Wait { duration }).unwrap()
+                };
+                let to = at.to.clone();
+                assert!(events.contains(&Event::Arrived { to }), "{events:?}");
+                at.assert_arrived();
+                at.assert_saved();
+            }
+        }
+    }
+}
+
+#[test]
+fn a_sleep_on_a_ride_needs_the_shortest_sleep_before_the_arrival() {
+    let too_short = [0, 1, LEAST_SLEEP.0 - 1];
+    let refused = |at: &mut At, asked: u64, error: CommandError| {
+        let duration = GameTime(asked);
+        assert_refused(&mut at.core, Command::Sleep { duration }, error);
+    };
+    // The shortest sleep and one time unit are left, and one unit less.
+    for mut at in long_rides() {
+        at.board();
+        let left = at.left();
+        wait(&mut at.core, left - LEAST_SLEEP.0 - 1);
+        for asked in too_short {
+            refused(&mut at, asked, CommandError::SleepTooShort);
+        }
+        sleep_on(&mut at, LEAST_SLEEP.0, LEAST_SLEEP.0);
+    }
+    for mut at in long_rides() {
+        at.board();
+        let left = at.left();
+        wait(&mut at.core, left - LEAST_SLEEP.0);
+        for asked in [
+            LEAST_SLEEP.0,
+            LEAST_SLEEP.0 + 1,
+            MOST_WAIT_UNITS + 1,
+            u64::MAX,
+        ] {
+            refused(&mut at, asked, CommandError::Riding);
+        }
+        for asked in too_short {
+            refused(&mut at, asked, CommandError::SleepTooShort);
+        }
+        at.assert_saved();
+    }
+}
+
 /// The demo's planet and its sites, with these values of its environment, and a building over
 /// each of the first and third stop.
 fn harmful(environment: &str) -> Setting {
@@ -2836,7 +2965,7 @@ fn harmful(environment: &str) -> Setting {
         .concat();
     // And a leg of an hour, whose arrival is on a whole hour.
     let slow = line_text(PLANET, "slow", &STOPS[..2], [60, 2, 1]);
-    let text = format!("{places}{}{huts}{}{slow}", sites(), tram());
+    let text = format!("{places}{}{huts}{}{slow}{}", sites(), tram(), night());
     let path = root.join("settings/demo/setting.toml");
     let setting = Setting::load_with_text(&path, "demo", "records/places.toml", &text);
     setting.unwrap_or_else(|e| panic!("{e}"))
@@ -3074,6 +3203,88 @@ fn an_item_that_lands_in_the_step_of_the_arrival_protects_nobody() {
         assert_eq!(steps(&mut waits.core, flies), std::slice::from_ref(&landed));
         waits.assert_saved();
     }
+}
+
+/// The long rides in a game of this setting, each with a player who has taken no harm yet.
+fn harmed_long_rides(setting: &Setting) -> [At; 2] {
+    let game = || Core::new_game(setting.clone(), SEED).unwrap();
+    let mut core = game();
+    stand_at(&mut core, STOPS[0]);
+    let to = STOPS[1];
+    let authored = ticket_at(core, &on_planet("night"), STOPS[0], to, to, 1);
+
+    let mut core = game();
+    stand_at(&mut core, BUNKHOUSE);
+    let line = id(LONG_LINE);
+    let stops = core.line(&line).unwrap().stops;
+    let capacity = core.line(&line).unwrap().capacity;
+    let departures = core.departures(&stops[0], 1000).into_iter();
+    let mut towards = departures.filter(|it| it.line == line && it.to == stops[1]);
+    let time = towards.find(|it| it.seats_taken < capacity).unwrap().time.0;
+    if time > 0 {
+        wait(&mut core, time);
+    }
+    let [from, to] = [stops[0].as_str(), stops[1].as_str()];
+    let generated = ticket_at(core, LONG_LINE, from, to, to, 1);
+    [authored, generated]
+}
+
+/// A sleep on a ride takes the harm of the ride, and one that death cuts is no sleep, also where
+/// the wait was long enough for one.
+#[test]
+fn a_death_in_a_sleep_on_a_ride_writes_no_sleep() {
+    for (points, dies) in [(3, false), (15, true)] {
+        for mut at in harmed_long_rides(&radiation(points)) {
+            at.board();
+            assert_eq!(at.core.condition().radiation, points, "{}", at.line);
+            let (boarded, left) = (at.core.time().0, at.left());
+            let seq = at.core.facts().len();
+            let duration = GameTime(MOST_WAIT_UNITS);
+            let events = at.core.command(Command::Sleep { duration }).unwrap();
+            let now = at.core.time();
+            assert_eq!(events, [Event::TimePassed { now }]);
+            assert_eq!(at.core.condition().dead, dies);
+            let slept = now.0 - boarded;
+            assert!(slept > LEAST_SLEEP.0, "{slept}");
+            let mut expected = vec![(boarded, waited(slept))];
+            if dies {
+                assert!(slept < left - 1, "{slept} {left}");
+            } else {
+                assert_eq!(slept, left - 1);
+                expected.push((now.0, PlayerFact::Slept));
+            }
+            assert_eq!(facts_from(&at.core, seq), expected);
+            at.assert_rides_along();
+            at.assert_saved();
+        }
+    }
+}
+
+/// As before any wait: here the packs have changed during the ride.
+#[test]
+fn a_sleep_on_a_ride_writes_a_changed_harm_first() {
+    let [mut at, _] = harmed_long_rides(&radiation(3));
+    at.board();
+    let save = at.core.save().unwrap();
+    at.core = Core::load(radiation(7), &save).unwrap().0;
+    let duration = LEAST_SLEEP;
+    at.core.command(Command::Sleep { duration }).unwrap();
+    // It takes the place of the one that boarding wrote, as at the tail of any log.
+    let facts = facts_from(&at.core, 0);
+    assert!(
+        matches!(
+            facts[..],
+            [
+                ..,
+                (_, PlayerFact::Boarded { .. }),
+                (_, PlayerFact::Endured { radiation: 7, .. }),
+                (_, PlayerFact::Waited { .. }),
+                (_, PlayerFact::Slept)
+            ]
+        ),
+        "{facts:?}"
+    );
+    at.assert_saved();
 }
 
 /// A8 of #293.
