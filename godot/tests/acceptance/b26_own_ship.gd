@@ -260,7 +260,8 @@ func _wait_for(what: String, done: Callable) -> void:
 		await physics_frame
 		frames += 1
 	var held: bool = done.call()
-	_check(what, _scene.get_node("Screen").find_children("*", "Label", true, false).map(func(line: Label) -> String: return line.text), held)
+	# On a failure, what the scene says.
+	_check(what, _scene.find_children("*", "Label", true, false).map(func(line: Label) -> String: return line.text), held)
 
 
 ## Holds the key of an action down, or lets go of it. A copy of the action's own key event, so that an
