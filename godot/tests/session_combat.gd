@@ -612,13 +612,18 @@ func _limit_the_flash() -> void:
 	await _frames(Combat.APART)
 	_kill(third)
 	_scene._process(0)
+	# Back where the grazer has a node, still in the same frame.
+	_go_beside(second)
+	_scene._process(0)
+	_expect("a kill starts no flash", _coloured(second), 0)
 	_blow(second)
 	_expect("a blow right after a kill has its flash", _coloured(second) > 0, true)
 	# The count goes on with the panel open.
 	await _tap("panel")
-	await _frames(Combat.APART)
+	await _draw_after(Combat.APART)
+	_expect("the flash ends with the panel open", _coloured(second), 0)
 	_blow(second)
-	_expect("a flash with the panel open", _coloured(second) > 0, true)
+	_expect("and one begins there", _coloured(second) > 0, true)
 	await _tap("panel")
 	# A load ends the white, and not the count.
 	await _tap("load")
