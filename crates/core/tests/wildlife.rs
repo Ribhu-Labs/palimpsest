@@ -2213,6 +2213,29 @@ fn a_kill_comes_before_the_bites_of_its_step() {
     }
 }
 
+/// R3 of Issue 314: a killed pack hunter attacks no more, and the rest of its pack goes on.
+#[test]
+fn a_killed_hunter_attacks_no_more_and_its_pack_goes_on() {
+    let setting = fight(&beast("pack-hunter", "meat", 0.01, 5.0, 2_000.0), 0.0);
+    let mut core = Core::new_game(setting, 7).unwrap();
+    // They come to the player.
+    for _ in 0..600 {
+        core.step().unwrap();
+    }
+    core.attack(None, 0.0, 0.0).unwrap();
+    let events = core.step().unwrap();
+    let killed = events.into_iter().find_map(|event| match event {
+        Event::Killed { target } => Some(target),
+        _ => None,
+    });
+    let killed = killed.expect("a kill");
+    let mut by = BTreeSet::new();
+    for _ in 0..600 {
+        by.extend(hurts(&mut core).0);
+    }
+    assert!(by.len() > 1 && !by.contains(&killed), "{by:?}");
+}
+
 /// N4: a step that is refused changes nothing, animals included.
 #[test]
 fn a_refused_step_moves_no_animal() {

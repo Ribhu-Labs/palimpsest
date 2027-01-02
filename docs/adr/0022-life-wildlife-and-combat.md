@@ -701,8 +701,9 @@ building.
   in `crates/core/tests/core_api.rs`.
 - **N7. Limits.** Walls, the ground and ships stop no animal, as they stop no shot (C3, #437). An
   animal does not turn from another: two can stand in one place. Animals hunt no animals. A kill
-  of one hunter leaves the others of its pack as they are, one fewer. There is no injury beyond
-  the health that a hit takes (C10).
+  of one hunter leaves the others of its pack as they are, one fewer
+  (`a_killed_hunter_attacks_no_more_and_its_pack_goes_on` in `crates/core/tests/wildlife.rs`).
+  There is no injury beyond the health that a hit takes (C10).
 
 **What the acceptance test of B19 relies on,** beside the public API: the setting
 `crates/core/tests/fixtures/saves/v1-kill/setting.toml`, whose packs never change a byte
