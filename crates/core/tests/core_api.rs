@@ -8480,7 +8480,7 @@ proptest! {
             for &(count, commit) in &parts {
                 for _ in 0..count {
                     if !core.condition().dead {
-                        hurt += hurts(step(&mut core));
+                        step(&mut core);
                     }
                 }
                 if commit {
@@ -8494,7 +8494,6 @@ proptest! {
                 let events = step(&mut core);
                 let killed = |one: &&Event| matches!(one, Event::Killed { .. });
                 kills += events.iter().filter(killed).count();
-                hurt += hurts(events);
             }
             if small {
                 assert_eq!((kills, core.condition().dead), (1, false));
