@@ -747,6 +747,11 @@ impl Setting {
                 if self.record(RecordType::Body, id).is_some() {
                     add("id", "a body has this ID".to_owned());
                 }
+                if let Some(market) = record.get("supplied_by").and_then(Value::as_str)
+                    && self.record(RecordType::Market, market).is_none()
+                {
+                    add("supplied_by", format!("no market has the ID {market}"));
+                }
                 if let Some(stops) = record.strings("stops") {
                     if stops.len() < 2 {
                         let count = stops.len();
@@ -969,13 +974,6 @@ impl Setting {
                 let key = (RecordType::Line, id.to_owned());
                 let message = format!("must not be above {MOST_VEHICLES} vehicles");
                 problems.push(self.problem(&key, "vehicles", message));
-            }
-            if let Some(market) = record.get("supplied_by").and_then(|value| value.as_str())
-                && self.record(RecordType::Market, market).is_none()
-            {
-                let key = (RecordType::Line, id.to_owned());
-                let message = format!("no market has the ID {market}");
-                problems.push(self.problem(&key, "supplied_by", message));
             }
         }
 

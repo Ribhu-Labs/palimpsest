@@ -3601,3 +3601,80 @@ proptest! {
         }
     }
 }
+
+// -- suspended lines ------------------------------------------------------------
+
+/// The line `slot` on the planet, and with it a market that supplies it and is dry from the tick
+/// of the hour `hour` on, or of the first hour for 0.
+fn running_out(line: &str, hour: u32) -> String {
+    let market = format!("{}/market", STOPS[0]);
+    format!(
+        "{line}supplied_by = '{market}'\n[[market]]\nid = '{market}'\ngood = 'cell'\n\
+         stock = {hour}\ntarget_stock = 1\ncapacity = 100\nproduction_per_tick = 0\n\
+         consumption_per_tick = 1\nbase_price = 1\nmin_price = 1\nmax_price = 1\n"
+    )
+}
+
+proptest! {
+    // Each case makes two games of the demo.
+    #![proptest_config(ProptestConfig::with_cases(48))]
+
+    /// What a suspended line does to its vehicles, held against a twin game where no market
+    /// supplies the line: a vehicle goes on as there up to the first departure of it from an end
+    /// of the line from the suspension on, and stays where it is then.
+    #[test]
+    fn a_vehicle_of_a_suspended_line_finishes_its_run_and_stays_at_that_end(
+        minutes in prop_oneof![Just(30u32), Just(60), Just(120), 1..=200u32],
+        vehicles in 1..=6u32,
+        count in 2..=4usize,
+        hour in 0..40u32,
+        later in 0..100_000_000u64,
+    ) {
+        let stops = &STOPS[..count];
+        let line = line_text(PLANET, "loop", stops, [minutes, vehicles, 40]);
+        let since = u64::from(hour.max(1)) * GameTime::HOUR.0;
+        let mut running = game(&line);
+        let mut stopped = game(&running_out(&line, hour));
+        wait(&mut running, since);
+        wait(&mut stopped, since);
+        let name = format!("{PLANET}/loop");
+        let ends = [stops[0], stops[count - 1]];
+        for stop in stops {
+            prop_assert_eq!(stopped.departures(&id(stop), 10), []);
+            prop_assert_eq!(stopped.lines_at(&id(stop)).unwrap().len(), 1);
+        }
+        let departures: Vec<_> = ends
+            .iter()
+            .flat_map(|stop| running.departures(&id(stop), 1000))
+            .collect();
+        for number in 0..vehicles {
+            let own = departures.iter().filter(|departure| departure.vehicle == number);
+            let stands = own.map(|departure| departure.time.0).min().unwrap();
+            let times = [0, since / 2, since, stands.saturating_sub(1), stands, stands + 1];
+            for time in times.into_iter().chain([stands + later]) {
+                let expected = vehicle(&running, &name, number, time.min(stands));
+                prop_assert_eq!(vehicle(&stopped, &name, number, time), expected);
+            }
+            let standing = vehicle(&stopped, &name, number, stands);
+            prop_assert_eq!(standing.part, 0.0);
+            prop_assert!(ends.contains(&standing.from.as_str()), "{:?}", standing);
+        }
+        // Long after, the game still has the line, and each vehicle is an entity at its end of it.
+        wait(&mut stopped, later + 100 * GameTime::HOUR.0);
+        prop_assert!(stopped.line(&id(&name)).is_some());
+        let slot = "gen:/corrowan/dassery/tannerow/loop";
+        let listed = stopped.contents(&id(&name)).unwrap();
+        prop_assert_eq!(listed.len(), vehicles as usize);
+        for number in 0..vehicles {
+            let place = vehicle(&stopped, &name, number, stopped.time().0);
+            prop_assert_eq!(place.part, 0.0);
+            let position = place.position.unwrap();
+            let one = id(&format!("{slot}/vehicle-{number}"));
+            prop_assert_eq!(&entity(&stopped, &one).unwrap().position, &position);
+            stopped.command(Command::Teleport { to: position.clone() }).unwrap();
+            let near = stopped.nearby(1.0).unwrap();
+            let found = near.iter().find(|found| found.id == one);
+            prop_assert_eq!(found.map(|found| &found.position), Some(&position));
+        }
+    }
+}

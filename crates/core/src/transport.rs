@@ -219,8 +219,8 @@ impl Core {
         Ok(lines.filter(|line| line.stops.contains(stop)).collect())
     }
 
-    /// The next `count` departures at a stop, from now on, over all lines, in the order of their
-    /// times, then of their lines and then of the stops that they go to. At most
+    /// The next `count` departures at a stop, from now on, over all lines that run, in the order
+    /// of their times, then of their lines and then of the stops that they go to. At most
     /// [`MOST_DEPARTURES`]. The generated lines are not among them where a generator fails.
     pub fn departures(&self, stop: &PathId, count: usize) -> Vec<Departure> {
         let world = self.world();
@@ -255,7 +255,8 @@ impl Core {
     }
 
     /// Where the vehicle with this number of a line is at a game time, past or to come. `None` if
-    /// there is no such vehicle.
+    /// there is no such vehicle. While the line is suspended, a time behind the end of the run
+    /// that it was on gives where it stays then.
     pub fn vehicle(
         &self,
         line: &PathId,

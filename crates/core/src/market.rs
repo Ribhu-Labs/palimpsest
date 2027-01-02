@@ -1,4 +1,4 @@
-//! The macro level in milestone 1: what the rule `market` makes of a market in one macro tick
+//! The macro tick, and what the rule `market` makes of a market in it
 //! (`docs/adr/0010-macro-tick-and-market.md`).
 
 use crate::{

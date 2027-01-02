@@ -16,8 +16,8 @@ use crate::{
     wildlife::Acting,
 };
 
-/// The game that asks: its time, how many schedules it has evaluated, what it has killed, and the
-/// animals that act.
+/// The game that asks: its time, how many schedules it has evaluated, what it has killed, the
+/// animals that act, and the suspended lines.
 #[derive(Clone, Copy)]
 pub(crate) struct Now<'a> {
     pub time: GameTime,

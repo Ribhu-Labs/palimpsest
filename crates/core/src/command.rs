@@ -151,17 +151,20 @@ pub enum Command {
     /// `EndOfTime` or `Lookup`.
     Land { site: PathId },
     /// Buys a ticket for one ride on `line` to its stop `to`, at its fare, for a player on foot
-    /// who is at another of its stops. Refused with `Riding`, `Aboard`, `TicketHeld`,
-    /// `NoSuchLine`, `NoSuchStop`, `NotAtStop`, `AtDestination`, `NoSeats`, `NotEnoughMoney` or
-    /// `Lookup`.
+    /// who is at another of its stops. A held ticket of a suspended line does not stand in the
+    /// way: the new one takes its place, and its fare is not paid back (ADR 0021, D44). Refused
+    /// with `Riding`, `Aboard`, `TicketHeld`, `NoSuchLine`, `NoSuchStop`, `NotAtStop`,
+    /// `AtDestination`, `NoSeats`, `NotEnoughMoney`, `LineSuspended` or `Lookup`.
     BuyTicket { line: PathId, to: PathId },
     /// Boards a vehicle with the ticket, for a player on foot at a stop of its line. It takes the
     /// first departure from now on, now included, that goes towards the destination with a free
     /// seat: lets the time to it pass as [`Command::Wait`] does, and puts the player on the ride
     /// ([`Core::ride`]), which uses up the ticket. [`Core::boarding`] says which departure that
-    /// is. Where the player dies before it, the time passes to there and nothing is boarded.
-    /// Refused with `Riding`, `Aboard`, `NoTicket`, `NoSuchLine`, `NoSuchStop`, `NotAtStop`,
-    /// `AtDestination`, `NoSeats`, `BetweenBodies`, `NoDeparture`, `EndOfTime` or `Lookup`.
+    /// is. Where the player dies before it, or a macro tick suspends the line, the time passes
+    /// and nothing is boarded.
+    /// Refused with `Riding`, `Aboard`, `NoTicket`, `LineSuspended`, `NoSuchLine`,
+    /// `NoSuchStop`, `NotAtStop`, `AtDestination`, `NoSeats`, `BetweenBodies`, `NoDeparture`,
+    /// `EndOfTime` or `Lookup`.
     ///
     /// While the player rides, a live step only passes time, and [`Command::Teleport`],
     /// [`Command::Take`], [`Command::Drop`], [`Command::ConsultNarrator`],
@@ -186,7 +189,8 @@ pub enum Command {
     /// way of a harm, and then does as [`Command::Teleport`] to the site. For a ride it does as
     /// [`Command::BuyTicket`], but not for a held ticket of the first ride, then as
     /// [`Command::Board`], at the departure of the plan, and waits to the arrival. It ends where
-    /// the player dies, and says what happened up to there.
+    /// the player dies, or where it would ride a line that a macro tick has suspended on the way
+    /// (D45), and says what happened up to there.
     ///
     /// Refused with `Riding`, `Aboard`, `Trip`, `AtDestination` where the plan has no leg,
     /// `TicketHeld`, `NotEnoughMoney`, what `BuyTicket` and `Board` give for a ride of the plan
@@ -1038,7 +1042,6 @@ impl Core {
                 {
                     return Err(CommandError::TicketHeld(ticket.line));
                 }
-                self.state.runs(&line)?;
                 let price = self.world().fare_at(&self.player().position, &line, &to)?;
                 let balance = self.money().checked_sub(price.into());
                 let fact = PlayerFact::Bought {
