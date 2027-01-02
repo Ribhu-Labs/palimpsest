@@ -3487,16 +3487,21 @@ fn a_query_makes_the_buildings_of_a_site_once() {
         assert_eq!(count(&|| _ = core.entity(id).unwrap()), 1, "{id}");
         assert_eq!(count(&|| _ = core.contents(id).unwrap()), 1, "{id}");
     }
-    let near = core.nearby(10_000.0).unwrap();
+    let mut near = Vec::new();
+    let before = runs.get();
+    near.extend(core.nearby(10_000.0).unwrap());
+    let first = runs.get() - before;
     let generated =
         |e: &&Entity| matches!(e.kind, EntityKind::Site(_)) && e.id.layer() == Layer::Gen;
     let sites = near.iter().filter(generated).count();
     assert!(sites > 400 && near.iter().any(resident_kind));
-    // And once for each port of the body: a generated line follows from the number of buildings
-    // of its two ports (ADR 0021, D21), also for a port that the query lists.
+    // The first such query also makes them once for each port of the body: a generated line follows
+    // from the number of buildings of its two ports (ADR 0021, D21), also for a port that the query
+    // lists. The core keeps the lines, so the next one does not (D23).
     let ports = core.ports(&id(PEBBLE)).unwrap().len();
     assert!(ports > 1);
-    assert_eq!(count(&|| _ = core.nearby(10_000.0).unwrap()), sites + ports);
+    assert_eq!(first, sites + ports);
+    assert_eq!(count(&|| _ = core.nearby(10_000.0).unwrap()), sites);
 }
 
 /// S6 of #31. The save is one that no game writes.
@@ -5712,8 +5717,9 @@ fn the_ground_under_many_places_makes_the_system_and_the_terrain_once() {
 }
 
 /// A query about animals makes the species and the system of a body once, and no species where
-/// nothing can live. The animals of `nearby` are on the ground that it makes for the sites; its
-/// lines make the terrain a second time, with animals and without.
+/// nothing can live. The animals of `nearby` are on the ground that it makes for the sites. The
+/// core has the lines of the body from the query before, so they make no terrain again; where it
+/// has none, as in the last case, they make it a second time.
 #[test]
 fn a_query_about_animals_makes_the_species_and_the_terrain_once() {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/packs");
@@ -5747,11 +5753,7 @@ fn a_query_about_animals_makes_the_species_and_the_terrain_once() {
         let entity = made(&|| drop(core.entity(&animal).unwrap().unwrap()));
         let herds = made(&|| drop(core.herds(&region).unwrap()));
         let once = [1, 1, systems];
-        assert_eq!(
-            [nearby, entity, herds],
-            [[1, 2, systems], once, once],
-            "{body}"
-        );
+        assert_eq!([nearby, entity, herds], [once, once, once], "{body}");
     }
     let above = Position {
         body: id("auth:/rim/lode/pebble"),
