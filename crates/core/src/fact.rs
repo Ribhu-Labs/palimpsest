@@ -541,7 +541,7 @@ impl State {
     /// or who steps in and out of a harm, does not make it grow.
     ///
     /// Of a dead player it takes a move, a wait, an `endured` and the landing of a thrown item
-    /// alone (ADR 0022, E5). Of a player on a ride it takes no move, take, drop, consult, sleep,
+    /// alone (ADR 0022, E5). Of a player on a ride it takes no move, take, drop, consult,
     /// take-off, purchase, boarding, refit or kill.
     pub fn act(&mut self, kind: PlayerFact, found: Option<Found>) -> Result<(), CommandError> {
         let time = self.time;
@@ -561,7 +561,6 @@ impl State {
                 | PlayerFact::Took { .. }
                 | PlayerFact::Dropped { .. }
                 | PlayerFact::Consulted { .. }
-                | PlayerFact::Slept
                 | PlayerFact::TookOff { .. }
                 | PlayerFact::Bought { .. }
                 | PlayerFact::Boarded { .. }

@@ -7,6 +7,7 @@ timetables, fares and capacity, and fast travel over it. What it calls a station
 The research team made these decisions under AGENTS.md rule 12, D1 to D11 in #277, D12 to
 D16 in #284, D17 to D20 in #289, D21 to D25 in #295, D26 to D30 in #285, D31 to D38 in
 #293 and D39 to D41 in #300. The points marked "implementer" were left open there and settled while building it.
+#422 changed what D35 says of `Sleep`.
 The words "line", "stop", "vehicle", "departure", "trip", "purse", "ticket" and "ride" are in
 [CONTEXT.md](../../CONTEXT.md). The code is in `crates/core/src/transport.rs`, that of D12 to
 D16 in `crates/core/src/trip.rs`, that of D39 to D41 in `command.rs`, and the generators of D17 and D21 in `port.rs` and `line.rs`
@@ -176,8 +177,11 @@ of `crates/core/src/generators/`. A test named here without a file is in
   - Implementer: the editors' preview shows the candidates of each slot and says that it shows no
     ports (`a_preview_shows_what_the_core_makes_of_the_values_of_the_setting` in
     `crates/editors/tests/http.rs`).
-  - A generated body has ports too (`a_generated_body_has_ports`).
-  - At the demo's chances all 32 miss about once in 700,000. The slot then has no port
+  - A generated body can have ports too (`a_generated_body_has_ports`). A harsh one has fewer
+    settlements ([ADR 0019](0019-generated-systems.md), D21), so a slot of it misses more often,
+    and one where nobody could live has no port.
+  - On a body of a pack, at the demo's chances (`settlement` 0.1 in each of the 4 site slots of a
+    region), all 32 miss about once in 700,000. The slot then has no port
     (`a_slot_whose_candidates_have_no_settlement_has_no_port`), and a place with no stop has no
     transport, which `VISION.md` allows.
   - A port keeps the number of its slot, so a body can have ports and no `port-1` (D21).
@@ -348,18 +352,39 @@ of `crates/core/src/generators/`. A test named here without a file is in
   | `Take`, `Drop`, a throw | refused | there is no state for a thing on a moving vehicle |
   | an attack ([ADR 0022](0022-life-wildlife-and-combat.md), C1) | refused | as for a throw: a player on a ride makes no kill (C5 there) |
   | `ConsultNarrator`, `BuyTicket` | refused | the player is on their way, and deals with no market or stop |
-  | `Sleep` | refused | a sleep over the arrival would be two waits with `arrived` between, and a load asks for one wait before a sleep |
   | `TakeOff`, `Refit` | refused | the ship is not on the vehicle (`a_load_refuses_a_refit_on_a_ride` holds that of `Refit`) |
   | `Board` | refused | they ride already |
   | `Travel` | refused | its walks end in a `Teleport` and its rides start with a `BuyTicket` (D39) |
   | `JumpTo`, `Land` | `NotAboard` | they are for the player aboard, and a ride is on foot |
   | `Wait` | works | it is how the ride is skipped |
+  | `Sleep` | ends before the arrival, refused where that leaves too little time (below) | `VISION.md` has the player sleep in their seat |
   | `Use` | works | the item is with the player |
 
   Walking, hopping and the flight input move nobody on a ride, and `Core::pump` gives an open
   consult its answer as anywhere (`a_consult_gets_its_answer_on_a_ride`). An item that was thrown
   before the boarding flies on and lands
   (`a_rider_uses_what_they_carry_and_what_they_threw_before_comes_down`). A command that a later Issue adds says here what a ride does to it.
+
+  A sleep on a ride (#422) is a wait and its `slept`, as anywhere, with no fact or field of its
+  own.
+  - It is as long as asked, but ends one time unit before the arrival at the latest, so the player
+    wakes in their seat and the next wait or live step makes the arrival
+    (`a_sleep_on_a_ride_that_ends_before_the_arrival_is_as_long_as_asked`,
+    `a_sleep_on_a_ride_ends_just_before_the_arrival`).
+  - One that asks for less than the shortest sleep
+    ([ADR 0022](0022-life-wildlife-and-combat.md), D9) is `SleepTooShort`, as on foot. One that
+    the arrival leaves less than that for is `Riding`
+    (`a_sleep_on_a_ride_needs_the_shortest_sleep_before_the_arrival`).
+  - The harm, and a death, are those of any wait on a ride (D36; ADR 0022, E3 and E5):
+    `a_death_in_a_sleep_on_a_ride_writes_no_sleep` and
+    `a_sleep_on_a_ride_writes_a_changed_harm_first`.
+  - A load and a replay take `slept` on a ride as on foot, behind its wait
+    (`a_load_refuses_a_ride_that_cannot_be` and `a_replay_refuses_a_ride_that_cannot_be` in
+    `crates/core/tests/saves.rs`). Once the clock has reached the arrival a load refuses it, as
+    every fact but `arrived` (`a_load_refuses_a_ride_that_cannot_be`).
+  - Rejected: the arrival ending the sleep at its own time unit, as `slept` and `arrived` would
+    share a time and a load and a replay would need an exception; and sleeping on at the stop,
+    which is not in the seat.
 - **D36. A ride moves nobody in the log.** A live step on it only passes time, so its commit is a
   wait and no move. Where the player is follows from the timetable and the game time (D1,
   `a_live_step_on_a_ride_only_passes_time_and_moves_the_player_with_the_vehicle`), and is never

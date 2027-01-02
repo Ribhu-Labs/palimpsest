@@ -178,7 +178,7 @@ rows "in the code". A change to any of them here needs a new generator version.
 | Value | Default | Why |
 | --- | --- | --- |
 | terrain: `amplitude`, `wavelength`, `octaves` | 2,000 m, 200 km, 12 | On a body of 4,200 km the ground stays within 2.5 km of the reference radius and rises a median of 1.4% and at most 8% over a metre (run, one seed, 540,000 heights and 10,000 slopes): it can be walked. The smallest features are about 100 m wide. For the accepted ranges, see below. |
-| region: chance of a settlement, ruin, cave and wild site per slot | 0.1, 0.15, 0.15, 0.2 | On average 2.4 sites in a region, and a settlement in about every third region. For the accepted ranges, see below. |
+| region: chance of a settlement, ruin, cave and wild site per slot | 0.1, 0.15, 0.15, 0.2 | On average 2.4 sites in a region, and a settlement in about every third region of a body of a pack. A generated body has fewer where its environment harms ([ADR 0019](0019-generated-systems.md), D21). For the accepted ranges, see below. |
 | site: chance of a building, container and item per slot | 0.7, 0.6, 0.5 | Sites differ, and few are bare. The first building of each kind always stands, so that a settlement has a home and work. For the accepted ranges, see below. |
 | site: `item_kinds` | none | Packs define items. Without a kind there are no items. |
 | resident: `residents` | 12 | For its maximum, see Consequences |

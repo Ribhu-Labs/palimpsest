@@ -111,7 +111,9 @@ pub enum Command {
     Use { item: PathId },
     /// Lets `duration` pass as [`Command::Wait`] does, and leaves the player rested, if they
     /// live through it. At least
-    /// [`LEAST_SLEEP`], else refused with `SleepTooShort`.
+    /// [`LEAST_SLEEP`], else refused with `SleepTooShort`. On a ride the player sleeps in their
+    /// seat for `duration`, but not past one time unit before the arrival, and the sleep is
+    /// refused with `Riding` where that leaves less than [`LEAST_SLEEP`].
     Sleep { duration: GameTime },
     /// Takes off in the ship, which the player is at most [`SHIP_REACH`](crate::ship::SHIP_REACH)
     /// from: lets 30 game minutes pass as [`Command::Wait`] does, and puts ship and player
@@ -162,10 +164,10 @@ pub enum Command {
     ///
     /// While the player rides, a live step only passes time, and [`Command::Teleport`],
     /// [`Command::Take`], [`Command::Drop`], [`Command::ConsultNarrator`],
-    /// [`Command::UseAnomaly`], [`Command::Sleep`], [`Command::TakeOff`],
+    /// [`Command::UseAnomaly`], [`Command::TakeOff`],
     /// [`Command::BuyTicket`], [`Command::Travel`], this command, [`Core::throw`] and
-    /// [`Core::attack`] are refused with `Riding`. The ride ends at its arrival, in the wait or
-    /// the live step that reaches it.
+    /// [`Core::attack`] are refused with `Riding`. A [`Command::Sleep`] ends before the arrival.
+    /// The ride ends at its arrival, in the wait or the live step that reaches it.
     Board,
     /// Changes the module in a bay of the landed ship, which the player is at most
     /// [`SHIP_REACH`](crate::ship::SHIP_REACH) from, at a settlement: a fitted bay gets `module`
@@ -880,7 +882,6 @@ impl Core {
                 | Command::Drop { .. }
                 | Command::ConsultNarrator { .. }
                 | Command::UseAnomaly
-                | Command::Sleep { .. }
                 | Command::TakeOff
                 | Command::BuyTicket { .. }
                 | Command::Board
@@ -914,9 +915,17 @@ impl Core {
                 outcome = self.wait(duration)?;
                 Event::TimePassed { now: self.time() }
             }
-            Command::Sleep { duration } => {
+            Command::Sleep { mut duration } => {
                 if duration < LEAST_SLEEP {
                     return Err(CommandError::SleepTooShort);
+                }
+                // On a ride the player wakes in their seat, before the arrival (ADR 0021, D35).
+                if let Some(ride) = self.state.ride() {
+                    // A living rider has not reached their arrival.
+                    duration = duration.min(GameTime(ride.arrival.0 - self.time().0 - 1));
+                    if duration < LEAST_SLEEP {
+                        return Err(CommandError::Riding);
+                    }
                 }
                 outcome = self.wait(duration)?;
                 if !self.dead() {

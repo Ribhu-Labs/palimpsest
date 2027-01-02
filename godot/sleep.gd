@@ -3,7 +3,7 @@ extends "res://panel.gd".Page
 
 const Main := preload("res://main.gd")
 
-## How long the sleep of the line is, in game hours.
+## How long a sleep the line asks for, in game hours.
 const HOURS := 8
 
 @onready var main: Main = owner
