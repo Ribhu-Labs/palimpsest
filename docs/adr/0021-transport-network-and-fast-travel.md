@@ -258,8 +258,8 @@ tick. A test named here without a file is in
   - One body is enough while what the client asks is about the body that the player is on: a
     generated line stays on its body (D24), and no line of the demo joins two (read). Who asks for
     two bodies in turn makes the lines again each time, as each query did before. `Core::trip` does
-    that for a goal on another body of the system, and for any goal where a line of a pack with
-    seats joins two of its bodies, as its plan takes the generated lines of each (D24; read,
+    that for a goal on another body of the system, and for any goal where a line of a pack that has
+    seats and runs joins two of its bodies, as its plan takes the generated lines of each (D24; read,
     `trip.rs`).
     Ferries (#305) would join the bodies of a system: the Issue that builds them looks at this
     number again.
@@ -331,7 +331,8 @@ tick. A test named here without a file is in
 
 - **D31. `Command::Board` works at any time at a stop of the ticket's line, while it runs.** It
   lets time pass, as a wait does, to the first departure from now on, now included, that goes
-  towards the ticket's destination with a free seat, and boards exactly then
+  towards the ticket's destination with a free seat, and boards exactly then, where no tick of the
+  wait suspends the line (D43)
   (`board_lets_time_pass_to_the_departure_and_boards_there`,
   `board_makes_no_wait_where_the_departure_is_now`). A vehicle that is full or goes the other way
   is let go (`a_full_departure_is_let_go_and_the_next_one_with_a_free_seat_taken`,

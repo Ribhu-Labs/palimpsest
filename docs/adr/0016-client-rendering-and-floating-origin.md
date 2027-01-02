@@ -479,7 +479,8 @@ another Issue is from that one.
 - **D14. Trips and rides** (#306). The paged panel has a page "Trips" (`godot/trips_page.gd`),
   after that of sleeping. `godot/ride.gd` is the feature (D1) of a ride, and
   `godot/tests/session_ride.gd` holds what follows, in the setting `godot/tests/fixtures/ride/` and
-  on the generated lines of the demo, but for what is marked read.
+  on the generated lines of the demo and, for a suspended line, on its authored one, but for what is
+  marked read.
   - **A stop** of the player is a site within 5 m that a line stops at: the core's `STOP_REACH`, as
     no query says at which stop the player is. Where no vehicle leaves it, as with a suspended line
     (ADR 0021, D43), the page says so and not that no stop is there (`_see_a_suspended_line` in
