@@ -55,7 +55,8 @@ func choose(row: int) -> bool:
 			var answer := main.core.refit(bay, ask[2])
 			if answer == "ok":
 				_open_again(-1)
-				# The mark is on the changed bay, which has what moved into it.
+				# The mark is on the changed bay, which has what moved into it. If that bay is listed no
+				# more, as with no record of the ship, it stays on the first row.
 				main.panel.move(_asks.find(PackedStringArray(["bay", ask[1]])))
 			else:
 				_open_again(bay, answer)
