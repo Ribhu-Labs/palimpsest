@@ -545,14 +545,14 @@ func _see_the_reason(by: String, reason: String) -> void:
 	_see_the_page(by)
 
 
-## Another game of the setting in place of the one before.
 ## At a stop of a line that is suspended the page says that no vehicle leaves, and not that no stop
 ## is here. The demo's market that supplies its line is dry after 56 days.
 func _see_a_suspended_line() -> void:
 	_scene.start(Core.new_game(ProjectSettings.globalize_path(DEMO), 1))
 	await _frames(2)
 	await _open_trips(0)
-	_expect("at Gantry Nine: a vehicle leaves", _rows().has("No vehicle leaves here"), false)
+	var leaves := func(row: String) -> bool: return row.ends_with(" Margin Line to The Margin,")
+	_expect("at Gantry Nine: a departure of the line", _rows().any(leaves), true)
 	await _tap(0, "panel")
 	for i: int in 2:
 		_expect("30 days pass", _scene.core.wait(30 * 24 * 60 * MINUTE), "ok")
@@ -563,6 +563,7 @@ func _see_a_suspended_line() -> void:
 	await _tap(0, "panel")
 
 
+## Another game of the setting in place of the one before.
 func _new_game() -> void:
 	_scene.start(Core.new_game(ProjectSettings.globalize_path(SETTING), 1))
 

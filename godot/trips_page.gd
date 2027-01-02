@@ -1,8 +1,8 @@
 ## The page of the panel for the transport network (ADR 0016, D14): the money of the player, what
-## leaves the stop that they are at, and for each other stop of the lines there the trip of the
-## core's plan. It computes no route, time or cost. Choosing a departure, or a row of a trip, buys a
-## ticket: for a trip that of its first ride. With a ticket, choosing the first row boards. The
-## panel hides before a choice, so it opens again for the reason where the core refuses.
+## leaves the stop that they are at, and for each other stop of the lines that leave there the trip
+## of the core's plan. It computes no route, time or cost. Choosing a departure, or a row of a trip,
+## buys a ticket: for a trip that of its first ride. With a ticket, choosing the first row boards.
+## The panel hides before a choice, so it opens again for the reason where the core refuses.
 extends "res://panel.gd".Page
 
 const Main := preload("res://main.gd")
@@ -12,6 +12,8 @@ const NEXT := 4
 ## How many characters a row holds, beside the bar that a long list scrolls by.
 const WIDE := 38
 ## How near a stop the player is to be at it, in metres, as the core has it.
+# shortcut: a second copy of the core's `STOP_REACH`, which the binding does not give; have it give
+# it once a change there is to reach this page.
 const STOP_REACH := 5.0
 ## What a choice of the row of the boarding asks.
 const BOARD: PackedStringArray = ["board"]
