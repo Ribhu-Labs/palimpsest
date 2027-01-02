@@ -10,8 +10,8 @@ const LIMBS: Dictionary[String, int] = {"biped": 2, "quadruped": 4, "hexapod": 6
 ## How far a limb and a wing swing to each side, in radians.
 const SWING := 0.5
 ## The most swings to and fro that a limb goes through in a second. The clock of the game runs 24
-## times as fast as the player's motion (ADR 0008), and the animals go by it, so by their way alone
-## the limbs would flicker.
+## times as fast as the player's motion (ADR 0008), and a roaming animal goes by it, so by its way
+## alone its limbs would flicker.
 const SWINGS_A_SECOND := 3.0
 ## The most seconds of drawn frames without way that count for the next one with way: one live step.
 ## So the frames between two steps count, and an animal that stood for a while does not leap.

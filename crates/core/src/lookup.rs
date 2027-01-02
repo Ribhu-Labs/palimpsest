@@ -44,7 +44,8 @@ pub struct Entity {
     /// landed, or where its flight has brought it, and one that they carry is where they are. A
     /// resident is where their schedule puts them at the time of the query: at the centre of a
     /// building, or on the straight line between two. A vehicle is where its timetable puts it
-    /// then, and an animal where it has roamed to.
+    /// then, and an animal where it has roamed to, or where it has gone since it acts. A flier
+    /// that acts is above the ground.
     pub position: Position,
     /// Which way it faces: the unit quaternion `[x, y, z, w]` that turns its own axes, right,
     /// forward and up, onto those of its body, as
@@ -52,8 +53,9 @@ pub struct Entity {
     /// direction: all but the ship, the animals and the vehicles. That of the ship that is flown
     /// is its attitude. A landed one is level on the plane of its site, or where it stands if the
     /// world no longer has the site. An animal is level where it is and faces the way that it
-    /// goes; one that stands still faces a way of its own. A vehicle is level where it is and faces
-    /// the way that it goes, and while it waits at a stop the way that it will leave.
+    /// goes, and a hunter that acts faces the player. Another that stands still faces as it did
+    /// where it acts, and a way of its own where it only roams. A vehicle is level where it is and
+    /// faces the way that it goes, and while it waits at a stop the way that it will leave.
     pub direction: Option<[f64; 4]>,
 }
 

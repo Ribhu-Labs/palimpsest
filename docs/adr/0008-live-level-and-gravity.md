@@ -95,7 +95,8 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   was in the air and is on the ground. And it is `Event::DemandShifted`, if the step reaches the
   deadline of a consult ([ADR 0011](0011-narrator-interface.md)). And it is `Event::ItemLanded`
   for a thrown item that came down ([ADR 0022](0022-life-wildlife-and-combat.md), T4), and
-  `Event::Hit` or `Event::Killed` for an attack that hit (C5 there). `nearby` and the other queries of the game follow the
+  `Event::Hit` or `Event::Killed` for an attack that hit (C5 there), and `Event::Hurt` for an
+  animal that hit the player (N6 there). `nearby` and the other queries of the game follow the
   player and the clock (D12). Nothing is kept for them.
 - **D7. Severity** medium, for the reasons in #29.
 - **D8. The time of live steps is live state until the commit.** A step does not move the

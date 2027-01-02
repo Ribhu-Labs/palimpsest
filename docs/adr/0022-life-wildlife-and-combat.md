@@ -152,9 +152,10 @@ AGENTS.md rule 12, and the owner decided E8 to E10 on 2026-12-30. E4 and the poi
     an authored one; with a suit that keeps every harm off, 7.8 and 1.1 (run, 100,000 steps
     each). No answer of the lookup is kept from one step to the next.
 - **E3. One fact of the player, `endured`,** holds what is left of their health and what each of
-  the four takes, as whole numbers. It is written when what harms them changes: they come into or
-  out of a harm or its protection. Between two such facts that does not change, so the condition is
-  a closed form of the game time (`the_condition_equals_that_of_a_reference_that_steps`,
+  the four takes, as whole numbers. It is written when what harms them changes, as they come into
+  or out of a harm or its protection, and when an animal hurts them (N6). Between two such facts
+  what harms them does not change and no animal hurts them, so the condition is a closed form of
+  the game time (`the_condition_equals_that_of_a_reference_that_steps`,
   `many_waits_harm_as_much_as_one`).
   - Implementer: hunger, thirst and fatigue are not in it, which departs from the words of #286,
     "holds the whole condition". A `used` says whether it fed and watered, and a `slept` ends the
@@ -429,8 +430,8 @@ The research team decided for #304 what follows in W7 to W9, but for the points 
     `herd-` before it has no herd (`a_species_with_a_slot_too_long_for_a_herd_has_none`).
 - **W9. `Core::nearby` gives animals only near the player,** within
   `wildlife::ANIMAL_DISTANCE`, 300 m, and never more than `wildlife::MOST_ANIMALS`, 64
-  (`the_bounds_are_as_decided`). Each is at a roaming place that is a closed form of the time,
-  and has a direction (#303).
+  (`the_bounds_are_as_decided`). Each that does not act (N1) is at its roaming place, which is a
+  closed form of the time, and each has a direction (#303).
   - Implementer: the bound does not depend on the radius that is asked for, so that the answer
     for a narrow radius is that for a wide one, cut. Of all animals of the body the 64 nearest
     under the player are taken, by their directions from its centre, and then cut by distance and
@@ -470,7 +471,7 @@ holds the resident's state, as `VISION.md` has it (C7), and that a herd is macro
 promoted (C6). The manager's record on #310 of 2027-01-01, before the fifth audit round, adds that
 no version covers `schedule.rs` or the walking speed either, that a later Issue has only to say in
 its PR that it has this effect, and that the replay's comparison of the place stays although it goes
-beyond one sentence of the plan (C6). What is marked "Implementer" was settled while building.
+beyond one sentence of the plan (C6), which #314 ended for animals. What is marked "Implementer" was settled while building.
 
 - **C1. An attack is input, as a jump is, and no fact.** `Core::attack(item, heading, pitch)` takes
   a carried weapon or no item, which is an attack without one, and aims as a throw does. The next
@@ -567,11 +568,10 @@ beyond one sentence of the plan (C6). What is marked "Implementer" was settled w
   - The count of W7 and `mean` follow from the generators and packs of the world that the game is
     in, so a change of one can change how many a hunted herd has.
   - A `killed` holds the place where the target died and, for an animal, the count left. A replay
-    works the count left out again, and the place of a resident, and compares them (C8). The
-    comparison of the place goes beyond one sentence of the plan, that only "this number of this
-    herd is dead" is asked of the number later, never where it was, and follows note 8 of the plan,
-    that a replay also checks the target against the world. The place of an animal is not compared:
-    one that acts dies elsewhere than where it roams, and acting is in no fact (N1).
+    works the count left out again, and the place of a resident, and compares them (C8), as note 8
+    of the plan says that a replay also checks the target against the world. The place of an animal
+    is not compared: one that acts dies elsewhere than where it roams, and acting is in no fact
+    (N1).
   - No version covers `wildlife.rs`, `schedule.rs` or the walking speed, because a load reports a
     changed version and does not run the old one. So a later change of any of the three can make a
     replay refuse a log from before it. A later Issue has to do no more about it than say in its PR
@@ -644,7 +644,7 @@ building.
   place is the one that `Core::nearby` and `Core::entity` give and that an attack of the player aims at.
   `acting_ends_with_what_ends_a_wound`,
   `a_hunter_follows_who_it_has_noticed_until_it_is_300_m_behind`,
-  `only_the_animals_that_nearby_gives_act`,
+  `only_the_animals_that_nearby_gives_act`, `where_nearby_gives_no_animal_none_attacks`,
   `an_animal_that_64_others_are_nearer_than_acts_no_more`,
   `an_animal_that_the_season_takes_away_acts_no_more` and `nothing_acts_aboard_or_riding` in
   `crates/core/tests/wildlife.rs`, and
@@ -666,7 +666,9 @@ building.
   | a flier that acts keeps | 2 m above the ground |
 
 - **N3. What each behaviour does.** A pack hunter and a flier that eats meat hunt: once one has
-  noticed the player it follows, and stands when it is near enough. A grazer and any other flier
+  noticed the player it follows, and stands when it is near enough. One that is as near over the
+  ground as it comes and still out of reach, as below a player high above it, goes on until it is
+  under them. A grazer and any other flier
   flee: away from the player while they are within its distance, and once they are farther, one
   that has fled stands where it is. A
   herd flees together: once one of it is within that distance, those of N2 go the same way, away
@@ -678,6 +680,9 @@ building.
   attacks whoever comes within its reach.
   `a_step_moves_each_animal_as_its_species_says`,
   `an_animal_that_acts_keeps_to_the_ground_of_its_body`,
+  `a_hunter_that_has_arrived_comes_no_nearer`,
+  `a_hunter_goes_under_a_player_who_is_out_of_its_reach_above`,
+  `an_animal_under_the_player_faces_as_it_did`,
   `what_hunts_hurts_and_what_flees_does_not` and `a_generated_species_acts_as_it_says` in
   `crates/core/tests/wildlife.rs`.
 - **N4. The order of a step:** the animals move, by where the player was when the step began; the
@@ -685,8 +690,8 @@ building.
   a harm has killed in that step. So the fact `killed` of a step comes before its `endured`. A
   step that is refused changes nothing, animals included. `a_kill_comes_before_the_bites_of_its_step`,
   `an_attack_is_at_where_the_step_brings_an_animal`,
-  `a_hunter_bites_from_where_the_step_has_brought_it`, `the_step_of_a_death_by_harm_has_no_bite`
-  and `a_refused_step_moves_no_animal` in `crates/core/tests/wildlife.rs`.
+  `a_hunter_bites_from_where_the_step_has_brought_it`, `the_step_of_a_death_by_harm_has_no_bite`,
+  `a_step_past_the_end_of_time_moves_no_animal` and `a_refused_step_moves_no_animal` in `crates/core/tests/wildlife.rs`.
 - **N5. An attack of an animal** is due by its ID and the game time alone, and whether it hits is
   drawn from a child seed of both. No cool-down is kept, and nothing is stored of it. The player
   is hurt where they are, whatever they carry: what protects keeps off harms (E2), not bites.
