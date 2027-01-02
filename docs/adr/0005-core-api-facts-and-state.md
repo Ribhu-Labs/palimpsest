@@ -325,7 +325,8 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
   `habitat`. `sky::position`, `sky::orientation`, `sky::sky`, `Setting::body` and
   `Setting::sites` keep their signatures, for authored systems.
   `Setting::body_in_game` gives the radius and the regions of a body of any system,
-  `Setting::habitat_in_game` the environment of one that can have wildlife, and
+  `Setting::habitat_in_game` the environment of one that can have wildlife,
+  `Setting::region_chances_in_game` the chances of `region` on a body (ADR 0019, D15), and
   `Core::system_position` the place of a generated system in its realm (ADR 0019, D17).
   `Core::body` gives what a body is, not where it is at a time. The test
   `the_core_gives_every_body_and_its_sky_as_sky_and_setting_do` in
