@@ -148,6 +148,14 @@ pub(crate) enum Place {
     In { parent: PathId, position: Position },
 }
 
+/// The state of a line that the rule `transport` has suspended. A line that runs has none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StoredLine {
+    /// The hour of the tick that suspended it.
+    pub since: GameTime,
+}
+
 /// The state of a market once a macro tick has changed it. Until then it is what its record
 /// gives.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -355,6 +363,17 @@ pub enum MacroFact {
     NarratorShift(AcceptedShift),
     /// The rule `narrator-fallback`, where the narrator had nothing that the validator took.
     FallbackShift(ShiftDemand),
+    /// The rule `transport` in one macro tick: each line that it suspended or let run again, in
+    /// the order of the IDs.
+    Lines(Vec<ChangedLine>),
+}
+
+/// Whether a line is suspended since a macro tick, which changed that.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChangedLine {
+    pub id: PathId,
+    pub suspended: bool,
 }
 
 /// The state of a market since a macro tick.
@@ -480,6 +499,8 @@ pub(crate) struct State {
     markets: BTreeMap<PathId, StoredMarket>,
     /// The shifts, by market. A pack need not have the market any more.
     demand: BTreeMap<PathId, StoredDemand>,
+    /// The suspended lines. A pack need not have the line any more.
+    suspended: BTreeMap<PathId, StoredLine>,
     /// From the first fact of money or of a ticket on. Until then the money is what the
     /// player's record says.
     purse: Option<StoredPurse>,
@@ -516,6 +537,7 @@ impl State {
             ship: None,
             markets: BTreeMap::new(),
             demand: BTreeMap::new(),
+            suspended: BTreeMap::new(),
             purse: None,
             ride: None,
             facts: Vec::new(),
@@ -727,9 +749,13 @@ impl State {
             PlayerFact::Bought {
                 line, to, balance, ..
             } => {
-                if let Some(ticket) = self.purse.as_ref().and_then(|p| p.ticket.as_ref()) {
+                // A held ticket of a suspended line does not stand in the way of another.
+                if let Some(ticket) = self.purse.as_ref().and_then(|p| p.ticket.as_ref())
+                    && self.runs(&ticket.line).is_ok()
+                {
                     return Err(CommandError::TicketHeld(ticket.line.clone()));
                 }
+                self.runs(line)?;
                 self.purse = Some(StoredPurse {
                     balance: *balance,
                     ticket: Some(Ticket {
@@ -745,6 +771,7 @@ impl State {
                 arrival,
                 place,
             } => {
+                self.runs(line)?;
                 let held = self.purse.as_mut().filter(|purse| {
                     let ticket = purse.ticket.as_ref();
                     ticket.is_some_and(|ticket| ticket.line == *line && ticket.to == *to)
@@ -915,6 +942,17 @@ impl State {
                 self.shift(shift);
                 Cause::Rule(narrator::FALLBACK.to_owned())
             }
+            MacroFact::Lines(changed) => {
+                for ChangedLine { id, suspended } in changed {
+                    if *suspended {
+                        self.suspended
+                            .insert(id.clone(), StoredLine { since: time });
+                    } else {
+                        self.suspended.remove(id);
+                    }
+                }
+                Cause::Rule("transport".to_owned())
+            }
         };
         self.facts.push(Fact {
             seq: self.facts.len() as u64,
@@ -974,6 +1012,19 @@ impl State {
     /// The shifts, by market.
     pub fn demand(&self) -> &BTreeMap<PathId, StoredDemand> {
         &self.demand
+    }
+
+    /// The suspended lines.
+    pub fn suspended(&self) -> &BTreeMap<PathId, StoredLine> {
+        &self.suspended
+    }
+
+    /// Refuses a suspended line.
+    pub fn runs(&self, line: &PathId) -> Result<(), CommandError> {
+        if self.suspended.contains_key(line) {
+            return Err(CommandError::LineSuspended(line.clone()));
+        }
+        Ok(())
     }
 
     pub fn facts(&self) -> &[Fact] {
@@ -1064,6 +1115,15 @@ impl State {
         for (id, StoredDemand { percent }) in &self.demand {
             hasher.str(id.as_str());
             hasher.i64((*percent).into());
+        }
+        // As with the markets.
+        if !self.suspended.is_empty() {
+            hasher.str("suspended");
+            hasher.len(self.suspended.len());
+        }
+        for (id, StoredLine { since }) in &self.suspended {
+            hasher.str(id.as_str());
+            hasher.u64(since.0);
         }
         // Without one the hash is that of a game before there was money.
         if let Some(StoredPurse { balance, ticket }) = &self.purse {

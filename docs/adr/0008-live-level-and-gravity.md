@@ -203,7 +203,7 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
 - **Another time scale** is one constant, and no other save format.
 - The macro tick runs in the step in which the clock reaches a whole game hour, and the commit comes
   first ([ADR 0010](0010-macro-tick-and-market.md), P3). So the log has the move of that step before
-  the fact of the rule, though the hour can be up to 23 units earlier. The same holds for the
+  the facts of the rules, though the hour can be up to 23 units earlier. The same holds for the
   deadline of a consult ([ADR 0011](0011-narrator-interface.md)).
 - Each step of a player on foot makes the terrain of their body again. A walking step took 1.6
   to 1.7 microseconds in a release build on the development host, and 51 in a debug build (run,

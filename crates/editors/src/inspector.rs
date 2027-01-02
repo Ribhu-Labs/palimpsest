@@ -181,8 +181,9 @@ fn ticks_allowed() -> String {
 fn run_form(name: &str, ticks: &str) -> String {
     format!(
         "<h2>Run forward</h2>\n<p>It shows what would change by itself in the next hours: the \
-         markets at each macro tick, and the outcome of a consult that is still open. Nothing is \
-         written to the save.</p>\n<form action=\"/forward\">\n\
+         markets at each macro tick, and the outcome of a consult that is still open. A tick can also \
+         stop a line that a market supplies, or let it run again, which is among the facts added. \
+         Nothing is written to the save.</p>\n<form action=\"/forward\">\n\
          <input type=\"hidden\" name=\"save\" value=\"{}\">\n\
          <p><label>ticks<br>\n<input name=\"ticks\" value=\"{}\"> <small>{}</small></label></p>\n\
          <p><button>Run forward</button></p>\n</form>",

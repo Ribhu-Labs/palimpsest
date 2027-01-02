@@ -11,11 +11,14 @@ on 2026-12-23, and P1 to P17 on 2026-12-24, in comments there. The last of them,
 relies on", one of the considered options and Consequences in line with the narrator's shift on
 2026-12-24 and 2026-12-25 ([ADR 0011](0011-narrator-interface.md)). The numbers are those of the
 Issue. #286 brought D11 in line with exposure on 2026-12-31, and #314 with animals
-that hurt on 2027-01-01. "Run" and "read" mean what they mean in
-[ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md), and "worked out" is arithmetic.
+that hurt on 2027-01-01. #301 brought the opening, D2, D3, D4, D5, D11, P2, P3, P4 and one of the
+Consequences in line with a second rule of the tick, `transport`. "Run" and "read" mean what they
+mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md), and "worked out" is
+arithmetic.
 
 The words "macro tick" and "macro state" are in [CONTEXT.md](../../CONTEXT.md). The code is in
-`crates/core/src/market.rs`, and in `State::tick` in `fact.rs`.
+`crates/core/src/market.rs`, in `State::tick` in `fact.rs` and, for the rule `transport`, in
+`transport.rs`.
 
 ## When a tick runs
 
@@ -24,15 +27,16 @@ The words "macro tick" and "macro state" are in [CONTEXT.md](../../CONTEXT.md). 
 - **P1. Which hours.** When the clock goes from one time to a later one, the hours after the first
   and up to the second tick, one after another. None ticks at time 0. So 30 standard days are 720
   ticks, whatever time they start at.
-- **P2. The fact of a tick has the time of its hour,** and not that of the clock. In a wait the log has
-  the `Waited`, and then the facts of the rule in the order of the hours, with the fallback of a
-  consult among them if its deadline is in the wait. At the same time the tick comes first.
+- **P2. The fact of a tick has the time of its hour,** and not that of the clock. In a wait the log
+  has the `Waited`, and then the facts of the rules in the order of the hours (in one hour, by D2),
+  with the fallback of a consult among them if its deadline is in the wait. At the same time the
+  tick comes first.
 - **P3. A live step that reaches a whole hour commits at once,** also if the tick then changes
   nothing. The tick runs after the commit. So the log has the `Waited`, the `Moved` and then the
-  rule's fact. On a ride the commit has no `Moved`
+  rules' facts. On a ride the commit has no `Moved`
   ([ADR 0021](0021-transport-network-and-fast-travel.md), D36).
   - A step takes 24 units, so the hour can be up to 23 units before the time of that `Moved`.
-  - The rule's fact is not put before the `Moved`. A command that fails earlier in the hour commits
+  - No fact of a rule is put before the `Moved`. A command that fails earlier in the hour commits
     a `Moved` too, and then the log would depend on where the commits fell, against
     [ADR 0008](0008-live-level-and-gravity.md), D11.
   - Steps that are not committed never reach a whole hour. So a save and the state hash, which read
@@ -54,12 +58,13 @@ The words "macro tick" and "macro state" are in [CONTEXT.md](../../CONTEXT.md). 
     time. The count of what is owed would be stored state that no fact made, and a replay would
     depend on how the waits were cut.
 - **D2. The order in a tick:** the rules by name, and each rule visits its entities in the order of
-  their path IDs. There is one rule, so there is nothing to order yet: one function does a tick,
-  and there is no list of rules.
+  their path IDs. The rules of the tick are `market` and then `transport` (#301,
+  [ADR 0021](0021-transport-network-and-fast-travel.md), D42): one function runs them in that
+  order, and there is no list of rules.
 
 ## The market
 
-- **D3. One rule, `market`,** and one type of record, `market`, under a site
+- **D3. The market has one rule, `market`,** and one type of record, `market`, under a site
   ([ADR 0004](0004-content-pack-format.md) has its fields). Nobody trades there yet.
 - **P7. What a tick does** with each market that a pack has:
 
@@ -106,7 +111,8 @@ The words "macro tick" and "macro state" are in [CONTEXT.md](../../CONTEXT.md). 
 
 - **D4. A rule makes one fact in each tick in which it changes something.** The one of `market` is
   `MacroFact::Markets`: each market that changed, in the order of the IDs, with its new stock and
-  price. The rule `narrator-fallback` does not run in a tick: it makes its fact where a consult ends
+  price. The one of `transport` is `MacroFact::Lines` (ADR 0021, D42). The rule
+  `narrator-fallback` does not run in a tick: it makes its fact where a consult ends
   without the narrator ([ADR 0011](0011-narrator-interface.md)).
 - **P16. The cause follows from the kind,** in `State::tick`. The code that runs a tick or a load, or
   ends a consult, names no rule to it. What the types do not stop there is in
@@ -114,7 +120,7 @@ The words "macro tick" and "macro state" are in [CONTEXT.md](../../CONTEXT.md). 
 - **P6. After a fact of a rule or of the narrator the tail starts anew** (ADR 0005, D13). So a game
   that waits and one that steps have other logs for the same hours. They have the same market, and
   the same state hash if the player ends at the same place (run, in a test).
-- **P4. A replay makes the rule's facts itself** and compares each with the one in the log. A fact
+- **P4. A replay makes the rules' facts itself** and compares each with the one in the log. A fact
   that is missing, one too many or another one is `ReplayError::Fact`, with the place of the first
   difference. If the log ends too early, that is its length.
   - A `Waited` that reaches whole hours ticks right after it. If a `Moved` and then a macro fact come
@@ -127,7 +133,7 @@ The words "macro tick" and "macro state" are in [CONTEXT.md](../../CONTEXT.md). 
     too, and its fallback then stands behind the `Moved` as well, in the order of time: up to 23
     units before that hour, or after it ([ADR 0006](0006-save-format.md), "The narrator's facts and
     the shift").
-  - The other order, with the rule's fact before the `Moved`, is a good log too: the player waited
+  - The other order, with the rules' facts before the `Moved`, is a good log too: the player waited
     over the hour, and then went there.
   - **A replay is of one world.** The log of a game from before the market, played on in the demo of
     today, does not replay there: a new game ticks in the first wait, and the log has no fact for
@@ -142,7 +148,8 @@ load checks (P13 to P15).
 - **D11, D12. How the ticks make a save grow.** By at most one fact for each rule and tick, so with
   game time and not with the places that the player visits. A year is 13 waits and 8,760 ticks. A
   player who only walks, meets no harm and is hurt by no animal leaves up to three lines an hour: a
-  `Waited`, a `Moved` and the rule's fact. A harm and a hurt add `endured`s ([ADR 0005](0005-core-api-facts-and-state.md), D13).
+  `Waited`, a `Moved` and the fact of the rule `market`, and one more in an hour in which a line is
+  suspended or runs again. A harm and a hurt add `endured`s ([ADR 0005](0005-core-api-facts-and-state.md), D13).
   Merging old facts is milestone 3.
   - The market of this rule comes to rest: with fixed rates the stock reaches 0 or the capacity, or
     never moves. From then on no tick makes a fact. That of the demo has no stock left after 1,334
@@ -177,8 +184,8 @@ load checks (P13 to P15).
   on the machine can change.
   - Measured on the development host, for the wait of 30 days in A9: 0.32 to 0.57 ms in a debug
     build, and 0.12 ms in a release build (run). That is at least 1,700 times under the limit.
-  - 13 such waits in the demo left 1,337 facts, and a save of 238 KB. In a debug build the save took 9 ms, the
-    load 15 ms and the replay 2 ms (run).
+  - 13 such waits in the demo left 1,338 facts, and a save of 238 KB. In a debug build the save took
+    9 ms, the load 15 ms and the replay 3 ms (run).
 - **D6. The same facts on both architectures.** `crates/core/tests/determinism.rs` compares a hash of
   the fact lines after 720 ticks with a constant, in the setting of the sample save and not in the
   demo, whose log later Issues change.
@@ -226,8 +233,8 @@ of the player hold do not matter to it.
   save and to `State::hash` ([ADR 0006](0006-save-format.md), "Consequences", has the exception for
   what does not go into the hash). So did the narrator and its fallback, with two kinds and one state.
   Only a rule of the tick also runs in `run_ticks`.
-- With another length of a tick, a load refuses an older save whose facts of the rule `market` are not
-  at a whole tick of the new length. That change needs a migration (AGENTS.md, rule 7).
+- With another length of a tick, a load refuses an older save whose facts of a rule of the tick are
+  not at a whole tick of the new length. That change needs a migration (AGENTS.md, rule 7).
 - **Milestone 3 needs fewer or smaller facts of a tick.** One wait of 30 standard days with 4,000
   markets like that of the demo makes more than a save can hold (P17), and none of its facts is older
   than that wait. So merging facts as they age (`VISION.md`, "Touch, promotion and history") may not

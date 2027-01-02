@@ -35,7 +35,9 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
 2026-12-31. #310 brought D1, D5, D10 and D12 in line with attack and hunting on 2027-01-01
 ([ADR 0022](0022-life-wildlife-and-combat.md#attack-and-hunting)). #314 brought D1 in line with
 animals that hurt on the same day
-([ADR 0022](0022-life-wildlife-and-combat.md#animals-near-the-player)).
+([ADR 0022](0022-life-wildlife-and-combat.md#animals-near-the-player)). #301 brought D5, D10 and
+[What a query gives](#what-a-query-gives) in line with the suspended lines on 2027-01-02
+([ADR 0021](0021-transport-network-and-fast-travel.md), D42 and D43).
 
 ## Decisions
 
@@ -108,7 +110,8 @@ animals that hurt on the same day
   The gate runs the same example, as a documentation test of `Fact`, beside a copy with a
   `MacroFact` that does compile. Implementer:
   - `MacroFact` has one variant for the rule `market`, `Markets`
-    ([ADR 0010](0010-macro-tick-and-market.md), D4), and two for the outcome of a consult,
+    ([ADR 0010](0010-macro-tick-and-market.md), D4), one for the rule `transport`, `Lines`
+    ([ADR 0021](0021-transport-network-and-fast-travel.md), D42), and two for the outcome of a consult,
     `NarratorShift` and `FallbackShift` ([ADR 0011](0011-narrator-interface.md), D4). `State::tick`
     in `fact.rs` makes the change of such a fact, as `State::act` does for one of the player, and
     takes its cause from its kind.
@@ -193,7 +196,8 @@ animals that hurt on the same day
     (D33 there), and the ID,
     item kind and place of each promoted item ([ADR 0006](0006-save-format.md)), of one that is used
     up the ID and item kind alone ([ADR 0022](0022-life-wildlife-and-combat.md), D8), the ID, stock
-    and price of each stored market ([ADR 0010](0010-macro-tick-and-market.md), P12), and the
+    and price of each stored market ([ADR 0010](0010-macro-tick-and-market.md), P12), each
+    suspended line with its hour ([ADR 0021](0021-transport-network-and-fast-travel.md), D42), the
     percentage of each shift by the ID of its market ([ADR 0011](0011-narrator-interface.md)), and
     of what was killed, the count and time of each hunted herd, the numbers of its animals that
     are dead and the ID, home, work and shift of each dead resident
@@ -296,6 +300,8 @@ animals that hurt on the same day
   ([ADR 0021](0021-transport-network-and-fast-travel.md), D8;
   `a_vehicle_near_the_player_is_an_entity_under_its_line` and
   `between_two_bodies_a_vehicle_is_on_no_ground` in `crates/core/tests/transport.rs`).
+  While its line is suspended it stays where its run ends
+  ([ADR 0021](0021-transport-network-and-fast-travel.md), D43).
 - **An entity is on the ground,** but for an item in the air
   ([ADR 0022](0022-life-wildlife-and-combat.md), T3), a flier that acts (N2 there) and the ship
   while it is flown

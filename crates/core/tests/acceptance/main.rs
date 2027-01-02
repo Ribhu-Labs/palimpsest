@@ -16,6 +16,7 @@ mod b11_timetable;
 mod b12_ride;
 mod b13_one_universe;
 mod b14_generated_network;
+mod b15_shortage;
 mod b18_life_systems;
 mod b19_wildlife_and_hunting;
 mod b20_ground_combat;

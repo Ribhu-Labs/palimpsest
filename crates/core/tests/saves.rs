@@ -46,6 +46,10 @@ const JUMP_GOLDEN: &str = include_str!("../../../golden/saves/v1-jump.jsonl");
 /// The sample save of format 1 with what harms the player.
 const ENDURED_GOLDEN: &str = include_str!("../../../golden/saves/v1-endured.jsonl");
 
+/// The sample save of format 1 with a line that the rule `transport` suspends, lets run again and
+/// suspends again.
+const LINES_GOLDEN: &str = include_str!("../../../golden/saves/v1-lines.jsonl");
+
 /// The files of the one pack of the setting that the sample save was made with.
 const MANIFEST: &str = include_str!("fixtures/saves/v1/pack/pack.toml");
 const PACK: &str = include_str!("fixtures/saves/v1/pack/records/world.toml");
@@ -125,6 +129,13 @@ static WITH_USE: LazyLock<Setting> = LazyLock::new(|| {
 static WITH_THROW: LazyLock<Setting> = LazyLock::new(|| {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let setting = Setting::load(&fixtures.join("saves/v1-throw/setting.toml"));
+    setting.unwrap_or_else(|e| panic!("{e}"))
+});
+
+/// [`SAMPLE`] with a line that a market supplies.
+static WITH_LINES: LazyLock<Setting> = LazyLock::new(|| {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-lines/setting.toml"));
     setting.unwrap_or_else(|e| panic!("{e}"))
 });
 
@@ -1008,6 +1019,418 @@ fn the_session_makes_the_sample_save_with_a_narrator() {
     assert_eq!(text(&core), written_now(NARRATOR_GOLDEN));
     let replayed = Core::replay(WITH_NARRATOR.clone(), 7, core.facts()).unwrap();
     assert_eq!(text(&replayed), written_now(NARRATOR_GOLDEN));
+}
+
+// -- the sample save with a suspended line (ADR 0021) ---------------------------
+
+const DEPOT: &str = "auth:/rim/lode/slate/r0-0-0/depot";
+const DEPOT_MARKET: &str = "auth:/rim/lode/slate/r0-0-0/depot/market";
+const MINE: &str = "auth:/rim/lode/slate/r0-0-0/mine";
+const SHUTTLE: &str = "auth:/rim/lode/slate/shuttle";
+const ROUND: &str = "auth:/rim/lode/slate/round";
+
+/// The news of the session: 20 percent less use, and then 20 percent more.
+fn lines_news() -> FakeProvider {
+    let part = |percent: i32| {
+        format!(
+            r#"{{"reply": {{"answer": "{{\"market\": \"{DEPOT_MARKET}\", \"percent\": {percent}, \"text\": \"News.\"}}"}}}}"#
+        )
+    };
+    let parts = format!("[{},{}]", part(-20), part(20));
+    FakeProvider::from_transcript(&parts).unwrap()
+}
+
+/// The session that made `golden/saves/v1-lines.jsonl`: the player buys a ticket for the shuttle,
+/// whose market runs dry at the third hour, and one for the round line in its place. News of the
+/// market brings the shuttle back at the fourth hour, and news on the next day takes it again.
+fn lines_session() -> Core {
+    let mut core = Core::new_game(WITH_LINES.clone(), 7).unwrap();
+    core.set_provider(Some(Box::new(lines_news())));
+    let depot = entity(&core, &id(DEPOT)).position;
+    go(&mut core, &depot);
+    let ticket = |line: &str| Command::BuyTicket {
+        line: id(line),
+        to: id(MINE),
+    };
+    let consult = Command::ConsultNarrator {
+        market: id(DEPOT_MARKET),
+    };
+    core.command(ticket(SHUTTLE)).unwrap();
+    wait(&mut core, 3 * HOUR);
+    core.command(ticket(ROUND)).unwrap();
+    core.command(consult.clone()).unwrap();
+    core.pump();
+    wait(&mut core, 21 * HOUR);
+    core.command(consult).unwrap();
+    core.pump();
+    wait(&mut core, 2 * HOUR);
+    core
+}
+
+/// AGENTS.md, rule 7, for what the rule `transport` leaves: at the third hour both rules of the
+/// tick have a fact.
+#[test]
+fn the_sample_save_with_lines_loads_and_holds_the_session() {
+    let load = Core::load(WITH_LINES.clone(), LINES_GOLDEN.as_bytes());
+    let (core, report) = load.unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(report.differences, with_added(LINES_GOLDEN, vec![]));
+    assert_eq!(core.time(), GameTime(26 * HOUR));
+    assert_eq!(text(&core), written_now(LINES_GOLDEN));
+    let rules: Vec<_> = core
+        .facts()
+        .iter()
+        .filter_map(|fact| match (fact.cause(), fact.kind()) {
+            (Cause::Rule(rule), FactKind::Macro(kind)) => {
+                let lines = matches!(kind, MacroFact::Lines(_));
+                Some((fact.time().0 / HOUR, rule.as_str(), lines))
+            }
+            _ => None,
+        })
+        .filter(|(hour, ..)| [3, 4, 26].contains(hour))
+        .collect();
+    let both = |hour| [(hour, "market", false), (hour, "transport", true)];
+    assert_eq!(rules, [both(3), both(4), both(26)].concat());
+    // The shuttle is suspended at the end, and the round line is not.
+    let refused = |line| {
+        let departures = core.departures(&id(DEPOT), 100);
+        departures
+            .iter()
+            .all(|departure| departure.line != id(line))
+    };
+    assert_eq!((refused(SHUTTLE), refused(ROUND)), (true, false));
+}
+
+/// As `the_session_makes_the_sample_save`.
+#[test]
+fn the_session_makes_the_sample_save_with_lines() {
+    let core = lines_session();
+    assert_eq!(text(&core), written_now(LINES_GOLDEN));
+    let replayed = Core::replay(WITH_LINES.clone(), 7, core.facts()).unwrap();
+    assert_eq!(text(&replayed), written_now(LINES_GOLDEN));
+    assert_eq!(replayed.state_hash(), core.state_hash());
+}
+
+/// The number of the line of [`LINES_GOLDEN`] whose fact has this number.
+fn lines_fact(seq: u64) -> usize {
+    let from = format!(r#"{{"fact":{{"seq":{seq},"#);
+    let found = LINES_GOLDEN
+        .lines()
+        .position(|line| line.starts_with(&from));
+    found.unwrap() + 1
+}
+
+/// [`LINES_GOLDEN`] with the first `from` in the line of the fact `seq` replaced by `to`.
+fn lines_changed(seq: u64, from: &str, to: &str) -> String {
+    let at = lines_fact(seq);
+    let line = LINES_GOLDEN.lines().nth(at - 1).unwrap();
+    assert!(line.contains(from), "{from} is not in {line}");
+    with_line(LINES_GOLDEN, at, &[&line.replacen(from, to, 1)])
+}
+
+/// Why a load into [`WITH_LINES`] refuses this save: its line and what is said of it.
+fn refused_lines(save: &str) -> (usize, String) {
+    match Core::load(WITH_LINES.clone(), save.as_bytes()).map(|_| ()) {
+        Err(LoadError::Line { line, message }) => (line, message),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// What a load refuses of a fact of the rule `transport` (ADR 0021).
+#[test]
+fn a_fact_of_the_rule_transport_that_cannot_be_there_is_named() {
+    let follow = "the fact cannot follow those before it";
+    let line = |seq| LINES_GOLDEN.lines().nth(lines_fact(seq) - 1).unwrap();
+    let refused_at = |save: &str, seq: u64| {
+        assert_eq!(refused_lines(save), (lines_fact(seq), follow.to_owned()));
+    };
+
+    // Before the fact of the market of its hour: the market then cannot come.
+    let first = line(6).replace(r#""seq":6"#, r#""seq":5"#);
+    let second = line(5).replace(r#""seq":5"#, r#""seq":6"#);
+    let at = lines_fact(5);
+    let swapped = with_line(LINES_GOLDEN, at, &[&first, &second]);
+    let swapped = with_line(&swapped, at + 2, &[]);
+    assert_eq!(refused_lines(&swapped), (at + 1, follow.to_owned()));
+
+    // A second fact of the rule at one hour, which would let the line run again.
+    let again = line(6)
+        .replace(r#""seq":6"#, r#""seq":7"#)
+        .replace("true", "false");
+    let twice = with_line(LINES_GOLDEN, lines_fact(7), &[&again]);
+    refused_at(&twice, 7);
+
+    // No change: a line that runs is let run again, or one that is suspended is suspended.
+    refused_at(&lines_changed(6, "true", "false"), 6);
+    refused_at(&lines_changed(12, "false", "true"), 12);
+    // No whole hour, before the wait, after it, and before the clock of the log.
+    let times = [
+        (6, 648_001),
+        (6, 0),
+        (6, 864_000),
+        (12, 648_000),
+        (12, 864_001),
+    ];
+    for (seq, time) in times {
+        let from = if seq == 6 { 648_000 } else { 864_000 };
+        let from = format!(r#""time":{from}"#);
+        refused_at(
+            &lines_changed(seq, &from, &format!(r#""time":{time}"#)),
+            seq,
+        );
+    }
+    // The cause is the rule of the kind.
+    refused_at(&lines_changed(6, "transport", "market"), 6);
+
+    // A list that is empty, in another order, or with a line twice.
+    let one = |name: &str| format!(r#"{{"id":"auth:/rim/lode/slate/{name}","suspended":true}}"#);
+    let (start, _) = line(6).split_once('[').unwrap();
+    for list in [
+        vec![],
+        vec![one("shuttle"), one("round")],
+        vec![one("shuttle"), one("shuttle")],
+    ] {
+        let by = format!("{start}[{}]}}}}}}", list.join(","));
+        let save = with_line(LINES_GOLDEN, lines_fact(6), &[&by]);
+        refused_at(&save, 6);
+    }
+}
+
+#[test]
+fn a_ticket_or_a_ride_of_a_suspended_line_is_refused() {
+    let suspended = format!("the line {SHUTTLE} is suspended");
+    // Behind the fact that suspends the shuttle, which the player holds a ticket for: a ticket
+    // of it in place of that of the round line.
+    let bought = lines_changed(7, ROUND, SHUTTLE);
+    assert_eq!(refused_lines(&bought), (lines_fact(7), suspended.clone()));
+    // And a ride with the ticket that is held.
+    let ride = format!(
+        r#"{{"fact":{{"seq":7,"time":648000,"cause":"player","kind":{{"boarded":{{"line":"{SHUTTLE}","vehicle":0,"to":"{MINE}","arrival":900000,"place":{{"body":"auth:/rim/lode/slate","coordinates":[1000000.0,0.0,0.0]}}}}}}}}}}"#
+    );
+    let ride = with_line(LINES_GOLDEN, lines_fact(7), &[&ride]);
+    assert_eq!(refused_lines(&ride), (lines_fact(7), suspended));
+    // The ticket of a line that runs is still in the way of another.
+    let more = line_of_bought(24, 26 * HOUR, ROUND, 7, 481);
+    let more = format!("{LINES_GOLDEN}{more}\n");
+    let held = CommandError::TicketHeld(id(ROUND)).to_string();
+    assert_eq!(
+        refused_lines(&more),
+        (LINES_GOLDEN.lines().count() + 1, held)
+    );
+}
+
+fn line_of_bought(seq: u64, time: u64, line: &str, price: u32, balance: u64) -> String {
+    format!(
+        r#"{{"fact":{{"seq":{seq},"time":{time},"cause":"player","kind":{{"bought":{{"line":"{line}","to":"{MINE}","price":{price},"balance":{balance}}}}}}}}}"#
+    )
+}
+
+#[test]
+fn the_entity_of_a_suspended_line_has_to_be_what_the_facts_made() {
+    let entity = LINES_GOLDEN.lines().nth(3).unwrap();
+    assert!(entity.contains(r#""kind":"line""#), "{entity}");
+    let later = entity.replace("5616000", "5400000");
+    for lines in [&[][..], &[later.as_str()]] {
+        let save = with_line(LINES_GOLDEN, 4, lines);
+        let refused = Core::load(WITH_LINES.clone(), save.as_bytes()).map(|_| ());
+        let what = "suspended lines";
+        assert_eq!(refused, Err(LoadError::Facts { what }));
+    }
+}
+
+const LINES_MANIFEST: &str = include_str!("fixtures/saves/v1-lines/pack/pack.toml");
+const LINES_PACK: &str = include_str!("fixtures/saves/v1-lines/pack/records/lines.toml");
+
+/// [`WITH_LINES`] with `from` in the records of its own pack replaced by `to`.
+fn lines_with(name: &str, from: &str, to: &str) -> Setting {
+    assert!(LINES_PACK.contains(from), "{from}");
+    let records = LINES_PACK.replacen(from, to, 1);
+    setting_of_packs(
+        name,
+        &[
+            (MANIFEST, &[("world.toml", PACK)]),
+            (LINES_MANIFEST, &[("lines.toml", &records)]),
+        ],
+    )
+}
+
+/// A market that never had stock: the tick of the first hour has no fact of the rule `market`,
+/// and one of the rule `transport`.
+#[test]
+fn a_fact_of_the_rule_transport_can_be_the_only_one_of_its_tick() {
+    let from = "stock = 3\ntarget_stock = 10\ncapacity = 6\nproduction_per_tick = 9";
+    let to = "stock = 0\ntarget_stock = 10\ncapacity = 6\nproduction_per_tick = 9";
+    let setting = lines_with("no-stock", from, to);
+    let mut core = Core::new_game(setting.clone(), 7).unwrap();
+    wait(&mut core, 2 * HOUR);
+    let causes: Vec<_> = core.facts().iter().map(Fact::cause).collect();
+    let transport = Cause::Rule("transport".to_owned());
+    assert_eq!(causes, [&Cause::Player, &transport]);
+    let (loaded, _) = Core::load(setting, &save(&core)).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(text(&loaded), text(&core));
+}
+
+/// Both lines of the setting, supplied by one market: one fact stops both, and one brings both
+/// back, in the game, in a load and in a replay.
+#[test]
+fn two_lines_of_one_market_stop_and_run_again_in_one_fact() {
+    let supplied = format!("fare = 7\nsupplied_by = \"{DEPOT_MARKET}\"");
+    let setting = lines_with("both", "fare = 7", &supplied);
+    let mut core = Core::new_game(setting.clone(), 7).unwrap();
+    core.set_provider(Some(Box::new(lines_news())));
+    let depot = entity(&core, &id(DEPOT)).position;
+    go(&mut core, &depot);
+    let changed = |core: &Core, suspended: bool| {
+        let FactKind::Macro(kind) = core.facts().last().unwrap().kind() else {
+            panic!("{:?}", core.facts().last());
+        };
+        let line = |it: &str| format!(r#"{{"id":"{it}","suspended":{suspended}}}"#);
+        let both = format!(r#"{{"lines":[{},{}]}}"#, line(ROUND), line(SHUTTLE));
+        assert_eq!(serde_json::to_string(kind).unwrap(), both);
+    };
+    let same = |core: &Core| {
+        let (loaded, _) =
+            Core::load(setting.clone(), &save(core)).unwrap_or_else(|e| panic!("{e}"));
+        let replayed = Core::replay(setting.clone(), 7, core.facts()).unwrap();
+        for again in [loaded, replayed] {
+            assert_eq!(text(&again), text(core));
+            assert_eq!(again.state_hash(), core.state_hash());
+            let departures = again.departures(&id(DEPOT), 100);
+            assert_eq!(departures, core.departures(&id(DEPOT), 100));
+        }
+    };
+
+    wait(&mut core, 3 * HOUR);
+    changed(&core, true);
+    assert_eq!(core.departures(&id(DEPOT), 100), []);
+    for line in [ROUND, SHUTTLE] {
+        let (line, to) = (id(line), id(MINE));
+        let refused = core.command(Command::BuyTicket {
+            line: line.clone(),
+            to,
+        });
+        assert_eq!(refused, Err(CommandError::LineSuspended(line)));
+    }
+    same(&core);
+
+    let market = id(DEPOT_MARKET);
+    core.command(Command::ConsultNarrator { market }).unwrap();
+    core.pump();
+    wait(&mut core, HOUR);
+    changed(&core, false);
+    let departures = core.departures(&id(DEPOT), 100);
+    for line in [ROUND, SHUTTLE] {
+        assert!(departures.iter().any(|it| it.line == id(line)), "{line}");
+    }
+    same(&core);
+}
+
+proptest! {
+    /// As a save with a ticket, for the one with a suspended line.
+    #[test]
+    fn a_broken_save_with_lines_is_an_error_or_a_game(
+        edits in vec((any::<prop::sample::Index>(), 0..4u8, any::<u8>()), 1..=3),
+    ) {
+        let load = |save: &[u8]| Core::load(WITH_LINES.clone(), save).map(|(core, _)| core);
+        let mut bytes = LINES_GOLDEN.as_bytes().to_vec();
+        for (at, edit, by) in edits {
+            let at = at.index(bytes.len());
+            let digit = b'0' + by % 10;
+            match edit {
+                0 => bytes[at] = by,
+                1 => bytes[at] = digit,
+                2 => _ = bytes.remove(at),
+                _ => bytes.insert(at, digit),
+            }
+        }
+        if let Ok(mut core) = load(&bytes) {
+            let before = save(&core);
+            let again = load(&before).unwrap_or_else(|error| panic!("{error}"));
+            prop_assert_eq!(save(&again), before);
+            let (line, to) = (id(SHUTTLE), id(MINE));
+            _ = core.command(Command::BuyTicket { line, to });
+            _ = core.command(Command::Wait { duration: GameTime(2 * HOUR) });
+            let again = load(&save(&core)).unwrap_or_else(|error| panic!("{error}"));
+            prop_assert_eq!(again.state_hash(), core.state_hash());
+        }
+    }
+}
+
+/// Nor can it follow the deadline of an open consult whose outcome is not in the log.
+#[test]
+fn a_fact_of_the_rule_transport_behind_a_passed_deadline_is_refused() {
+    let from = "stock = 3\ntarget_stock = 10\ncapacity = 6\nproduction_per_tick = 9";
+    let to = "stock = 0\ntarget_stock = 10\ncapacity = 6\nproduction_per_tick = 9";
+    let setting = lines_with("deadline", from, to);
+    let mut core = Core::new_game(setting.clone(), 7).unwrap();
+    let never = r#"[{"reply": "never"}]"#;
+    let fake = FakeProvider::from_transcript(never).unwrap();
+    core.set_provider(Some(Box::new(fake)));
+    let depot = entity(&core, &id(DEPOT)).position;
+    go(&mut core, &depot);
+    let market = id(DEPOT_MARKET);
+    core.command(Command::ConsultNarrator { market }).unwrap();
+    wait(&mut core, HOUR);
+    let save = text(&core);
+    let lines: Vec<_> = save.lines().collect();
+    let found = |what: &str| lines.iter().position(|line| line.contains(what)).unwrap();
+    let (fallback, suspends) = (found("fallback_shift\":"), found("\"lines\":"));
+    assert!(fallback < suspends);
+    // Without the fallback, and with the numbers of the facts behind it one lower.
+    let number = |line: &str| {
+        line.split_once("\"seq\":")
+            .unwrap()
+            .1
+            .split_once(',')
+            .unwrap()
+            .0
+            .to_owned()
+    };
+    let seq: u64 = number(lines[suspends]).parse().unwrap();
+    let lower = lines[suspends].replacen(
+        &format!("\"seq\":{seq},"),
+        &format!("\"seq\":{},", seq - 1),
+        1,
+    );
+    let mut kept = lines.clone();
+    kept[suspends] = &lower;
+    kept.remove(fallback);
+    let cut = kept.join("\n") + "\n";
+    let refused = Core::load(setting, cut.as_bytes()).map(|_| ());
+    // The number of that line, from 1, is its index from before the fallback went.
+    let line = suspends;
+    let message = "the fact cannot follow those before it".to_owned();
+    assert_eq!(refused, Err(LoadError::Line { line, message }));
+}
+
+/// The state of a suspended line is the game's, and what supplies it the pack's.
+#[test]
+fn a_line_that_no_market_supplies_any_more_runs_again_at_the_next_tick() {
+    let supplied = format!("fare = 5\nsupplied_by = \"{DEPOT_MARKET}\"");
+    let setting = lines_with("unsupplied", &supplied, "fare = 5");
+    let load = Core::load(setting, LINES_GOLDEN.as_bytes());
+    let (mut core, _) = load.unwrap_or_else(|e| panic!("{e}"));
+    wait(&mut core, HOUR);
+    let FactKind::Macro(kind) = core.facts().last().unwrap().kind() else {
+        panic!("{:?}", core.facts().last());
+    };
+    let changed = format!(r#"{{"lines":[{{"id":"{SHUTTLE}","suspended":false}}]}}"#);
+    assert_eq!(serde_json::to_string(kind).unwrap(), changed);
+
+    // Where no pack has the line, it stays as the save has it, as a market does.
+    let slot = format!("id = \"{SHUTTLE}\"");
+    let other = "id = \"auth:/rim/lode/slate/other\"";
+    let setting = lines_with("renamed", &slot, other);
+    let load = Core::load(setting, LINES_GOLDEN.as_bytes());
+    let (mut core, _) = load.unwrap_or_else(|e| panic!("{e}"));
+    let facts = core.facts().len();
+    wait(&mut core, HOUR);
+    // The record under the other ID is a line of its own, which the rule suspends: nothing is
+    // said of the one that is gone.
+    let made = &core.facts()[facts..];
+    assert_eq!(made.len(), 2, "{made:?}");
+    assert!(!format!("{:?}", made[1]).contains(SHUTTLE), "{made:?}");
+    let saved = format!(r#"{{"entity":{{"id":"{SHUTTLE}","kind":"line""#);
+    assert!(text(&core).contains(&saved));
 }
 
 /// A thing to use in the camp of [`WITH_USE`].

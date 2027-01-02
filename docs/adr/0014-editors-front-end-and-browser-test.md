@@ -387,7 +387,9 @@ and create none.
   `rule: market`. The macro state is `Core::market` for each `market` record of the setting. A
   demand shift is macro state too. `Core::market` does not give it
   ([ADR 0011](0011-narrator-interface.md), D4), so it is not in that table: its line, of the kind
-  `demand`, is under "Stored entities". An error of the load is shown with its `Display`.
+  `demand`, is under "Stored entities", and so is that of a suspended line, of the kind `line`
+  ([ADR 0021](0021-transport-network-and-fast-travel.md), D42). An error of the load is shown with
+  its `Display`.
   - Implementer: each save has one page with all its parts. They come from one load, and a reader
     who looks for the cause of a change needs several of them together.
   - The whole fact log is shown. Paging can wait until a save is large enough to need it (#38).

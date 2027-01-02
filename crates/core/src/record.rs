@@ -397,6 +397,9 @@ impl RecordType {
                         required("capacity", Kind::Integer(0)),
                         // In the smallest unit of money.
                         required("fare", Kind::Integer(0)),
+                        // The market that supplies it: a market of the setting, checked after
+                        // the merge. A line without one always runs.
+                        optional("supplied_by", Kind::AuthoredId),
                     ]
                 }
             }

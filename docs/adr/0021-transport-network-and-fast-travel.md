@@ -6,12 +6,13 @@ timetables, fares and capacity, and fast travel over it. What it calls a station
 
 The research team made these decisions under AGENTS.md rule 12, D1 to D11 in #277, D12 to
 D16 in #284, D17 to D20 in #289, D21 to D25 in #295, D26 to D30 in #285, D31 to D38 in
-#293 and D39 to D41 in #300. The points marked "implementer" were left open there and settled while building it.
+#293, D39 to D41 in #300 and D42 to D45 in #301. The points marked "implementer" were left open there and settled while building it.
 #422 changed what D35 says of `Sleep`.
 The words "line", "stop", "vehicle", "departure", "trip", "purse", "ticket" and "ride" are in
 [CONTEXT.md](../../CONTEXT.md). The code is in `crates/core/src/transport.rs`, that of D12 to
 D16 in `crates/core/src/trip.rs`, that of D39 to D41 in `command.rs`, and the generators of D17 and D21 in `port.rs` and `line.rs`
-of `crates/core/src/generators/`. A test named here without a file is in
+of `crates/core/src/generators/`. The rule of D42 is in `transport.rs`, and `market.rs` runs it in the macro
+tick. A test named here without a file is in
 `crates/core/tests/transport.rs` for D1 to D11, D17 to D23 and D26 to D38, and in
 `crates/core/tests/trip.rs` for D12 to D16, D24, D25 and D39 to D41.
 
@@ -19,8 +20,8 @@ of `crates/core/src/generators/`. A test named here without a file is in
 
 - **D1. The network is generated or authored and never stored.** Timetables, vehicles and seats
   are formulas of game time, as a resident's schedule is ([ADR 0009](0009-lazy-resident-schedules.md)).
-  No query of them makes a fact, and a wait stores nothing of them:
-  `after_a_wait_every_vehicle_is_where_its_timetable_puts_it_and_nothing_was_stepped` in
+  No query of them makes a fact, and a wait stores nothing of them but which lines are suspended
+  (D42): `after_a_wait_every_vehicle_is_where_its_timetable_puts_it_and_nothing_was_stepped` in
   `crates/core/tests/acceptance/b11_timetable.rs`. The generator `line` makes the ground lines
   of D21.
 - **D2. A `line` record is directly under a system or a body.** `crates/core/src/record.rs` has
@@ -150,7 +151,7 @@ of `crates/core/src/generators/`. A test named here without a file is in
   - Implementer: the lines of a plan that have seats name at most 128 stops, each as often as a
     line names it (`MOST_STOPS` in `crates/core/src/trip.rs`;
     `a_network_of_more_stops_than_the_most_is_refused`). They are those of the packs in the
-    system and the generated ones of D24. This bounds the stops, the lines and the rides from a
+    system and the generated ones of D24, but for the suspended ones (D43). This bounds the stops, the lines and the rides from a
     stop together.
   - Implementer: the search keeps at most 10,000 ways
     (`a_search_that_would_keep_more_ways_than_the_most_is_refused`). The bound on stops is not
@@ -257,8 +258,8 @@ of `crates/core/src/generators/`. A test named here without a file is in
   - One body is enough while what the client asks is about the body that the player is on: a
     generated line stays on its body (D24), and no line of the demo joins two (read). Who asks for
     two bodies in turn makes the lines again each time, as each query did before. `Core::trip` does
-    that for a goal on another body of the system, and for any goal where a line of a pack with
-    seats joins two of its bodies, as its plan takes the generated lines of each (D24; read,
+    that for a goal on another body of the system, and for any goal where a line of a pack that has
+    seats and runs joins two of its bodies, as its plan takes the generated lines of each (D24; read,
     `trip.rs`).
     Ferries (#305) would join the bodies of a system: the Issue that builds them looks at this
     number again.
@@ -268,7 +269,7 @@ of `crates/core/src/generators/`. A test named here without a file is in
     what making the lines did.
 - **D24. Implementer: a plan has the generated lines of the bodies that it can ride on:** the
   one where the player is, the one that the trip goes to, and those that a line with seats of a
-  pack joins to another body. A generated line stays on its body, so no line of another body can
+  pack, which is not suspended (D43), joins to another body. A generated line stays on its body, so no line of another body can
   take the player anywhere. Tests:
   `generated_lines_count_on_each_body_that_a_line_can_take_the_player_to`,
   `generated_lines_of_another_system_count_for_nothing` and
@@ -314,7 +315,8 @@ of `crates/core/src/generators/`. A test named here without a file is in
     centre on the ground is within `STOP_REACH` of that of the stop where the ride would be
     boarded. Where the walk speed is low such a ride would arrive before the walk
     (`a_trip_plans_no_ride_to_a_stop_within_reach_of_where_it_is_boarded`).
-- **D29. A refused purchase changes nothing.** It is refused if the player holds a ticket, the
+- **D29. A refused purchase changes nothing.** It is refused if the player holds a ticket of a
+  line that runs (D44), the line is suspended (D43), the
   game has no such line, the stop is none of the line's, the player is at no stop of it, or has
   less than the fare (`what_cannot_be_bought_is_refused_and_changes_nothing`,
   `a_ticket_is_sold_to_whoever_has_the_fare`). Implementer, as a ticket would be of no use:
@@ -325,18 +327,19 @@ of `crates/core/src/generators/`. A test named here without a file is in
 - **D30. Implementer: a ticket to a stop on another body is sold**
   (`a_ticket_to_a_stop_on_another_body_is_sold`). A ride stays on a body (D34), so such a
   ticket is of no use until a ride goes between bodies (#305), and no other can be bought while
-  it is held.
+  it is held and its line runs (D44).
 
-- **D31. `Command::Board` works at any time at a stop of the ticket's line.** It lets time pass,
-  as a wait does, to the first departure from now on, now included, that goes towards the
-  ticket's destination with a free seat, and boards exactly then
+- **D31. `Command::Board` works at any time at a stop of the ticket's line, while it runs.** It
+  lets time pass, as a wait does, to the first departure from now on, now included, that goes
+  towards the ticket's destination with a free seat, and boards exactly then, where no tick of the
+  wait suspends the line (D43)
   (`board_lets_time_pass_to_the_departure_and_boards_there`,
   `board_makes_no_wait_where_the_departure_is_now`). A vehicle that is full or goes the other way
   is let go (`a_full_departure_is_let_go_and_the_next_one_with_a_free_seat_taken`,
   `a_ride_takes_the_vehicle_that_goes_towards_its_destination`). Waiting to that departure first
   and boarding then gives the same facts
-  (`waiting_to_the_departure_and_boarding_is_as_boarding_alone`). No vehicle stays at a stop, and
-  the timetable is that of D5.
+  (`waiting_to_the_departure_and_boarding_is_as_boarding_alone`). No vehicle of a line that runs
+  stays at a stop to be boarded, and the timetable is that of D5.
   - A window in which a vehicle could be boarded would be a few seconds of play, which nobody
     who waits with the key would hit.
   - Rejected: a stay at each stop, which changes the timetable that the acceptance test of B11
@@ -358,13 +361,14 @@ of `crates/core/src/generators/`. A test named here without a file is in
   `a_death_on_the_way_makes_no_arrival`): a dead player; one who rides
   already or is aboard the ship; no ticket; no stop of the line within `STOP_REACH`; the
   destination within it; no departure with a free seat at most `MOST_WAIT` away
-  (`a_departure_is_taken_within_the_longest_wait_and_not_later`); a ride with a leg between two
+  (`a_departure_is_taken_within_the_longest_wait_and_not_later`); a suspended line (D43); a ride with a leg between two
   bodies (`a_leg_between_two_bodies_is_not_ridden`); and, where the packs have changed since the
   ticket was bought, a line or stop that is gone, or a line without seats
   (`each_call_has_an_answer_on_a_ride_in_a_changed_world` in `crates/core/tests/saves.rs`). A
   player who dies in the wait boards nothing (`a_death_in_the_wait_boards_nothing`).
   - `Core::boarding` gives the departure and the arrival that `Board` would give now, or why it
-    refuses, and `Core::ride` the ride with the place of the vehicle, which is the player's.
+    refuses, without looking ahead to a tick of the wait that suspends the line (D43), and
+    `Core::ride` the ride with the place of the vehicle, which is the player's.
 - **D35. What the player cannot do on a ride is refused with `Riding`**
   (`what_a_rider_cannot_do_is_refused_and_changes_nothing`):
 
@@ -462,7 +466,7 @@ of `crates/core/src/generators/`. A test named here without a file is in
     `AtDestination` (`a_trip_to_where_the_player_is_is_refused`).
   - A held ticket is used for the first ride, and its fare is not paid again, if it is for that
     line and stop (`a_held_ticket_for_the_first_ride_is_used_and_not_paid_again`). Any other
-    ticket is `TicketHeld` for a trip that rides
+    ticket of a line that runs (D44) is `TicketHeld` for a trip that rides
     (`a_held_ticket_for_another_ride_refuses_a_trip_that_rides`). A trip that only walks keeps
     it (`a_trip_that_only_walks_keeps_the_ticket`).
   - The fares of all rides together are more than the player has: `NotEnoughMoney`, with the
@@ -478,9 +482,8 @@ of `crates/core/src/generators/`. A test named here without a file is in
       `a_trip_whose_ride_board_would_make_later_than_planned_is_refused`).
     - `NotAtStop`: a plan sets out from below a player in the air (D13), and no ticket is sold
       up there (`a_trip_that_starts_with_a_ride_is_refused_above_the_stop_as_the_ticket_is`).
-  - The check reads the world as it is before the trip. A later Issue whose macro tick can make a
-    command of the trip refuse on the way (#301, a suspended line) decides what `Travel` does
-    then.
+  - The check reads the world as it is before the trip. What a macro tick changes on the way does
+    not refuse the trip: D45 says what `Travel` does then.
 - **D41. On the way.**
   - A death ends the trip there, and the command answers `Ok` with the events so far, as `Board`
     does for one in its wait (D34). A walk is a wait and then a teleport, so a player who dies in
@@ -491,6 +494,56 @@ of `crates/core/src/generators/`. A test named here without a file is in
     for a vehicle is a wait where the player stands, and a building protects there as it does for
     `Board` (`a_building_does_not_protect_the_walk_of_a_trip`).
 
+- **D42. A line that a market supplies is suspended while the market has no stock (#301).** The
+  `line` record can name the market in `supplied_by`; a line without the field always runs. Only a
+  tick suspends a line (`run_ticks` in `crates/core/src/market.rs`), so one whose market starts
+  with no stock runs until the first. The
+  loader refuses a value that is no market of the setting
+  (`a_line_that_no_market_of_the_setting_supplies_is_reported` in `crates/core/tests/packs.rs`).
+  - The rule `transport` runs in each macro tick after the rule `market`
+    ([ADR 0010](0010-macro-tick-and-market.md), D2). Its fact `lines` names the lines that it
+    suspended or let run again (B15 in `crates/core/tests/acceptance/b15_shortage.rs`), and a tick
+    that changes none writes none
+    (`a_line_whose_market_no_tick_changes_runs_by_the_stock_that_it_starts_with` in
+    `crates/core/tests/transport.rs`). The suspended lines are state: the save has them
+    ([ADR 0006](0006-save-format.md)) and the state hash covers them.
+  - Implementer: a suspended line whose record no longer names a market runs again at the next
+    tick, and one that no pack has keeps its state, as a market does (ADR 0010, P10)
+    (`a_line_that_no_market_supplies_any_more_runs_again_at_the_next_tick` in
+    `crates/core/tests/saves.rs`).
+  - A generated line has no record and so no market that supplies it.
+  - Implementer: that a line is suspended is no part of the lines that a core keeps (D23), so each
+    query asks the state for it
+    (`a_line_stops_and_runs_again_beside_the_generated_lines_that_a_core_keeps` in
+    `crates/core/tests/transport.rs`).
+- **D43. A suspended line takes nobody.** It has no departure and no trip plan rides it, and
+  `BuyTicket`, `Core::boarding` and `Board` refuse it as `LineSuspended`. `Core::line` and
+  `Core::lines_at` still give it. Where a tick of the wait of `Board` suspends the line, the
+  player stays on foot with the ticket
+  (`board_leaves_the_player_on_foot_where_a_tick_of_its_wait_suspends_the_line` in
+  `crates/core/tests/trip.rs`), and a rider arrives
+  (`a_rider_arrives_where_their_line_is_suspended_on_the_way` there).
+  - Implementer: a vehicle on its way finishes its run, from one end of the line to the other, and
+    starts none from the suspension on. It stays at that end, and stays an entity
+    (`a_vehicle_of_a_suspended_line_finishes_its_run_and_stays_at_that_end` in
+    `crates/core/tests/transport.rs`).
+  - Left to later Issues: the risk of a ride, a ride that ends early and a place between stops
+    (#309), and the legs of a ship (#313).
+- **D44. A held ticket of a suspended line stops no other purchase.** The new ticket takes its
+  place, and the fare of the old one is not paid back
+  (`a_ticket_of_a_suspended_line_stops_no_other_and_is_not_paid_back` in
+  `crates/core/tests/trip.rs`). Else a player who holds a ticket of a line that stays suspended
+  could ride no other line.
+- **D45. A trip whose line is suspended on the way ends where it would board that line.** `Travel`
+  answers `Ok` with the events so far, and makes no new plan from there. A ride under way goes on
+  to its arrival (D43). The tests are in `crates/core/tests/trip.rs`:
+  `travel_ends_where_it_would_board_a_line_that_was_suspended_on_the_way`,
+  `travel_ends_where_a_tick_of_the_wait_of_board_suspends_the_line` and
+  `travel_ends_where_a_tick_of_its_wait_to_a_departure_suspends_the_line`.
+  - Implementer: it ends in the same way where the player holds a ticket of a suspended line that
+    runs again on the way, as that ticket is then in the way of the ride
+    (`travel_ends_where_the_line_of_a_held_ticket_runs_again_on_the_way`).
+
 ## The demo
 
 The ports of the demo have generated lines too. `packs/demo/records/transport.toml`
@@ -498,6 +551,10 @@ has one line, between Gantry Nine, where the player starts,
 and The Margin (`the_demo_has_one_line_from_gantry_nine_to_the_margin` in
 `crates/core/tests/packs.rs`). So a vehicle is at the start:
 `the_authored_site_has_what_the_packs_put_there` in `crates/core/tests/core_api.rs`.
+The market of Gantry Nine supplies that line (D42;
+`the_market_of_gantry_nine_supplies_the_line_of_the_demo` in `crates/core/tests/packs.rs`). So the
+line stops once that market is dry ([ADR 0010](0010-macro-tick-and-market.md)), and runs again
+when news of the narrator, or its fallback, lets the market make more than it uses.
 
 ## What the acceptance test of B11 relies on
 
@@ -569,3 +626,25 @@ at 0, so that no body has a port or a generated line. It relies on:
   stop, or a ride end early, does so for a line that asks for it.
 
 It asserts nothing about a trip from aboard, about risk, or about a ride that ends early.
+
+## What the acceptance test of B15 relies on
+
+`crates/core/tests/acceptance/b15_shortage.rs` changes only by the owner's decision once it is on
+`main`. Its setting is that of the sample save with lines
+(`crates/core/tests/fixtures/saves/v1-lines/`), whose files do not change
+([ADR 0006](0006-save-format.md), D15): a moon that harms nobody, a line that a market supplies, a
+slower way round it, no ship, and no settlement. It relies on:
+
+- the market formulas ([ADR 0010](0010-macro-tick-and-market.md), P7), a tick at every whole hour
+  (D1 there), and one shift of the narrator for a market in a standard day
+  ([ADR 0011](0011-narrator-interface.md), D3);
+- the fields of a line, site, body, player, market, narrator prompt and `generator_params` record,
+  with `supplied_by` (D42);
+- `Core::departures`, `Core::trip`, `Core::entity` of a site, whose position is its centre,
+  `Core::market`, `Core::money`, `Core::ticket`, `Core::ride`, `Core::player`, `Core::time`,
+  `Core::macro_ticks`, `Core::facts`, `Core::set_provider` and `Core::pump`, with `STOP_REACH`;
+- the commands `Teleport`, `Wait`, `BuyTicket`, `Board` and `ConsultNarrator`, and a recorded
+  provider ([ADR 0011](0011-narrator-interface.md)) whose news of the market changes its use;
+- the fact `lines` with the cause `rule: transport`, and `CommandError::LineSuspended`.
+
+It asserts nothing about where the vehicles of a suspended line are, nor about who is on one.

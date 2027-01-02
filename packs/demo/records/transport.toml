@@ -13,3 +13,5 @@ minutes = 40
 vehicles = 2
 capacity = 60
 fare = 15
+# The line stops while this market has no stock (docs/adr/0021-transport-network-and-fast-travel.md).
+supplied_by = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/market"

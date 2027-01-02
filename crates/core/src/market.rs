@@ -1,4 +1,4 @@
-//! The macro level in milestone 1: what the rule `market` makes of a market in one macro tick
+//! The macro tick, and what the rule `market` makes of a market in it
 //! (`docs/adr/0010-macro-tick-and-market.md`).
 
 use crate::{
@@ -7,6 +7,7 @@ use crate::{
     path_id::PathId,
     record::RecordType,
     setting::{Record, Setting},
+    transport,
 };
 
 /// A market as it is now.
@@ -99,8 +100,9 @@ pub(crate) fn before_last_hour(now: GameTime) -> GameTime {
     GameTime(last.saturating_sub(1))
 }
 
-/// Runs the macro tick of each whole hour after `from` and up to `to`, one after another. Gives
-/// how many there were, and how many markets they visited.
+/// Runs the macro tick of each whole hour after `from` and up to `to`, one after another: the
+/// rule `market`, and then the rule `transport`. Gives how many there were, and how many markets
+/// they visited.
 pub(crate) fn run_ticks(
     setting: &Setting,
     state: &mut State,
@@ -113,6 +115,7 @@ pub(crate) fn run_ticks(
         return (0, 0);
     }
     let markets = Rates::all(setting);
+    let supplies = transport::supplies(setting);
     let mut visits = 0;
     for tick in from.0 / hour + 1..=to.0 / hour {
         let mut changed = Vec::new();
@@ -129,6 +132,11 @@ pub(crate) fn run_ticks(
         }
         if !changed.is_empty() {
             state.tick(GameTime(tick * hour), MacroFact::Markets(changed));
+        }
+        // The rules of a tick run in the order of their names: `market`, then `transport`.
+        let lines = transport::changes(&supplies, state);
+        if !lines.is_empty() {
+            state.tick(GameTime(tick * hour), MacroFact::Lines(lines));
         }
     }
     (ticks, visits)
