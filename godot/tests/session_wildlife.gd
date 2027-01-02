@@ -244,6 +244,10 @@ func _time_a_frame() -> int:
 
 ## The limbs of an animal that goes swing, and one that stands keeps them still.
 func _walk() -> void:
+	# One that fled the player stands when it is far enough. A teleport, also to where they are, puts
+	# every animal back where it roams (ADR 0022, N1), so that each one that can go does.
+	_expect("a teleport", _scene.core.teleport(BODY, _scene.core.player_position()), "ok")
+	_scene._process(0)
 	var species := {}
 	for animal: Dictionary in _animals(200.0):
 		species[animal["id"]] = animal["species"]

@@ -12,13 +12,14 @@ use crate::{
     fact::{Player, PlayerFact, Position, State},
     flight::{self, Attractor, Input, Motion},
     frame::Frame,
-    lookup::{Ground, LookupError, World, dot, has_direction, unit},
+    lookup::{Ground, LookupError, World, dot, has_direction, unit, within},
     path_id::PathId,
     system::Bodies,
+    wildlife::{ANIMAL_DISTANCE, Acting},
 };
 
 /// The motion of one live step, in seconds.
-const SECONDS: f64 = 1.0 / 60.0;
+pub(crate) const SECONDS: f64 = 1.0 / 60.0;
 
 /// The time units of one live step: 24 times as long as its motion.
 pub(crate) const STEP: u64 = 24;
@@ -96,6 +97,7 @@ pub(crate) struct Live {
     /// What the next step resolves.
     pub attack: Option<Attack>,
     pub wounds: Wounds,
+    pub acting: Acting,
 }
 
 /// An item in the air.
@@ -186,13 +188,23 @@ impl Live {
             thrown: BTreeMap::new(),
             attack: None,
             wounds: Wounds::default(),
+            acting: Acting::new(),
         }
     }
 
-    /// Ends the fight: no attack is to come, and everything is whole.
+    /// Ends the fight: no attack is to come, everything is whole, and no animal acts.
     pub fn calm(&mut self) {
         self.attack = None;
         self.wounds = Wounds::default();
+        self.acting.clear();
+    }
+
+    /// Ends what the player has left behind: wounds, and the acting of animals.
+    pub fn keep_near(&mut self) {
+        let at = &self.player.position;
+        self.wounds.keep_near(at);
+        self.acting
+            .retain(|_, one| within(&one.position, at, ANIMAL_DISTANCE));
     }
 
     /// The gravity at the player, their zenith, and the unit vector along their horizon toward

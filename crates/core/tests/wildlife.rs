@@ -2,19 +2,25 @@
 //! `Core::species` and `Core::biome`. The decisions are in
 //! `docs/adr/0022-life-wildlife-and-combat.md`, "Wildlife".
 
-use std::{collections::BTreeSet, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    num::NonZeroU32,
+    path::Path,
+};
 
 use palimpsest_core::{
     clock::GameTime,
-    command::{Command, Core, MOST_WAIT},
+    command::{Command, CommandError, Core, Event, MOST_WAIT},
     determinism::{Rng, child_seed},
     environment::Environment,
-    fact::Position,
+    fact::{Fact, FactKind, PlayerFact, Position},
+    flight::Input,
+    frame::Frame,
     generators::{
-        Behaviour, Biome, BiomeKind, BodyPlan, Content, Diet, GeneratorSet, MOST_SPECIES, Params,
-        Species, SpeciesParams, Wildlife,
+        Behaviour, Biome, BiomeKind, Body, BodyPlan, Content, Diet, GeneratorSet, MOST_SPECIES,
+        Params, Species, SpeciesParams, Wildlife,
     },
-    lookup::{Entity, EntityKind, within},
+    lookup::{Entity, EntityKind, LookupError, within},
     path_id::{Layer, PathId},
     record::RecordType,
     region::Region,
@@ -1502,4 +1508,843 @@ fn looking_at_the_animals_of_100_regions_writes_no_fact() {
         );
     }
     assert_eq!(regions.len(), 100);
+}
+
+// Animals that act near the player (ADR 0022, "Animals near the player"), in the setting of
+// `fixtures/fight/`: a smooth planet of 100 km, on which the player starts on the ground.
+
+/// Of the planet of that setting, whose ground is this far from its centre everywhere.
+const FLAT_RADIUS: f64 = 100_000.0;
+const BEAST: &str = "herd-beast";
+
+/// A `species` record of the planet of `fixtures/fight/`.
+fn beast(behaviour: &str, diet: &str, size: f64, speed: f64, density: f64) -> String {
+    format!(
+        "[[species]]\nid = 'auth:/run/home/flat/beast'\nbody_plan = 'winged'\nsize = {size:?}\n\
+         diet = '{diet}'\nbehaviour = '{behaviour}'\nspeed = {speed:?}\ndensity = {density:?}\n\
+         biomes = ['equatorial-lowland']\nproportions = [0.4, 0.5, 0.3]\ncolour = 1\n\n"
+    )
+}
+
+/// The setting of `fixtures/fight/` with `species` in place of its species, and hills of
+/// `amplitude` metres.
+fn fight(species: &str, amplitude: f64) -> Setting {
+    changed_fight(species, amplitude, &[])
+}
+
+/// As [`fight`], with each pair's first text, wherever the records have it, replaced by its
+/// second.
+fn changed_fight(species: &str, amplitude: f64, changes: &[(&str, &str)]) -> Setting {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fight");
+    let records = include_str!("fixtures/fight/pack/records/world.toml");
+    let (start, rest) = records.split_once("[[species]]").unwrap();
+    let (_, end) = rest.split_once("[[item_kind]]").unwrap();
+    assert_eq!(start.matches("amplitude = 0.0").count(), 1);
+    let start = start.replace("amplitude = 0.0", &format!("amplitude = {amplitude:?}"));
+    let mut text = format!("{start}{species}[[item_kind]]{end}");
+    for (old, new) in changes {
+        assert!(text.contains(old), "{old}");
+        text = text.replace(old, new);
+    }
+    let path = fixtures.join("setting.toml");
+    let setting = Setting::load_with_text(&path, "fight", "records/world.toml", &text);
+    setting.unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// The same game with every animal where it roams: a load ends all acting.
+fn roaming(setting: &Setting, core: &Core) -> Core {
+    let (loaded, report) = Core::load(setting.clone(), &core.save().unwrap()).unwrap();
+    assert_eq!(report.differences, []);
+    loaded
+}
+
+fn go(core: &mut Core, to: Position) {
+    core.command(Command::Teleport { to }).unwrap();
+}
+
+/// The place on the ground `by` metres from `position`, the way that `angle` turns to.
+fn from(core: &Core, position: &Position, by: f64, angle: f64) -> Position {
+    let up = unit(position.coordinates);
+    let first = unit([up[1], -up[0], 0.0]);
+    let second = [
+        up[1] * first[2] - up[2] * first[1],
+        up[2] * first[0] - up[0] * first[2],
+        up[0] * first[1] - up[1] * first[0],
+    ];
+    let (sin, cos) = angle.sin_cos();
+    let coordinates =
+        [0, 1, 2].map(|k| position.coordinates[k] + by * (cos * first[k] + sin * second[k]));
+    let above = Position {
+        body: position.body.clone(),
+        coordinates,
+    };
+    core.ground(&above).unwrap().unwrap()
+}
+
+fn unit(v: [f64; 3]) -> [f64; 3] {
+    let length = length(v);
+    v.map(|x| x / length)
+}
+
+/// Puts the player `by` metres from the animal of the beast that is nearest, and gives that
+/// animal, if there is one near.
+fn beside_a_beast(core: &mut Core, by: f64, angle: f64) -> Option<Entity> {
+    let here = core.player().position.coordinates;
+    let animals = animals_near(core, ANIMAL_DISTANCE).into_iter();
+    let animal = animals.min_by(|a, b| {
+        let [a, b] = [a, b].map(|one| apart(one.position.coordinates, here));
+        a.total_cmp(&b)
+    })?;
+    let to = from(core, &animal.position, by, angle);
+    go(core, to);
+    Some(animal)
+}
+
+proptest! {
+    /// N2 and N3: what one step makes of each animal near the player, against where it would
+    /// roam, which a game loaded from the save of this one has it at.
+    #[test]
+    fn a_step_moves_each_animal_as_its_species_says(
+        behaviour in prop_oneof![Just("grazer"), Just("herd"), Just("pack-hunter"), Just("flier")],
+        diet in prop_oneof![Just("plants"), Just("meat"), Just("both")],
+        size in 0.01..100.0f64,
+        speed in prop_oneof![1 => Just(0.0), 7 => 0.0..100.0f64],
+        density in 5.0..60.0f64,
+        seed in any::<u64>(),
+        far in 0.0..1.0f64,
+        angle in 0.0..std::f64::consts::TAU,
+    ) {
+        let setting = fight(&beast(behaviour, diet, size, speed, density), 0.0);
+        let mut core = Core::new_game(setting.clone(), seed).unwrap();
+        // About the distances within which something happens, and beyond.
+        let by = (far * (12.0 * speed + size + 5.0)).min(280.0);
+        prop_assume!(beside_a_beast(&mut core, by, angle).is_some());
+        core.step().unwrap();
+        let still = roaming(&setting, &core);
+        let here = core.player().position.coordinates;
+        let flies = behaviour == "flier";
+        let hunts = behaviour == "pack-hunter" || flies && diet == "meat";
+        let away = |one: &Entity| apart(one.position.coordinates, here);
+        let animals = animals_near(&still, ANIMAL_DISTANCE);
+        let mut herds: BTreeMap<&PathId, Vec<(&Entity, [f64; 3])>> = BTreeMap::new();
+        for one in &animals {
+            let acts = speed > 0.0 && match behaviour {
+                "herd" => away(one) <= 10.0 * speed
+                    && animals.iter().any(|other| {
+                        other.parent == one.parent && away(other) <= 5.0 * speed
+                    }),
+                _ if hunts => away(one) <= 10.0 * speed,
+                _ => away(one) <= 5.0 * speed,
+            };
+            let now = core.entity(&one.id).unwrap().expect("no animal goes in a step");
+            if !acts {
+                prop_assert_eq!(&now, one);
+                continue;
+            }
+            let most = speed / 60.0;
+            // One that this step takes past 300 m acts no more (N1).
+            if away(one) + most > ANIMAL_DISTANCE {
+                continue;
+            }
+            let up = if flies { most.min(2.0) } else { 0.0 };
+            let along = (most * most - up * up).sqrt();
+            let height = length(now.position.coordinates) - FLAT_RADIUS;
+            prop_assert!((height - up).abs() < 1e-6, "{height} {up}");
+            let ground = unit(now.position.coordinates).map(|x| x * FLAT_RADIUS);
+            let walked = apart(ground, one.position.coordinates);
+            let after = apart(ground, here);
+            let want = if behaviour == "herd" {
+                let way = [0, 1, 2].map(|k| ground[k] - one.position.coordinates[k]);
+                herds.entry(&one.parent).or_default().push((one, way));
+                along
+            } else if hunts {
+                let stop = size / 2.0 + 0.5;
+                let below = unit(here).map(|x| x * FLAT_RADIUS);
+                let between = apart(below, one.position.coordinates);
+                let most = if between > stop { between - stop } else { between };
+                let want = if away(one) > stop { along.min(most) } else { 0.0 };
+                prop_assert!((after - (away(one) - want)).abs() < 1e-3, "{after} {want}");
+                want
+            } else {
+                prop_assert!((after - (away(one) + along)).abs() < 1e-3, "{after} {along}");
+                along
+            };
+            prop_assert!((walked - want).abs() < 1e-6, "{walked} {want}");
+            // It is level, and faces the way that it goes, and one that stands to hunt faces the
+            // player.
+            let facing = axis(now.direction.expect("a direction"), 1);
+            let level = unit(ground);
+            prop_assert!(dot(axis(now.direction.unwrap(), 2), level) > 0.999_999);
+            let toward = if walked > 1e-3 {
+                Some([0, 1, 2].map(|k| ground[k] - one.position.coordinates[k]))
+            } else if hunts && walked == 0.0 {
+                Some([0, 1, 2].map(|k| here[k] - ground[k]))
+            } else {
+                None
+            };
+            if let Some(toward) = toward {
+                let rise = dot(toward, level);
+                let toward = [0, 1, 2].map(|k| toward[k] - rise * level[k]);
+                if length(toward) > 1e-3 {
+                    prop_assert!(dot(facing, unit(toward)) > 0.999, "{facing:?} {toward:?}");
+                }
+            }
+        }
+        // A herd goes one way: away from the player as seen from the middle of those of it that
+        // are within 10 times its speed.
+        for (parent, ways) in &herds {
+            let mut toward = [0.0; 3];
+            let group = animals.iter().filter(|one| one.parent == **parent);
+            for one in group.filter(|one| away(one) <= 10.0 * speed) {
+                for k in 0..3 {
+                    toward[k] += one.position.coordinates[k] - here[k];
+                }
+            }
+            for (one, way) in ways {
+                let up = unit(one.position.coordinates);
+                let rise = dot(toward, up);
+                let toward = [0, 1, 2].map(|k| toward[k] - rise * up[k]);
+                if length(*way) > 1e-3 && length(toward) > 1.0 {
+                    prop_assert!(dot(unit(*way), unit(toward)) > 0.999_9, "{way:?} {toward:?}");
+                }
+            }
+        }
+    }
+}
+
+/// N3: a hunter that has noticed the player follows them, also where they are farther than it
+/// notices and it is farther from its home than animals are given. N1: one that falls more than
+/// 300 m behind acts no more.
+#[test]
+fn a_hunter_follows_who_it_has_noticed_until_it_is_300_m_behind() {
+    // The player walks at 4 m/s, 333 m in 5000 steps.
+    for (speed, keeps) in [(3.9, true), (0.1, false)] {
+        let setting = fight(&beast("pack-hunter", "meat", 0.01, speed, 2.0), 0.0);
+        let mut core = Core::new_game(setting.clone(), 7).unwrap();
+        let hunter = beside_a_beast(&mut core, speed * 9.0, 0.0).expect("a hunter");
+        core.step().unwrap();
+        let roams = |core: &Core| entity(&roaming(&setting, core), &hunter.id);
+        assert_ne!(entity(&core, &hunter.id), roams(&core), "{speed}");
+        // Straight away from it.
+        let [x, y, z] = core.player().position.coordinates;
+        let [a, b, c] = hunter.position.coordinates;
+        let heading = (y - b).atan2(z - c);
+        assert!((x - a).abs() < 1.0);
+        core.set_move_input([0.0, 1.0], heading);
+        for step in 1..=5_000 {
+            core.step().unwrap();
+            if step == 3_000 {
+                let found = entity(&core, &hunter.id);
+                assert_ne!(found, roams(&core), "{speed}");
+            }
+        }
+        let here = core.player().position.coordinates;
+        assert!(apart(here, hunter.position.coordinates) > 300.0, "{speed}");
+        let found = entity(&core, &hunter.id);
+        assert_eq!(found != roams(&core), keeps, "{speed}");
+        let near = animals_near(&core, ANIMAL_DISTANCE);
+        assert_eq!(near.iter().any(|one| one.id == hunter.id), keeps, "{speed}");
+    }
+}
+
+/// N1: what ends a fight ends acting, and what does not, keeps it.
+#[test]
+fn acting_ends_with_what_ends_a_wound() {
+    let setting = fight(&beast("grazer", "plants", 1.0, 5.0, 20.0), 0.0);
+    let mut core = Core::new_game(setting.clone(), 7).unwrap();
+    let grazer = beside_a_beast(&mut core, 10.0, 0.0).expect("a grazer");
+    let flee = |core: &mut Core| {
+        for _ in 0..30 {
+            core.step().unwrap();
+        }
+        let found = entity(core, &grazer.id).expect("the grazer");
+        assert_ne!(
+            Some(&found),
+            entity(&roaming(&setting, core), &grazer.id).as_ref()
+        );
+        found
+    };
+    let fled = flee(&mut core);
+    // A command that passes no time and moves nobody, one that is refused, and a save.
+    let item = id("auth:/run/home/flat/r0-50-50/site-1/bow");
+    assert!(core.command(Command::Drop { item: item.clone() }).is_err());
+    assert!(core.command(Command::Take { item }).is_err());
+    core.save().unwrap();
+    assert_eq!(entity(&core, &grazer.id), Some(fled));
+    let here = core.player().position.clone();
+    let duration = GameTime(1);
+    for command in [Command::Wait { duration }, Command::Teleport { to: here }] {
+        flee(&mut core);
+        core.command(command).unwrap();
+        let roams = entity(&roaming(&setting, &core), &grazer.id);
+        assert_eq!(entity(&core, &grazer.id), roams);
+    }
+    // A loaded game: `roaming` is one, and it has the grazer elsewhere than the played one.
+    flee(&mut core);
+}
+
+/// N1: no more than 64 animals act, and one that is no longer among them goes back to its
+/// roaming place.
+#[test]
+fn only_the_animals_that_nearby_gives_act() {
+    let setting = fight(&beast("grazer", "plants", 1.0, 30.0, 4_000.0), 0.0);
+    let mut core = Core::new_game(setting.clone(), 7).unwrap();
+    let mut seen = BTreeSet::new();
+    let mut back = 0;
+    for _ in 0..8 {
+        for _ in 0..30 {
+            core.step().unwrap();
+            seen.extend(
+                animals_near(&core, ANIMAL_DISTANCE)
+                    .into_iter()
+                    .map(|one| one.id),
+            );
+        }
+        let still = roaming(&setting, &core);
+        let acts = |one: &&PathId| entity(&core, one) != entity(&still, one);
+        let acting = seen.iter().filter(acts).count();
+        assert!((1..=MOST_ANIMALS).contains(&acting), "{acting}");
+        back += seen.len() - acting;
+    }
+    // Some that were given are back on their roaming places.
+    assert!(back > 0);
+}
+
+/// N1: an animal that the herd no longer has does not act, though no command ended anything.
+#[test]
+fn an_animal_that_the_season_takes_away_acts_no_more() {
+    let setting = fight(&beast("grazer", "plants", 1.0, 0.001, 30.0), 0.0);
+    let mut core = Core::new_game(setting.clone(), 7).unwrap();
+    let region = id("gen:/run/home/flat/r0-50-50");
+    let species = id("auth:/run/home/flat/beast");
+    let count = |core: &Core| core.population(&region, &species).unwrap();
+    // The first time at which the herd of the region has one animal less.
+    let began = count(&core);
+    let mut earlier = core;
+    let mut day = 0;
+    loop {
+        let mut later = Core::new_game(setting.clone(), 7).unwrap();
+        day += 1;
+        assert!(day < 360, "the count does not fall");
+        for _ in 0..day {
+            wait(&mut later, GameTime::DAY.0);
+        }
+        if count(&later) < count(&earlier) {
+            break;
+        }
+        earlier = later;
+    }
+    assert!(began > 0);
+    core = earlier;
+    // To within 10 steps of the fall.
+    let mut units = GameTime::DAY.0;
+    while units > 240 {
+        let mut tried = roaming(&setting, &core);
+        wait(&mut tried, units / 2);
+        if count(&tried) == count(&core) {
+            core = tried;
+        }
+        units /= 2;
+    }
+    let last = individual(&region.child(BEAST).unwrap(), count(&core) - 1);
+    // A metre from the ground under it, where it flees but hardly moves.
+    let animal = animal(&core, &last);
+    let to = from(&core, &animal.position, 0.001, 0.0);
+    go(&mut core, to);
+    let before = count(&core);
+    core.step().unwrap();
+    assert_ne!(
+        entity(&core, &last),
+        entity(&roaming(&setting, &core), &last)
+    );
+    let mut steps = 0;
+    while count(&core) == before {
+        core.step().unwrap();
+        steps += 1;
+        assert!(steps < 100, "the count did not fall");
+    }
+    assert_eq!(entity(&core, &last), None);
+    let near = animals_near(&core, ANIMAL_DISTANCE);
+    assert!(near.iter().all(|one| one.id != last));
+}
+
+/// N3: on hills, and on a generated body with generated species, an animal that acts stands on
+/// the ground of its body, or 2 m above it where it flies.
+#[test]
+fn an_animal_that_acts_keeps_to_the_ground_of_its_body() {
+    for (behaviour, height) in [("grazer", 0.0), ("pack-hunter", 0.0), ("flier", 2.0)] {
+        let setting = fight(&beast(behaviour, "both", 1.0, 20.0, 40.0), 40.0);
+        let mut core = Core::new_game(setting.clone(), 7).unwrap();
+        let animal = beside_a_beast(&mut core, 30.0, 1.0).expect(behaviour);
+        for _ in 0..60 {
+            core.step().unwrap();
+        }
+        let now = entity(&core, &animal.id).expect(behaviour);
+        assert_ne!(
+            Some(&now),
+            entity(&roaming(&setting, &core), &animal.id).as_ref()
+        );
+        let ground = core.ground(&now.position).unwrap().unwrap();
+        let above = length(now.position.coordinates) - length(ground.coordinates);
+        assert!((above - height).abs() < 1e-6, "{behaviour} {above}");
+    }
+}
+
+/// Takes a step. The number of `Hurt` events of it, and the health before and after.
+fn hurts(core: &mut Core) -> (Vec<PathId>, u32, u32) {
+    let before = core.condition().health;
+    let events = core.step().unwrap();
+    let by = events.into_iter().filter_map(|event| match event {
+        Event::Hurt { by } => Some(by),
+        _ => None,
+    });
+    (by.collect(), before, core.condition().health)
+}
+
+/// N3: what hunts hurts, and what flees does not, of each behaviour and diet.
+#[test]
+fn what_hunts_hurts_and_what_flees_does_not() {
+    for behaviour in ["grazer", "herd", "pack-hunter", "flier"] {
+        for diet in ["plants", "meat", "both"] {
+            let hunts = behaviour == "pack-hunter" || behaviour == "flier" && diet == "meat";
+            let setting = fight(&beast(behaviour, diet, 0.1, 6.0, 20.0), 0.0);
+            let mut core = Core::new_game(setting, 7).unwrap();
+            beside_a_beast(&mut core, 20.0, 0.0).expect(behaviour);
+            let hurt = (0..900).any(|_| !hurts(&mut core).0.is_empty());
+            assert_eq!(hurt, hunts, "{behaviour} {diet}");
+        }
+    }
+}
+
+/// N2 and N5: an animal attacks who is within half its size and 1 m, once in 120 steps, hits
+/// about one time in 2, and a hit takes 10 times its size in points, rounded up.
+#[test]
+fn a_bite_has_its_reach_its_interval_its_chance_and_its_damage() {
+    let (mut hits, mut attacks) = (0, 0);
+    // From the smallest size that a species can have to the largest.
+    for size in [0.01, 0.1, 0.55, 1.0, 2.0, 3.9, 19.9, 100.0] {
+        // One that does not move, so that the player decides how near it is.
+        let setting = fight(&beast("pack-hunter", "meat", size, 0.0, 2.0), 0.0);
+        let reach = size / 2.0 + 1.0;
+        for (by, near) in [(reach - 0.01, true), (reach + 0.01, false)] {
+            let mut core = Core::new_game(setting.clone(), 7).unwrap();
+            beside_a_beast(&mut core, 200.0, 0.0).expect("a hunter");
+            let hunter = animals_near(&core, ANIMAL_DISTANCE).swap_remove(0);
+            let to = from(&core, &hunter.position, by, 0.0);
+            go(&mut core, to);
+            assert_eq!(animals_near(&core, reach + 1.0).len(), 1, "{size}");
+            let points = (10.0 * size).ceil() as u32;
+            let mut at = Vec::new();
+            for step in 0..2_400 {
+                let (by, before, after) = hurts(&mut core);
+                if !by.is_empty() {
+                    assert_eq!(by, std::slice::from_ref(&hunter.id));
+                    assert_eq!(after, before.saturating_sub(points), "{size}");
+                    at.push(step);
+                }
+                if core.condition().dead {
+                    break;
+                }
+            }
+            if !near {
+                assert_eq!(at, [] as [u32; 0], "{size}");
+                continue;
+            }
+            assert!(at.iter().all(|step| step % 120 == at[0] % 120), "{at:?}");
+            // The 20 attacks of these steps, or those up to the one that killed.
+            attacks += if core.condition().dead {
+                (at[at.len() - 1] - at[0]) / 120 + 1
+            } else {
+                20
+            };
+            hits += at.len() as u32;
+            assert_eq!(
+                core.condition().dead,
+                at.len() >= 100_u32.div_ceil(points) as usize
+            );
+        }
+    }
+    assert!(
+        (attacks * 3 / 10..=attacks * 7 / 10).contains(&hits),
+        "{hits} of {attacks}"
+    );
+}
+
+/// N5: the moment of an attack is drawn from the ID: animals do not all attack at once.
+#[test]
+fn animals_attack_at_moments_of_their_own() {
+    let setting = fight(&beast("pack-hunter", "meat", 0.01, 0.0, 40.0), 0.0);
+    let mut core = Core::new_game(setting, 7).unwrap();
+    beside_a_beast(&mut core, 10.0, 0.0).expect("a hunter");
+    let mut moments = BTreeSet::new();
+    for hunter in animals_near(&core, ANIMAL_DISTANCE).into_iter().take(8) {
+        let to = from(&core, &hunter.position, 0.5, 0.0);
+        go(&mut core, to);
+        for _ in 0..1_200 {
+            if hurts(&mut core).0.contains(&hunter.id) {
+                moments.insert(core.time().0 / 24 % 120);
+                break;
+            }
+        }
+    }
+    assert!(moments.len() > 3, "{moments:?}");
+}
+
+/// N6: each animal that hits in a step is said, and their hits add up.
+#[test]
+fn each_animal_that_hits_in_a_step_is_said_once() {
+    let setting = fight(&beast("pack-hunter", "meat", 0.01, 5.0, 2_000.0), 0.0);
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let mut most = 0;
+    for _ in 0..900 {
+        let (by, before, after) = hurts(&mut core);
+        assert_eq!(after, before - by.len() as u32);
+        assert_eq!(by.iter().collect::<BTreeSet<_>>().len(), by.len());
+        most = most.max(by.len());
+    }
+    assert!(most > 1, "{most}");
+}
+
+/// N4: the player who dies in a step of what harms them is not bitten in it.
+#[test]
+fn the_step_of_a_death_by_harm_has_no_bite() {
+    // Each of them that is within 51 m attacks, and many are.
+    let species = beast("pack-hunter", "meat", 100.0, 0.0, 2_000.0);
+    let setting = changed_fight(&species, 0.0, &[("toxicity = 0.0", "toxicity = 1.0")]);
+    // A wait has no bites, and ends where the harm kills.
+    let mut core = Core::new_game(setting.clone(), 7).unwrap();
+    core.command(Command::Wait {
+        duration: MOST_WAIT,
+    })
+    .unwrap();
+    assert!(core.condition().dead);
+    let death = core.time().0;
+    // Enough seeds that some animal is due in the step of the death.
+    for seed in 0..100 {
+        let mut core = Core::new_game(setting.clone(), seed).unwrap();
+        let duration = GameTime(death - 24);
+        core.command(Command::Wait { duration }).unwrap();
+        assert!(!core.condition().dead, "{seed}");
+        assert_eq!(hurts(&mut core).0, [], "{seed}");
+        assert!(core.condition().dead, "{seed}");
+    }
+}
+
+/// N4: the attack of the player is at the animals where its step has brought them.
+#[test]
+fn an_attack_is_at_where_the_step_brings_an_animal() {
+    // One that goes 1 m a step. A blow without a weapon reaches one that is up to 1.7 m away.
+    let setting = fight(&beast("pack-hunter", "meat", 0.5, 60.0, 2.0), 0.0);
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let hunter = beside_a_beast(&mut core, 100.0, 0.0).expect("a hunter").id;
+    for _ in 0..600 {
+        core.step().unwrap();
+        let at = entity(&core, &hunter).expect("the hunter").position;
+        let away = apart(at.coordinates, core.player().position.coordinates);
+        if away < 2.7 {
+            assert!(away > 1.75, "{away}");
+            core.attack(None, 0.0, 0.0).unwrap();
+            let events = core.step().unwrap();
+            assert!(
+                events.contains(&Event::Hit { target: hunter }),
+                "{events:?}"
+            );
+            return;
+        }
+    }
+    panic!("it did not come");
+}
+
+/// The step at which this animal first hurts a player who stands 0.5 m from it, counted from
+/// the teleport.
+fn first_bite(core: &mut Core, hunter: &Entity) -> u32 {
+    let to = from(core, &hunter.position, 0.5, 0.0);
+    go(core, to);
+    (1..=2_400)
+        .find(|_| hurts(core).0.contains(&hunter.id))
+        .expect("a bite")
+}
+
+/// N4: the attack of the player is resolved before those of the animals: one that it kills does
+/// not bite, and the fact of a kill is before the hurt of the same step.
+#[test]
+fn a_kill_comes_before_the_bites_of_its_step() {
+    let bow = id("auth:/run/home/flat/r0-50-50/site-1/bow");
+    // With a size of 0.5 an animal has 25 points of health, and the bow kills it; with 2.0 it has
+    // 100, and the bow only hurts it.
+    for (size, dies) in [(0.5, true), (2.0, false)] {
+        let setting = fight(&beast("pack-hunter", "meat", size, 0.0, 8_000.0), 0.0);
+        let armed = || {
+            let mut core = Core::new_game(setting.clone(), 7).unwrap();
+            let place = entity(&core, &bow).expect("the bow").position;
+            go(&mut core, place);
+            core.command(Command::Take { item: bow.clone() }).unwrap();
+            beside_a_beast(&mut core, 10.0, 0.0).expect("a hunter");
+            core
+        };
+        // The one that bites, and the nearest to it that does not reach the player.
+        let near = animals_near(&armed(), ANIMAL_DISTANCE);
+        let biter = near[0].clone();
+        let from_it = |one: &&Entity| apart(one.position.coordinates, biter.position.coordinates);
+        let others = near.iter().filter(|one| from_it(one) > size / 2.0 + 2.0);
+        let other = others.min_by(|a, b| from_it(a).total_cmp(&from_it(b)));
+        let other = other.expect("another").clone();
+        let steps = first_bite(&mut armed(), &biter);
+        // The biter is shot in the step of its bite, and in another run another animal is.
+        // Where the bow only hurts, the eye is inside the biter, which every shot then hits.
+        for target in [&biter, &other].into_iter().take(if dies { 2 } else { 1 }) {
+            let mut core = armed();
+            let to = from(&core, &biter.position, 0.5, 0.0);
+            go(&mut core, to);
+            for _ in 1..steps {
+                core.step().unwrap();
+            }
+            let health = core.condition().health;
+            let up = unit(target.position.coordinates);
+            let middle = [0, 1, 2].map(|k| target.position.coordinates[k] + up[k] * size / 2.0);
+            let (heading, pitch) = aim(&core, middle);
+            core.attack(Some(bow.clone()), heading, pitch).unwrap();
+            let events = core.step().unwrap();
+            let shot = target.id.clone();
+            let bite = Event::Hurt {
+                by: biter.id.clone(),
+            };
+            if !dies {
+                let mut want = vec![Event::Hit { target: shot }];
+                want.push(bite);
+                assert_eq!(events, want);
+                continue;
+            }
+            let killed = Event::Killed { target: shot };
+            let facts = core.facts();
+            if target.id == biter.id {
+                assert_eq!(events, [killed]);
+                assert_eq!(core.condition().health, health);
+            } else {
+                assert_eq!(events, [killed, bite]);
+                let last: Vec<_> = facts[facts.len() - 2..].iter().map(Fact::kind).collect();
+                assert!(
+                    matches!(
+                        last[..],
+                        [
+                            FactKind::Player(PlayerFact::Killed { .. }),
+                            FactKind::Player(PlayerFact::Endured { .. })
+                        ]
+                    ),
+                    "{last:?}"
+                );
+            }
+        }
+    }
+}
+
+/// N4: a step that is refused changes nothing, animals included.
+#[test]
+fn a_refused_step_moves_no_animal() {
+    // Regions so small that what is within 400 m is more of them than a query reads.
+    let hook = "[[item_kind]]\nid = 'hook'\nname = 'Hook'\ndamage = 1\nreach = 300.0\n\
+                ranged = true\n\n[[item]]\nid = 'auth:/run/home/flat/r0-50-50/site-1/hook'\n\
+                kind = 'hook'\nposition = [1.0, 1.0]\n\n";
+    let species = beast("grazer", "plants", 1.0, 5.0, 4_000.0) + hook;
+    let changes = [
+        ("region_grid = 100", "region_grid = 6_000"),
+        ("r0-50-50", "r0-3000-3000"),
+    ];
+    let mut core = Core::new_game(changed_fight(&species, 0.0, &changes), 7).unwrap();
+    // The camp is at this part of the region in the middle of the face.
+    let item = id("auth:/run/home/flat/r0-3000-3000/site-1/hook");
+    let region = Region {
+        face: 0,
+        i: 3000,
+        j: 3000,
+    };
+    let grid = NonZeroU32::new(6_000).unwrap();
+    stand(
+        &mut core,
+        "auth:/run/home/flat",
+        region.direction(grid, [0.02, 0.02]),
+        0.0,
+    );
+    core.command(Command::Take { item: item.clone() }).unwrap();
+    let grazer = beside_a_beast(&mut core, 10.0, 0.0).expect("a grazer");
+    for _ in 0..30 {
+        core.step().unwrap();
+    }
+    let all = animals_near(&core, ANIMAL_DISTANCE);
+    let still = roaming(&changed_fight(&species, 0.0, &changes), &core);
+    assert_ne!(all, animals_near(&still, ANIMAL_DISTANCE));
+    let time = core.time();
+    core.attack(Some(item), 0.0, 0.0).unwrap();
+    let refused = core.step();
+    assert_eq!(refused, Err(CommandError::Lookup(LookupError::TooWide)));
+    assert_eq!(core.time(), time);
+    assert_eq!(animals_near(&core, ANIMAL_DISTANCE), all);
+    assert_ne!(entity(&core, &grazer.id), entity(&still, &grazer.id));
+}
+
+/// N1: nothing acts while the player is aboard a ship or on a ride.
+#[test]
+fn nothing_acts_aboard_or_riding() {
+    let camp = "auth:/run/home/flat/r0-50-50/site-1";
+    let ship = format!(
+        "[[ship]]\nid = 'auth:/run/tern'\nname = 'Tern'\nsite = '{camp}'\n\
+         position = [-8.0, 0.0]\nmass = 1_000.0\nbays = 2\nmodules = ['engine', 'tank']\n\n\
+         [[module_kind]]\nid = 'engine'\nname = 'Engine'\nrole = 'engine'\nmass = 1_500.0\n\
+         price = 1\nsize = [1, 1, 1]\njoins = ['front']\nthrust = 100_000.0\n\n\
+         [[module_kind]]\nid = 'tank'\nname = 'Tank'\nrole = 'fuel-tank'\nmass = 500.0\n\
+         price = 1\nsize = [1, 1, 1]\njoins = ['back']\nfuel_capacity = 40\n\n"
+    );
+    let line = format!(
+        "[[site]]\nid = 'auth:/run/home/flat/r0-55-50/halt'\nname = 'Halt'\nkind = 'wild'\n\
+         position = [0.05, 0.02]\n\n[[line]]\nid = 'auth:/run/home/flat/loop'\nname = 'Loop'\n\
+         kind = 'tram'\nstops = ['{camp}', 'auth:/run/home/flat/r0-55-50/halt']\n\
+         minutes = 1000\nvehicles = 1\ncapacity = 4\nfare = 0\n\n"
+    );
+    let hunters = beast("pack-hunter", "meat", 0.1, 6.0, 2_000.0);
+    for way in ["aboard", "riding"] {
+        let records = if way == "aboard" { &ship } else { &line };
+        // A body of 2 km, on which a flown ship can come within 40 m of the ground.
+        let small = [
+            ("radius = 100_000.0", "radius = 2_000.0"),
+            ("gm = 9.81e10", "gm = 4.0e7"),
+            ("[100_000.0, 0.0, 0.0]", "[2_000.0, 0.0, 0.0]"),
+        ];
+        let setting = changed_fight(&(hunters.clone() + records), 0.0, &small);
+        let mut core = Core::new_game(setting.clone(), 7).unwrap();
+        if way == "aboard" {
+            let place = entity(&core, &id("auth:/run/tern"))
+                .expect("the ship")
+                .position;
+            go(&mut core, place);
+            core.command(Command::TakeOff).unwrap();
+            // It flies back down to its floor, 40 m above the ground of so small a body.
+            let mut input = Input {
+                thrust: [0.0, 0.0, -1.0],
+                turn: [0.0; 3],
+                assistance: true,
+            };
+            core.set_flight_input(input);
+            let floor = |core: &Core| length(core.player().position.coordinates) < 2_040.5;
+            let down = (0..60_000).any(|_| core.step().unwrap().is_empty() && floor(&core));
+            assert!(down);
+            input.thrust = [0.0; 3];
+            core.set_flight_input(input);
+        } else {
+            let place = entity(&core, &id(camp)).expect("the camp").position;
+            go(&mut core, place);
+            let line = id("auth:/run/home/flat/loop");
+            let to = id("auth:/run/home/flat/r0-55-50/halt");
+            core.command(Command::BuyTicket { line, to }).unwrap();
+            let time = core.departures(&id(camp), 1)[0].time;
+            let now = core.time().0;
+            wait(&mut core, time.0 - now);
+            core.command(Command::Board).unwrap();
+        }
+        assert!(!animals_near(&core, 60.0).is_empty(), "{way}");
+        for _ in 0..600 {
+            assert!(hurts(&mut core).0.is_empty(), "{way}");
+        }
+        assert_eq!(core.ride().is_some(), way == "riding");
+        assert_eq!(core.flight().unwrap().is_some(), way == "aboard");
+        let still = roaming(&setting, &core);
+        let near = animals_near(&core, ANIMAL_DISTANCE);
+        assert_eq!(near, animals_near(&still, ANIMAL_DISTANCE), "{way}");
+    }
+}
+
+/// N1 to N3, on a generated body with its generated species.
+#[test]
+fn a_generated_species_acts_as_it_says() {
+    let setting = herds_of("");
+    let mut core = game(setting.clone(), 7);
+    let bodies: Vec<String> = (0..4)
+        .flat_map(|i| (0..4).map(move |j| format!("gen:/rim/s{i}-{j}")))
+        .flat_map(|system| core.system(&id(&system)))
+        .filter(|body| body.region_grid.is_some())
+        .map(|body| body.id.to_string())
+        .collect();
+    let mut seen = BTreeSet::new();
+    let steps = [-1.0, -0.4, 0.1, 0.7];
+    let directions: Vec<[f64; 3]> = steps
+        .iter()
+        .flat_map(|&y| steps.iter().map(move |&z| [1.0, y, z]))
+        .chain([[-1.0, 0.2, 0.3], [0.2, 1.0, -0.4], [0.1, 0.2, 1.0]])
+        .collect();
+    for body in &bodies {
+        if core.species(&id(body)).unwrap().is_empty() {
+            continue;
+        }
+        for &direction in &directions {
+            stand(&mut core, body, direction, 0.0);
+            let species = core.species(&id(body)).unwrap();
+            // Beside one of each species that is near.
+            let near = animals_near(&core, ANIMAL_DISTANCE);
+            for one in &species {
+                let herd = format!("herd-{}", one.id.slot());
+                let Some(animal) = near.iter().find(|it| it.parent.slot() == herd) else {
+                    continue;
+                };
+                let to = from(&core, &animal.position, 5.0, 0.0);
+                go(&mut core, to);
+                core.step().unwrap();
+                let now = core.entity(&animal.id).unwrap().expect("it");
+                // Where it roams at the end of the step, from which the step moved it.
+                let was = entity(&roaming(&setting, &core), &animal.id).expect("it");
+                let here = core.player().position.coordinates;
+                let away = |it: &Entity| apart(it.position.coordinates, here);
+                if one.speed == 0.0 || away(&was) > one.speed * 5.0 {
+                    continue;
+                }
+                let hunts = match one.behaviour {
+                    Behaviour::PackHunter => true,
+                    Behaviour::Flier => one.diet == Diet::Meat,
+                    Behaviour::Grazer | Behaviour::Herd => false,
+                };
+                assert_ne!(now, was, "{}", one.id);
+                // No faster than its species.
+                let ground = core.ground(&now.position).unwrap().unwrap();
+                let moved = apart(unit(ground.coordinates), unit(was.position.coordinates))
+                    * length(ground.coordinates);
+                assert!(moved <= one.speed / 60.0 + 1e-6, "{moved} {}", one.speed);
+                if !hunts {
+                    assert!(away(&now) > away(&was) - 2.5, "{}", one.id);
+                } else {
+                    assert!(away(&now) <= away(&was) + 2.5, "{}", one.id);
+                }
+                let above = length(now.position.coordinates) - length(ground.coordinates);
+                let flies = one.behaviour == Behaviour::Flier;
+                let height = if flies {
+                    (one.speed / 60.0).min(2.0)
+                } else {
+                    0.0
+                };
+                assert!((above - height).abs() < 1e-6, "{above} {}", one.id);
+                seen.insert((one.behaviour == Behaviour::Flier, hunts));
+            }
+        }
+    }
+    // What walks and what flies, and what hunts and what flees.
+    assert_eq!(seen.len(), 4, "{seen:?}");
+}
+
+/// The heading and the pitch from the eyes of the player to a point of the planet of
+/// `fixtures/fight/`.
+fn aim(core: &Core, to: [f64; 3]) -> (f64, f64) {
+    let here = core.player().position.coordinates;
+    let up = unit(here);
+    let way = unit([0, 1, 2].map(|k| to[k] - here[k] - 1.7 * up[k]));
+    let body = Body {
+        radius: FLAT_RADIUS,
+        region_grid: NonZeroU32::new(100).unwrap(),
+    };
+    let frame = Frame::surface(Region::at(up, body.region_grid), body).unwrap();
+    let [east, north] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]].map(|axis| {
+        let [to, from] = [axis, [0.0; 3]].map(|at| frame.to_parent(at));
+        let axis = [0, 1, 2].map(|k| to[k] - from[k]);
+        let off = dot(axis, up);
+        unit([0, 1, 2].map(|k| axis[k] - off * up[k]))
+    });
+    let rise = dot(way, up);
+    let level = [0, 1, 2].map(|k| way[k] - rise * up[k]);
+    (dot(level, east).atan2(dot(level, north)), rise.asin())
 }

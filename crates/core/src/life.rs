@@ -188,6 +188,10 @@ impl Life {
 
     /// When the health reaches 0 by the closed form of [`Life::health_at`].
     fn death(&self) -> Option<GameTime> {
+        // Of a bite, with no harm to take the rest (N6).
+        if self.health == 0 {
+            return Some(self.since);
+        }
         let rate = self.rate();
         if rate == 0 {
             return None;
@@ -221,10 +225,15 @@ impl Life {
         self.dies = self.death();
     }
 
+    /// What is left of the health at `now`, in parts, after hits that take `points`.
+    pub fn health_after(&self, now: GameTime, points: u32) -> u64 {
+        let taken = u64::from(points) * POINT;
+        self.health_at(now).saturating_sub(taken)
+    }
+
     /// Takes what an `endured` at `now` says, if a game can have it: says whether it can.
     pub fn endured(&mut self, now: GameTime, health: u64, harm: Harm) -> bool {
-        let fits = health > 0
-            && health <= u64::from(self.ceiling(now)) * POINT
+        let fits = health <= u64::from(self.ceiling(now)) * POINT
             && harm.iter().zip(MOST_HARM).all(|(&harm, most)| harm <= most);
         if fits {
             self.set(now, health, harm);

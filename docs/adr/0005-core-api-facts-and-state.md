@@ -32,7 +32,9 @@ with exposure and death on 2026-12-30, and D8 on 2026-12-31;
 [ADR 0022](0022-life-wildlife-and-combat.md#exposure-protection-and-death) says what they are. #303
 added the direction of an entity to that section on 2026-12-31. #285 added the purse to D10 on
 2026-12-31. #310 brought D1, D5, D10 and D12 in line with attack and hunting on 2027-01-01
-([ADR 0022](0022-life-wildlife-and-combat.md#attack-and-hunting)).
+([ADR 0022](0022-life-wildlife-and-combat.md#attack-and-hunting)). #314 brought D1 in line with
+animals that hurt on the same day
+([ADR 0022](0022-life-wildlife-and-combat.md#animals-near-the-player)).
 
 ## Decisions
 
@@ -52,7 +54,9 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
   - in a live step that reaches the arrival of a ride, by the wait of a commit and the arrival
     ([ADR 0021](0021-transport-network-and-fast-travel.md), D37);
   - in a live step that changes what harms the player or in which they die, by a commit and, for a
-    change, the fact `endured` ([ADR 0022](0022-life-wildlife-and-combat.md), E3 and E5).
+    change, the fact `endured` ([ADR 0022](0022-life-wildlife-and-combat.md), E3 and E5);
+  - in a live step in which an animal hurts the player, by a commit and the fact `endured` (N6
+    there).
 
   A new game in a harm starts with an `endured` (E3 there).
 

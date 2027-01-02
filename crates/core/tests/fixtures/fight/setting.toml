@@ -1,0 +1,5 @@
+# The setting of the acceptance test of B20, `acceptance/b20_ground_combat.rs`, which must not
+# change with it, and of the tests of animals that act (docs/adr/0022-life-wildlife-and-combat.md,
+# "Animals near the player").
+id = "fight"
+packs = ["pack"]

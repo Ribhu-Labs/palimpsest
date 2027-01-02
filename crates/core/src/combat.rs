@@ -10,9 +10,10 @@ use crate::{
     clock::GameTime,
     determinism::{Rng, child_seed},
     fact::{Position, StoredHerd, StoredResident},
+    live::STEP,
     lookup::{dot, length, plane_at, unit, within},
     path_id::{Layer, PathId},
-    wildlife::{MOST_IN_A_HERD, regrown},
+    wildlife::{BITES_WITHIN, Hunter, MOST_IN_A_HERD, regrown},
 };
 
 /// What kills have left behind (ADR 0022, C6 and C7). The herds, the numbers and who is dead
@@ -160,6 +161,27 @@ fn above(position: &Position, height: f64) -> [f64; 3] {
 /// Where the eyes of a player at `position` are.
 pub(crate) fn eyes(position: &Position) -> [f64; 3] {
     above(position, EYES)
+}
+
+/// An animal attacks once in this many time units: 2 s of motion (ADR 0022, N2).
+const ATTACK_EVERY: u64 = 120 * STEP;
+/// The points of health that a hit takes for each metre of the animal's size.
+const DAMAGE_BY_SIZE: f64 = 10.0;
+/// Goes into the seeds of the attacks of animals.
+const ATTACKS: &str = "animal-attack";
+
+/// The points of health that this animal takes in the step from the time `from` to `to` from a
+/// player at `at`, if it is in reach, due and hits (ADR 0022, N5).
+pub(crate) fn bite(seed: u64, hunter: &Hunter, at: &Position, from: u64, to: u64) -> Option<u32> {
+    let reach = hunter.size / 2.0 + BITES_WITHIN;
+    if length([0, 1, 2].map(|k| hunter.ground[k] - at.coordinates[k])) > reach {
+        return None;
+    }
+    let seeded = |slot: &str| child_seed(seed, hunter.id.as_str(), ATTACKS, slot);
+    let moment = seeded("due") % ATTACK_EVERY;
+    let turn = |time: u64| time.saturating_add(moment) / ATTACK_EVERY;
+    let hits = turn(from) != turn(to) && Rng::from_seed(seeded(&to.to_string())).below(2) == 0;
+    hits.then(|| (hunter.size * DAMAGE_BY_SIZE).ceil() as u32)
 }
 
 /// An attack that no step has resolved yet.

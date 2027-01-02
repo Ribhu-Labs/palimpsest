@@ -828,9 +828,67 @@ fn a_fight_with_targets_that_walk_hits_and_kills_what_is_recorded() {
     let animal = near.into_iter().find(|one| one.kind == EntityKind::Animal);
     fight(&mut core, animal.unwrap().position);
 
-    assert_eq!((said, events.finish()), (21, "720c4c7dc97de5e7".to_owned()));
-    assert_eq!(hash_of_facts(&core), (10, "4e128ab814dd86e7".to_owned()));
-    assert_eq!(core.state_hash(), "13d7133839b446dd");
+    assert_eq!((said, events.finish()), (23, "64d3f84652f50289".to_owned()));
+    assert_eq!(hash_of_facts(&core), (13, "dca73c2cc2fe0716".to_owned()));
+    assert_eq!(core.state_hash(), "2b3d75237b875e5d");
+}
+
+/// A2 of Issue 314: where the animals that act are, every tenth step, and what they do to the
+/// player (ADR 0022, "Animals near the player"). In the setting of `fixtures/fight/`, with hills,
+/// beside a herd, a grazer, a flier and a pack hunter in turn, and then where the hunter kills.
+#[test]
+fn animals_that_act_do_what_is_recorded() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fight");
+    let records = include_str!("fixtures/fight/pack/records/world.toml");
+    assert_eq!(records.matches("amplitude = 0.0").count(), 1);
+    let records = records.replace("amplitude = 0.0", "amplitude = 30.0");
+    let path = fixtures.join("setting.toml");
+    let setting = Setting::load_with_text(&path, "fight", "records/world.toml", &records);
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let mut places = ContentHasher::default();
+    let mut said = 0;
+    for herd in ["herd-drover", "herd-browser", "herd-glider", "herd-stalker"] {
+        let animal = loop {
+            let near = core.nearby(300.0).unwrap().into_iter();
+            if let Some(animal) = near.into_iter().find(|one| one.parent.slot() == herd) {
+                break animal;
+            }
+            let mut to = core.player().position.clone();
+            to.coordinates[1] += 400.0;
+            let to = core.ground(&to).unwrap().unwrap();
+            core.command(Command::Teleport { to }).unwrap();
+        };
+        let mut to = animal.position;
+        to.coordinates[1] += 8.0;
+        let to = core.ground(&to).unwrap().unwrap();
+        core.command(Command::Teleport { to }).unwrap();
+        for step in 0..if herd == "herd-stalker" { 3_000 } else { 200 } {
+            if core.condition().dead {
+                break;
+            }
+            for event in core.step().unwrap() {
+                said += 1;
+                places.str(&format!("{event:?}"));
+            }
+            let near = if step % 10 == 0 {
+                core.nearby(40.0).unwrap()
+            } else {
+                vec![]
+            };
+            for one in near {
+                places.str(one.id.as_str());
+                let direction = one.direction.into_iter().flatten();
+                for x in one.position.coordinates.into_iter().chain(direction) {
+                    places.f64(x).unwrap();
+                }
+            }
+        }
+    }
+    assert!(core.condition().dead);
+    assert_eq!((said, places.finish()), (5, "b4f2d13800bf34e0".to_owned()));
+    assert_eq!(hash_of_facts(&core), (3, "a975b6a1473431bf".to_owned()));
+    assert_eq!(core.state_hash(), "372a881641d63a55");
 }
 
 /// A4 of Issue 308: what jumps between systems take and where they put the ship. The setting is

@@ -33,6 +33,7 @@ use crate::{
     setting::Setting,
     ship::{self, FlightState, SHIP_REACH},
     transport::{Boarding, STOP_REACH, Track},
+    wildlife::{Acting, Hunter},
 };
 
 /// How far the player reaches to take an item, in metres.
@@ -208,6 +209,10 @@ pub enum Event {
     Killed {
         target: PathId,
     },
+    /// This animal attacked the player and hit them (ADR 0022, N6).
+    Hurt {
+        by: PathId,
+    },
     /// The player asked for news at this market. The outcome comes behind it at once, or later.
     NarratorConsulted {
         market: PathId,
@@ -353,9 +358,8 @@ pub enum CommandError {
     Lacks { body: PathId, field: &'static str },
     /// The player is dead, so no command, live step, throw or attack goes on. A load does.
     Dead,
-    /// No game can have a condition as an `endured` says it: with no health left, or with more
-    /// than the needs leave, or with a harm that no environment gives. A command does not give
-    /// this.
+    /// No game can have a condition as an `endured` says it: with more health than the needs
+    /// leave, or with a harm that no environment gives. A command does not give this.
     BadCondition,
     /// No line of the game has this ID.
     NoSuchLine(PathId),
@@ -588,7 +592,7 @@ impl Core {
         let mut core = Self::start(setting, seed)?;
         // A game that starts in a harm says so in its first fact.
         let harm = core.harm(&core.world());
-        core.endure(harm);
+        core.endure(harm, 0);
         Ok(core)
     }
 
@@ -837,7 +841,7 @@ impl Core {
             self.live.calm();
         }
         let harm = self.harm(&self.world());
-        self.endure(harm);
+        self.endure(harm, 0);
         Ok(events)
     }
 
@@ -1068,23 +1072,23 @@ impl Core {
         harm
     }
 
-    /// Writes `endured` where `harm`, what harms the player now, is not what the last one says.
-    /// Of a dead player it writes none.
-    fn endure(&mut self, harm: Harm) {
-        if harm == self.state.life().harm() || self.dead() {
+    /// Writes `endured` where `harm`, what harms the player now, is not what the last one says,
+    /// or where animals have hit them and taken `hurt` points. Of a dead player it writes none.
+    fn endure(&mut self, harm: Harm, hurt: u32) {
+        if harm == self.state.life().harm() && hurt == 0 || self.dead() {
             return;
         }
         self.live.commit(&mut self.state);
         let [oxygen, temperature, radiation, toxins] = harm;
         let fact = PlayerFact::Endured {
-            health: self.state.life().health_at(self.time()),
+            health: self.state.life().health_after(self.time(), hurt),
             oxygen,
             temperature,
             radiation,
             toxins,
         };
         let done = self.state.act(fact, None);
-        done.expect("a living player, and a harm of an environment");
+        done.expect("a living player, and a harm of an environment or a hit");
     }
 
     pub(crate) fn dead(&self) -> bool {
@@ -1121,7 +1125,7 @@ impl Core {
         // before a wait that is refused for its end: that would leave the fact behind.
         if ends {
             let harm = self.harm(&self.world());
-            self.endure(harm);
+            self.endure(harm, 0);
         }
         let from = self.time();
         // A wait ends where the player dies (ADR 0022, E5).
@@ -1415,7 +1419,7 @@ impl Core {
 
     /// What an attack hits at `time`, from where the player is, if it hits, and what its death
     /// would then be.
-    fn strike(&self, attack: &Attack, time: GameTime) -> Result<Option<Blow>, CommandError> {
+    fn strike(&self, attack: &Attack, now: Now) -> Result<Option<Blow>, CommandError> {
         let player = self.player();
         let weapon = match &attack.weapon {
             None => UNARMED,
@@ -1427,7 +1431,6 @@ impl Core {
             },
         };
         let world = self.world();
-        let now = Now { time, ..self.now() };
         // Far enough that whatever a part of is in reach of the eyes has its position within.
         let radius = weapon.reach + combat::WIDEST + combat::EYES;
         let found = world.nearby(&player.position, radius, now)?;
@@ -1444,7 +1447,14 @@ impl Core {
         });
         let eyes = combat::eyes(&player.position);
         let seed = self.state.seed();
-        let found = combat::hit(seed, time.0, eyes, attack.aim, weapon, targets.collect());
+        let found = combat::hit(
+            seed,
+            now.time.0,
+            eyes,
+            attack.aim,
+            weapon,
+            targets.collect(),
+        );
         let Some(target) = found else { return Ok(None) };
         let left = match combat::herd_of(&target.id) {
             Some((herd, _)) => Some(self.left_of(&herd, now)?),
@@ -1509,9 +1519,11 @@ impl Core {
         }
         let found = self.world().entity(target, self.now());
         let found = found.map_err(LookupError::from)?;
-        let there = found.is_some_and(|found| {
-            matches!(found.kind, EntityKind::Animal | EntityKind::Resident)
-                && found.position == *position
+        // An animal that acted died elsewhere than where it roams (ADR 0022, N1).
+        let there = found.is_some_and(|found| match found.kind {
+            EntityKind::Animal => true,
+            EntityKind::Resident => found.position == *position,
+            _ => false,
         });
         if !there {
             return Err(wrong());
@@ -1541,9 +1553,13 @@ impl Core {
     /// it leads to no place or, aboard, to a velocity that is no number. The
     /// next command, a save, a [`Core::pump`] with an outcome, or a step that reaches a whole game
     /// hour, the end of the time for an answer or the arrival of a ride, or in which a thrown item
-    /// lands, an attack kills, the player dies or what harms them changes, makes facts of all the
-    /// steps before it. Such a step then runs what is due, makes the arrival, writes where each
-    /// item lies, writes `killed`, and writes `endured` where the harm has changed.
+    /// lands, an attack kills, an animal hurts the player, the player dies or what harms them
+    /// changes, makes facts of all the steps before it. Such a step then runs what is due, makes
+    /// the arrival, writes where each item lies, writes `killed`, and writes `endured` where the
+    /// harm has changed or the player is hurt.
+    ///
+    /// On foot and not on a ride, the animals near the player act, and those that hunt attack
+    /// (ADR 0022, N1 to N6).
     pub fn step(&mut self) -> Result<Vec<Event>, CommandError> {
         if self.dead() {
             return Err(CommandError::Dead);
@@ -1555,13 +1571,32 @@ impl Core {
         // At the end of time the step is refused.
         let ride = riding.then(|| self.vehicle_place(GameTime(now.0.saturating_add(live::STEP))));
         // Taken first, so that one that cannot be resolved does not stop every later step.
-        let blow = match self.live.attack.take() {
-            Some(attack) => self.strike(&attack, GameTime(now.0.saturating_add(live::STEP)))?,
+        let attack = self.live.attack.take();
+        let then = GameTime(now.0.saturating_add(live::STEP));
+        // The animals move by where the player is when the step begins (ADR 0022, N4).
+        let on_foot = aboard.is_none() && !riding;
+        let (acting, hunters) = if on_foot {
+            self.act(then)
+        } else {
+            Default::default()
+        };
+        let blow = match attack {
+            Some(attack) => {
+                // It aims at the animals where this step has brought them.
+                let seen = Now {
+                    time: then,
+                    acting: &acting,
+                    ..self.now()
+                };
+                self.strike(&attack, seen)?
+            }
             None => None,
         };
         let world = World::new(&self.setting, &self.generators, self.state.seed());
         let (landed, threw) = self.live.step(&world, now, aboard, ride)?;
-        self.live.wounds.keep_near(&self.live.player.position);
+        // Only now: a refused step changes nothing.
+        self.live.acting = acting;
+        self.live.keep_near();
         let mut harm = self.harm(&world);
         let to = self.time();
         let consult = self.state.consult();
@@ -1573,7 +1608,10 @@ impl Core {
         // The step in which the player dies resolves no attack.
         let mut struck = None;
         let mut death = None;
-        if let Some(blow) = blow.filter(|_| !self.dead()) {
+        let mut bites = Vec::new();
+        let mut hurt = 0_u32;
+        let alive = !self.dead();
+        if let Some(blow) = blow.filter(|_| alive) {
             let from = &self.live.player.position;
             if self.live.wounds.hurt(&blow.target, blow.damage, from) {
                 let target = blow.target.id;
@@ -1581,6 +1619,18 @@ impl Core {
             } else {
                 let target = blow.target.id;
                 struck = Some(Event::Hit { target });
+            }
+        }
+        // Then the animals attack, of which the one that the blow killed does not.
+        let slain = death.as_ref().map(|(fact, ..)| fact);
+        for hunter in hunters.into_iter().filter(|_| alive) {
+            let killed =
+                matches!(slain, Some(PlayerFact::Killed { target, .. }) if *target == hunter.id);
+            let at = &self.live.player.position;
+            let bite = combat::bite(self.state.seed(), &hunter, at, now.0, to.0);
+            if let Some(points) = bite.filter(|_| !killed) {
+                hurt = hurt.saturating_add(points);
+                bites.push(Event::Hurt { by: hunter.id });
             }
         }
         // The step in which the player dies goes into the log.
@@ -1609,10 +1659,23 @@ impl Core {
             }
             self.follow();
         }
-        self.endure(harm);
+        self.endure(harm, hurt);
         let landed = landed.then_some(Event::Landed);
         let events = outcome.into_iter().chain(down).chain(struck);
-        Ok(events.chain(landed).collect())
+        Ok(events.chain(bites).chain(landed).collect())
+    }
+
+    /// What a step that ends at `time` makes of the animals near the player: those that act
+    /// after it, and those that can attack. Nothing where they cannot be made.
+    fn act(&self, time: GameTime) -> (Acting, Vec<Hunter>) {
+        let world = self.world();
+        let from = &self.live.player.position;
+        let Ok(Some(ground)) = world.ground(&from.body) else {
+            return Default::default();
+        };
+        let now = Now { time, ..self.now() };
+        let found = world.act(&ground, from.coordinates, now);
+        found.unwrap_or_default()
     }
 
     /// Whom a consult asks from now on. `None`, as at the start of a game, after a load and in a
@@ -1772,6 +1835,7 @@ impl Core {
             time: self.time(),
             evaluations: &self.evaluations,
             kills: self.state.kills(),
+            acting: &self.live.acting,
         }
     }
 

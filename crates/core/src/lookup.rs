@@ -344,7 +344,7 @@ impl World<'_> {
         }
         let vehicles = self.vehicles_near(&ground, now.time)?.into_iter();
         found.extend(vehicles.filter(near));
-        let animals = self.animals_near(&ground, from.coordinates, now)?;
+        let animals = self.animals_near(&ground, from.coordinates, ANIMAL_DISTANCE, now)?;
         let close = |e: &Entity| near(e) && within(&e.position, from, ANIMAL_DISTANCE);
         found.extend(animals.into_iter().filter(close));
         Ok(found)

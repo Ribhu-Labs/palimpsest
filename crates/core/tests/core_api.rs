@@ -8381,3 +8381,81 @@ fn the_plan_of_a_refit_gives_the_reach_of_the_drive_after_it() {
         );
     }
 }
+
+// -- animals that act (docs/adr/0022-life-wildlife-and-combat.md) ------------------------
+
+/// The setting of the acceptance test of B20, with its pack hunter alone, so that a step is quick.
+static HUNTED: LazyLock<Setting> = LazyLock::new(|| {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fight");
+    let records = include_str!("fixtures/fight/pack/records/world.toml");
+    let (start, rest) = records.split_once("[[species]]").unwrap();
+    let (_, end) = rest.split_once("[[item_kind]]").unwrap();
+    let stalker = rest.split_once("[[species]]").unwrap().0;
+    let text = format!("{start}[[species]]{stalker}[[item_kind]]{end}");
+    let path = fixtures.join("setting.toml");
+    let setting = Setting::load_with_text(&path, "fight", "records/world.toml", &text);
+    setting.unwrap_or_else(|error| panic!("{error}"))
+});
+
+proptest! {
+    /// Issue 314, A3: a fight leaves the same log and the same state wherever the commits fell,
+    /// those of its own hits too.
+    #[test]
+    fn the_log_of_a_fight_does_not_depend_on_where_the_commits_fell(
+        seed: u64,
+        way in 0.0..std::f64::consts::TAU,
+        by in 0.0..6.0,
+        before in 1..200 * STEP,
+        parts in vec((0..70_u32, any::<bool>()), 2..4),
+        heading in any::<f64>().prop_filter("finite", |x| x.is_finite()),
+        walks: bool,
+    ) {
+        let run = |commits: bool| {
+            let mut core = new_game(&HUNTED, seed);
+            let stalker = loop {
+                let near = core.nearby(300.0).unwrap().into_iter();
+                let mut stalkers = near.filter(|one| one.parent.slot() == "herd-stalker");
+                if let Some(stalker) = stalkers.next() {
+                    break stalker;
+                }
+                let mut to = core.player().position.clone();
+                to.coordinates[1] += 400.0;
+                let to = core.ground(&to).unwrap().unwrap();
+                teleport(&mut core, &to);
+            };
+            let now = core.time().0;
+            wait(&mut core, 2 * HOUR - now % HOUR - before);
+            let mut to = stalker.position.clone();
+            to.coordinates[1] += by * way.cos();
+            to.coordinates[2] += by * way.sin();
+            let to = core.ground(&to).unwrap().unwrap();
+            teleport(&mut core, &to);
+            if walks {
+                core.set_move_input([0.0, 0.2], heading);
+            }
+            for &(steps, commit) in &parts {
+                for _ in 0..steps {
+                    if core.condition().dead {
+                        break;
+                    }
+                    core.step().unwrap();
+                }
+                if commit && commits {
+                    // A command that is refused still logs the steps before it, and ends no
+                    // fight. A dead player is refused it too.
+                    assert!(core.command(refused()).is_err());
+                    core.save().unwrap();
+                }
+            }
+            assert!(core.command(refused()).is_err());
+            core
+        };
+        let (whole, cut) = (run(false), run(true));
+        prop_assert_eq!(cut.facts(), whole.facts());
+        prop_assert_eq!(cut.state_hash(), whole.state_hash());
+        prop_assert_eq!(cut.save().unwrap(), whole.save().unwrap());
+        prop_assert_eq!(cut.nearby(300.0), whole.nearby(300.0));
+        let replayed = replay(&HUNTED, seed, whole.facts()).unwrap();
+        prop_assert_eq!(replayed.state_hash(), whole.state_hash());
+    }
+}

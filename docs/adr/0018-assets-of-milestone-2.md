@@ -169,9 +169,9 @@ kind builds its row, and adds here what it decides itself. What the client shows
   - Implementer: a limb swings by how far its animal has gone, so a drawn frame with no live step in
     between leaves it as it is, and a frame in which the origin moves adds nothing.
   - Implementer: a limb goes through a bounded number of swings to and fro in a second
-    (`SWINGS_A_SECOND` in `godot/wildlife.gd`). The animals go by game time, which runs 24 times as
-    fast as the player's motion ([ADR 0008](0008-live-level-and-gravity.md)), so by their way alone
-    their limbs would flicker. The time of the drawn frames between two live steps counts toward the
+    (`SWINGS_A_SECOND` in `godot/wildlife.gd`). A roaming animal goes by game time, which runs 24 times
+    as fast as the player's motion ([ADR 0008](0008-live-level-and-gravity.md)), so by its way
+    alone its limbs would flicker. The time of the drawn frames between two live steps counts toward the
     bound, up to one live step, so an animal that stood for a while does not leap when it goes on.
   - Implementer: the binding names the species of an animal. The client asks for the species of the
     body only in a frame that brings a new animal, once, and shows the reason of a refusal in the

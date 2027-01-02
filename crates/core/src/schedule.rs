@@ -12,14 +12,17 @@ use crate::{
     path_id::PathId,
     sky,
     system::Bodies,
+    wildlife::Acting,
 };
 
-/// The game that asks: its time, how many schedules it has evaluated, and what it has killed.
+/// The game that asks: its time, how many schedules it has evaluated, what it has killed, and the
+/// animals that act.
 #[derive(Clone, Copy)]
 pub(crate) struct Now<'a> {
     pub time: GameTime,
     pub evaluations: &'a Cell<u64>,
     pub kills: &'a Kills,
+    pub acting: &'a Acting,
 }
 
 /// The local hour of a site at a game time.
