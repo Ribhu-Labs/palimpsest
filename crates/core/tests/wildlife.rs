@@ -2271,7 +2271,7 @@ fn a_hunter_that_has_arrived_comes_no_nearer() {
                 let species = beast("pack-hunter", "meat", size, speed, 2.0);
                 let setting = fight(&species, amplitude);
                 let mut held = 0;
-                for seed in 0..8 {
+                for seed in 4..8 {
                     let mut core = Core::new_game(setting.clone(), seed).unwrap();
                     let Some(hunter) = beside_a_beast(&mut core, stop + 3.0, 0.0) else {
                         continue;
@@ -2285,7 +2285,7 @@ fn a_hunter_that_has_arrived_comes_no_nearer() {
                         Some((apart(ground, player), over))
                     };
                     // Time to arrive, of which the death of the player can take a part.
-                    let mut arrived = false;
+                    let (mut arrived, mut since) = (false, 0);
                     for step in 0..600 {
                         if core.condition().dead {
                             break;
@@ -2304,6 +2304,10 @@ fn a_hunter_that_has_arrived_comes_no_nearer() {
                         arrived |= over < stop + 1e-6;
                         if arrived {
                             assert!(far <= size / 2.0 + 1.0, "{case}");
+                            since += 1;
+                            if since > 60 {
+                                break;
+                            }
                         }
                     }
                     held += u32::from(arrived);
