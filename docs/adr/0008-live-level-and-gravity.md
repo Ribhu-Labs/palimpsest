@@ -138,7 +138,7 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   (ADR 0005, D13) joins the `Waited` of two commits, and the second `Moved` takes the first one
   out. So a player who walks for hours, touches nothing, asks for no news, meets no harm
   and is hurt by no animal leaves at most two facts before each fact of a rule in that time and two after the last
-  ([ADR 0010](0010-macro-tick-and-market.md), D11). A harm adds `endured`s
+  ([ADR 0010](0010-macro-tick-and-market.md), D11). A harm and a hurt add `endured`s
   (ADR 0005, D13). A commit changes
   nothing in the motion: a fall goes on after it (run, in a test, with a wait in the middle), and
   so does a flight (`the_log_of_a_flight_does_not_depend_on_where_the_commits_fell`).

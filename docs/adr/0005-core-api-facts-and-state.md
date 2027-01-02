@@ -172,10 +172,10 @@ animals that hurt on the same day
   ([ADR 0020](0020-ships-flight-and-the-drive.md), D13), and jump to another body (D24 there).
 - **D8. A move right after a move replaces it.** A `Moved` fact says where the player is
   since when. While it is the last fact, the next move takes its place and its `seq`.
-  `VISION.md` A3 needs it: a player who visits many regions, meets no harm and touches nothing
-  leaves one fact. That is not enough when time passes between the visits, so D13 says the same
-  for moves with waits in between, and for waits. Together they are the one exception to a log
-  that only grows.
+  `VISION.md` A3 needs it: a player who visits many regions, meets no harm, is hurt by no
+  animal and touches nothing leaves one fact. That is not enough when time passes between the
+  visits, so D13 says the same for moves with waits in between, and for waits. Together they are
+  the one exception to a log that only grows.
 - **D9. Lookup through layers.** `Core::entity(id)` and `Core::nearby(radius)` build an
   entity from the generators, with the setting's parameters, or from the authored records.
   Nothing generated is stored, and no query changes the state or adds a fact. The saved
@@ -215,7 +215,8 @@ animals that hurt on the same day
     and checked ([ADR 0011](0011-narrator-interface.md), "Save, load and replay"). Where a thrown
     item landed is taken from the log too
     ([ADR 0022](0022-life-wildlife-and-combat.md), T5), and so is what an `endured` says (E3
-    there). What a `killed` says is checked against the world (C8 there).
+    there). What a `killed` says is checked against the world, but for where an animal was
+    (C8 there).
     A fact that is missing, has another time or `seq`, or goes to a place that the setting
     does not have is an error with its place in the log. So is a fact that D13 would have
     replaced or joined to another.
@@ -298,7 +299,8 @@ animals that hurt on the same day
   `a_vehicle_near_the_player_is_an_entity_under_its_line` and
   `between_two_bodies_a_vehicle_is_on_no_ground` in `crates/core/tests/transport.rs`).
 - **An entity is on the ground,** but for an item in the air
-  ([ADR 0022](0022-life-wildlife-and-combat.md), T3) and the ship while it is flown
+  ([ADR 0022](0022-life-wildlife-and-combat.md), T3), a flier that acts (N2 there) and the ship
+  while it is flown
   ([ADR 0020](0020-ships-flight-and-the-drive.md), D11). Generators and packs give a place in a site in metres from
   its centre, on a plane without a height (ADR 0003, Consequences). The core puts that plane
   against the reference sphere at the centre of the site, and moves each place straight up or

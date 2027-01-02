@@ -1,6 +1,6 @@
 //! The condition of the player: what eating, drinking, sleeping and medicine give, and what the
-//! time and a harmful environment take (`docs/adr/0022-life-wildlife-and-combat.md`). It follows
-//! from the facts and the game time, and is never stored.
+//! time, a harmful environment and animals take (`docs/adr/0022-life-wildlife-and-combat.md`). It
+//! follows from the facts and the game time, and is never stored.
 
 use crate::{clock::GameTime, environment::Environment};
 
@@ -75,8 +75,8 @@ pub struct Condition {
     pub dead: bool,
 }
 
-/// What the facts of use, sleep and exposure leave, from which [`Condition`] follows at any later
-/// time.
+/// What the facts of use, sleep, exposure and hurts leave, from which [`Condition`] follows at any
+/// later time.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Life {
     /// When the player last ate, drank and slept: the start of the game where they never did.
@@ -202,7 +202,7 @@ impl Life {
         Some(GameTime(death))
     }
 
-    /// When the player dies, unless something protects them or mends them first.
+    /// When the player dies, unless something protects, mends or hurts them first.
     pub fn dies(&self) -> Option<GameTime> {
         self.dies
     }
