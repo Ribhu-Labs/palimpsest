@@ -137,18 +137,19 @@ func _land_at_the_first_site() -> void:
 
 
 func _land_at_the_settlement() -> void:
-	var id := ""
 	var sites: Array[Dictionary] = _core().landing_sites()
-	for site: Dictionary in sites:
-		var name: String = site["name"]
-		if name.begins_with(SETTLEMENT):
-			id = site["id"]
-	_check("back at the planet: %s is offered" % SETTLEMENT, sites.size(), id != "")
+	var offered := sites.any(func(site: Dictionary) -> bool: return str(site["name"]).begins_with(SETTLEMENT))
+	_check("back at the planet: %s is offered" % SETTLEMENT, sites.size(), offered)
 	await _tap("land")
 	await _choose(func(row: String) -> bool: return row.begins_with(SETTLEMENT))
 	await _wait_for("the landing at " + SETTLEMENT, func() -> bool: return _is(_core().aboard(), false))
 	await _the_game_goes_on()
-	_check("the ship stands at the settlement", _ship()["site"], _is(_ship()["site"], id))
+	# Any site with such a name: the page lists them by distance, not in the order of the answer.
+	var stands := ""
+	for site: Dictionary in sites:
+		if site["id"] == _ship()["site"]:
+			stands = site["name"]
+	_check("the ship stands at the settlement", stands, stands.begins_with(SETTLEMENT))
 
 
 func _change_a_module() -> void:
