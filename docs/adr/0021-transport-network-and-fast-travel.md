@@ -357,7 +357,7 @@ of `crates/core/src/generators/`. A test named here without a file is in
   | `Travel` | refused | its walks end in a `Teleport` and its rides start with a `BuyTicket` (D39) |
   | `JumpTo`, `Land` | `NotAboard` | they are for the player aboard, and a ride is on foot |
   | `Wait` | works | it is how the ride is skipped |
-  | `Sleep` | works, but ends before the arrival (below) | `VISION.md` has the player sleep in their seat |
+  | `Sleep` | ends before the arrival, refused where that leaves too little time (below) | `VISION.md` has the player sleep in their seat |
   | `Use` | works | the item is with the player |
 
   Walking, hopping and the flight input move nobody on a ride, and `Core::pump` gives an open
