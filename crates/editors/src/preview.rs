@@ -74,9 +74,9 @@ pub fn answer(setting: &Setting, query: &Query) -> Option<Answer> {
     };
     let starts = match generator.name() {
         "region" => {
-            ", but for a generated body with the chances that the game uses there. A chance that \
-             differs from the game's stays when you change the parent or the seed, and one that \
-             is the game's follows them"
+            ", but for a generated body with the chances that the game uses there. A chance \
+             written exactly as the form writes the game's follows the parent and the seed when \
+             you change them, and one written in any other way stays"
         }
         _ => "",
     };
@@ -128,7 +128,7 @@ struct Form<'a> {
 
 impl Form<'_> {
     /// Adds a field and reads it. It has what was typed, or else the value `ours`. `what` says
-    /// which values `read` takes. A value equal to the hidden `filled.<name>` that
+    /// which values `read` takes. A value with the very text of the hidden `filled.<name>` that
     /// [`Form::chance`] adds counts as not typed.
     fn field<T>(
         &mut self,
@@ -160,8 +160,8 @@ impl Form<'_> {
     }
 
     /// A [`Form::float`] whose `ours` follows from the parent and the seed. A browser sends every
-    /// field, so a hidden one beside it holds this `ours`, and a value that comes back equal to it
-    /// counts as not typed, also one that a user typed.
+    /// field, so a hidden one beside it holds this `ours`, and a value that comes back with the
+    /// very text of it counts as not typed, also one that a user typed.
     fn chance(&mut self, name: &str, ours: f64, what: &str) -> Option<f64> {
         let value = self.float(name, ours, what);
         self.fields +=

@@ -3820,6 +3820,11 @@ fn the_sent_form_shows_the_sites_of_the_game_when_only_the_seed_and_the_parent_a
     let ours = &ours.generator_params().region;
     let ours = [ours.settlement, ours.ruin, ours.cave, ours.wild].map(|c| format!("{c:?}"));
     assert_eq!(CHANCES.map(|chance| held(&opened, chance)), ours);
+    // Beside each chance the form holds, hidden, what it filled it with.
+    for chance in CHANCES {
+        let filled = held(&opened, &format!("filled.{chance}"));
+        assert_eq!(filled, held(&opened, chance), "{chance}");
+    }
 
     let changed = [("seed", "7"), ("parent", MOON_REGION)];
     let (status, moon) = send_form(&editors, &opened, &changed);
@@ -3893,8 +3898,11 @@ fn a_typed_chance_wins_on_a_generated_body_and_stays_when_the_form_is_sent_again
     // On another body the typed one stays, and the others are that body's.
     let (status, planet) = send_form(&editors, &again, &[("parent", PLANET_REGION)]);
     assert_eq!(status, 200, "{planet}");
-    assert_eq!(held(&planet, "params.settlement"), "0.3");
-    assert_ne!(held(&planet, "params.ruin"), bodys[1]);
+    let of_planet = [("seed", "7"), ("parent", PLANET_REGION)];
+    let fresh = page(&editors, &preview("region", &of_planet));
+    let mut expected = CHANCES.map(|chance| held(&fresh, chance));
+    expected[0] = "0.3".to_owned();
+    assert_eq!(CHANCES.map(|chance| held(&planet, chance)), expected);
 
     // A URL that does not say what a form was filled with is taken as typed, also where it has
     // the setting's value.

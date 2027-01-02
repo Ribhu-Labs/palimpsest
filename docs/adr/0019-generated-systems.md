@@ -149,12 +149,12 @@ bodies ([ADR 0005](0005-core-api-facts-and-state.md), D12).
     `a_preview_of_a_region_of_a_generated_body_has_the_sites_of_the_game` in
     `crates/editors/tests/http.rs`.
   - Ruled by the manager (#441): the browser sends every field, so the form also sends, hidden, the
-    chances that it would fill in by itself, and a chance counts as typed only if it differs from
-    that. Rejected: taking every sent chance as typed, by which the setting's chances, filled in on
-    the body of a pack that the form opens on, would stay when only the parent is changed; and a
-    script in the page ([ADR 0014](0014-editors-front-end-and-browser-test.md), D1). Known limit: a
-    chance that is exactly the one that the form would fill in counts as not typed, also one that
-    was typed. The tests are
+    chances that it would fill in by itself, and a chance counts as typed only if its text differs
+    from the hidden one. Rejected: taking every sent chance as typed, by which the setting's
+    chances, filled in on the body of a pack that the form opens on, would stay when only the parent
+    is changed; and a script in the page ([ADR 0014](0014-editors-front-end-and-browser-test.md),
+    D1). Known limit: a chance written exactly as the form would fill it in counts as not typed,
+    also one that was typed. The tests are
     `the_sent_form_shows_the_sites_of_the_game_when_only_the_seed_and_the_parent_are_changed` and
     `a_typed_chance_wins_on_a_generated_body_and_stays_when_the_form_is_sent_again` there.
 
