@@ -1657,11 +1657,9 @@ impl Core {
         let found = self.world().entity(target, self.now());
         let found = found.map_err(LookupError::from)?;
         // An animal that acted died elsewhere than where it roams (ADR 0022, N1).
-        let there = found.is_some_and(|found| match found.kind {
-            EntityKind::Animal => true,
-            EntityKind::Resident => found.position == *position,
-            _ => false,
-        });
+        // `Kills::add` refuses what is neither.
+        let there = found
+            .is_some_and(|found| found.kind != EntityKind::Resident || found.position == *position);
         if !there {
             return Err(wrong());
         }
