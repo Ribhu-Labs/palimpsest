@@ -508,6 +508,10 @@ tick. A test named here without a file is in
     (`a_line_that_no_market_supplies_any_more_runs_again_at_the_next_tick` in
     `crates/core/tests/saves.rs`).
   - A generated line has no record and so no market that supplies it.
+  - Implementer: that a line is suspended is no part of the lines that a core keeps (D23), so each
+    query asks the state for it
+    (`a_line_stops_and_runs_again_beside_the_generated_lines_that_a_core_keeps` in
+    `crates/core/tests/transport.rs`).
 - **D43. A suspended line takes nobody.** It has no departure and no trip plan rides it, and
   `BuyTicket`, `Core::boarding` and `Board` refuse it as `LineSuspended`. `Core::line` and
   `Core::lines_at` still give it. Where a tick of the wait of `Board` suspends the line, the

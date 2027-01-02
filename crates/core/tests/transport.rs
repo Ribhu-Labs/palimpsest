@@ -20,6 +20,7 @@ use palimpsest_core::{
     },
     life::LEAST_SLEEP,
     lookup::{Entity, EntityKind},
+    narrator::FakeProvider,
     narrator::{Answer, Provider, Request},
     path_id::PathId,
     region::Region,
@@ -1773,6 +1774,52 @@ fn a_body_whose_lines_fail_is_not_kept() {
     assert!(core.lines_at(&generated).is_err(), "asked again");
     assert_eq!(core.lines_at(&planet).unwrap(), lines);
     assert_eq!(runs.get(), 2, "the failing body twice, the kept one not");
+}
+
+/// A core keeps the generated lines of one body (D23). That a line of a pack on that body is
+/// suspended is no part of them: with them kept, the line stops, stays stopped in a load and runs
+/// again, and they run all along.
+#[test]
+fn a_line_stops_and_runs_again_beside_the_generated_lines_that_a_core_keeps() {
+    let (loop_, market) = (format!("{PLANET}/loop"), format!("{}/market", STOPS[0]));
+    // Dry after the first tick, and news of 20 percent less use brings a unit back.
+    let lines = format!(
+        "{}supplied_by = '{market}'\n[[market]]\nid = '{market}'\ngood = 'cell'\nstock = 1\n\
+         target_stock = 1\ncapacity = 100\nproduction_per_tick = 9\nconsumption_per_tick = 10\n\
+         base_price = 1\nmin_price = 1\nmax_price = 1\n",
+        line_text(PLANET, "loop", &STOPS[..2], [30, 1, 40]),
+    );
+    let setting = demo_with(&lines);
+    let mut core = Core::new_game(setting.clone(), SEED).unwrap();
+    let news = format!(
+        r#"[{{"reply": {{"answer": "{{\"market\": \"{market}\", \"percent\": -20, \"text\": \"News.\"}}"}}}}]"#
+    );
+    let fake = FakeProvider::from_transcript(&news).unwrap();
+    core.set_provider(Some(Box::new(fake)));
+    let port = core.ports(&id(PLANET)).unwrap()[0].site.clone();
+    let to = entity(&core, &id(STOPS[0])).unwrap().position;
+    core.command(Command::Teleport { to }).unwrap();
+    // Whether the line of the pack leaves its stop, and whether a generated one leaves a port of
+    // the same body, asked after, so that the core has the lines of the body kept from then on.
+    let leave = |core: &Core| {
+        let own = !core.departures(&id(STOPS[0]), 1).is_empty();
+        let generated = core.departures(&port, 100);
+        let generated = (generated.iter()).any(|it| it.line.as_str().starts_with("gen:"));
+        (own, generated)
+    };
+    assert_eq!(leave(&core), (true, true));
+
+    wait(&mut core, GameTime::HOUR.0);
+    assert_eq!(leave(&core), (false, true));
+    assert_eq!(core.lines_at(&id(STOPS[0])).unwrap()[0].id, id(&loop_));
+    let (loaded, _) = Core::load(setting, &core.save().unwrap()).unwrap();
+    assert_eq!(leave(&loaded), (false, true));
+
+    let market = id(&market);
+    core.command(Command::ConsultNarrator { market }).unwrap();
+    core.pump();
+    wait(&mut core, GameTime::HOUR.0);
+    assert_eq!(leave(&core), (true, true));
 }
 
 // -- the purse and the ticket -----------------------------------------------------
