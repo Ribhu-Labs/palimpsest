@@ -3656,10 +3656,9 @@ fn the_preview_takes_a_generated_body_as_the_parent() {
         body: shape,
         params: ours.generator_params().terrain.clone(),
     };
-    let chances = ours.region_chances_in_game(&GeneratorSet::standard(), 7, &body.id);
     let sites = Params::Region {
         body: shape,
-        params: chances.unwrap(),
+        params: ours.generator_params().region.clone(),
     };
     let ports = Params::Port {
         body: shape,
