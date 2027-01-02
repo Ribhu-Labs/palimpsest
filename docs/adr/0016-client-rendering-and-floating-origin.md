@@ -551,9 +551,10 @@ another Issue is from that one.
     open nothing of play moves the player to another body (read).
 - **D16. The modules of the ship** (#326). The paged panel has a page "Ship" (`godot/ship_page.gd`),
   after that of the jumps (D15). What a refit is, and what refuses one, is
-  [ADR 0020](0020-ships-flight-and-the-drive.md), D30 to D34. `godot/tests/session_refit.gd` holds
-  what follows, in the setting `godot/tests/fixtures/refit/` and on the demo, but for what is marked
-  read.
+  [ADR 0020](0020-ships-flight-and-the-drive.md), D30 to D34. The lists of page titles in
+  `godot/tests/session_ride.gd`, `session_take_off.gd` and `session_jump.gd` hold its place.
+  `godot/tests/session_refit.gd` holds the points below, in the setting
+  `godot/tests/fixtures/refit/` and on the demo, but for what is marked read.
   - **The page** has the money, the mass, thrust, fuel capacity and jump range of the ship, and a row
     for each filled bay and for the first empty one, as only that one takes a module (D30).
     Choosing a bay lists each module kind of the setting for it, and for a filled bay a line that
@@ -565,7 +566,8 @@ another Issue is from that one.
     core's reason, no row is greyed (read), and choosing it changes nothing and opens the same bay again
     with the reason in its first rows and in the line `Refused`.
   - **After a change** the page opens on the bays, with the mark on the bay that was changed, which
-    has what moved into it if a module was taken out.
+    has what moved into it if a module was taken out. A bay that the page then lists no more, as can
+    be where no pack has the record of the ship, leaves the mark on the first row (read).
   - **The ship's node** follows the change as it does any other
     ([ADR 0018](0018-assets-of-milestone-2.md), D2).
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).

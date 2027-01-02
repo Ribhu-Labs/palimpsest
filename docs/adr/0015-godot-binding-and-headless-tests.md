@@ -228,7 +228,11 @@ what #134 added, it means run by the implementer of #134.
       name of that node is the page's title. It opens on a page left of "Jump" and "Ship", with the
       mark on the first row, and `page_right` reaches both. `ui_down` moves the mark down a row,
       `ui_accept` chooses and `ui_cancel` closes. Aboard, `land` opens the page of the landing with
-      the mark on the first site.
+      the mark on the first site. Choosing a body on "Jump" jumps there, and choosing a site lands.
+      Choosing a bay on "Ship" leaves the panel open on that page, with the module kinds for the bay
+      and the mark on the first row.
+    - A landing leaves the player on foot, by the ship, where a refit is allowed. The key of `save`
+      has the save written within 5 physics frames, and that of `load` has it loaded within 10.
     - The rows, by how they start or end. On "Jump" that of a body starts with its name and a comma.
       On the page of the landing that of a named site starts with its name. On "Ship" that of a
       filled bay starts with `Bay ` and ends with `: ` and the module's name, and that of a module
@@ -239,12 +243,15 @@ what #134 added, it means run by the implementer of #134.
       `modules`, `fuel` and the `name` of each entry of `layout`; `money`; of `system_bodies`, with
       an empty text, the `id`, `name` and `kind`; of `landing_sites` the `id` and `name`; and of
       `flight` the `height`.
-    - The demo: the ship is not at the player's start but a walk of at most 1,800 physics frames
-      away, turning included, with nothing in the straight way. The planet is "Tannerow", its moon
-      "Pellerby" and of the kind `moon`. Where a jump arrives at the moon there is a site to land at
-      and to take off from. A settlement of the planet has a name that starts with "Gantry Nine"
-      (with the demo's second pack it is "Gantry Nine Depot"). The ship has one "Engine", the player
-      can pay for a "Heavy engine" in its place, and the change back is allowed.
+    - The demo: the ship is not at the player's start. It is within 200 m of it, and a walk of more
+      than 10 m, though the ship is reached from 15 m, and of at most 1,800 physics frames, turning
+      included, with nothing in the straight way. The planet is "Tannerow", its moon
+      "Pellerby" and of the kind `moon`. The ship can jump to the moon and back. Where it arrives at
+      the moon there is a site to land at and to take off from. Where it arrives back, a settlement
+      with a name that starts with "Gantry Nine" is offered (with the demo's second pack it is
+      "Gantry Nine Depot"). The ship has one "Engine", a "Heavy engine" costs more than it, the
+      player can pay for that one in its place, and the change back is allowed. After the landing at
+      the settlement, 60 physics frames of `move_back` move the player more than 1 m.
     - It picks the bodies, the settlement and the modules by these names, and the site on the moon
       as the first row. It names no generated ID.
     - It asks nothing of the events of a step, of which pages the panel has besides, of the time
