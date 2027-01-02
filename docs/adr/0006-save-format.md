@@ -258,7 +258,7 @@ the ship. Its D2 has one exception, which D8 here names: `LoadError::Differs` lo
   - with the player aboard the ship, a take, a drop, a consult, a take-off, a purchase, a
     boarding and a refit, and on foot a jump and a landing
     ([ADR 0020](0020-ships-flight-and-the-drive.md), D16 and D25);
-  - of a player on a ride, a move, a take, a drop, a consult, a sleep, a take-off, a purchase, a
+  - of a player on a ride, a move, a take, a drop, a consult, a take-off, a purchase, a
     boarding and a refit; a boarding without a ticket to that stop of that line, with an arrival
     that is not after its time, with a vehicle that no line can have, or with the place of arrival at the
     centre of a body or on another one than the log has the player on (where no fact says where
@@ -591,7 +591,8 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | Call | There |
   | :--- | :--- |
   | `Teleport` | checks only the place it goes to; works to a body with regions, else `NoSuchBody` |
-  | `Wait`, `Sleep`, `Use` | work |
+  | `Wait`, `Use` | work |
+  | `Sleep` | works; on a ride it ends before the arrival, or is `Riding` (ADR 0021, D35) |
   | `Take` | asks reach only: `NoSuchItem` for an item whose body the world lacks, else as anywhere |
   | `Drop` | `NoSuchBody` for what is carried |
   | `throw` | `NoSuchBody` for what is carried |
