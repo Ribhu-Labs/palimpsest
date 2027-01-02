@@ -1,11 +1,12 @@
 //! Where a living resident is at a game time, worked out from what the `resident` generator gives
 //! and the time alone (`docs/adr/0009-lazy-resident-schedules.md`).
 
-use std::{cell::Cell, f64::consts::PI};
+use std::{cell::Cell, collections::BTreeMap, f64::consts::PI};
 
 use crate::{
     clock::GameTime,
     combat::Kills,
+    fact::StoredLine,
     generators::Resident,
     live::{STEP, walk_speed},
     lookup::dot,
@@ -23,6 +24,8 @@ pub(crate) struct Now<'a> {
     pub evaluations: &'a Cell<u64>,
     pub kills: &'a Kills,
     pub acting: &'a Acting,
+    /// The suspended lines, whose vehicles stand.
+    pub suspended: &'a BTreeMap<PathId, StoredLine>,
 }
 
 /// The local hour of a site at a game time.

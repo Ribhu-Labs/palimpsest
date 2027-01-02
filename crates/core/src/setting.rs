@@ -970,6 +970,13 @@ impl Setting {
                 let message = format!("must not be above {MOST_VEHICLES} vehicles");
                 problems.push(self.problem(&key, "vehicles", message));
             }
+            if let Some(market) = record.get("supplied_by").and_then(|value| value.as_str())
+                && self.record(RecordType::Market, market).is_none()
+            {
+                let key = (RecordType::Line, id.to_owned());
+                let message = format!("no market has the ID {market}");
+                problems.push(self.problem(&key, "supplied_by", message));
+            }
         }
 
         let of = |generator: &str| (RecordType::GeneratorParams, generator.to_owned());

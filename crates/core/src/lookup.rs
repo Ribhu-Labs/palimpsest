@@ -263,7 +263,7 @@ impl World<'_> {
 
     /// The entity with this ID. No two have the same.
     pub fn entity(&self, id: &PathId, now: Now) -> Result<Option<Entity>, GenerateError> {
-        if let Some(vehicle) = self.vehicle_with_id(id, now.time)? {
+        if let Some(vehicle) = self.vehicle_with_id(id, now)? {
             return Ok(Some(vehicle));
         }
         if let Some(animal) = self.animal_with_id(id, now)? {
@@ -283,7 +283,7 @@ impl World<'_> {
             self.with_residents(ground, site, now, can_be)
         };
         let mut found = self.at_path(id, inside, |made| made.parent == *id)?;
-        found.extend(self.vehicles_of(id, now.time)?);
+        found.extend(self.vehicles_of(id, now)?);
         Ok(found)
     }
 
@@ -343,7 +343,7 @@ impl World<'_> {
                 .into_iter();
             found.extend(made.map(|made| ground.place(&site, made)).filter(near));
         }
-        let vehicles = self.vehicles_near(&ground, now.time)?.into_iter();
+        let vehicles = self.vehicles_near(&ground, now)?.into_iter();
         found.extend(vehicles.filter(near));
         let animals = self.animals_near(&ground, from.coordinates, ANIMAL_DISTANCE, now)?;
         let close = |e: &Entity| near(e) && within(&e.position, from, ANIMAL_DISTANCE);

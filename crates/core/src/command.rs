@@ -402,6 +402,8 @@ pub enum CommandError {
     NotRiding,
     /// The player holds no ticket.
     NoTicket,
+    /// The line with this ID is suspended: the market that supplies it has no stock.
+    LineSuspended(PathId),
     /// The ride on the line with this ID goes between two bodies.
     BetweenBodies(PathId),
     /// No vehicle of the line with this ID has a free seat within [`MOST_WAIT`].
@@ -542,6 +544,7 @@ impl fmt::Display for CommandError {
             Self::Riding => f.write_str("the player is on a ride"),
             Self::NotRiding => f.write_str("the player is on no ride"),
             Self::NoTicket => f.write_str("the player holds no ticket"),
+            Self::LineSuspended(id) => write!(f, "the line {id} is suspended"),
             Self::BetweenBodies(id) => write!(f, "the ride on {id} goes between two bodies"),
             Self::NoDeparture(id) => {
                 let days = MOST_WAIT.0 / GameTime::DAY.0;
@@ -1029,9 +1032,13 @@ impl Core {
                 return Ok(outcome.into_iter().chain(events).collect());
             }
             Command::BuyTicket { line, to } => {
-                if let Some(ticket) = self.ticket() {
+                // A held ticket of a suspended line does not stand in the way of another.
+                if let Some(ticket) = self.ticket()
+                    && self.state.runs(&ticket.line).is_ok()
+                {
                     return Err(CommandError::TicketHeld(ticket.line));
                 }
+                self.state.runs(&line)?;
                 let price = self.world().fare_at(&self.player().position, &line, &to)?;
                 let balance = self.money().checked_sub(price.into());
                 let fact = PlayerFact::Bought {
@@ -1056,7 +1063,9 @@ impl Core {
                     outcome = self.wait(GameTime(wait))?;
                     let passed = Event::TimePassed { now: self.time() };
                     outcome.push(passed);
-                    if self.dead() {
+                    // Where a tick of the wait suspended the line, the player stays on foot
+                    // with the ticket.
+                    if self.dead() || self.state.runs(&found.departure.line).is_err() {
                         return Ok(outcome);
                     }
                 }
@@ -1096,26 +1105,40 @@ impl Core {
                     self.part(&mut events, Command::Teleport { to: end })?;
                 }
                 Some(line) => {
-                    if self.ticket().is_none() {
-                        let ticket = Command::BuyTicket { line, to: leg.to };
-                        self.part(&mut events, ticket)?;
+                    let ticket = Ticket {
+                        line,
+                        to: leg.to.clone(),
+                    };
+                    // The trip ends where a tick on the way has suspended the line of the ride.
+                    // So it does where the line of another held ticket runs again.
+                    if self.state.runs(&ticket.line).is_err() {
+                        break;
+                    }
+                    if self.ticket().as_ref() != Some(&ticket) {
+                        if (self.ticket()).is_some_and(|held| self.state.runs(&held.line).is_ok()) {
+                            break;
+                        }
+                        let Ticket { line, to } = ticket.clone();
+                        self.part(&mut events, Command::BuyTicket { line, to })?;
                     }
                     // Where a line names a stop twice, or two of its stops are within reach of one
                     // place, `Board` can take a departure before that of the plan (D39).
                     if self.boarding()?.departure.time < leg.departure {
                         let duration = GameTime(leg.departure.0 - self.time().0);
-                        if !self.part(&mut events, Command::Wait { duration })? {
+                        if !self.part(&mut events, Command::Wait { duration })?
+                            || self.state.runs(&ticket.line).is_err()
+                        {
                             break;
                         }
                     }
                     if !self.part(&mut events, Command::Board)? {
                         break;
                     }
-                    let arrival = self
-                        .ride()
-                        .expect("the player lives, so has boarded")
-                        .arrival;
-                    let duration = GameTime(arrival.0 - self.time().0);
+                    // Not where the line was suspended during the wait of `Board`.
+                    let Some(ride) = self.ride() else {
+                        break;
+                    };
+                    let duration = GameTime(ride.arrival.0 - self.time().0);
                     if !self.part(&mut events, Command::Wait { duration })? {
                         break;
                     }
@@ -1141,7 +1164,9 @@ impl Core {
             return Err(CommandError::AtDestination(to.clone()));
         }
         let world = self.world();
-        let (mut money, mut held) = (self.money(), self.ticket());
+        // A held ticket of a suspended line is in the way of none.
+        let held = (self.ticket()).filter(|held| self.state.runs(&held.line).is_ok());
+        let (mut money, mut held) = (self.money(), held);
         let mut here = self.player().position.clone();
         let mut ends = Vec::with_capacity(trip.legs.len());
         for leg in &trip.legs {
@@ -1971,6 +1996,7 @@ impl Core {
             evaluations: &self.evaluations,
             kills: self.state.kills(),
             acting: &self.live.acting,
+            suspended: self.state.suspended(),
         }
     }
 

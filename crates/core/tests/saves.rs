@@ -46,6 +46,10 @@ const JUMP_GOLDEN: &str = include_str!("../../../golden/saves/v1-jump.jsonl");
 /// The sample save of format 1 with what harms the player.
 const ENDURED_GOLDEN: &str = include_str!("../../../golden/saves/v1-endured.jsonl");
 
+/// The sample save of format 1 with a line that the rule `transport` suspends, lets run again and
+/// suspends again.
+const LINES_GOLDEN: &str = include_str!("../../../golden/saves/v1-lines.jsonl");
+
 /// The files of the one pack of the setting that the sample save was made with.
 const MANIFEST: &str = include_str!("fixtures/saves/v1/pack/pack.toml");
 const PACK: &str = include_str!("fixtures/saves/v1/pack/records/world.toml");
@@ -125,6 +129,13 @@ static WITH_USE: LazyLock<Setting> = LazyLock::new(|| {
 static WITH_THROW: LazyLock<Setting> = LazyLock::new(|| {
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
     let setting = Setting::load(&fixtures.join("saves/v1-throw/setting.toml"));
+    setting.unwrap_or_else(|e| panic!("{e}"))
+});
+
+/// [`SAMPLE`] with a line that a market supplies.
+static WITH_LINES: LazyLock<Setting> = LazyLock::new(|| {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-lines/setting.toml"));
     setting.unwrap_or_else(|e| panic!("{e}"))
 });
 
@@ -1008,6 +1019,95 @@ fn the_session_makes_the_sample_save_with_a_narrator() {
     assert_eq!(text(&core), written_now(NARRATOR_GOLDEN));
     let replayed = Core::replay(WITH_NARRATOR.clone(), 7, core.facts()).unwrap();
     assert_eq!(text(&replayed), written_now(NARRATOR_GOLDEN));
+}
+
+// -- the sample save with a suspended line (ADR 0021) ---------------------------
+
+const DEPOT: &str = "auth:/rim/lode/slate/r0-0-0/depot";
+const DEPOT_MARKET: &str = "auth:/rim/lode/slate/r0-0-0/depot/market";
+const MINE: &str = "auth:/rim/lode/slate/r0-0-0/mine";
+const SHUTTLE: &str = "auth:/rim/lode/slate/shuttle";
+const ROUND: &str = "auth:/rim/lode/slate/round";
+
+/// The news of the session: 20 percent less use, and then 20 percent more.
+fn lines_news() -> FakeProvider {
+    let part = |percent: i32| {
+        format!(
+            r#"{{"reply": {{"answer": "{{\"market\": \"{DEPOT_MARKET}\", \"percent\": {percent}, \"text\": \"News.\"}}"}}}}"#
+        )
+    };
+    let parts = format!("[{},{}]", part(-20), part(20));
+    FakeProvider::from_transcript(&parts).unwrap()
+}
+
+/// The session that made `golden/saves/v1-lines.jsonl`: the player buys a ticket for the shuttle,
+/// whose market runs dry at the third hour, and one for the round line in its place. News of the
+/// market brings the shuttle back at the fourth hour, and news a day later takes it again.
+fn lines_session() -> Core {
+    let mut core = Core::new_game(WITH_LINES.clone(), 7).unwrap();
+    core.set_provider(Some(Box::new(lines_news())));
+    let depot = entity(&core, &id(DEPOT)).position;
+    go(&mut core, &depot);
+    let ticket = |line: &str| Command::BuyTicket {
+        line: id(line),
+        to: id(MINE),
+    };
+    let consult = Command::ConsultNarrator {
+        market: id(DEPOT_MARKET),
+    };
+    core.command(ticket(SHUTTLE)).unwrap();
+    wait(&mut core, 3 * HOUR);
+    core.command(ticket(ROUND)).unwrap();
+    core.command(consult.clone()).unwrap();
+    core.pump();
+    wait(&mut core, 21 * HOUR);
+    core.command(consult).unwrap();
+    core.pump();
+    wait(&mut core, 2 * HOUR);
+    core
+}
+
+/// AGENTS.md, rule 7, for what the rule `transport` leaves: at the third hour both rules of the
+/// tick have a fact.
+#[test]
+fn the_sample_save_with_lines_loads_and_holds_the_session() {
+    let load = Core::load(WITH_LINES.clone(), LINES_GOLDEN.as_bytes());
+    let (core, report) = load.unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(report.differences, with_added(LINES_GOLDEN, vec![]));
+    assert_eq!(core.time(), GameTime(26 * HOUR));
+    assert_eq!(text(&core), written_now(LINES_GOLDEN));
+    let rules: Vec<_> = core
+        .facts()
+        .iter()
+        .filter_map(|fact| match (fact.cause(), fact.kind()) {
+            (Cause::Rule(rule), FactKind::Macro(kind)) => {
+                let lines = matches!(kind, MacroFact::Lines(_));
+                Some((fact.time().0 / HOUR, rule.as_str(), lines))
+            }
+            _ => None,
+        })
+        .filter(|(hour, ..)| [3, 4, 26].contains(hour))
+        .collect();
+    let both = |hour| [(hour, "market", false), (hour, "transport", true)];
+    assert_eq!(rules, [both(3), both(4), both(26)].concat());
+    // The shuttle is suspended at the end, and the round line is not.
+    let refused = |line| {
+        let departures = core.departures(&id(DEPOT), 100);
+        departures
+            .iter()
+            .all(|departure| departure.line != id(line))
+    };
+    assert_eq!((refused(SHUTTLE), refused(ROUND)), (true, false));
+}
+
+/// As `the_session_makes_the_sample_save`.
+#[test]
+fn the_session_makes_the_sample_save_with_lines() {
+    let core = lines_session();
+    assert_eq!(text(&core), written_now(LINES_GOLDEN));
+    let replayed = Core::replay(WITH_LINES.clone(), 7, core.facts()).unwrap();
+    assert_eq!(text(&replayed), written_now(LINES_GOLDEN));
+    assert_eq!(replayed.state_hash(), core.state_hash());
 }
 
 /// A thing to use in the camp of [`WITH_USE`].

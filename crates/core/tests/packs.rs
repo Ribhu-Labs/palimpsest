@@ -1235,7 +1235,14 @@ fn the_field_paths_are_the_fields_that_the_loader_takes() {
     let player = ["body", "position", "money"];
     assert_eq!(RecordType::Player.field_paths("auth:/a/b"), player);
     let line = [
-        "name", "kind", "stops", "minutes", "vehicles", "capacity", "fare",
+        "name",
+        "kind",
+        "stops",
+        "minutes",
+        "vehicles",
+        "capacity",
+        "fare",
+        "supplied_by",
     ];
     assert_eq!(RecordType::Line.field_paths("auth:/a/b/c"), line);
     let species = [
@@ -3670,6 +3677,20 @@ fn a_stop_that_is_no_site_is_reported() {
     assert_eq!(place, in_the_record(TRAM, "stops"));
     let expected = "no site has the ID auth:/rim/lode/anvil/r0-0-0/camp/hut";
     assert_eq!(message, expected);
+}
+
+#[test]
+fn a_line_that_no_market_of_the_setting_supplies_is_reported() {
+    let from = "vehicles = 2 # required";
+    let supplied = |market: &str| format!("{from}\nsupplied_by = '{market}'");
+    let market = "auth:/rim/lode/anvil/r0-0-0/camp/market";
+    let text = WHOLE.replace(from, &supplied(market));
+    load_records(&scratch("line-supplied"), &text).unwrap_or_else(|e| panic!("{e}"));
+    // A site is no market.
+    let camp = "auth:/rim/lode/anvil/r0-0-0/camp";
+    let (place, message) = ship_problem("line-supply", from, &supplied(camp));
+    assert_eq!(place, in_the_record(TRAM, "supplied_by"));
+    assert_eq!(message, format!("no market has the ID {camp}"));
 }
 
 #[test]

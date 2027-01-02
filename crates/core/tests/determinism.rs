@@ -493,6 +493,22 @@ fn the_sample_save_with_a_ship_has_the_recorded_state_hash() {
     assert_eq!(core.state_hash(), "1b10fc2d290b537b");
 }
 
+/// A4 of issue 301. The replay runs the rules of each tick itself and compares their facts with
+/// those of the save, which were recorded: at the third hour both rules have one, and the line of
+/// the setting is suspended at the end.
+#[test]
+fn the_sample_save_with_lines_has_the_recorded_state_hash() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-lines/setting.toml"));
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let save = include_str!("../../../golden/saves/v1-lines.jsonl");
+    let load = Core::load(setting.clone(), save.as_bytes());
+    let (core, _) = load.unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(core.state_hash(), "550079f61b56e1c4");
+    let replayed = Core::replay(setting, 7, core.facts()).unwrap();
+    assert_eq!(replayed.state_hash(), "550079f61b56e1c4");
+}
+
 /// Issue 290: a game on generated bodies. It lands the ship at a settlement of a generated moon
 /// and walks there, then takes an item on a generated planet and throws it there. The setting is
 /// that of a sample save. Since issue 286 the log also says what harmed the player on the way.

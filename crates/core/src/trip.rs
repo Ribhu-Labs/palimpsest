@@ -221,7 +221,8 @@ impl Core {
         let system = system_of(&player.body);
         let under = |id: &str| system.as_ref().is_some_and(|s| is_step(s.as_str(), id));
         // A line without a seat takes nobody, and every departure of it would be asked.
-        let seats = |line: &Line| line.capacity > 0;
+        // Nor does a suspended line take anybody.
+        let seats = |line: &Line| line.capacity > 0 && self.state().runs(&line.id).is_ok();
         let lines = world.lines_of_packs();
         let mut lines: Vec<Line> = lines
             .filter(|line| under(line.id.as_str()) && seats(line))
