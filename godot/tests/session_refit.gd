@@ -146,11 +146,11 @@ func _swap_add_and_take_out(column: int) -> void:
 	# Two bays are empty now, and only the first takes a module.
 	var bays := _lines().filter(func(line: String) -> bool: return line.begins_with("Bay"))
 	_expect("%s: one empty bay is listed" % by, bays, ["Bay1:Cockpit", "Bay2:Tank", "Bay3:empty"])
-	# Into the empty bay, which has nothing to take out.
+	# Into the empty bay, which has nothing to take out. The drive is chosen by the third row of its option.
 	await _choose_row(column, "Bay 3:")
 	_expect("%s: nothing to take out of an empty bay" % by, _rows().any(func(row: String) -> bool: return row.begins_with("Take it out")), false)
 	await _tap(column, "close")
-	await _change(column, "Bay 3:", "Drive,", "Bay 3: Drive")
+	await _change(column, "Bay 3:", "Drive,", "Bay 3: Drive", 2)
 	_see_the_ship(by + ", added", ["cockpit", "tank", "drive"], 102, 2500.0, 0.0, 25, "15.0 ly")
 	# One in the middle: the drive moves forward into its bay, where the mark is.
 	await _change(column, "Bay 2:", "Take it out", "Bay 2: Drive")
@@ -160,8 +160,8 @@ func _swap_add_and_take_out(column: int) -> void:
 	await _open_ship(column)
 	await _choose_row(column, "Bay 2:")
 	await _see_a_refused_choice(column, by, "Gilded tank,", "the player cannot pay for the module gilded", 1)
-	# The same size, and as many modules as before.
-	await _change(column, "Bay 2:", "Tank,", "Bay 2: Tank")
+	# The same size, and as many modules as before. Chosen by the fourth row of the option.
+	await _change(column, "Bay 2:", "Tank,", "Bay 2: Tank", 3)
 	_see_the_ship(by + ", a swap of one size", ["cockpit", "tank"], 110, 2000.0, 0.0, 25, "none")
 	_see_the_module(by + ", a swap of one size", 1, "Tank", Vector3(3, 3, 3))
 
