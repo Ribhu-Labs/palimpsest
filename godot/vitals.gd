@@ -7,8 +7,8 @@ const Main := preload("res://main.gd")
 const Overlay := preload("res://overlay.gd")
 const Palette := preload("res://palette.gd")
 
-## The path ID of the item that the next use takes. It is input, as the heading is, and a load resets
-## it.
+## The path ID of the item in hand, which the next use takes, and an attack and a throw. It is input,
+## as the heading is, and a load resets it.
 var _held := ""
 ## The game that `_held` is of.
 var _of: Core

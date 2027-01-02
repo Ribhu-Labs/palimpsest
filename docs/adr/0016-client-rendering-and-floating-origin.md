@@ -20,9 +20,9 @@ controls by mode in D8 and its rules are the research team's decision in #279. D
 research team's decision in #296, but for the points marked "implementer" there and its last one,
 which is #412's. D11 is the research team's decision in #311, but for the points marked
 "implementer" there, which are that Issue's. D12 is the research team's decision in #317, D13
-that in #320, D14 that in #306 and the manager's notes there, and D15 that in #321 and the manager's
-notes in #306, each with the same mark for the points of that Issue's implementer. A point that names
-another Issue is from that one.
+that in #320, D14 that in #306 and the manager's notes there, D15 that in #321 and the manager's
+notes in #306, and D16 that in #323 and #311, each with the same mark for the points of that Issue's
+implementer. A point that names another Issue is from that one.
 
 ## Decisions
 
@@ -43,11 +43,11 @@ another Issue is from that one.
   - A step that the core refuses changed nothing. The line `Step` has the reason, and the game
     goes on.
   - **A feature of the client is a script and one node under `Features`** (#274), each with the
-    same two functions, and the order of the nodes is the order of their commands. The walk's input
-    alone comes by the signal `stepping`, right before the live step: it has to follow the commands
-    of every feature, because a use of an anomaly can turn the heading that it takes, while take,
-    drop and wait stay before those of the consult and the anomaly. See the class `Feature` in
-    `godot/main.gd`.
+    same two functions, and the order of the nodes is the order of their commands. The walk's input,
+    and the attack and the throw (D16), come by the signal `stepping`, right before the live step:
+    they have to follow the commands of every feature, because a use of an anomaly can turn the
+    heading that they take, while take, drop and wait stay before those of the consult and the
+    anomaly. See the class `Feature` in `godot/main.gd`.
 - **D2. The origin** is a place on the player's body: the body's path ID (`String`) and three
   coordinates (`PackedFloat64Array`), in `godot/main.gd`. The binding keeps none (`CONTEXT.md`,
   "binding"), so each method that gives places takes the coordinates as an argument. The body is
@@ -215,8 +215,8 @@ another Issue is from that one.
   - The keys are actions in `godot/project.godot`, by physical key, but for those of Godot's own
     `ui_` actions. `godot/controls.gd` says which mode reads which action, and the scripts of the
     client read the input through it. All actions of the table are there, so that a later Issue
-    reads its own and leaves the input map alone. Nothing acts yet on those of combat. There is no
-    mouse look.
+    reads its own and leaves the input map alone. Those of combat on foot act (D16); nothing acts
+    yet on `fire` and `next_target`. There is no mouse look.
   - Each action also has a control on a game controller, a pad (#191; "run" in the point on the
     sticks is by its implementer). `"device":-1` is every pad. Where this document says what a key
     does, the control of the same action does it too. Godot names the buttons by their place,
@@ -342,8 +342,9 @@ another Issue is from that one.
     toxins only while they take something. The research team named injuries too: the core has
     none yet, so there is no line for them. Implementer: the line of a harm says what it takes in
     an hour, or `ok`, and that of health has the ceiling beside it.
-  - **What is in hand** is which carried item the next use takes. It is input, as the heading of
-    the camera is, and no game truth: a load resets it. Implementer: it is an item and not a row,
+  - **What is in hand** is which carried item the next use takes, and an attack and a throw
+    (D16). It is input, as the heading of the camera is, and no game truth: a load resets it.
+    Implementer: it is an item and not a row,
     so a take that sorts before it leaves it in hand; where it is no longer carried, the first one
     is. Left and right stop at the ends, as the mark of a page does. The panel has a line for it.
   - **Sleeping** is the line of a page of the paged panel (`godot/sleep.gd`), before that of the
@@ -568,10 +569,32 @@ another Issue is from that one.
   names the player as its cause (AGENTS.md rule 8).
 - **K3. Take and drop.** The key takes the nearest of the items that the core reports within its
   own reach. Of two equally near it is the first by ID. The other key drops the first of those
-  carried, in the order of the IDs. With none the key gives no command.
+  carried, in the order of the IDs. With none the key gives no command. While the player aims it
+  throws instead (D16).
 - **K4. An empty answer** means that a call failed inside the binding (ADR 0015, D8). The client
   stops the game and says so. The sky goes, and the other lines, the pieces and the ground stay
   as they were last shown.
+
+- **D16. Fighting on the ground** (#323). `godot/combat.gd` is the feature (D1). It attacks with
+  what is in hand, or unarmed with nothing in hand, and throws what is in hand. The core decides
+  every hit ([ADR 0022](0022-life-wildlife-and-combat.md)); the client shows what it tells.
+  - The aim is the way that the camera looks. While `aim` is held a mark shows the middle of the
+    window, and what drops throws (D8). An attack without it goes the same way.
+  - The camera looks along the axes of the view (D2), and the core aims from the horizon under
+    the player. So the binding turns the heading and the pitch of an attack into the core's
+    (`from_the_horizon_at` in `crates/godot/src/combat.rs`). Implementer: without that, at the
+    start of the setting of `godot/tests/session_combat.gd`, a corner of 1.6 km regions on a body
+    of 100 km radius, the two are 0.635 degrees apart (measured by throws of the core), and an
+    arrow that the mark is on can miss (`_strike_far_from_the_middle` there).
+  - A throw is not turned. It starts at the player's feet and falls, so it does not go where the
+    mark points.
+  - The binding keeps what the steps tell of a hit, a kill or a bite until the client takes it,
+    and no more than `MOST_OUTCOMES`. A line in the lower right names the last one, until the next,
+    a new game or a load. Whoever it names is white for `FLASH` drawn frames.
+  - Implementer: a generated species and a resident have no name, so the line names an animal by
+    its body plan, and says "resident".
+  - `godot/tests/session_combat.gd` holds this, and `_read_while_aiming` in
+    `godot/tests/session_controls.gd` what aim does to `drop` and `throw`.
 
 ## The rest of milestone 1
 
@@ -799,6 +822,9 @@ listed here: `crates/godot/src/ship.rs` documents them. Nor are those of the tra
 | `jump` | none | none |
 | `step` | none | a `String`: `ok`, or the reason |
 | `take`, `drop` | `item: String` | a `String`: `ok`, or the reason |
+| `attack` | `item: String`, empty for unarmed, `origin: PackedFloat64Array`, `heading: float`, `pitch: float` | a `String`: `ok`, or the reason |
+| `throw` | `item: String`, `heading: float`, `pitch: float` | a `String`: `ok`, or the reason |
+| `take_outcomes` | none | an `Array[Dictionary]`: `outcome` (`hit`, `killed` or `hurt`), `id` and `what` (`String`), oldest first |
 | `in_reach` | `origin: PackedFloat64Array` | as `nearby` |
 | `carried` | none | an `Array[Dictionary]`: `id` and `kind` (`String`), in the order of the IDs |
 | `turn` | `from: PackedFloat64Array`, `to: PackedFloat64Array` | a `float`, in radians |
@@ -850,6 +876,7 @@ flies by every key and pad control of flight and holds D12. `godot/tests/session
 off and lands by the client's controls, by key and by pad, and holds D13.
 `godot/tests/session_ride.gd` buys, boards, rides and skips by those controls, and holds D14.
 `godot/tests/session_jump.gd` jumps by those controls, and holds D15.
+`godot/tests/session_combat.gd` fights by key and by pad, and holds D16.
 `godot/tests/session_wildlife.gd` holds the nodes of animals
 ([ADR 0018](0018-assets-of-milestone-2.md), D11), and `godot/tests/session_ship_pieces.gd` that of the
 ship (ADR 0018, D2). `godot/tests/session_transport_view.gd` holds the vehicles and the marks of stops
@@ -986,3 +1013,5 @@ beside them.
 - How the page of the trips and the panel of a ride look on a display and feel with a real pad
   (#306).
 - How the page of the jumps looks on a display and feels with a real pad (#321).
+- How a fight looks on a display, and how the aim and the throw feel with a real pad (#323, A6: the
+  owner's to judge).

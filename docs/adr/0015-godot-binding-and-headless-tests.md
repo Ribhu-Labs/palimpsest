@@ -171,9 +171,9 @@ what #134 added, it means run by the implementer of #134.
     type.
 - **D8. The binding's shape.** One Godot class, `Core`, which owns one game. Each method
   calls the core's public API and converts values. Beside the game it keeps only how many differences
-  the load that made it found ([ADR 0016](0016-client-rendering-and-floating-origin.md), D9) and,
+  the load that made it found ([ADR 0016](0016-client-rendering-and-floating-origin.md), D9),
   until the game next changes, what is near the player (ADR 0016, "Fewer calls of `nearby` and
-  `sky`"). GDScript
+  `sky`") and, until the client takes it, what the steps told of a fight (ADR 0016, D16). GDScript
   keeps none that a save needs (AGENTS.md, rule 2). How a script tells that a call worked,
   and how it holds the game, are decisions of the research team (#120), made before an
   acceptance test rests on them, and so are the four warnings set to error and what they leave
@@ -349,8 +349,9 @@ what #134 added, it means run by the implementer of #134.
     variable (D5 for an `int`; read in Godot's `variant_internal.h` for both); a
     `Dictionary`, whose content has no types and which every caller would have to take
     apart; and an empty text for "done", which a panic gives too.
-  - The events of a command, a step or a `pump` do not reach Godot: `Core` drops them. What came of a
-    consult is read in the fact log (`Core.news`), which has it after a load too.
+  - The events of a command, a step or a `pump` do not reach Godot: `Core` drops them, but for those
+    of a fight that a step tells (ADR 0016, D16). What came of a consult is read in the fact log
+    (`Core.news`), which has it after a load too.
   - A position is a body's path ID and a `PackedFloat64Array` of three coordinates. A
     `Vector3` of the standard Godot build has 32 bits for each.
   - An `int` of Godot is signed and the core's numbers are not. A negative seed stands for
