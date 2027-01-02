@@ -208,10 +208,12 @@ kind builds its row, and adds here what it decides itself. What the client shows
     and made anew for another game or another origin.
   - The names of stops and vehicles are drawn aboard too (the manager's ruling of 2027-01-01 on
     #318), unlike those of modules (`godot/tests/session_ship_pieces.gd` holds that). Implementer: a
-    flown ship stays 2 percent of the radius above the ground
-    ([ADR 0020](0020-ships-flight-and-the-drive.md), D7). At the smallest body of the demo, of
-    1,100 km in radius, that is 22 km, and ADR 0016 frees a node at 250 m, so no mark and no vehicle
-    of the ground is there for a pilot to see (worked out).
+    flight step leaves a ship no lower than 2 percent of the radius over the ground under it
+    ([ADR 0020](0020-ships-flight-and-the-drive.md), D7), and ADR 0016 frees a node at 250 m. A
+    generated body with regions has a radius of 200 km or more (`SMALLEST_RADIUS` in
+    `crates/core/src/generators/system.rs`), so over one that floor is 4 km or more over the ground,
+    and no mark and no vehicle of the ground is there for a pilot to see (worked out). A body of a
+    pack can be smaller: under 12.5 km of radius the floor is less than 250 m over the ground.
 
 ## What stays undecided
 
