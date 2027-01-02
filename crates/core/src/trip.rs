@@ -137,7 +137,7 @@ pub enum TripError {
     NoSuchBody(PathId),
     /// No trip of at most the longest wait gets there.
     NoWay(PathId),
-    /// The lines of the system name more than [`MOST_STOPS`] stops.
+    /// The lines of the system that have a seat and run name more than [`MOST_STOPS`] stops.
     TooManyStops,
     /// More than [`MOST_WAYS`] ways would have to be compared.
     TooManyWays,

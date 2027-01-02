@@ -39,7 +39,8 @@ pub struct Ticket {
     pub to: PathId,
 }
 
-/// What [`Command::Board`](crate::command::Command::Board) would do now.
+/// What [`Command::Board`](crate::command::Command::Board) would do now, unless a tick of its
+/// wait suspends the line.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Boarding {
@@ -165,7 +166,7 @@ impl Core {
     }
 
     /// The departure and the arrival that [`Command::Board`](crate::command::Command::Board)
-    /// would give now, or why it would refuse.
+    /// would give now, or why it would refuse. A tick of the wait can still suspend the line.
     pub fn boarding(&self) -> Result<Boarding, CommandError> {
         if self.condition().dead {
             return Err(CommandError::Dead);
@@ -622,7 +623,7 @@ impl World<'_> {
     }
 
     /// The fare of `line`, if a player at `here` can buy a ticket of it to its stop `to`,
-    /// whatever their money and the ticket that they hold.
+    /// whatever their money, the ticket that they hold and whether the line runs.
     pub(crate) fn fare_at(
         &self,
         here: &Position,
@@ -632,7 +633,7 @@ impl World<'_> {
         Ok(self.at_stop(here, line, to)?.line.fare)
     }
 
-    /// What a player at `here` who holds `ticket` boards at `now` or after it.
+    /// What a player at `here` who holds `ticket` boards at `now` or after it, if the line runs.
     pub(crate) fn boarding_at(
         &self,
         here: &Position,

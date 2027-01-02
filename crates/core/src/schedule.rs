@@ -24,7 +24,7 @@ pub(crate) struct Now<'a> {
     pub evaluations: &'a Cell<u64>,
     pub kills: &'a Kills,
     pub acting: &'a Acting,
-    /// The suspended lines, whose vehicles stand.
+    /// The suspended lines, whose vehicles finish their run and then stand.
     pub suspended: &'a BTreeMap<PathId, StoredLine>,
 }
 

@@ -11,12 +11,14 @@ on 2026-12-23, and P1 to P17 on 2026-12-24, in comments there. The last of them,
 relies on", one of the considered options and Consequences in line with the narrator's shift on
 2026-12-24 and 2026-12-25 ([ADR 0011](0011-narrator-interface.md)). The numbers are those of the
 Issue. #286 brought D11 in line with exposure on 2026-12-31, and #314 with animals
-that hurt on 2027-01-01. #301 brought D2, D4, D5, D11 and one of the Consequences in line with a
-second rule of the tick, `transport`. "Run" and "read" mean what they mean in
-[ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md), and "worked out" is arithmetic.
+that hurt on 2027-01-01. #301 brought the opening, D2, D4, D5, D11, P2, P3, P4 and one of the
+Consequences in line with a second rule of the tick, `transport`. "Run" and "read" mean what they
+mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md), and "worked out" is
+arithmetic.
 
 The words "macro tick" and "macro state" are in [CONTEXT.md](../../CONTEXT.md). The code is in
-`crates/core/src/market.rs`, and in `State::tick` in `fact.rs`.
+`crates/core/src/market.rs`, in `State::tick` in `fact.rs` and, for the rule `transport`, in
+`transport.rs`.
 
 ## When a tick runs
 
@@ -25,15 +27,16 @@ The words "macro tick" and "macro state" are in [CONTEXT.md](../../CONTEXT.md). 
 - **P1. Which hours.** When the clock goes from one time to a later one, the hours after the first
   and up to the second tick, one after another. None ticks at time 0. So 30 standard days are 720
   ticks, whatever time they start at.
-- **P2. The fact of a tick has the time of its hour,** and not that of the clock. In a wait the log has
-  the `Waited`, and then the facts of the rule in the order of the hours, with the fallback of a
-  consult among them if its deadline is in the wait. At the same time the tick comes first.
+- **P2. The fact of a tick has the time of its hour,** and not that of the clock. In a wait the log
+  has the `Waited`, and then the facts of the rules in the order of the hours (in one hour, by D2),
+  with the fallback of a consult among them if its deadline is in the wait. At the same time the
+  tick comes first.
 - **P3. A live step that reaches a whole hour commits at once,** also if the tick then changes
   nothing. The tick runs after the commit. So the log has the `Waited`, the `Moved` and then the
-  rule's fact. On a ride the commit has no `Moved`
+  rules' facts. On a ride the commit has no `Moved`
   ([ADR 0021](0021-transport-network-and-fast-travel.md), D36).
   - A step takes 24 units, so the hour can be up to 23 units before the time of that `Moved`.
-  - The rule's fact is not put before the `Moved`. A command that fails earlier in the hour commits
+  - No fact of a rule is put before the `Moved`. A command that fails earlier in the hour commits
     a `Moved` too, and then the log would depend on where the commits fell, against
     [ADR 0008](0008-live-level-and-gravity.md), D11.
   - Steps that are not committed never reach a whole hour. So a save and the state hash, which read
@@ -117,7 +120,7 @@ The words "macro tick" and "macro state" are in [CONTEXT.md](../../CONTEXT.md). 
 - **P6. After a fact of a rule or of the narrator the tail starts anew** (ADR 0005, D13). So a game
   that waits and one that steps have other logs for the same hours. They have the same market, and
   the same state hash if the player ends at the same place (run, in a test).
-- **P4. A replay makes the rule's facts itself** and compares each with the one in the log. A fact
+- **P4. A replay makes the rules' facts itself** and compares each with the one in the log. A fact
   that is missing, one too many or another one is `ReplayError::Fact`, with the place of the first
   difference. If the log ends too early, that is its length.
   - A `Waited` that reaches whole hours ticks right after it. If a `Moved` and then a macro fact come
@@ -130,7 +133,7 @@ The words "macro tick" and "macro state" are in [CONTEXT.md](../../CONTEXT.md). 
     too, and its fallback then stands behind the `Moved` as well, in the order of time: up to 23
     units before that hour, or after it ([ADR 0006](0006-save-format.md), "The narrator's facts and
     the shift").
-  - The other order, with the rule's fact before the `Moved`, is a good log too: the player waited
+  - The other order, with the rules' facts before the `Moved`, is a good log too: the player waited
     over the hour, and then went there.
   - **A replay is of one world.** The log of a game from before the market, played on in the demo of
     today, does not replay there: a new game ticks in the first wait, and the log has no fact for

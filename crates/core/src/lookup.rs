@@ -44,8 +44,8 @@ pub struct Entity {
     /// landed, or where its flight has brought it, and one that they carry is where they are. A
     /// resident is where their schedule puts them at the time of the query: at the centre of a
     /// building, or on the straight line between two. A vehicle is where its timetable puts it
-    /// then, but for one of a suspended line, which stays at an end of it (ADR 0021, D43), and an
-    /// animal where it has roamed to, or, while it acts, where it has gone.
+    /// then, but for one of a suspended line, which finishes its run and stays at that end
+    /// (ADR 0021, D43), and an animal where it has roamed to, or, while it acts, where it has gone.
     pub position: Position,
     /// Which way it faces: the unit quaternion `[x, y, z, w]` that turns its own axes, right,
     /// forward and up, onto those of its body, as

@@ -21,7 +21,9 @@ purse and the fact `bought`, with D5, D7, D8, D9, D11, D12, D13, D15 and W6 here
 D31 to D37). #299 added the fact `refitted`, with D5, D7, D8, D9, D11, D13, D15 and W6 here, on
 2026-12-31 ([ADR 0020](0020-ships-flight-and-the-drive.md), D30 to D32). #310 added the fact
 `killed` and the lines `herd` and `dead`, with D3, D5, D7, D8, D9, D11, D12, D13, D15, W1, W4 and
-W6 here, on 2027-01-01 ([ADR 0022](0022-life-wildlife-and-combat.md#attack-and-hunting)).
+W6 here, on 2027-01-01 ([ADR 0022](0022-life-wildlife-and-combat.md#attack-and-hunting)). #301
+added the fact `lines` and the line `line`, with D5, D7, D8, D9, D11, D12, D13, D15 and W6 here,
+on 2027-01-02 ([ADR 0021](0021-transport-network-and-fast-travel.md), D42).
 The points marked "implementer" were left open there and settled while building it. "Run" and
 "read" mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
@@ -204,8 +206,9 @@ the ship. Its D2 has one exception, which D8 here names: `LoadError::Differs` lo
   because the fact of one can be longer than the command allows, an `endured`, which has no command
   ([ADR 0022](0022-life-wildlife-and-combat.md), E3), and a throw, which has no command
   ([ADR 0022](0022-life-wildlife-and-combat.md), T5), and a `killed`, which has no command
-  either (C8 there), and makes the facts of the rule
-  `market` by running the ticks ([ADR 0010](0010-macro-tick-and-market.md), D9 and P4). A refit it
+  either (C8 there), and makes the facts of the rules
+  `market` and `transport` by running the ticks ([ADR 0010](0010-macro-tick-and-market.md), D9 and
+  P4). A refit it
   turns into the command whose bay and module give the list of the fact, so that every other field
   has to be what the command gives
   (`a_replay_refuses_a_refit_that_the_command_does_not_give`). A take-off and
@@ -331,9 +334,9 @@ the ship. Its D2 has one exception, which D8 here names: `LoadError::Differs` lo
     the save had two lines with one ID and did not load again (run, #30);
   - a second line of a player, whatever its ID: a game has one, and the load would drop the other.
     Two lines with one ID do not load, but for the player's and their purse's, and for a shift, a
-    market, a ship, a hunted herd, a dead resident and an item, which can be used up
-    ([below](#the-narrators-facts-and-the-shift)). Their order refuses them (D5), or, for an `item`
-    and a `used` line, the facts;
+    market, a suspended line, a ship, a hunted herd, a dead resident and an item, which can be used
+    up ([below](#the-narrators-facts-and-the-shift)). Their order refuses them (D5), or, for an
+    `item` and a `used` line, the facts;
   - a header that names one pack twice;
   - a fact of a rule of the tick that no tick can have made there
     ([markets](#markets-and-the-facts-of-a-rule), [lines](#suspended-lines-and-the-rule-transport));

@@ -35,7 +35,9 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
 2026-12-31. #310 brought D1, D5, D10 and D12 in line with attack and hunting on 2027-01-01
 ([ADR 0022](0022-life-wildlife-and-combat.md#attack-and-hunting)). #314 brought D1 in line with
 animals that hurt on the same day
-([ADR 0022](0022-life-wildlife-and-combat.md#animals-near-the-player)).
+([ADR 0022](0022-life-wildlife-and-combat.md#animals-near-the-player)). #301 brought D5, D10 and
+[What a query gives](#what-a-query-gives) in line with the suspended lines on 2027-01-02
+([ADR 0021](0021-transport-network-and-fast-travel.md), D42 and D43).
 
 ## Decisions
 

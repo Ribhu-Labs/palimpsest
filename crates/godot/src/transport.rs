@@ -75,7 +75,7 @@ impl Core {
     fn goals(&self) -> Variant {
         answer(self.stops_here().map(|here| {
             // shortcut: a line that leaves so rarely that it is not among the most departures that
-            // one query gives is left out; ask `Core::lines_at` for the lines of each if it happens.
+            // one query gives is left out; if it happens, ask `Core::lines_at`, which gives suspended ones too.
             let found = self.leaving(&here, MOST_DEPARTURES).into_iter();
             let lines: BTreeSet<PathId> = found.map(|it| it.line).collect();
             let stops = lines.iter().filter_map(|id| self.game.line(id));
@@ -112,7 +112,7 @@ impl Core {
         self.act(command)
     }
 
-    /// What boarding would do now: a `Dictionary` with the `departure` that it takes and the
+    /// What boarding would do now, unless a tick of its wait suspends the line: a `Dictionary` with the `departure` that it takes and the
     /// `arrival` at the destination of the ticket, both in time units.
     #[func]
     fn boarding(&self) -> Variant {

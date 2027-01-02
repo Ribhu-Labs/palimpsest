@@ -329,9 +329,9 @@ tick. A test named here without a file is in
   ticket is of no use until a ride goes between bodies (#305), and no other can be bought while
   it is held and its line runs (D44).
 
-- **D31. `Command::Board` works at any time at a stop of the ticket's line.** It lets time pass,
-  as a wait does, to the first departure from now on, now included, that goes towards the
-  ticket's destination with a free seat, and boards exactly then
+- **D31. `Command::Board` works at any time at a stop of the ticket's line, while it runs.** It
+  lets time pass, as a wait does, to the first departure from now on, now included, that goes
+  towards the ticket's destination with a free seat, and boards exactly then
   (`board_lets_time_pass_to_the_departure_and_boards_there`,
   `board_makes_no_wait_where_the_departure_is_now`). A vehicle that is full or goes the other way
   is let go (`a_full_departure_is_let_go_and_the_next_one_with_a_free_seat_taken`,
@@ -366,7 +366,8 @@ tick. A test named here without a file is in
   (`each_call_has_an_answer_on_a_ride_in_a_changed_world` in `crates/core/tests/saves.rs`). A
   player who dies in the wait boards nothing (`a_death_in_the_wait_boards_nothing`).
   - `Core::boarding` gives the departure and the arrival that `Board` would give now, or why it
-    refuses, and `Core::ride` the ride with the place of the vehicle, which is the player's.
+    refuses, without looking ahead to a tick of the wait that suspends the line (D43), and
+    `Core::ride` the ride with the place of the vehicle, which is the player's.
 - **D35. What the player cannot do on a ride is refused with `Riding`**
   (`what_a_rider_cannot_do_is_refused_and_changes_nothing`):
 
@@ -500,9 +501,11 @@ tick. A test named here without a file is in
   (`a_line_that_no_market_of_the_setting_supplies_is_reported` in `crates/core/tests/packs.rs`).
   - The rule `transport` runs in each macro tick after the rule `market`
     ([ADR 0010](0010-macro-tick-and-market.md), D2). Its fact `lines` names the lines that it
-    suspended or let run again, and a tick that changes none writes none (B15 in
-    `crates/core/tests/acceptance/b15_shortage.rs`). The suspended lines are state: the save has
-    them ([ADR 0006](0006-save-format.md)) and the state hash covers them.
+    suspended or let run again (B15 in `crates/core/tests/acceptance/b15_shortage.rs`), and a tick
+    that changes none writes none
+    (`a_line_whose_market_no_tick_changes_runs_by_the_stock_that_it_starts_with` in
+    `crates/core/tests/transport.rs`). The suspended lines are state: the save has them
+    ([ADR 0006](0006-save-format.md)) and the state hash covers them.
   - Implementer: a suspended line whose record no longer names a market runs again at the next
     tick, and one that no pack has keeps its state, as a market does (ADR 0010, P10)
     (`a_line_that_no_market_supplies_any_more_runs_again_at_the_next_tick` in

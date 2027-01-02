@@ -405,7 +405,7 @@ pub(crate) fn read(
     let mut ship: Option<(PathId, StoredShip)> = None;
     let mut purse = None;
     // A tick of a rule can come next for the whole hours after the first of these and up to the
-    // second.
+    // second, and one of `transport` also at the first, behind the fact of `market` there.
     let mut hours: Option<(GameTime, GameTime)> = None;
     // The state starts with the line of the player, and the facts change it. The player's
     // place is that of the save from the start, until a fact says where they were, which
