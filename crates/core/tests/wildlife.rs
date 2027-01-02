@@ -20,6 +20,7 @@ use palimpsest_core::{
         Behaviour, Biome, BiomeKind, Body, BodyPlan, Content, Diet, GeneratorSet, MOST_SPECIES,
         Params, Species, SpeciesParams, Wildlife,
     },
+    life::LEAST_SLEEP,
     lookup::{Entity, EntityKind, LookupError, within},
     path_id::{Layer, PathId},
     record::RecordType,
@@ -1661,8 +1662,8 @@ proptest! {
                 let stop = size / 2.0 + 0.5;
                 let below = unit(here).map(|x| x * FLAT_RADIUS);
                 let between = apart(below, one.position.coordinates);
-                let most = if between > stop { between - stop } else { between };
-                let want = if away(one) > stop { along.min(most) } else { 0.0 };
+                // On flat ground, with the player on it: as far as its stop, and no farther.
+                let want = along.min((between - stop).max(0.0));
                 prop_assert!((after - (away(one) - want)).abs() < 1e-3, "{after} {want}");
                 want
             } else {
@@ -1791,8 +1792,18 @@ fn an_animal_that_64_others_are_nearer_than_acts_no_more() {
 fn acting_ends_with_what_ends_a_wound() {
     let setting = fight(&beast("grazer", "plants", 1.0, 5.0, 20.0), 0.0);
     let mut core = Core::new_game(setting.clone(), 7).unwrap();
+    let camp = id("auth:/run/home/flat/r0-50-50/site-1");
+    let bow = id("auth:/run/home/flat/r0-50-50/site-1/bow");
+    let place = entity(&core, &bow).expect("the bow").position;
+    go(&mut core, place);
+    core.command(Command::Take { item: bow.clone() }).unwrap();
     let grazer = beside_a_beast(&mut core, 10.0, 0.0).expect("a grazer");
+    // Each time from 10 m beside it, as it roams farther with the game time.
     let flee = |core: &mut Core| {
+        let mut to = entity(core, &grazer.id).expect("the grazer").position;
+        to.coordinates[1] += 10.0;
+        let to = core.ground(&to).unwrap().unwrap();
+        go(core, to);
         for _ in 0..30 {
             core.step().unwrap();
         }
@@ -1804,10 +1815,13 @@ fn acting_ends_with_what_ends_a_wound() {
         found
     };
     let fled = flee(&mut core);
-    // A command that passes no time and moves nobody, one that is refused, and a save.
-    let item = id("auth:/run/home/flat/r0-50-50/site-1/bow");
-    assert!(core.command(Command::Drop { item: item.clone() }).is_err());
-    assert!(core.command(Command::Take { item }).is_err());
+    // Commands that pass no time and move nobody, ones that are refused, and a save.
+    let item = bow.clone();
+    core.command(Command::Drop { item: item.clone() }).unwrap();
+    core.command(Command::Take { item }).unwrap();
+    assert!(core.command(Command::Take { item: bow }).is_err());
+    let nowhere = id("auth:/run/home/flat/r0-50-50/site-9");
+    assert!(core.command(Command::Travel { to: nowhere }).is_err());
     core.save().unwrap();
     assert_eq!(entity(&core, &grazer.id), Some(fled));
     let here = core.player().position.clone();
@@ -1820,6 +1834,10 @@ fn acting_ends_with_what_ends_a_wound() {
     }
     // A loaded game: `roaming` is one, and it has the grazer elsewhere than the played one.
     flee(&mut core);
+    // A command that makes a whole trip, whose game time takes the grazer on along its circle.
+    core.command(Command::Travel { to: camp }).unwrap();
+    let roams = entity(&roaming(&setting, &core), &grazer.id);
+    assert_eq!(entity(&core, &grazer.id), roams);
 }
 
 /// N1: no more than 64 animals act, and one that is no longer among them goes back to its
@@ -2236,6 +2254,151 @@ fn a_killed_hunter_attacks_no_more_and_its_pack_goes_on() {
     assert!(by.len() > 1 && !by.contains(&killed), "{by:?}");
 }
 
+/// N2: a hunter that has arrived stays where it stopped: at half its size and 0.5 m over the
+/// ground, and so within the reach of its attack, also on hills.
+#[test]
+fn a_hunter_that_has_arrived_comes_no_nearer() {
+    // On the hills only those that no height of theirs puts out of reach at their stop.
+    for (amplitude, largest) in [(0.0, 100.0), (30.0, 3.9)] {
+        let sizes = [0.01, 0.55, 2.0, 3.9, 19.9, 100.0].into_iter();
+        for size in sizes.filter(|size| *size <= largest) {
+            for speed in [1.0, 6.0, 30.0, 100.0] {
+                let stop = size / 2.0 + 0.5;
+                // Beyond the notice of the hunter from the start.
+                if stop + 3.0 > 8.0 * speed {
+                    continue;
+                }
+                let species = beast("pack-hunter", "meat", size, speed, 2.0);
+                let setting = fight(&species, amplitude);
+                let mut held = 0;
+                for seed in 0..8 {
+                    let mut core = Core::new_game(setting.clone(), seed).unwrap();
+                    let Some(hunter) = beside_a_beast(&mut core, stop + 3.0, 0.0) else {
+                        continue;
+                    };
+                    let away = |core: &Core| {
+                        let found = entity(core, &hunter.id)?.position;
+                        let player = core.player().position.coordinates;
+                        let up = unit(found.coordinates);
+                        let ground = core.ground(&found).unwrap().unwrap().coordinates;
+                        let over = length(found.coordinates) * apart(unit(player), up);
+                        Some((apart(ground, player), over))
+                    };
+                    // Time to arrive, of which the death of the player can take a part.
+                    let mut arrived = false;
+                    for step in 0..600 {
+                        if core.condition().dead {
+                            break;
+                        }
+                        core.step().unwrap();
+                        let (far, over) = away(&core).expect("the hunter");
+                        // One that roamed nearer than the stop stays where it is.
+                        if step == 0 && over < stop - 1e-6 {
+                            break;
+                        }
+                        let case = format!("{amplitude} {size} {speed} {seed} {step}: {far}");
+                        assert!(over > stop - 1e-6, "{case} {over}");
+                        if arrived {
+                            assert!(over < stop + 1e-6, "{case} {over}");
+                        }
+                        arrived |= over < stop + 1e-6;
+                        if arrived {
+                            assert!(far <= size / 2.0 + 1.0, "{case}");
+                        }
+                    }
+                    held += u32::from(arrived);
+                }
+                assert!(held > 0, "{amplitude} {size} {speed}");
+            }
+        }
+    }
+}
+
+/// N3: a hunter goes under a player who is above it and out of its reach.
+#[test]
+fn a_hunter_goes_under_a_player_who_is_out_of_its_reach_above() {
+    // It notices within 60 m and attacks within 51 m.
+    let setting = fight(&beast("pack-hunter", "meat", 100.0, 6.0, 2.0), 0.0);
+    let mut core = Core::new_game(setting.clone(), 7).unwrap();
+    let hunter = beside_a_beast(&mut core, 200.0, 0.0).expect("a hunter");
+    let up = unit(hunter.position.coordinates);
+    let coordinates = up.map(|x| x * (FLAT_RADIUS + 55.0));
+    let body = hunter.position.body.clone();
+    go(&mut core, Position { body, coordinates });
+    core.step().unwrap();
+    let over = |core: &Core| {
+        let found = entity(core, &hunter.id).expect("the hunter").position;
+        let player = core.player().position.coordinates;
+        length(found.coordinates) * apart(unit(player), unit(found.coordinates))
+    };
+    let (acts, roams) = (over(&core), over(&roaming(&setting, &core)));
+    // Within its stop over the ground, where it would stand but for the height.
+    assert!(roams < 50.5, "{roams}");
+    assert!(acts < (roams - 0.09).max(1e-6), "{acts} {roams}");
+}
+
+/// N1: where `Core::nearby` gives no animal, as 300 m are more regions than a query reads, none
+/// attacks.
+#[test]
+fn where_nearby_gives_no_animal_none_attacks() {
+    // Regions of 20 m, and hunters that attack within 51 m.
+    let species = beast("pack-hunter", "meat", 100.0, 0.0, 10_000.0);
+    let changes = [
+        ("region_grid = 100", "region_grid = 8_000"),
+        ("r0-50-50", "r0-4000-4000"),
+    ];
+    let mut core = Core::new_game(changed_fight(&species, 0.0, &changes), 7).unwrap();
+    for _ in 0..600 {
+        assert!(hurts(&mut core).0.is_empty());
+    }
+    assert!(animals_near(&core, 50.0).is_empty());
+}
+
+/// N3: one that the player stands on has no way to go, and faces as it did.
+#[test]
+fn an_animal_under_the_player_faces_as_it_did() {
+    let setting = fight(&beast("pack-hunter", "meat", 1.0, 0.0, 200.0), 0.0);
+    let mut core = Core::new_game(setting, 7).unwrap();
+    for one in animals_near(&core, ANIMAL_DISTANCE) {
+        // Where the ground under it is, to the last bit.
+        let under = core.ground(&one.position).unwrap().unwrap();
+        go(&mut core, under);
+        core.step().unwrap();
+        let found = entity(&core, &one.id).expect("the grazer");
+        assert_eq!(found.direction, one.direction, "{}", one.id);
+    }
+}
+
+/// N4: a step that the end of the time refuses changes nothing, animals included.
+#[test]
+fn a_step_past_the_end_of_time_moves_no_animal() {
+    let setting = fight(&beast("grazer", "plants", 1.0, 30.0, 200.0), 0.0);
+    let mut core = Core::new_game(setting.clone(), 7).unwrap();
+    wait(&mut core, 1);
+    // A load can bring the clock near its end: here to 100 steps before it.
+    let time = core.time().0;
+    let near = u64::MAX - 2_400;
+    let save = String::from_utf8(core.save().unwrap()).unwrap();
+    let save = save
+        .replace(
+            &format!(r#""time":{time},"generators""#),
+            &format!(r#""time":{near},"generators""#),
+        )
+        .replace(
+            r#""duration":1}"#,
+            &format!(r#""duration":{}}}"#, near - (time - 1)),
+        );
+    let (mut core, _) = Core::load(setting, save.as_bytes()).unwrap();
+    assert_eq!(core.time().0, near);
+    beside_a_beast(&mut core, 10.0, 0.0).expect("a grazer");
+    for _ in 0..100 {
+        core.step().unwrap();
+    }
+    let all = animals_near(&core, ANIMAL_DISTANCE);
+    assert_eq!(core.step(), Err(CommandError::EndOfTime));
+    assert_eq!(animals_near(&core, ANIMAL_DISTANCE), all);
+}
+
 /// N4: a step that is refused changes nothing, animals included.
 #[test]
 fn a_refused_step_moves_no_animal() {
@@ -2337,6 +2500,8 @@ fn nothing_acts_aboard_or_riding() {
             let now = core.time().0;
             wait(&mut core, time.0 - now);
             core.command(Command::Board).unwrap();
+            let duration = LEAST_SLEEP;
+            core.command(Command::Sleep { duration }).unwrap();
         }
         assert!(!animals_near(&core, 60.0).is_empty(), "{way}");
         for _ in 0..600 {
