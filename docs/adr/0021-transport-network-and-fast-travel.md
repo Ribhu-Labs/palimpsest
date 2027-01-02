@@ -243,8 +243,8 @@ of `crates/core/src/generators/`. A test named here without a file is in
   `a_generated_body_has_lines_between_its_ports`). A `line` record of a pack at the path of a
   generated line replaces it, as a whole, and the others stay
   (`an_authored_line_replaces_the_generated_one_at_its_path` in `crates/core/tests/packs.rs`).
-  - Implementer (#410): a `Core` keeps the generated lines of the body that was asked for last, and
-    makes those of a body again only after those of another were asked for
+  - Implementer (#410): a `Core` keeps the generated lines of one body, the one that was asked for
+    last, and makes those of a body again only after those of another were asked for
     (`the_lines_of_a_body_are_made_once_until_those_of_another_are_asked_for` and
     `the_lines_of_two_bodies_asked_for_in_turn_are_those_that_a_fresh_core_gives`). Before, each
     query of a generated line made them, and the client makes many for one body. They follow from
@@ -252,6 +252,14 @@ of `crates/core/src/generators/`. A test named here without a file is in
     too ([ADR 0019](0019-generated-systems.md), D21), and a core changes none of the first three
     (read). So nothing makes the kept lines stale, and no save has them. The PR of #410 has the
     measured times.
+  - One body is enough while what the client asks is about the body that the player is on: a
+    generated line stays on its body (D24), and no line of the demo joins two (read). Who asks for
+    two bodies in turn makes the lines again each time, as each query did before. `Core::trip` does
+    that for a goal on another body of the system, and for any goal where a line of a pack with
+    seats joins two of its bodies, as its plan takes the generated lines of each (D24; read,
+    `trip.rs`).
+    Ferries (#305) would join the bodies of a system: the Issue that builds them looks at this
+    number again.
   - Rejected: making only the lines near the player. Every line of a body joins the port of the
     lowest slot (D21), so at that port it saves nothing.
   - The stops of the kept lines are looked up again at each query, which costs little beside what
