@@ -3979,6 +3979,17 @@ fn the_demo_has_one_line_from_gantry_nine_to_the_margin() {
     assert_eq!(core.line(&id(line)).unwrap().stops, stops.map(id));
 }
 
+/// B15 in the demo: the market of the settlement at the line's first stop supplies the line.
+#[test]
+fn the_market_of_gantry_nine_supplies_the_line_of_the_demo() {
+    let setting = demo();
+    let line = "auth:/corrowan/dassery/tannerow/margin-line";
+    let record = setting.record(RecordType::Line, line).unwrap();
+    let market = record.get("supplied_by").and_then(|value| value.as_str());
+    let expected = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/market";
+    assert_eq!(market, Some(expected));
+}
+
 #[test]
 fn the_demo_setting_loads() {
     let setting = demo();

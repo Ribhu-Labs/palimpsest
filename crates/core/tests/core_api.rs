@@ -10,7 +10,7 @@ use std::{
     rc::Rc,
     sync::{
         LazyLock,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
 };
 
@@ -56,11 +56,40 @@ static DEMO: LazyLock<Setting> = LazyLock::new(|| {
 const MARKET: &str = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/market";
 const HOUR: u64 = 3_600 * GameTime::SECOND.0;
 
-/// The demo with this text for its file with the market.
+/// The demo with this text for its file with the market, and with no market that supplies its
+/// line: these texts need not have the demo's market. So it is a copy of the pack, as a text for
+/// one file cannot change both.
 fn demo_with(market: &str) -> Setting {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let path = root.join("settings/demo/setting.toml");
-    let setting = Setting::load_with_text(&path, "demo", "records/market.toml", market);
+    static COPIES: AtomicUsize = AtomicUsize::new(0);
+    let packs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packs");
+    let copy = COPIES.fetch_add(1, Ordering::Relaxed);
+    let name = format!("core-api-{}-{copy}", process::id());
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    // A process that was killed can have left one, and its ID can come back.
+    let _ = fs::remove_dir_all(&dir);
+    for pack in ["demo", "demo-addon"] {
+        fs::create_dir_all(dir.join(pack).join("records")).unwrap();
+        let toml = Path::new(pack).join("pack.toml");
+        fs::copy(packs.join(&toml), dir.join(&toml)).unwrap();
+        for entry in fs::read_dir(packs.join(pack).join("records")).unwrap() {
+            let entry = entry.unwrap();
+            let to = dir.join(pack).join("records").join(entry.file_name());
+            fs::copy(entry.path(), to).unwrap();
+        }
+    }
+    let records = dir.join("demo/records");
+    let lines = fs::read_to_string(records.join("transport.toml")).unwrap();
+    let unsupplied: Vec<_> = lines
+        .lines()
+        .filter(|line| !line.starts_with("supplied_by"))
+        .collect();
+    assert_eq!(unsupplied.len() + 1, lines.lines().count());
+    fs::write(records.join("transport.toml"), unsupplied.join("\n")).unwrap();
+    fs::write(records.join("market.toml"), market).unwrap();
+    let text = "id = 'demo'\npacks = ['demo', 'demo-addon']";
+    fs::write(dir.join("setting.toml"), text).unwrap();
+    let setting = Setting::load(&dir.join("setting.toml"));
+    fs::remove_dir_all(&dir).unwrap();
     setting.unwrap_or_else(|e| panic!("{e}"))
 }
 
