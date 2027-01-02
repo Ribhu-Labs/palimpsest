@@ -341,6 +341,7 @@ of `crates/core/src/generators/`. A test named here without a file is in
   | --- | --- | --- |
   | `Teleport`, `UseAnomaly` | refused | it would leave the vehicle and the ride behind |
   | `Take`, `Drop`, a throw | refused | there is no state for a thing on a moving vehicle |
+  | an attack ([ADR 0022](0022-life-wildlife-and-combat.md), C1) | refused | as for a throw: a player on a ride makes no kill (C5 there) |
   | `ConsultNarrator`, `BuyTicket` | refused | the player is on their way, and deals with no market or stop |
   | `Sleep` | refused | a sleep over the arrival would be two waits with `arrived` between, and a load asks for one wait before a sleep |
   | `TakeOff`, `Refit` | refused | the ship is not on the vehicle (`a_load_refuses_a_refit_on_a_ride` holds that of `Refit`) |
@@ -352,8 +353,7 @@ of `crates/core/src/generators/`. A test named here without a file is in
   Walking, hopping and the flight input move nobody on a ride, and `Core::pump` gives an open
   consult its answer as anywhere (`a_consult_gets_its_answer_on_a_ride`). An item that was thrown
   before the boarding flies on and lands
-  (`a_rider_uses_what_they_carry_and_what_they_threw_before_comes_down`). The core has no combat.
-  A command that a later Issue adds says here what a ride does to it.
+  (`a_rider_uses_what_they_carry_and_what_they_threw_before_comes_down`). A command that a later Issue adds says here what a ride does to it.
 - **D36. A ride moves nobody in the log.** A live step on it only passes time, so its commit is a
   wait and no move. Where the player is follows from the timetable and the game time (D1,
   `a_live_step_on_a_ride_only_passes_time_and_moves_the_player_with_the_vehicle`), and is never

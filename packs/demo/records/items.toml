@@ -1,4 +1,10 @@
 [[item_kind]]
+id = "breaker-bar"
+name = "Breaker bar"
+damage = 35
+reach = 2.5
+
+[[item_kind]]
 id = "cable-spool"
 name = "Cable spool"
 
@@ -20,6 +26,13 @@ protects = ["oxygen", "temperature", "radiation", "toxins"]
 id = "ration-pack"
 name = "Ration pack"
 feeds = true
+
+[[item_kind]]
+id = "rivet-driver"
+name = "Rivet driver"
+damage = 30
+reach = 120.0
+ranged = true
 
 [[item_kind]]
 id = "water-flask"

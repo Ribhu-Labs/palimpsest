@@ -15,6 +15,7 @@ use toml::Value;
 use crate::{
     celestial::{Orbit, Rotation},
     clock::GameTime,
+    combat::{UNARMED, Weapon},
     environment::Environment,
     fact::Position,
     galaxy_map::{LIGHT_YEAR, light_years},
@@ -332,7 +333,7 @@ impl Setting {
     }
 
     /// The generators' parameters. The kinds of item that `site` picks from are the
-    /// `item_kind` records that protect against nothing.
+    /// `item_kind` records that protect against nothing and have no `damage`.
     pub fn generator_params(&self) -> &GeneratorParams {
         &self.params
     }
@@ -503,6 +504,17 @@ impl Setting {
         let is = |path| record.and_then(|record| record.get(path)?.as_bool()) == Some(true);
         let heals = record.and_then(|record| record.integer("heals"));
         (is("feeds"), is("waters"), heals.unwrap_or(0))
+    }
+
+    /// The weapon that an item of this kind is, if its record gives it a `damage` (ADR 0022,
+    /// C2).
+    pub(crate) fn weapon(&self, item_kind: &str) -> Option<Weapon> {
+        let record = self.record(RecordType::ItemKind, item_kind)?;
+        Some(Weapon {
+            damage: record.integer("damage")?,
+            reach: record.float("reach").unwrap_or(UNARMED.reach),
+            ranged: record.get("ranged").and_then(Value::as_bool) == Some(true),
+        })
     }
 
     /// Against which of the harms a carried item of this kind protects, as the field `protects`
@@ -1331,10 +1343,11 @@ fn generator_params(records: &BTreeMap<RecordKey, Record>) -> GeneratorParams {
     let w = get("species");
     let p = get("port");
     let l = get("line");
-    // No generated site has a kind that protects (ADR 0022, E7).
+    // No generated site has a kind that protects (ADR 0022, E7), nor a weapon (C2).
     let kinds = records.iter().filter(|((t, _), record)| {
         let protects = record.strings("protects");
-        *t == RecordType::ItemKind && protects.is_none_or(|list| list.is_empty())
+        let weapon = record.get("damage").is_some();
+        *t == RecordType::ItemKind && !weapon && protects.is_none_or(|list| list.is_empty())
     });
     GeneratorParams {
         galaxy: GalaxyParams {

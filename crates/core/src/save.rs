@@ -12,8 +12,9 @@ use crate::{
     clock::GameTime,
     command::{CommandError, REACH, in_reach},
     fact::{
-        Cause, ChangedMarket, Fact, FactKind, MacroFact, Place, PlayerFact, Position, ShipPlace,
-        State, StoredDemand, StoredItem, StoredMarket, StoredPurse, StoredShip, UsedItem,
+        Cause, ChangedMarket, Fact, FactKind, Found, MacroFact, Place, PlayerFact, Position,
+        ShipPlace, State, StoredDemand, StoredHerd, StoredItem, StoredMarket, StoredPurse,
+        StoredResident, StoredShip, UsedItem,
     },
     generators::{GenerateError, GeneratorSet},
     jump,
@@ -211,7 +212,9 @@ struct EntityLine<S> {
 }
 
 /// Lines with one ID are in the order of these.
+const DEAD: &str = "dead";
 const DEMAND: &str = "demand";
+const HERD: &str = "herd";
 const ITEM: &str = "item";
 const MARKET: &str = "market";
 const PLAYER: &str = "player";
@@ -233,6 +236,8 @@ enum AnyState<'a> {
     Item(&'a StoredItem),
     Market(&'a StoredMarket),
     Demand(&'a StoredDemand),
+    Herd(&'a StoredHerd),
+    Dead(&'a StoredResident),
     Used(&'a UsedItem),
     Ship(&'a StoredShip),
     Player(PlayerState),
@@ -299,6 +304,11 @@ pub(crate) fn write(
     entities.extend(markets.map(|(id, market)| (id, MARKET, AnyState::Market(market))));
     let demand = state.demand().iter();
     entities.extend(demand.map(|(id, demand)| (id, DEMAND, AnyState::Demand(demand))));
+    let kills = state.kills();
+    let herds = kills.herds.iter();
+    entities.extend(herds.map(|(id, herd)| (id, HERD, AnyState::Herd(herd))));
+    let dead = kills.dead.iter();
+    entities.extend(dead.map(|(id, resident)| (id, DEAD, AnyState::Dead(resident))));
     let used = state.used().iter();
     entities.extend(used.map(|(id, used)| (id, USED, AnyState::Used(used))));
     let ship = state.ship().into_iter();
@@ -385,6 +395,8 @@ pub(crate) fn read(
     let mut markets = BTreeMap::new();
     let mut demand = BTreeMap::new();
     let mut used = BTreeMap::new();
+    let mut herds = BTreeMap::new();
+    let mut dead = BTreeMap::new();
     let mut ship: Option<(PathId, StoredShip)> = None;
     let mut purse = None;
     // A tick of a rule can come next for the whole hours after the first of these and up to the
@@ -470,6 +482,18 @@ pub(crate) fn read(
                         let market: StoredMarket = state_of(line, text)?;
                         markets.insert(id.clone(), market);
                     }
+                    HERD => {
+                        let herd: StoredHerd = state_of(line, text)?;
+                        herds.insert(id.clone(), herd);
+                    }
+                    DEAD => {
+                        let resident: StoredResident = state_of(line, text)?;
+                        if !resident.fits(&id) {
+                            let message = format!("no resident has the state of {id}");
+                            return Err(wrong(line, message));
+                        }
+                        dead.insert(id.clone(), resident);
+                    }
                     DEMAND => {
                         let shift: StoredDemand = state_of(line, text)?;
                         demand.insert(id.clone(), shift);
@@ -523,11 +547,17 @@ pub(crate) fn read(
                 if state.arrival_due() && kind != PlayerFact::Arrived {
                     return Err(cannot_follow());
                 }
-                let item_kind = match &kind {
+                // What the fact does not say of what it touches, its entity line has.
+                let found = match &kind {
                     PlayerFact::Took { item } => {
                         let kind = items.get(item).map(|item| item.item_kind.as_str());
                         // Of an item that the player used up later, its `used` line has it.
-                        kind.or_else(|| used.get(item).map(|item| item.item_kind.as_str()))
+                        let kind =
+                            kind.or_else(|| used.get(item).map(|item| item.item_kind.as_str()));
+                        kind.map(Found::Item)
+                    }
+                    PlayerFact::Killed { target, .. } => {
+                        dead.get(target).cloned().map(Found::Resident)
                     }
                     _ => None,
                 };
@@ -571,7 +601,7 @@ pub(crate) fn read(
                         let found = state.ship().is_none().then(|| ship.clone()).flatten();
                         state.act_on_ship(kind.clone(), found)
                     }
-                    _ => state.act(kind.clone(), item_kind),
+                    _ => state.act(kind.clone(), found),
                 };
                 done.map_err(|error: CommandError| wrong(line, error.to_string()))?;
                 let now = state.time();
@@ -656,6 +686,8 @@ pub(crate) fn read(
         ("used items", *state.used() == used),
         ("ship", state.ship() == ship.as_ref()),
         ("purse", state.purse() == purse.as_ref()),
+        ("herds", state.kills().herds == herds),
+        ("the dead", state.kills().dead == dead),
     ] {
         if !same {
             return Err(LoadError::Facts { what });
@@ -666,8 +698,8 @@ pub(crate) fn read(
     Ok((state, LoadReport { differences }))
 }
 
-/// What a game holds and `world` does not have: the player, regions under them, and what each
-/// item was dropped in or landed in.
+/// What a game holds and `world` does not have, of what the report says: the player, regions
+/// under them, and what each item was dropped in or landed in.
 fn not_here(world: World, state: &State) -> Result<Vec<Difference>, GenerateError> {
     let mut found = Vec::new();
     let player = state.player();
@@ -804,6 +836,7 @@ fn follow(
                 | PlayerFact::Bought { .. }
                 | PlayerFact::Boarded { .. }
                 | PlayerFact::Refitted { .. }
+                | PlayerFact::Killed { .. }
         )
     {
         return Err(CommandError::Aboard.to_string());
@@ -847,6 +880,8 @@ fn follow(
         }
         // Where the item landed is not where the player was.
         PlayerFact::Threw { position, .. } => return check_centre(position),
+        // Where the target was is not where the player was.
+        PlayerFact::Killed { position, .. } => return check_centre(position),
         PlayerFact::Waited { .. }
         | PlayerFact::Used { .. }
         | PlayerFact::Slept

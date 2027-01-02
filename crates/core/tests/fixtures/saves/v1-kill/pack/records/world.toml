@@ -1,0 +1,59 @@
+# What the sample save golden/saves/v1-kill.jsonl has and v1.jsonl does not. That save has the
+# hash of the files of this pack, so with one changed byte, here or in pack.toml, its load report
+# has a line for the pack.
+
+# An environment that harms nobody, and in which animals live, and gravity for live steps.
+[[body]]
+id = "auth:/rim/lode/pebble"
+gm = 1.0e7
+environment.pressure = 60_000.0
+environment.oxygen = 0.21
+environment.temperature = 285.0
+environment.radiation = 0.0
+environment.toxicity = 0.0
+
+# No generated species: the one below is all that lives here.
+[[generator_params]]
+id = "species"
+params.species = 0
+
+[[species]]
+id = "auth:/rim/lode/pebble/grazer"
+body_plan = "quadruped"
+size = 1.2
+diet = "plants"
+behaviour = "herd"
+# It stands, so that what the tests do to one happens where they left it.
+speed = 0.0
+density = 2_000.0
+biomes = [
+  "equatorial-lowland", "equatorial-highland", "temperate-lowland",
+  "temperate-highland", "polar-lowland", "polar-highland",
+]
+proportions = [0.4, 0.5, 0.3]
+colour = 0x886644
+
+# Each kills anything here with one hit.
+[[item_kind]]
+id = "stud-driver"
+name = "Stud driver"
+damage = 1_000
+reach = 250.0
+ranged = true
+
+[[item_kind]]
+id = "pick"
+name = "Pick"
+damage = 1_000
+reach = 2.5
+
+# In the camp.
+[[item]]
+id = "auth:/rim/lode/pebble/r0-3-3/site-1/stud-driver"
+kind = "stud-driver"
+position = [-1.0, 1.0]
+
+[[item]]
+id = "auth:/rim/lode/pebble/r0-3-3/site-1/pick"
+kind = "pick"
+position = [-1.0, -1.0]

@@ -10,6 +10,7 @@ use palimpsest_core::{
     fact::Position,
     flight::Input,
     generators::GeneratorSet,
+    lookup::EntityKind,
     path_id::PathId,
     record::RecordType,
     save::Difference,
@@ -726,6 +727,110 @@ fn animals_are_counted_and_placed_as_recorded() {
         (animals, hasher.finish()),
         (301, "5f3bee16193c2546".to_owned())
     );
+}
+
+/// A2 of Issue 310: what blows and shots hit. The setting is that of a sample save, where a
+/// weapon kills with one hit. The shots go all round from where a grazer stood, with no aim worked
+/// out, so that which of them hit hangs on the drawn place of each shot in its cone.
+#[test]
+fn a_fight_hits_and_kills_what_is_recorded() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("saves/v1-kill/setting.toml"));
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let gun: PathId = "auth:/rim/lode/pebble/r0-3-3/site-1/stud-driver"
+        .parse()
+        .unwrap();
+    let to = core.entity(&gun).unwrap().unwrap().position;
+    core.command(Command::Teleport { to }).unwrap();
+    core.command(Command::Take { item: gun.clone() }).unwrap();
+    let near = core.nearby(300.0).unwrap();
+    let grazer = near
+        .into_iter()
+        .find(|one| one.kind == EntityKind::Animal)
+        .unwrap();
+    let to = grazer.position;
+    core.command(Command::Teleport { to }).unwrap();
+    let mut events = ContentHasher::default();
+    let mut hits = 0;
+    let blows = (0..3).map(|_| (None, 0.0, 0.0));
+    let shots = (0..140).map(|k| {
+        (
+            Some(&gun),
+            f64::from(k / 2) * 0.09,
+            -0.03 * f64::from(1 + k % 2),
+        )
+    });
+    for (weapon, heading, pitch) in blows.chain(shots) {
+        core.attack(weapon.cloned(), heading, pitch).unwrap();
+        for event in core.step().unwrap() {
+            hits += 1;
+            events.str(&format!("{event:?}"));
+        }
+    }
+    assert_eq!((hits, events.finish()), (7, "cb85c3d80f47e514".to_owned()));
+    assert_eq!(hash_of_facts(&core), (16, "ed27e7ba0df77eae".to_owned()));
+    assert_eq!(core.state_hash(), "9adf2564be9936c2");
+}
+
+/// A2 of Issue 310 for targets that walk, each of which is hit where it is at the end of the
+/// step: blows at an animal of the species that walks, as long as they reach it, at a resident
+/// on their way, and at an animal of a generated body.
+#[test]
+fn a_fight_with_targets_that_walk_hits_and_kills_what_is_recorded() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let setting = Setting::load(&fixtures.join("packs/wildlife/setting.toml"));
+    let setting = setting.unwrap_or_else(|error| panic!("{error}"));
+    let mut core = Core::new_game(setting, 7).unwrap();
+    let near = core.nearby(300.0).unwrap();
+    let animal = near
+        .into_iter()
+        .find(|one| one.kind == EntityKind::Animal && one.parent.slot() == "herd-species-2")
+        .unwrap();
+    let mut events = ContentHasher::default();
+    let mut said = 0;
+    let mut fight = |core: &mut Core, at: Position| {
+        core.command(Command::Teleport { to: at }).unwrap();
+        for _ in 0..12 {
+            core.attack(None, 0.0, 0.0).unwrap();
+            for event in core.step().unwrap() {
+                said += 1;
+                events.str(&format!("{event:?}"));
+            }
+        }
+    };
+    fight(&mut core, animal.position);
+
+    let site: PathId = "gen:/rim/lode/anvil/r0-42-43/site-3".parse().unwrap();
+    let to = core.entity(&site).unwrap().unwrap().position;
+    core.command(Command::Teleport { to }).unwrap();
+    // Directly in the site is who walks between home and work.
+    let walker = loop {
+        let inside = core.contents(&site).unwrap().into_iter();
+        let mut walkers = inside.filter(|one| one.kind == EntityKind::Resident);
+        if let Some(walker) = walkers.next() {
+            break walker;
+        }
+        assert!(core.time().0 < 2 * GameTime::DAY.0, "nobody walks");
+        let duration = GameTime(GameTime::HOUR.0 / 12);
+        core.command(Command::Wait { duration }).unwrap();
+    };
+    fight(&mut core, walker.position);
+
+    // And at an animal of a generated body.
+    let above = Position {
+        body: "gen:/rim/s1-3/planet-2".parse().unwrap(),
+        coordinates: [1_000.0, 12.0, 9.0],
+    };
+    let to = core.ground(&above).unwrap().unwrap();
+    core.command(Command::Teleport { to }).unwrap();
+    let near = core.nearby(300.0).unwrap();
+    let animal = near.into_iter().find(|one| one.kind == EntityKind::Animal);
+    fight(&mut core, animal.unwrap().position);
+
+    assert_eq!((said, events.finish()), (21, "720c4c7dc97de5e7".to_owned()));
+    assert_eq!(hash_of_facts(&core), (10, "4e128ab814dd86e7".to_owned()));
+    assert_eq!(core.state_hash(), "13d7133839b446dd");
 }
 
 /// A4 of Issue 308: what jumps between systems take and where they put the ship. The setting is

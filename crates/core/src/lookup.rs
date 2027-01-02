@@ -1,12 +1,12 @@
 //! The entities of the world, built from the layers when asked for and never stored
 //! (`docs/adr/0005-core-api-facts-and-state.md`).
 
-use std::{collections::BTreeMap, fmt, iter, num::NonZeroU32};
+use std::{cell::Cell, collections::BTreeMap, fmt, iter, num::NonZeroU32};
 
 use toml::Value;
 
 use crate::{
-    fact::{Place, Position, StoredItem},
+    fact::{Place, Position, StoredItem, StoredResident},
     generators::{
         self, Building, BuildingKind, Container, Content, GenerateError, GeneratorSet, Item,
         Params, Resident, Site, SiteKind, Terrain,
@@ -264,7 +264,7 @@ impl World<'_> {
         if let Some(vehicle) = self.vehicle_with_id(id, now.time)? {
             return Ok(Some(vehicle));
         }
-        if let Some(animal) = self.animal_with_id(id, now.time)? {
+        if let Some(animal) = self.animal_with_id(id, now)? {
             return Ok(Some(animal));
         }
         let inside = |ground: &Ground, site: &Site| {
@@ -343,7 +343,7 @@ impl World<'_> {
         }
         let vehicles = self.vehicles_near(&ground, now.time)?.into_iter();
         found.extend(vehicles.filter(near));
-        let animals = self.animals_near(&ground, from.coordinates, now.time)?;
+        let animals = self.animals_near(&ground, from.coordinates, now)?;
         let close = |e: &Entity| near(e) && within(&e.position, from, ANIMAL_DISTANCE);
         found.extend(animals.into_iter().filter(close));
         Ok(found)
@@ -484,26 +484,19 @@ impl World<'_> {
         wanted: impl Fn(&Resident) -> bool,
     ) -> Result<Vec<InSite>, GenerateError> {
         let mut found = self.in_site(site)?;
-        if site.id.layer() == Layer::Auth || site.kind != SiteKind::Settlement {
-            return Ok(found);
-        }
-        let mut places = BTreeMap::new();
-        let mut buildings = Vec::new();
-        for made in &found {
-            if let EntityKind::Building(kind) = made.kind {
-                places.insert(made.id.clone(), made.place);
-                buildings.push((made.id.clone(), kind));
-            }
-        }
-        let params = Params::Resident {
-            buildings,
-            params: self.setting.generator_params().resident.clone(),
-        };
-        let made = self.generators.generate(self.seed, &site.id, &params)?;
-        let Content::Resident(residents) = made else {
-            unreachable!("the resident generator makes residents");
-        };
-        let mut residents = residents.into_iter().filter(wanted).peekable();
+        let places = found.iter().filter_map(|made| match made.kind {
+            EntityKind::Building(_) => Some((made.id.clone(), made.place)),
+            _ => None,
+        });
+        let places: BTreeMap<_, _> = places.collect();
+        let residents = self.residents(site, &found)?;
+        // The killed are gone: nothing is evaluated for them (ADR 0022, C7).
+        let alive = |resident: &Resident| !now.kills.dead.contains_key(&resident.id);
+        let mut residents = residents
+            .into_iter()
+            .filter(wanted)
+            .filter(alive)
+            .peekable();
         if residents.peek().is_none() {
             return Ok(found);
         }
@@ -521,6 +514,43 @@ impl World<'_> {
             })
         }));
         Ok(found)
+    }
+
+    /// The residents that the generator gives a site, from what [`World::in_site`] gives of it:
+    /// only a generated settlement has any.
+    fn residents(&self, site: &Site, found: &[InSite]) -> Result<Vec<Resident>, GenerateError> {
+        if site.id.layer() == Layer::Auth || site.kind != SiteKind::Settlement {
+            return Ok(Vec::new());
+        }
+        let buildings = found.iter().filter_map(|made| match made.kind {
+            EntityKind::Building(kind) => Some((made.id.clone(), kind)),
+            _ => None,
+        });
+        let params = Params::Resident {
+            buildings: buildings.collect(),
+            params: self.setting.generator_params().resident.clone(),
+        };
+        let made = self.generators.generate(self.seed, &site.id, &params)?;
+        let Content::Resident(mut residents) = made else {
+            unreachable!("the resident generator makes residents");
+        };
+        // A kill copies what one has into the save, and a load refuses what none can have.
+        residents.retain(|one| StoredResident::from(one).fits(&one.id));
+        Ok(residents)
+    }
+
+    /// The resident with this ID as the generator gives them, which a kill copies into the save.
+    /// `None` for what is no resident.
+    pub fn resident(&self, id: &PathId) -> Result<Option<StoredResident>, GenerateError> {
+        let found = Cell::new(None);
+        let inside = |_: &Ground, site: &Site| {
+            let residents = self.residents(site, &self.in_site(site)?)?;
+            let one = residents.into_iter().find(|one| one.id == *id);
+            found.set(one.as_ref().map(StoredResident::from));
+            Ok(Vec::new())
+        };
+        self.at_path(id, inside, |_| false)?;
+        Ok(found.into_inner())
     }
 
     /// A site that is in the world, and everything in it but its residents: what packs put in

@@ -169,7 +169,8 @@ AGENTS.md rule 12, and the owner decided E8 to E10 on 2026-12-30. E4 and the poi
     an environment can give (`a_replay_takes_the_harm_from_the_log`,
     `a_load_and_a_replay_refuse_a_harm_that_no_world_has`).
   - A hurt from the live level will be a fact of the player too: rule 8 bars a rule or an NPC from
-    changing an individual, and the player is one. Nothing hurts yet.
+    changing an individual, and the player is one. Nothing but the environment hurts the
+    player yet (C10).
   - Implementer: health is counted in 216,000ths of a point, the number of time units of an hour,
     so that no harm is rounded and no crossing forgives any.
   - Implementer: the core writes it at the start of a game, behind a command and a live step, and
@@ -190,21 +191,25 @@ AGENTS.md rule 12, and the owner decided E8 to E10 on 2026-12-30. E4 and the poi
     would walk into a harm and see nothing happen until the harm had taken what the needs had
     already taken.
 - **E5. Death needs no fact:** the player is dead when their health is 0, and when that is follows
-  from the facts. A wait is cut at that moment. After it every command, live step and throw is
-  refused with `Dead`, and only a load goes back (`a_wait_is_cut_where_the_player_dies`,
-  `a_dead_player_can_only_load`). Rejected: a respawn, which `VISION.md` does not mention.
+  from the facts. A wait is cut at that moment. After it every command, live step, throw and
+  attack is refused with `Dead`, and only a load goes back (`a_wait_is_cut_where_the_player_dies`,
+  `a_dead_player_can_only_load`, and for the attack
+  `an_attack_is_refused_to_the_dead_the_riding_and_whoever_is_aboard`). Rejected: a respawn,
+  which `VISION.md` does not mention.
   - A sleep that death cuts writes no `slept`, and a take-off that it cuts no `took_off`
     (`a_sleep_and_a_take_off_that_death_cuts_write_no_more`).
   - A live step in which the player dies makes a commit
     (`the_step_in_which_the_player_dies_is_in_the_log`).
   - Implementer: a load and a replay refuse what a dead player cannot have done: a take, a drop, a
-    consult, a use, a sleep, a take-off, a jump, a landing, the purchase of a ticket, a boarding
-    and an arrival
+    consult, a use, a sleep, a take-off, a jump, a landing, the purchase of a ticket, a boarding,
+    an arrival and a kill
     (`a_load_and_a_replay_refuse_what_a_dead_player_does`, and for a jump
     `a_load_refuses_a_jump_that_cannot_be` in `crates/core/tests/saves.rs`; for a purchase
     `a_load_refuses_a_purchase_that_cannot_be` and
     `a_replay_refuses_the_purchase_of_a_dead_player` there; for a boarding and an arrival
-    `a_load_refuses_a_ride_that_cannot_be` there). A move, a wait and an `endured` they
+    `a_load_refuses_a_ride_that_cannot_be` there; for a kill
+    `a_load_and_a_replay_refuse_a_kill_by_the_dead_the_aboard_and_the_riding` there). A move,
+    a wait and an `endured` they
     take as they are: before the last `endured` the log need not have the harm that there was
     (`a_load_takes_the_waits_before_the_last_endured_as_they_are`).
   - Implementer: a thrown item that lands in the step of the death lands. One that is still in the
@@ -267,9 +272,11 @@ named here are in `crates/core/tests/core_api.rs`.
 - **T3. In the air it is not with the player.** Implementer: `Core::player` does not have it
   among what is carried, and `entity`, `nearby` and `contents` give it in the region under it
   (`an_item_in_the_air_is_seen_in_the_region_under_it_and_not_with_the_player`). The stored
-  state still has it as carried, so a take, a drop, a use and another throw of it are refused
-  with `InTheAir` (`an_item_in_the_air_cannot_be_taken_dropped_used_or_thrown`). Refusing the
-  drop, the use and the second throw was approved with the plan of #281. Catching it is not in this.
+  state still has it as carried, so a take, a drop, a use, another throw of it and an attack
+  with it (C1) are refused with `InTheAir`
+  (`an_item_in_the_air_cannot_be_taken_dropped_used_or_thrown`, and for the attack
+  `an_attack_needs_a_carried_weapon_and_a_finite_aim`). Refusing the drop, the use and the
+  second throw was approved with the plan of #281. Catching it is not in this.
   - How it flies is in no save. After a load it is in the player's hand
     (`a_save_made_while_an_item_is_in_the_air_has_it_carried` in `crates/core/tests/saves.rs`).
 - **T4. It lands in what a drop there would be in**
@@ -393,12 +400,13 @@ The research team decided for #304 what follows in W7 to W9, but for the points 
 
 - **W7. A region has a herd of each species that has animals there.** The count is the density
   times the region's area in the species' biomes, times a slow wave of the seasons: a function of
-  the seed, the IDs and the game time. A count that is zero stays zero
-  (`a_count_that_is_zero_stays_zero`,
+  the seed, the IDs and the game time. A herd that was hunted has no more than C6 says. A count that
+  is zero stays zero (`a_count_that_is_zero_stays_zero`,
   `a_count_is_the_same_after_one_wait_or_many_short_ones`). `Core::herds` and `Core::population`
-  give it. Nothing of a herd or an animal is stored and no fact is written: both are lazy or live,
-  never macro (`looking_at_the_animals_of_100_regions_writes_no_fact`). No generator makes them,
-  so no generator version covers them.
+  give it. Nothing of a herd or an animal is stored and no fact is written, but for the herds that
+  were hunted (C6): a count is computed when it is asked for, and no macro tick steps it
+  (`looking_at_the_animals_of_100_regions_writes_no_fact`). No generator makes them, so no generator
+  version covers them.
   - Implementer: the biome and the area of a region are read at the middle of each of 8 by 8
     tiles, with the height of the ground there
     (`a_count_is_the_density_times_the_area_times_the_season`,
@@ -412,7 +420,8 @@ The research team decided for #304 what follows in W7 to W9, but for the points 
     a body of regions far wider than any of the demo or the generator it is thinner than its
     density says (`a_herd_of_any_size_is_looked_at_near_the_player_alone`).
 - **W8. A herd is `<region>/herd-<species slot>`, and an animal of it `<herd>/<k>` with `k` below
-  the count** (`each_number_below_the_count_is_an_animal`). Nothing is generated under a species,
+  the count** (`each_number_below_the_count_is_an_animal`), and in a hunted herd one of the lowest
+  numbers that were not killed (C6). Nothing is generated under a species,
   so the open point of #377 on an authored record at `species-<k>` does not arise here.
   - Implementer: a herd is no entity and no content of its region. `Core::entity` gives any
     animal of it, however far from the player.
@@ -447,7 +456,175 @@ The research team decided for #304 what follows in W7 to W9, but for the points 
 
 Left out: destruction of habitat, which `VISION.md` has among what changes populations. Research
 found nothing in milestone 2 that destroys habitat, as building is milestone 3 (#294, Open
-questions). Hunting comes with a later Issue, and no animal acts on where the player is. The demo's
+questions). Hunting is in the next section, and no animal acts on where the player is. The demo's
 packs give no body an environment, so no body of its records has wildlife
 (`a_body_without_an_environment_or_without_ground_has_no_wildlife`,
 `the_demo_has_no_herd_on_its_planet_or_moon`).
+
+## Attack and hunting
+
+The research team decided for #310 the outline of what follows, which the Issue lists. The plan that
+the owner approved on 2026-12-31 made it exact, with, among others, the living numbers and the
+formula (C6), the fields of `killed` (C5), no version for `wildlife.rs` (C6) and the limits of C3
+and C7. Between the audit rounds the manager decided, and recorded on #310, that the `dead` line
+holds the resident's state, as `VISION.md` has it (C7), and that a herd is macro state and is not
+promoted (C6). The manager's record on #310 of 2027-01-01, before the fifth audit round, adds that
+no version covers `schedule.rs` or the walking speed either, that a later Issue has only to say in
+its PR that it has this effect, and that the replay's comparison of the place stays although it goes
+beyond one sentence of the plan (C6). What is marked "Implementer" was settled while building.
+
+- **C1. An attack is input, as a jump is, and no fact.** `Core::attack(item, heading, pitch)` takes
+  a carried weapon or no item, which is an attack without one, and aims as a throw does. The next
+  live step resolves it, or drops it if that step is refused. There is one attack a step at most, a
+  later call takes the place of the one before, and nothing else limits how often the player
+  attacks.
+  - It is refused with `Dead`, `InTheAir`, `Riding`, `Aboard`, `NotCarried`, `NoAim`, with
+    `NoWeapon` for an item that is no weapon, with `Lacks` or `NoSuchBody` as a step on foot is,
+    and with `NoSuchPlace` where the place of the player has no horizon to aim along, as on a
+    body that a generator gives no usable radius.
+    `an_attack_needs_a_carried_weapon_and_a_finite_aim`,
+    `an_attack_is_refused_to_the_dead_the_riding_and_whoever_is_aboard`,
+    `an_attack_is_refused_where_no_step_on_foot_is_taken` and
+    `an_attack_is_refused_where_there_is_no_horizon` in `crates/core/tests/combat.rs`.
+  - Implementer: an attack that no step has resolved ends with the commands that end a wound (C4).
+    A weapon that the player no longer carries at the step hits nothing.
+    `an_attack_without_a_step_ends_with_a_command_that_moves_or_passes_time` and
+    `a_weapon_that_is_not_carried_at_the_step_hits_nothing` there, and
+    `a_command_that_moves_the_player_or_passes_time_drops_the_attack_to_come` in
+    `crates/core/tests/saves.rs`.
+- **C2. A weapon is an item whose `item_kind` has a `damage`.** The other two fields are `reach`,
+  in metres, above 0 and 300 at most, and `ranged`. Implementer: `damage` is 1 or more, a weapon
+  without `reach` has 2 m, and one without `ranged` is used close up. An attack without a weapon
+  is close up, with 10 of damage and 2 m of reach. There is no ammunition. No generated site holds
+  a weapon, as none holds what protects (E7), so `site` keeps its version.
+  `a_weapon_is_in_no_generated_site` in `crates/core/tests/packs.rs`.
+- **C3. What can be hit: the animals and the residents that `Core::nearby` gives.** So no animal is
+  hit beyond 300 m or beyond the 64 nearest (W9).
+  - Implementer: the attack starts at the player's eye, 1.7 m above their position, where the
+    client's camera is. A target is a ball that stands on its position: that of an animal is as
+    wide as its species' `size`, that of a resident 1.8 m. How far a target is means from the eye
+    to the surface of its ball. A resident has 100 of health, an animal 50 for each metre of its
+    size, rounded up.
+  - Implementer: the step that resolves an attack takes the eye where the player is before the
+    step, and each target where it is at the step's end.
+  - Close up, the attack hits the nearest target in reach, wherever the player aims.
+  - At range, it is aimed at the nearest target in reach whose ball comes into a cone about the aim,
+    whose radius grows by 0.02 m for each metre along it (implementer). Where in the cone the shot
+    goes is drawn from a child seed of the target's ID and the game time, on the pinned generator.
+    It hits if it passes through the ball, and else nothing is hit. A shot from inside a ball goes
+    through it, wherever the aim is.
+  - Of targets that are as near, the one whose ID comes first. So nothing depends on an order of
+    calls.
+  - Buildings stop no shot and no blow, as they stop no walk. The owner approved this limit
+    (#310).
+    Nothing but a target stops a shot or a blow: not the ground and not a ship either (#310).
+  - `close_up_a_weapon_hits_the_nearest_target_wherever_the_aim_is`,
+    `a_blow_does_not_reach_farther_than_its_weapon`, `a_ranged_weapon_hits_what_it_is_aimed_at`,
+    `an_animal_has_its_health_rounded_up`, `an_animal_has_the_health_of_its_own_species`,
+    `a_large_animal_is_hit_from_beside_it_though_its_position_is_out_of_reach` and
+    `a_blow_is_struck_from_where_the_player_is_before_the_step` in `crates/core/tests/combat.rs`,
+    and the unit tests of `crates/core/src/combat.rs`.
+- **C4. A fight lives in the live level.** What a target has lost is not stored, not in a save and
+  not a fact. It is whole again once the player has left, after a command that passes time or moves
+  the player (`Wait`, `Sleep`, `Teleport`, `UseAnomaly`, `TakeOff`, `JumpTo`, `Land`, `Board`), and
+  in a loaded game. A save and a commit end no wound, and a command that is refused ends neither a
+  wound nor an attack to come. Implementer: the player has left once they are more than 300 m from
+  where they last hit it. `a_command_that_moves_the_player_or_passes_time_ends_the_wounds`,
+  `a_target_is_whole_again_once_the_player_has_walked_away`,
+  `a_save_a_drop_and_a_take_end_no_wound`, `a_refused_command_ends_no_fight` and
+  `a_wound_stays_while_the_player_is_within_300_m_of_where_they_hit_from` in
+  `crates/core/tests/combat.rs`, `a_save_in_the_middle_of_a_fight_loads_with_every_target_whole`,
+  `a_command_that_moves_the_player_or_passes_time_drops_the_attack_to_come` and
+  `a_use_a_consult_a_ticket_and_a_refit_end_no_wound` in `crates/core/tests/saves.rs`, and
+  `a_wound_is_left_behind_by_the_distance_from_the_last_hit` in `crates/core/src/combat.rs`. It is
+  live state, outside the stored state, as the vertical speed is
+  ([ADR 0008](0008-live-level-and-gravity.md), D8).
+- **C5. An outcome is the fact `killed`, which is the player's.** It holds `target`, `weapon` (the
+  ID of the carried item, absent without one), `ranged`, `position` (where the target was) and, of
+  an animal only, `left`, the count that its herd has left at the time of the fact. The step that
+  kills writes it, behind what was due and behind the items that landed. The step in which the
+  player dies kills nothing, and a player who is aboard or riding makes none. A step says `Hit` or
+  `Killed`. There is no loot and no meat.
+  `a_kill_is_a_fact_of_the_player_with_the_place_and_the_count_left`,
+  `a_kill_counts_what_the_herd_has_at_the_end_of_its_step`,
+  `a_kill_comes_behind_what_was_due_and_behind_what_landed` and
+  `the_step_in_which_the_player_dies_kills_nothing` in `crates/core/tests/combat.rs`.
+- **C6. The living animals of a herd are the lowest `count` numbers that have not been killed.**
+  The killed numbers follow from the `killed` facts and are rebuilt by a load.
+  - An animal has no identity of its own beyond its number (#310), and a kill of one promotes
+    neither it nor its herd ([ADR 0006](0006-save-format.md), D3). A herd is a population, which
+    `VISION.md`, "Who changes what", lists as macro state, and its line is stored macro state, as
+    that of a changed market is.
+  - A herd that was hunted has the save line `herd` under its ID, with the `count` that the last
+    kill left and its `time`. From then on the count is the smaller of the count of W7 and
+    `count + floor(time since the kill × mean / 360 standard days)`, where `mean` is the whole
+    number that W7 makes the count from, 2^56 at most. A herd at zero stays at zero.
+    Implementer: the period.
+    `the_living_animals_of_a_herd_are_the_lowest_numbers_that_were_not_killed`,
+    `a_hunted_herd_grows_by_its_mean_count_in_360_days_up_to_the_count_of_the_season` and
+    `a_herd_that_was_hunted_to_zero_stays_there` in `crates/core/tests/combat.rs`, and
+    `a_hunted_herd_regrows_by_a_mean_of_2_to_the_56_at_most` in `crates/core/tests/saves.rs`.
+  - The count of W7 and `mean` follow from the generators and packs of the world that the game is
+    in, so a change of one can change how many a hunted herd has.
+  - A `killed` holds the place where the target died and, for an animal, the count left. A replay
+    works both out again and compares them (C8). The comparison of the place goes beyond one
+    sentence of the plan, that only "this number of this herd is dead" is asked of the number later,
+    never where it was, and follows note 8 of the plan, that a replay also checks the target against
+    the world. #314, in which animals flee, is to drop it for animals.
+  - No version covers `wildlife.rs`, `schedule.rs` or the walking speed, because a load reports a
+    changed version and does not run the old one. So a later change of any of the three can make a
+    replay refuse a log from before it. A later Issue has to do no more about it than say in its PR
+    that it has this effect.
+  - A load asks less. It compares no place, and holds the count of a herd to the bounds of C8 alone.
+    The upper bounds come from `wildlife.rs`, so a later change that makes them smaller can make a
+    load refuse an old save.
+- **C7. A killed resident is gone, and promoted.** The kill is a touch, so their full state goes
+  into the save ([ADR 0006](0006-save-format.md), D3; `VISION.md`, "Touch, promotion and
+  history"): the line `dead` under their ID has their `home`, `work`, `shift_start` and
+  `shift_length` as the kill found them. No query gives them and their schedule is not
+  evaluated. There is no corpse, nobody takes their place, and killing them has no consequence
+  until law and factions come, in milestone 3. The owner approved both limits (#310).
+  `a_killed_resident_is_in_no_answer_and_has_no_schedule` in `crates/core/tests/combat.rs`,
+  `a_kill_writes_the_whole_state_of_the_resident_it_kills` and
+  `the_state_hash_covers_the_state_of_a_dead_resident` in `crates/core/tests/saves.rs`.
+  - Implementer: no change of a generator or a pack changes the line, and the ID stays dead. So
+    where the `resident` generator or a pack has changed since the kill, whoever that ID then stands
+    for is dead, though their home, work and shift can be others than the line has. Where it stands
+    for nobody, the line stays, and whoever a later change puts there is dead. A replay takes the
+    state from the world, so in such a world it can give another line, or refuse the kill
+    (C8). `no_generator_and_no_pack_changes_what_the_save_holds_of_a_dead_resident`,
+    `a_dead_id_stays_dead_with_another_resident_generator`,
+    `a_dead_id_that_stands_for_nobody_stays_in_the_save_and_stays_dead` and
+    `a_replay_in_a_changed_world_can_write_another_state_of_a_dead_resident` there.
+- **C8. What a load refuses, from the log alone** ([ADR 0006](0006-save-format.md), D13): a second
+  `killed` of one target; a kill in a herd at zero; a kill at the time of the one before it in the
+  herd whose `left` is not one less; a `left` above what any herd holds or grows back; a weapon that
+  is not carried, or `ranged` without one; `left` for what is no animal of a herd, or none for one
+  that is; a kill of a target at the centre of a body; a kill by a player who is dead, aboard or
+  riding; a `herd` or `dead` line that the facts do not lead to, and a kill of a resident without
+  their `dead` line; and a `dead` line with a state that no resident can have, which is a home or a
+  work that is not directly in the resident's own generated site, or a shift that does not start in
+  the day and end on it. A replay checks what is said of a `killed`, and against the world: that the
+  target is there, alive, at that place and time, that `left` is one less than the herd has, and
+  that the weapon is one and `ranged` as it says. It does not check that the weapon reaches the
+  target, that the player is on the target's body, or that the damage would kill, as how the fight
+  went is not in the log. A load asks the world nothing about a `killed`, and compares no place
+  (C6). So it takes a `killed` without `left` of an ID that does not have the form of an animal's,
+  and the `dead` line of it, as those of a resident, and it takes the line's state as it is, without
+  knowing whether the world's resident had it; a replay refuses a `killed` whose ID is no
+  resident's, and takes the state from the world. The tests of `mod kill` in
+  `crates/core/tests/saves.rs`. A replay works the place, of an animal or of a resident, and the
+  count left out again, so a later change can make it refuse an older log (C6).
+- **C9. Herds, killed numbers and the dead, with their state, are in the state hash only when
+  there are any.** `the_state_hash_covers_what_was_killed` in `crates/core/tests/combat.rs`,
+  `the_state_hash_covers_the_state_of_a_dead_resident` in `crates/core/tests/saves.rs`, and the
+  recorded hashes of `crates/core/tests/determinism.rs`, of games without a kill.
+- **C10. There is no injury.** Nothing but the environment hurts the player (E1). This Issue brings
+  none, and on 2027-01-01 no open Issue was written to bring one: what #314 takes from the player
+  is health.
+
+**What the acceptance test of B19 relies on,** beside the public API: the setting
+`crates/core/tests/fixtures/saves/v1-kill/setting.toml`, whose packs never change a byte
+([ADR 0006](0006-save-format.md), D15), with its game of seed 7, its species, its two weapons,
+which kill anything there with one hit, and its settlements with residents; the forms of the IDs of
+animals and residents; and the period and formula of C6.

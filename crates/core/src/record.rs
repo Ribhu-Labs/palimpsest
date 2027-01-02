@@ -172,6 +172,11 @@ impl RecordType {
                             "protects",
                             Kind::List(&Kind::OneOf(|| crate::life::HARMS.to_vec())),
                         ),
+                        // A kind with `damage` is a weapon (ADR 0022, C2). `reach` is in
+                        // metres.
+                        optional("damage", Kind::Integer(1)),
+                        optional("reach", Kind::Float(REACH)),
+                        optional("ranged", Kind::Bool),
                     ]
                 }
             }
@@ -290,7 +295,8 @@ impl RecordType {
                     }
                 }
                 "resident" => const { &[optional("params.residents", Kind::Integer(0))] },
-                // Its item kinds are those of the `item_kind` records that protect against nothing.
+                // Its item kinds are those of the `item_kind` records that protect against nothing
+                // and have no `damage`.
                 "site" => {
                     const {
                         &[
@@ -457,6 +463,11 @@ const TURN: Floats = ("a float from 1.0e-3 to 1.0e18", 1.0e-3..=1.0e18);
 const HALF_TURN: Floats = ("a float from 0.0 to 3.141592653589793", 0.0..=PI);
 /// In metres.
 const AXIS: Floats = ("a float from 1.0 to 1.0e18", 1.0..=1.0e18);
+/// The reach of a weapon, in metres.
+const REACH: Floats = (
+    "a float above 0 and at most 300.0",
+    f64::MIN_POSITIVE..=300.0,
+);
 const ECCENTRICITY: Floats = ("a float from 0.0 to below 1.0", 0.0..=1.0f64.next_down());
 
 /// The ranges of an environment. Why they end where they do is in

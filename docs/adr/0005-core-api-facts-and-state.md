@@ -31,7 +31,8 @@ added `FlightState` to D2 on 2026-12-30. #286 brought the opening, D1, D3, D5, D
 with exposure and death on 2026-12-30, and D8 on 2026-12-31;
 [ADR 0022](0022-life-wildlife-and-combat.md#exposure-protection-and-death) says what they are. #303
 added the direction of an entity to that section on 2026-12-31. #285 added the purse to D10 on
-2026-12-31.
+2026-12-31. #310 brought D1, D5, D10 and D12 in line with attack and hunting on 2027-01-01
+([ADR 0022](0022-life-wildlife-and-combat.md#attack-and-hunting)).
 
 ## Decisions
 
@@ -46,6 +47,8 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
     ([ADR 0011](0011-narrator-interface.md));
   - in a live step in which a thrown item lands, by a commit and the fact of the throw
     ([ADR 0022](0022-life-wildlife-and-combat.md), T4);
+  - in a live step in which an attack of the player kills, by a commit and the fact `killed` (C5
+    there);
   - in a live step that reaches the arrival of a ride, by the wait of a commit and the arrival
     ([ADR 0021](0021-transport-network-and-fast-travel.md), D37);
   - in a live step that changes what harms the player or in which they die, by a commit and, for a
@@ -120,6 +123,8 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
       save. If a
       rule does that, the log names the player as the cause (run, with a `Took` from a method of
       `Core` that is no command).
+    - Code in a live step can apply a `killed` that no attack of the player made, and the log then
+      names the player as the cause (read).
     - Code in the core outside `fact.rs` can call `State::tick` with a `MacroFact` where no macro
       tick runs, no consult has its outcome and no save is loaded. If a command does that, the log
       names a rule as the cause, or the narrator with a shift that the validator took for something
@@ -182,7 +187,10 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
     item kind and place of each promoted item ([ADR 0006](0006-save-format.md)), of one that is used
     up the ID and item kind alone ([ADR 0022](0022-life-wildlife-and-combat.md), D8), the ID, stock
     and price of each stored market ([ADR 0010](0010-macro-tick-and-market.md), P12), and the
-    percentage of each shift by the ID of its market ([ADR 0011](0011-narrator-interface.md)). It
+    percentage of each shift by the ID of its market ([ADR 0011](0011-narrator-interface.md)), and
+    of what was killed, the count and time of each hunted herd, the numbers of its animals that
+    are dead and the ID, home, work and shift of each dead resident
+    ([ADR 0022](0022-life-wildlife-and-combat.md), C9). It
     leaves out the fact log, the fields that [ADR 0006](0006-save-format.md), "Consequences", says
     do not go into it, and what the header of a save says of the format, the setting and the
     generators. The log is stored too, but it says
@@ -198,7 +206,7 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
     and checked ([ADR 0011](0011-narrator-interface.md), "Save, load and replay"). Where a thrown
     item landed is taken from the log too
     ([ADR 0022](0022-life-wildlife-and-combat.md), T5), and so is what an `endured` says (E3
-    there).
+    there). What a `killed` says is checked against the world (C8 there).
     A fact that is missing, has another time or `seq`, or goes to a place that the setting
     does not have is an error with its place in the log. So is a fact that D13 would have
     replaced or joined to another.
@@ -217,6 +225,7 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
     promoted ship, is the exception: `entity` and `nearby` give it as long as the resolver has its body
     ([ADR 0006](0006-save-format.md), W7) and it is not used up
     ([ADR 0022](0022-life-wildlife-and-combat.md), D8).
+  - A killed animal and a dead resident are in the world no longer (C6 and C7 there).
 - **D13. Moves and waits do not pile up** (2026-12-22, #84). `VISION.md` A3 says that visiting
   many regions without touching anything does not grow the save, and a move or a wait is no
   touch (`CONTEXT.md`). With D8 alone, 100 teleports with a wait of 1 unit after each left 200

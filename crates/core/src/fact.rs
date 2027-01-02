@@ -10,11 +10,13 @@ use serde::{Deserialize, Serialize, Serializer, ser::Error};
 
 use crate::{
     clock::GameTime,
+    combat::Kills,
     command::CommandError,
     determinism::{ContentHasher, NonFinite},
+    generators::Resident,
     life::{LEAST_SLEEP, Life},
     narrator::{self, AcceptedShift, ShiftDemand},
-    path_id::PathId,
+    path_id::{Layer, PathId},
     transport::Ticket,
 };
 
@@ -55,6 +57,53 @@ pub struct Player {
 pub(crate) struct StoredItem {
     pub item_kind: String,
     pub place: Place,
+}
+
+/// The full state of a killed resident, as [`StoredItem`] is that of a promoted item: what the
+/// `resident` generator gave for them at the kill. No change of a generator or a pack changes it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StoredResident {
+    pub home: PathId,
+    pub work: PathId,
+    pub shift_start: u32,
+    pub shift_length: u32,
+}
+
+impl From<&Resident> for StoredResident {
+    fn from(resident: &Resident) -> Self {
+        Self {
+            home: resident.home.clone(),
+            work: resident.work.clone(),
+            shift_start: resident.shift_start,
+            shift_length: resident.shift_length,
+        }
+    }
+}
+
+impl StoredResident {
+    /// Whether the resident with the ID `id` can have this: they, their home and their work are
+    /// directly in one generated site, and the shift starts in the day and ends on it. The world
+    /// leaves out a resident for whom that is not so, and a load refuses their line.
+    pub fn fits(&self, id: &PathId) -> bool {
+        fn site(id: &PathId) -> Option<(Layer, &str)> {
+            let (site, _) = id.path().rsplit_once('/')?;
+            Some((id.layer(), site))
+        }
+        id.layer() == Layer::Gen
+            && site(&self.home) == site(id)
+            && site(&self.work) == site(id)
+            && self.shift_start < 24
+            && self.shift_length <= 24 - self.shift_start
+    }
+}
+
+/// What a fact touches and does not say, which the state takes a copy of: the kind of the item
+/// that is taken, or the resident who is killed. A command asks the world for it, and a load the
+/// entity line.
+pub(crate) enum Found<'a> {
+    Item(&'a str),
+    Resident(StoredResident),
 }
 
 /// A promoted item that the player has used up: it is nowhere any more.
@@ -275,6 +324,20 @@ pub enum PlayerFact {
         returned: u32,
         balance: u64,
     },
+    /// The player killed `target`, a resident or an animal, who was at `position` (ADR 0022,
+    /// C5): with `weapon`, an item that they carry, or with none. Of an animal `left` is the
+    /// count that the kill left its herd with, from which it regrows (C6), and of a resident it
+    /// is `None`. What such a kill copies of the resident is not in the fact: it is in their
+    /// `dead` line, as what a take copies of an item is in the line of the item.
+    Killed {
+        target: PathId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        weapon: Option<PathId>,
+        ranged: bool,
+        position: Position,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        left: Option<u64>,
+    },
 }
 
 /// What changes macro state only. A save has these as they are here, as it has those of the
@@ -381,6 +444,15 @@ pub(crate) struct StoredPurse {
     pub ticket: Option<Ticket>,
 }
 
+/// A herd that was hunted, as the last kill in it left it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StoredHerd {
+    pub count: u64,
+    /// Of that kill.
+    pub time: GameTime,
+}
+
 /// The ride that the player is on, as its `boarded` fact says it.
 #[derive(Clone)]
 pub(crate) struct StoredRide {
@@ -423,6 +495,8 @@ pub(crate) struct State {
     /// The time of the last fact that holds the fuel of the ship, or the start of the game. The
     /// tank refills from then on.
     fuelled: GameTime,
+    /// It follows from the facts.
+    kills: Kills,
 }
 
 impl State {
@@ -448,16 +522,19 @@ impl State {
             narrated: BTreeMap::new(),
             life: Life::default(),
             fuelled: GameTime::default(),
+            kills: Kills::default(),
         }
     }
 
     /// Makes the change of a fact of the player, at the time it is now, and puts the fact
     /// in the log, or does nothing if the fact cannot follow those before it.
     ///
-    /// The first take of an item promotes it. For that, `item_kind` is what the item is: for
+    /// The first take of an item promotes it. For that, `found` is what the item is: for
     /// a command what the layers below say, and in a load what the entity line of the item
     /// says, which is taken on trust (`docs/adr/0006-save-format.md`, D13). Its place, the
-    /// rest of its state, is what the take changes.
+    /// rest of its state, is what the take changes. A kill of a resident promotes them in the
+    /// same way: `found` is what they are, for a command what the generator gives, and in a load
+    /// what their `dead` line says. A kill of one without it is refused.
     ///
     /// Moves, waits and `endured`s touch no item. Those at the end of the log have at most one
     /// move, one `endured` and no two waits side by side, so that a player who only looks around,
@@ -465,8 +542,8 @@ impl State {
     ///
     /// Of a dead player it takes a move, a wait, an `endured` and the landing of a thrown item
     /// alone (ADR 0022, E5). Of a player on a ride it takes no move, take, drop, consult, sleep,
-    /// take-off, purchase, boarding or refit.
-    pub fn act(&mut self, kind: PlayerFact, item_kind: Option<&str>) -> Result<(), CommandError> {
+    /// take-off, purchase, boarding, refit or kill.
+    pub fn act(&mut self, kind: PlayerFact, found: Option<Found>) -> Result<(), CommandError> {
         let time = self.time;
         let does = !matches!(
             kind,
@@ -489,10 +566,34 @@ impl State {
                 | PlayerFact::Bought { .. }
                 | PlayerFact::Boarded { .. }
                 | PlayerFact::Refitted { .. }
+                | PlayerFact::Killed { .. }
         ) {
             self.on_foot()?;
         }
         match &kind {
+            PlayerFact::Killed {
+                target,
+                weapon,
+                ranged,
+                left,
+                ..
+            } => {
+                match weapon {
+                    Some(item) if !self.player.carried.contains(item) => {
+                        return Err(CommandError::NotCarried(item.clone()));
+                    }
+                    // Without a weapon nobody attacks at range.
+                    None if *ranged => return Err(CommandError::BadKill(target.clone())),
+                    _ => {}
+                }
+                let resident = match found {
+                    Some(Found::Resident(resident)) => Some(resident),
+                    _ => None,
+                };
+                if !self.kills.add(target, *left, time, resident) {
+                    return Err(CommandError::BadKill(target.clone()));
+                }
+            }
             PlayerFact::Moved { to } => {
                 self.player.position = to.clone();
                 self.replace(|kind| matches!(kind, PlayerFact::Moved { .. }));
@@ -524,16 +625,16 @@ impl State {
                 if self.used.contains_key(item) {
                     return Err(CommandError::NoSuchItem(item.clone()));
                 }
-                match (self.items.get_mut(item), item_kind) {
+                match (self.items.get_mut(item), found) {
                     (Some(stored), _) => stored.place = Place::Carried,
-                    (None, Some(item_kind)) => {
+                    (None, Some(Found::Item(item_kind))) => {
                         let stored = StoredItem {
                             item_kind: item_kind.to_owned(),
                             place: Place::Carried,
                         };
                         self.items.insert(item.clone(), stored);
                     }
-                    (None, None) => return Err(CommandError::NoSuchItem(item.clone())),
+                    (None, _) => return Err(CommandError::NoSuchItem(item.clone())),
                 }
                 self.player.carried.insert(item.clone());
             }
@@ -843,6 +944,10 @@ impl State {
         &self.player
     }
 
+    pub fn kills(&self) -> &Kills {
+        &self.kills
+    }
+
     /// The promoted items.
     pub fn items(&self) -> &BTreeMap<PathId, StoredItem> {
         &self.items
@@ -985,6 +1090,43 @@ impl State {
             hasher.str(to.as_str());
             hasher.u64(arrival.0);
             hash_position(&mut hasher, place)?;
+        }
+        // Without a kill the hash is that of a game before there were kills.
+        let Kills {
+            herds,
+            numbers,
+            dead,
+        } = &self.kills;
+        if !herds.is_empty() {
+            hasher.str("herds");
+            hasher.len(herds.len());
+        }
+        for (id, StoredHerd { count, time }) in herds {
+            hasher.str(id.as_str());
+            hasher.u64(*count);
+            hasher.u64(time.0);
+        }
+        for (herd, killed) in numbers {
+            hasher.str(herd.as_str());
+            hasher.len(killed.len());
+            killed.iter().for_each(|&k| hasher.u64(k));
+        }
+        if !dead.is_empty() {
+            hasher.str("dead");
+            hasher.len(dead.len());
+        }
+        for (id, resident) in dead {
+            let StoredResident {
+                home,
+                work,
+                shift_start,
+                shift_length,
+            } = resident;
+            hasher.str(id.as_str());
+            hasher.str(home.as_str());
+            hasher.str(work.as_str());
+            hasher.u64((*shift_start).into());
+            hasher.u64((*shift_length).into());
         }
         Ok(hasher.finish())
     }

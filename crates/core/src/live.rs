@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use crate::{
     clock::GameTime,
+    combat::{Attack, Wounds},
     command::CommandError,
     fact::{Player, PlayerFact, Position, State},
     flight::{self, Attractor, Input, Motion},
@@ -92,6 +93,9 @@ pub(crate) struct Live {
     attitude: Option<[f64; 4]>,
     /// The items in the air. The stored state has each as carried until it lands.
     thrown: BTreeMap<PathId, Flight>,
+    /// What the next step resolves.
+    pub attack: Option<Attack>,
+    pub wounds: Wounds,
 }
 
 /// An item in the air.
@@ -180,7 +184,38 @@ impl Live {
             velocity: [0.0; 3],
             attitude: None,
             thrown: BTreeMap::new(),
+            attack: None,
+            wounds: Wounds::default(),
         }
+    }
+
+    /// Ends the fight: no attack is to come, and everything is whole.
+    pub fn calm(&mut self) {
+        self.attack = None;
+        self.wounds = Wounds::default();
+    }
+
+    /// The gravity at the player, their zenith, and the unit vector along their horizon toward
+    /// `heading`, which is as that of [`Live::set_move_input`]. An error where no step on foot
+    /// is taken.
+    fn bearing(
+        &self,
+        world: &World,
+        heading: f64,
+    ) -> Result<(f64, [f64; 3], [f64; 3]), CommandError> {
+        let at = &self.player.position;
+        let gravity = gravity(world.bodies(), &at.body)?;
+        let up = unit(at.coordinates);
+        let (sin, cos) = libm::sincos(heading);
+        Ok((gravity, up, level(world, at, up, [sin, cos])?))
+    }
+
+    /// The unit vector along which the player aims, who looks toward `heading` and `pitch`
+    /// radians above their horizon.
+    pub fn aim(&self, world: &World, heading: f64, pitch: f64) -> Result<[f64; 3], CommandError> {
+        let (_, up, way) = self.bearing(world, heading)?;
+        let (rise, run) = libm::sincos(pitch);
+        Ok([0, 1, 2].map(|k| way[k] * run + up[k] * rise))
     }
 
     /// Takes the stored player, who still has what is in the air.
@@ -211,10 +246,7 @@ impl Live {
         pitch: f64,
     ) -> Result<(), CommandError> {
         let at = self.player.position.clone();
-        let gravity = gravity(world.bodies(), &at.body)?;
-        let up = unit(at.coordinates);
-        let (sin, cos) = libm::sincos(heading);
-        let way = level(world, &at, up, [sin, cos])?;
+        let (gravity, up, way) = self.bearing(world, heading)?;
         let (rise, run) = libm::sincos(pitch);
         let flight = Flight {
             gravity,

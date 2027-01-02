@@ -2,8 +2,10 @@
 
 `VISION.md` A6 wants a resident who, after a wait, is where their schedule puts them, without
 the core stepping through the hours in between. So the place of a resident is a function of
-what the `resident` generator gives and of the game time. It is worked out when a query asks for
-it, and nothing of it is stored.
+what the `resident` generator gives and of the game time. It is worked out when a query, an
+attack or the replay of a kill asks for it, and it is not stored, but where the player killed a
+resident: the fact of the kill has that place
+([ADR 0022](0022-life-wildlife-and-combat.md), C5).
 
 The research team made decisions D1 to D5 under AGENTS.md rule 12 (#31), and the rulings S1 to
 S9 on what they leave open on 2026-12-24, in a comment there. The points marked "implementer"
@@ -41,7 +43,8 @@ is in `crates/core/src/schedule.rs`, and in `World::with_residents` in `lookup.r
     A pack can leave the optional fields out and still have residents.
 - **D2. The schedule gives a place for every time:** at home, at work, or on the straight line
   between the two. Nothing about a resident is stored, and no fact is made (AGENTS.md, rule 8:
-  computed state).
+  computed state), until the player kills one: then they are gone, and the save holds their home,
+  work and shift ([ADR 0022](0022-life-wildlife-and-combat.md), C7).
 - **S2. The shift has the way in it.** A resident leaves home when the shift starts and is home
   again when it ends. `away` is the lesser of `hour - start` and `end - hour`, in seconds.
   - If `away` is 0 or less, they are at the centre of the home building, exactly.
@@ -57,11 +60,14 @@ is in `crates/core/src/schedule.rs`, and in `World::with_residents` in `lookup.r
   `crates/core/tests/core_api.rs`.
 - **D3. The cost of asking does not depend on how much time has passed.** S8:
   `Core::schedule_evaluations()` gives how many times the place of a resident was worked out in
-  this game since it was made or loaded. It is in no save, no state hash and no fact. A wait and
-  a live step add nothing to it.
+  this game since it was made or loaded. It is in no save, no state hash and no fact. A wait adds
+  nothing to it. A live step adds to it only where it has an attack to resolve, which asks what
+  is near the player, as `nearby` does (ADR 0022, C3), and `Core::replay` where it checks the
+  kill of a resident (C8 there).
 - **D4. Residents near the player are in `nearby`.** S4: a resident is an entity, of the kind
   `EntityKind::Resident`. `Core::entity`, `Core::nearby` and `Core::contents` give them at the
-  time of `Core::time`, which has the live steps in it.
+  time of `Core::time`, which has the live steps in it, but for those that the player killed
+  (D2).
   - The parent is the home or the work building, and the site when they are on the way.
   - The position is on the ground, as that of every entity but a promoted item and, while it
     is flown, the ship ([ADR 0005](0005-core-api-facts-and-state.md), What a query gives).
@@ -80,12 +86,15 @@ is in `crates/core/src/schedule.rs`, and in `World::with_residents` in `lookup.r
 - **Implementer: a query evaluates only the schedules that can matter.** `entity` evaluates that
   of the resident with the ID, `contents` of a building those of who lives or works there,
   `contents` of a site those of all its residents, and `nearby` those of all residents of each
-  settlement that it reads.
+  settlement that it reads. None of them evaluates that of a killed resident (ADR 0022, C7).
 - **Implementer: a resident whose home or work building is not in the site is left out.** The
   standard generator gives no such resident, but another generator could. No query gives an error
   for that: what has no parent in the world is not in the world
   ([ADR 0005](0005-core-api-facts-and-state.md), D12), and an error would refuse every `nearby`
-  around the settlement.
+  around the settlement. So too a resident whose ID is not directly in the site, or whose shift
+  does not start in the day and end on it: a kill copies their state into the save, and a load
+  refuses such a state (ADR 0022, C8;
+  `a_resident_with_what_no_resident_can_have_is_left_out`).
 
 ## Considered options
 
@@ -106,8 +115,9 @@ is in `crates/core/src/schedule.rs`, and in `World::with_residents` in `lookup.r
 - When a game starts, a resident whose shift has begun is at work already. They did not walk
   there.
 - After a load into a changed world, the residents are where the generators and packs that are
-  there now, and the time of the save, put them. The save format and the generators did not
-  change for them.
+  there now, and the time of the save, put them; a killed one stays dead (ADR 0022, C7). The
+  generators did not change for the schedules, and the save format only by the fact and the line
+  of a resident that the player killed ([ADR 0006](0006-save-format.md), D7).
 - The walk is a line between two places in the site, so it reaches no farther than `SITE_REACH`
   (read), and `nearby` misses nobody.
 - **Another `rotation_period` or orbit of the demo's planet can turn the acceptance test of A6 red

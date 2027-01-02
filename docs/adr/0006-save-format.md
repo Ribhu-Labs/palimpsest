@@ -4,7 +4,8 @@
 not grow (A3), and saves that every later version can read. So an item that the player
 takes is copied into the saved layer, and a save is a text file of what is stored: the
 header, the player, the promoted entities, the markets that a macro tick has changed, the shifts
-of what a market uses, the player's purse, and the fact log.
+of what a market uses, the player's purse, the hunted herds, the dead residents, and the fact
+log.
 
 The research team made decisions D1 to D10 on 2026-12-22 under AGENTS.md rule 12 (#27), and D11
 to D15 on 2026-12-23 (R8 to R12 in its comments, where R14 and R15 changed D9 and D7). A later
@@ -18,7 +19,9 @@ purse and the fact `bought`, with D5, D7, D8, D9, D11, D12, D13, D15 and W6 here
 ([ADR 0021](0021-transport-network-and-fast-travel.md), D26 and D27). #293 added the facts
 `boarded` and `arrived`, with D5, D7, D9, D11, D13, D15 and W6 here, on 2026-12-31 (ADR 0021,
 D31 to D37). #299 added the fact `refitted`, with D5, D7, D8, D9, D11, D13, D15 and W6 here, on
-2026-12-31 ([ADR 0020](0020-ships-flight-and-the-drive.md), D30 to D32).
+2026-12-31 ([ADR 0020](0020-ships-flight-and-the-drive.md), D30 to D32). #310 added the fact
+`killed` and the lines `herd` and `dead`, with D3, D5, D7, D8, D9, D11, D12, D13, D15, W1, W4 and
+W6 here, on 2027-01-01 ([ADR 0022](0022-life-wildlife-and-combat.md#attack-and-hunting)).
 The points marked "implementer" were left open there and settled while building it. "Run" and
 "read" mean what they mean in [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md).
 
@@ -29,9 +32,9 @@ This adds to [ADR 0005](0005-core-api-facts-and-state.md). The commands are the 
 [ADR 0022](0022-life-wildlife-and-combat.md), D8 and D9, `Use` and `Sleep`,
 [ADR 0020](0020-ships-flight-and-the-drive.md), D13, `TakeOff` and `Land`, D24, `JumpTo`, and D32, `Refit`, and
 [ADR 0021](0021-transport-network-and-fast-travel.md), D27, `BuyTicket`, and D31, `Board`. D9 of
-ADR 0005 still says that nothing generated is stored, but a promoted item is. Its "An entity is on
-the ground" holds for every entity but a promoted item and, while it is flown, the ship. Its D2
-has one exception, which D8 here names: `LoadError::Differs` lost a field.
+ADR 0005 still says that nothing generated is stored, but a promoted item is, and a killed resident.
+Its "An entity is on the ground" holds for every entity but a promoted item and, while it is flown,
+the ship. Its D2 has one exception, which D8 here names: `LoadError::Differs` lost a field.
 
 ## Decisions
 
@@ -62,11 +65,16 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   item out of a container changes the item and not the container. Implementer: `Core::contents`
   gives what is directly in a region, site, building or container, `Entity` has a `parent`, and
   `nearby` leaves out what the player carries.
-- **D3. Promotion.** The first fact that changes an entity copies its whole state into the
-  saved layer, and from then on the layers below do not count for it. For an item that is its
-  kind and its place. A query promotes nothing. Implementer: only a take can be the first fact
-  of an item, because a drop needs an item that was taken. An authored item is promoted like a
-  generated one.
+- **D3. Promotion.** The first fact that changes an entity copies its whole state into the saved
+  layer, and from then on the layers below do not count for it. For an item that is its kind and its
+  place. A resident is promoted by the kill: the `dead` line under their ID has their home, work and
+  shift as the kill found them. A kill of an animal promotes nothing. An animal has no identity of
+  its own beyond its number (#310), which the fact holds, and a herd is a population, which
+  `VISION.md`, "Who changes what", lists as macro state: the `herd` line is stored macro state, as
+  the line of a changed market is, with the count that the last kill left and its time
+  ([ADR 0022](0022-life-wildlife-and-combat.md), C6 and C7). A query promotes nothing. Implementer:
+  only a take can be the first fact of an item, because a drop needs an item that was taken. An
+  authored item is promoted like a generated one.
 - **D4. Format 1 is JSON Lines:** one JSON value on each line, written with `serde_json` and
   its `float_roundtrip`.
   - Golden data is append-only by line, and the base gate compares it by line. A binary format
@@ -82,13 +90,15 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   `golden/saves/v1-endured.jsonl`, that of a jump, which is in `golden/saves/v1-jump.jsonl`,
   those of a purse and a purchase, which are in `golden/saves/v1-ticket.jsonl`, those of a
   boarding and an arrival, which are in `golden/saves/v1-ride.jsonl`, that of a refit, which is in
-  `golden/saves/v1-refit.jsonl`, and jumps between systems, which are in
-  `golden/saves/v1-far.jsonl`.
+  `golden/saves/v1-refit.jsonl`, jumps between systems, which are in
+  `golden/saves/v1-far.jsonl`, and a `killed`, a hunted herd and a dead resident, which are in
+  `golden/saves/v1-kill.jsonl`.
   1. The header: `format`, the ID of the `setting`, the `seed`, the `time`, the version of each
      of the `generators`, and of each of the `packs` in load order its `id`, `version` and
      content `hash` (D14).
   2. An `entity` line for the player, for each promoted item (of the kind `used` once it is used up,
      [ADR 0022](0022-life-wildlife-and-combat.md), D8), for each stored market, for each shift,
+     for each hunted herd and each dead resident (C6 and C7 there),
      for the ship from its first take-off or refit on ([ADR 0020](0020-ships-flight-and-the-drive.md), D12)
      and for the player's purse from the first fact of it on
      ([ADR 0021](0021-transport-network-and-fast-travel.md), D26),
@@ -116,7 +126,7 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   and never adds a line to `v1.jsonl` (R15). `v1-market.jsonl` (#32), `v1-narrator.jsonl` (#33),
   `v1-use.jsonl` (#278), `v1-throw.jsonl` (#281), `v1-ship.jsonl` (#283), `v1-endured.jsonl`
   (#286), `v1-jump.jsonl` (#292), `v1-ticket.jsonl` (#285), `v1-ride.jsonl` (#293) and
-  `v1-refit.jsonl` (#299) are such files.
+  `v1-refit.jsonl` (#299) and `v1-kill.jsonl` (#310) are such files.
 - **D8. `Core::save()` gives bytes,** and `Core::load(setting, bytes)` gives the game and a load
   report. The caller decides where the bytes live. Neither calls the narrator. Implementer:
   - The report says what differs between the save and the world that it is loaded into
@@ -130,8 +140,9 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
     the narrator). It compares each
     fact, its `seq` and its time with what that code makes, and where a fact says that things are
     with where the lines before it put them (D13). At the end it compares the time, the place of the
-    player, the items, the markets, the shifts, the ship and the purse with the header and the
-    entity lines. The ride has no line: it is what the facts leave of one.
+    player, the items, the markets, the shifts, the ship, the purse, the hunted herds and the dead
+    with the header and the entity lines. The ride has no line, and neither have the numbers of
+    the killed animals: they are what the facts leave of them.
   - A save that loads need not replay. `Core::replay` plays a log in the world as it is, and a
     load checks no fact against the world (D13). A replay to the same state is promised only for
     the log of a game from `Core::new_game`, with the same setting, seed and generators.
@@ -180,13 +191,16 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   by a tank and the engine by a heavier one. The core made that file. The session of
   `golden/saves/v1-far.jsonl` is there too (#308): a take-off, a jump to the star of a generated
   system, a wait there, a jump back to the other moon, a landing and a take-off there, a jump to the
-  first moon and a wait. The core made that file.
+  first moon and a wait. The core made that file. The session of `golden/saves/v1-kill.jsonl` is
+  there too (#310): two weapons and a lamp taken in a camp, a grazer killed with each weapon, a
+  resident of a settlement killed, and a wait of an hour. The core made that file.
 - **D10. Severity** medium, for the reasons in #27.
 - **D11. A replay checks a take and a drop as the game does** (R8). `Core::replay` turns each move,
   take, drop and purchase into its command and does what the command does. It applies a wait itself,
   because the fact of one can be longer than the command allows, an `endured`, which has no command
   ([ADR 0022](0022-life-wildlife-and-combat.md), E3), and a throw, which has no command
-  ([ADR 0022](0022-life-wildlife-and-combat.md), T5), and makes the facts of the rule
+  ([ADR 0022](0022-life-wildlife-and-combat.md), T5), and a `killed`, which has no command
+  either (C8 there), and makes the facts of the rule
   `market` by running the ticks ([ADR 0010](0010-macro-tick-and-market.md), D9 and P4). A refit it
   turns into the command whose bay and module give the list of the fact, so that every other field
   has to be what the command gives
@@ -204,7 +218,9 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   (`the_state_hash_covers_the_used_items` in `crates/core/tests/life.rs`). What the player carries
   follows from the places. It covers the stored markets
   ([ADR 0010](0010-macro-tick-and-market.md), P12), the shifts, the ship and the purse too
-  (`the_state_hash_covers_the_purse` in `crates/core/tests/saves.rs`).
+  (`the_state_hash_covers_the_purse` in `crates/core/tests/saves.rs`), and, while there are any,
+  the hunted herds, the numbers of the killed animals and the dead with their state
+  ([ADR 0022](0022-life-wildlife-and-combat.md), C9).
 - **D13. A load refuses a log that no game can have, as far as the log alone shows it** (R10): a
   `seq` that is not the place of the fact, a time that is not that of the clock at that point,
   or moves, waits and `endured`s that ADR 0005, D13 would have joined or taken out. The error names the
@@ -219,7 +235,7 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
     the log, than the place in the player's line. For this last one the error names the place of
     the player and no line;
   - a move, a take-off, a jump or a landing to the centre of a body, a drop or a throw there, or a
-    player's line with that place.
+    player's line with that place, and a `killed` whose target was there (read);
     Where a thrown item landed is no place of the player
     (`a_load_refuses_a_throw_that_cannot_follow` and the sample save with a throw, in
     `crates/core/tests/saves.rs`);
@@ -262,6 +278,11 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
     another ID than the player's, and one before the line of the player
     (`a_load_refuses_a_purchase_that_cannot_be` and
     `a_load_refuses_a_purse_line_that_the_facts_do_not_give`, in `crates/core/tests/saves.rs`);
+  - a `killed`, a `herd` line and a `dead` line that no game has
+    ([ADR 0022](0022-life-wildlife-and-combat.md), C8)
+    (the `a_load_refuses_` tests and
+    `a_load_and_a_replay_refuse_a_kill_by_the_dead_the_aboard_and_the_riding` in `mod kill` of
+    `crates/core/tests/saves.rs`);
   - a jump without a wait of 2 standard hours or more before it, or to the body that the log has
     the player on. Which system a body is in is the world's, and is not asked;
   - a jump or a landing whose fuel cannot follow that of the last fact before it that holds the
@@ -305,7 +326,7 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
     the save had two lines with one ID and did not load again (run, #30);
   - a second line of a player, whatever its ID: a game has one, and the load would drop the other.
     Two lines with one ID do not load, but for the player's and their purse's, and for a shift, a
-    market, a ship and an item, which can be used up
+    market, a ship, a hunted herd, a dead resident and an item, which can be used up
     ([below](#the-narrators-facts-and-the-shift)). Their order refuses them (D5), or, for an `item`
     and a `used` line, the facts;
   - a header that names one pack twice;
@@ -326,6 +347,10 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
     So a log with two parents for one place loads, although no new game writes it: a game that
     goes on from a save with a wrong parent writes the right one at its next drop there;
   - whether the world has the item of a take, and whether it is an item there;
+  - of a kill, beyond what C8 of [ADR 0022](0022-life-wildlife-and-combat.md) says: whether the
+    world has the target, whether it was there, how far from the player and on which body,
+    whether the weapon is one and `ranged` as the fact says, how many animals the herd had, and
+    whether a resident had the home, work and shift of their `dead` line;
   - whether the world has the body of a place in the log, but for the player's last place;
   - where a throw landed, how far that is from the player, and whether time passed before it;
   - the reach of a take of an item that was not dropped before;
@@ -415,6 +440,10 @@ has one exception, which D8 here names: `LoadError::Differs` lost a field.
   and one with money for the player, a `gm` for both moons, two settlements, a ship and module
   kinds. The same holds for its files (#299), and the acceptance test of B10 plays there too
   ([ADR 0020](0020-ships-flight-and-the-drive.md), D35).
+  That of `v1-kill.jsonl` is in `crates/core/tests/fixtures/saves/v1-kill/`: the pack of `v1`,
+  and one with a `gm` and an environment for a moon, a species of grazers and two weapons. The
+  same holds for its files (#310), and the acceptance test of B19 plays there too
+  ([ADR 0022](0022-life-wildlife-and-combat.md), "What the acceptance test of B19 relies on").
   That of `v1-far.jsonl` is in `crates/core/tests/fixtures/saves/v1-far/`: the packs of
   `v1-generated`, and one that puts Lode on the map and gives the ship a jump drive. The same holds
   for its files (#308), and the acceptance test of B9 plays there too
@@ -484,8 +513,8 @@ does not know these kinds, or the cause `narrator`, stops and names them.
   line `market`, which would be a change to a line. A market without a shift has none.
 - **A save has no other sign of an open request.** The last `consulted` has no outcome behind it, and
   the load works out the deadline from its time.
-- **Lines with one ID** are in the order of their kinds: `demand`, `item`, `market`, `player`,
-  `purse`, `ship`, `used`. All but `player` and `purse` can share one ID, no kind twice and never
+- **Lines with one ID** are in the order of their kinds: `dead`, `demand`, `herd`, `item`,
+  `market`, `player`, `purse`, `ship`, `used`. All but `player` and `purse` can share one ID, no kind twice and never
   `item` with `used`. The line of the player shares its ID with that of the purse, which is behind
   it, and neither of the two shares it with another.
 - **A load asks the log alone,** with the validator that the game has. It refuses, as "the fact
@@ -525,7 +554,8 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
 
 - **W1. Another version of a generator is a line of the report and no error:** its name and both
   versions. A generator that only one side has is such a line too, with no version on the other
-  side. What was promoted comes from the save, and all else from the generators that are here.
+  side. What was promoted, who was killed and what the `herd` lines have come from the save, and
+  all else from the generators that are here, also how many a hunted herd has by now.
 - **W2. A promoted item stays where it is.** If what it was dropped in or landed in is gone, it is
   at the same place in the nearest thing around it that is left, and the report says so (W7).
 - **W3. The packs are compared by ID, version and content hash** (D14). The report names a pack
@@ -533,7 +563,8 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   the packs that both sides have, if they are in another order than in the save. The order
   decides which pack sets a field. So an edit that forgot the version is seen, and so is one that
   changes only a comment.
-- **W4. A load keeps every fact and every promoted entity,** whatever became of the packs. A fact
+- **W4. A load keeps every fact, every promoted entity and what was killed,** whatever became
+  of the packs. A fact
   can name a thing that no pack has now.
 - **W5. Severity** medium, for the reasons in #30.
 - **W6. A missing or changed pack never refuses a load.** So the setting can have another player
@@ -550,8 +581,8 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   and `each_call_has_an_answer_where_a_generated_body_is_gone_or_has_no_regions` for a generated
   one; `system_position` asks for no body, and neither test calls it). Aboard the
   ship, `Take`, `Drop`, `UseAnomaly`, `BuyTicket`,
-  `Board`, `ConsultNarrator`, `TakeOff`, `Refit` and `throw` are refused with `Aboard` before the
-  world is asked.
+  `Board`, `ConsultNarrator`, `TakeOff`, `Refit`, `throw` and `attack` are refused with `Aboard`
+  before the world is asked.
   Each other call does aboard what it does on foot, but where its row says otherwise. On a ride
   what ADR 0021, D35, refuses with `Riding` is refused before the world is asked too, and each
   other call does what it does on foot, but where its row says otherwise (run:
@@ -564,8 +595,9 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
   | `Take` | asks reach only: `NoSuchItem` for an item whose body the world lacks, else as anywhere |
   | `Drop` | `NoSuchBody` for what is carried |
   | `throw` | `NoSuchBody` for what is carried |
+  | `attack` | `NoSuchBody`, also without a weapon |
   | `set_move_input`, `set_flight_input`, `jump` | set the input, ask nothing |
-  | `step` | `NoSuchBody`, changes nothing, keeps the jump; aboard the ship it works, and the ship holds still; on a ride it works, and the player is where `ride` says |
+  | `step` | `NoSuchBody`, changes nothing and keeps the jump; aboard the ship it works, and the ship holds still; on a ride it works, and the player is where `ride` says |
   | `flight` | `None` on foot; aboard the ship's flight, with no height |
   | `TakeOff` | `NoSuchBody` at a ship that stands there, else as anywhere |
   | `Land` | `NotAboard` on foot; aboard `NoSuchSite` for every site |
@@ -630,6 +662,9 @@ a typed list. "Saved" is what the save has, and "here" what the world has that i
     (three runs of each on 2026-12-25, in a release build on the development host). The worst case
     known is in "Limits".
 - **W8. A save of another setting stays an error.** A setting has its own saves.
+- **A hunted herd or a dead resident that this world does not have** stays in the save, and is no
+  line of the load report (#310): a load compares these lines with the facts alone
+  (`the_herd_of_a_species_that_is_gone_stays_in_the_save` in `crates/core/tests/saves.rs`).
 
 Implementer:
 
@@ -742,25 +777,27 @@ A save can come from anyone, so `Core::load` takes any bytes. Implementer:
 
 ## Consequences
 
-- The names of the facts and their fields in `crates/core/src/fact.rs` are the names in the
-  save. Renaming one is a new format. So is renaming a field or a variant of `Cause`, `Position`,
+- The names of the facts and their fields in `crates/core/src/fact.rs` are the names in the save.
+  Renaming one is a new format. So is renaming a field or a variant of `Cause`, `Position`,
   `StoredItem`, `UsedItem`, `Place`, `StoredMarket`, `ChangedMarket`, `StoredDemand`, `StoredShip`,
-  `StoredPurse` or `ShipPlace` there, of `Ticket` in `transport.rs` or of
-  `ShiftDemand` in `narrator.rs`, or the rules `market` and `narrator-fallback`, or a field or a
-  variant of the types of the lines in `crates/core/src/save.rs`, or a kind of entity there
-  (`demand`, `item`, `market`, `player`, `purse`, `ship` and `used`), and so is another way to
-  write an
-  `AcceptedShift`, a `GameTime`, a `PathId` or a `Version`. The name of a Rust type is in no line.
+  `StoredPurse`, `StoredHerd`, `StoredResident` or `ShipPlace` there, of `Ticket` in `transport.rs`
+  or of `ShiftDemand` in `narrator.rs`, or the rules `market` and `narrator-fallback`, or a field or
+  a variant of the types of the lines in `crates/core/src/save.rs`, or a kind of entity there
+  (`dead`, `demand`, `herd`, `item`, `market`, `player`, `purse`, `ship` and `used`), and so is
+  another way to write an `AcceptedShift`, a `GameTime`, a `PathId` or a `Version`. The name of a
+  Rust type is in no line.
 - A new field of `State` goes into the save, the load, and `State::hash`. Four do not, because they
   follow from the facts: the open consult, when the narrator last changed each market, what the
   condition of the player follows from ([ADR 0022](0022-life-wildlife-and-combat.md), D6), and the
   time from which the tank of the ship fills ([ADR 0020](0020-ships-flight-and-the-drive.md), D38).
   The ride follows from them too and has no line, but the hash has it while there is one
-  ([ADR 0021](0021-transport-network-and-fast-travel.md), D33).
+  ([ADR 0021](0021-transport-network-and-fast-travel.md), D33), and so the numbers of the killed
+  animals ([ADR 0022](0022-life-wildlife-and-combat.md), C6 and C9).
 - `nearby` and `contents` look at every promoted item that is not used up. With hundreds of
   thousands of them that needs an index.
 - Since #30 a new version of a generator makes no older save an error: the load report names the
-  generator and both versions, and what was not promoted is generated again.
+  generator and both versions, and what was not promoted is generated again, but for what was
+  killed.
 
 ## Not verified
 

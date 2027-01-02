@@ -123,7 +123,8 @@ also says what the Issue does not name, settled while it was built.
   at the surface, `thrust / 2 / mass` (D5), so nobody lands where they could not leave. A refit
   (D32) or a changed pack can still make a landed ship too heavy.
 - **D16. Aboard,** `Take`, `Drop`, `UseAnomaly` and `ConsultNarrator` are refused, as the Issue
-  decides (a place high above a market counts as at it), and so are a throw, `TakeOff`,
+  decides (a place high above a market counts as at it), and so are a throw, an attack
+  ([ADR 0022](0022-life-wildlife-and-combat.md), C1), `TakeOff`,
   `BuyTicket` ([ADR 0021](0021-transport-network-and-fast-travel.md), D29) and `Board` (there,
   D34), and `Refit` (D32). A live step flies the ship (D19 and D22). `Teleport`
   moves ship and player; `Wait`, `Sleep` and `Use` are as on foot. An item thrown before the

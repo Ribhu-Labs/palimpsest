@@ -24,6 +24,11 @@ id = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/bunkhouse/flask"
 kind = "water-flask"
 position = [-11.0, 8.5]
 
+[[item]]
+id = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/bunkhouse/breaker-bar"
+kind = "breaker-bar"
+position = [-18.5, 9.0]
+
 [[building]]
 id = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/crane-shed"
 kind = "workshop"
@@ -39,6 +44,11 @@ position = [10.0, 0.5]
 id = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/crane-shed/suit"
 kind = "pressure-suit"
 position = [15.0, 10.0]
+
+[[item]]
+id = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/crane-shed/rivet-driver"
+kind = "rivet-driver"
+position = [15.5, -1.0]
 
 [[building]]
 id = "auth:/corrowan/dassery/tannerow/r2-1100-960/site-0/supply-counter"

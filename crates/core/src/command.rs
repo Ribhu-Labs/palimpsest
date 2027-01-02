@@ -1,16 +1,20 @@
 //! The core: one game, which changes by commands, live steps and answers of the narrator, and
 //! is read by queries (`docs/adr/0005-core-api-facts-and-state.md`; taking, dropping and saves:
 //! `docs/adr/0006-save-format.md`; live steps: `docs/adr/0008-live-level-and-gravity.md`; the
-//! narrator: `docs/adr/0011-narrator-interface.md`; throwing, the condition of the player and
-//! their death: `docs/adr/0022-life-wildlife-and-combat.md`; take-off, landing and jumps:
-//! `docs/adr/0020-ships-flight-and-the-drive.md`).
+//! narrator: `docs/adr/0011-narrator-interface.md`; throwing, attack and hunting, the condition
+//! of the player and their death: `docs/adr/0022-life-wildlife-and-combat.md`; take-off, landing
+//! and jumps: `docs/adr/0020-ships-flight-and-the-drive.md`).
 
 use std::{cell::Cell, collections::BTreeMap, fmt, iter};
 
 use crate::{
     clock::GameTime,
+    combat::{self, Attack, Target, UNARMED, Weapon},
     environment::Environment,
-    fact::{Fact, FactKind, MacroFact, Place, Player, PlayerFact, Position, State, StoredItem},
+    fact::{
+        Fact, FactKind, Found, MacroFact, Place, Player, PlayerFact, Position, State, StoredItem,
+        StoredResident,
+    },
     flight::Input,
     galaxy_map::{LightYears, MapError},
     generators::{GenerateError, GeneratorSet},
@@ -75,8 +79,8 @@ pub enum Command {
     Wait { duration: GameTime },
     /// Takes an item at most [`REACH`] from the player, out of whatever it is in. The player
     /// then carries it. An item that is in the air is refused with `InTheAir`, here, by
-    /// [`Command::Drop`] and by [`Command::Use`]. Aboard the ship a take of an item that is not in
-    /// the air is refused with `Aboard`.
+    /// [`Command::Drop`], [`Command::Use`], [`Core::throw`] and [`Core::attack`]. Aboard the ship
+    /// a take of an item that is not in the air is refused with `Aboard`.
     Take { item: PathId },
     /// Puts an item that the player carries where the player is: in the building there, or
     /// else in the site, or else in the region. Refused with `NoSuchBody` where the world has no
@@ -119,8 +123,8 @@ pub enum Command {
     /// The ship is then at rest and level. While the player is aboard, a live step flies it, as
     /// [`Core::step`] says, and moves the clock, and
     /// [`Command::Take`], [`Command::Drop`], [`Command::ConsultNarrator`],
-    /// [`Command::UseAnomaly`] and [`Core::throw`] are refused with `Aboard`. An item that was
-    /// thrown before flies on, and until it lands it is refused as `InTheAir`.
+    /// [`Command::UseAnomaly`], [`Core::throw`] and [`Core::attack`] are refused with `Aboard`. An
+    /// item that was thrown before flies on, and until it lands it is refused as `InTheAir`.
     TakeOff,
     /// Jumps with the drive to another body. One of the system that the ship is in takes
     /// [`jump::IN_SYSTEM`](crate::jump::IN_SYSTEM) of game time and no fuel, and needs no jump
@@ -155,8 +159,8 @@ pub enum Command {
     /// While the player rides, a live step only passes time, and [`Command::Teleport`],
     /// [`Command::Take`], [`Command::Drop`], [`Command::ConsultNarrator`],
     /// [`Command::UseAnomaly`], [`Command::Sleep`], [`Command::TakeOff`],
-    /// [`Command::BuyTicket`], this command and [`Core::throw`] are refused with `Riding`. The
-    /// ride ends at its arrival, in the wait or the live step that reaches it.
+    /// [`Command::BuyTicket`], this command, [`Core::throw`] and [`Core::attack`] are refused with
+    /// `Riding`. The ride ends at its arrival, in the wait or the live step that reaches it.
     Board,
     /// Changes the module in a bay of the landed ship, which the player is at most
     /// [`SHIP_REACH`](crate::ship::SHIP_REACH) from, at a settlement: a fitted bay gets `module`
@@ -196,6 +200,14 @@ pub enum Event {
     ItemLanded {
         item: PathId,
     },
+    /// An attack hit this animal or resident, who lives.
+    Hit {
+        target: PathId,
+    },
+    /// An attack killed this animal or resident.
+    Killed {
+        target: PathId,
+    },
     /// The player asked for news at this market. The outcome comes behind it at once, or later.
     NarratorConsulted {
         market: PathId,
@@ -229,6 +241,16 @@ pub enum Event {
         shift: ShiftDemand,
         source: ShiftSource,
     },
+}
+
+/// What an attack hits in a step.
+struct Blow {
+    target: Target,
+    damage: u32,
+    /// The fact, if this kills the target.
+    death: PlayerFact,
+    /// What the death would copy into the save: the target, if it is a resident.
+    resident: Option<StoredResident>,
 }
 
 /// Why a command or a live step did nothing, or why [`Core::gravity`] has no answer.
@@ -271,8 +293,13 @@ pub enum CommandError {
     SleepTooShort,
     /// The player threw this item, and it has not landed.
     InTheAir(PathId),
-    /// The heading or the pitch of a throw is not finite.
+    /// The heading or the pitch of a throw or of an attack is not finite.
     NoAim,
+    /// This item is no weapon.
+    NoWeapon(PathId),
+    /// A `killed` of this target cannot be in the log where it is, which only a save that no game
+    /// wrote, or a log that no game made, can say.
+    BadKill(PathId),
     /// The player is aboard the ship.
     Aboard,
     /// The player is not aboard the ship.
@@ -317,14 +344,14 @@ pub enum CommandError {
     /// The ship cannot lift off this body, so it neither takes off from it nor lands on it.
     TooHeavy(PathId),
     /// What the item of a take is, what is at the place of a drop or a consult, where an anomaly,
-    /// the ship or a site to land at is, the ground where a jump ends, or the ground under a live
-    /// step, cannot be told.
+    /// the ship or a site to land at is, the ground where a jump ends, the ground under a live
+    /// step, or what an attack could hit, cannot be told.
     Lookup(LookupError),
-    /// A live step on foot but not on a ride, a throw, a take-off, a landing and [`Core::gravity`]
-    /// need this field of the body that the player is on, and a jump of the body that it goes to,
-    /// and no pack gives it.
+    /// A live step on foot but not on a ride, a throw, an attack, a take-off, a landing and
+    /// [`Core::gravity`] need this field of the body that the player is on, and a jump of the body
+    /// that it goes to, and no pack gives it.
     Lacks { body: PathId, field: &'static str },
-    /// The player is dead, so no command, live step or throw goes on. A load does.
+    /// The player is dead, so no command, live step, throw or attack goes on. A load does.
     Dead,
     /// No game can have a condition as an `endured` says it: with no health left, or with more
     /// than the needs leave, or with a harm that no environment gives. A command does not give
@@ -422,7 +449,9 @@ impl fmt::Display for CommandError {
                 write!(f, "a sleep is at least {hours} standard hours")
             }
             Self::InTheAir(id) => write!(f, "{id} is in the air"),
-            Self::NoAim => f.write_str("a throw needs a finite heading and pitch"),
+            Self::NoAim => f.write_str("a throw and an attack need a finite heading and pitch"),
+            Self::NoWeapon(id) => write!(f, "{id} is no weapon"),
+            Self::BadKill(id) => write!(f, "no game can have killed {id} here"),
             Self::Aboard => f.write_str("the player is aboard the ship"),
             Self::NotAboard => f.write_str("the player is not aboard the ship"),
             Self::NoShip => f.write_str("there is no ship"),
@@ -672,6 +701,15 @@ impl Core {
                             done
                         })
                     }
+                    // Nor this: how the fight went is not in the log.
+                    PlayerFact::Killed { ref target, .. } => {
+                        let target = target.clone();
+                        (core.check_kill(&kind)).and_then(|()| {
+                            let resident = core.world().resident(&target);
+                            let resident = resident.map_err(LookupError::from)?;
+                            core.state.act(kind, resident.map(Found::Resident))
+                        })
+                    }
                     // Nor this: how it flew is not in the log. What it lies in is checked
                     // against the world, as for a drop.
                     PlayerFact::Threw {
@@ -784,7 +822,20 @@ impl Core {
         if self.dead() {
             return Err(CommandError::Dead);
         }
+        // A fight goes on only while the player stays and no time passes (ADR 0022, C4).
+        let keeps = matches!(
+            command,
+            Command::Take { .. }
+                | Command::Drop { .. }
+                | Command::Use { .. }
+                | Command::ConsultNarrator { .. }
+                | Command::BuyTicket { .. }
+                | Command::Refit { .. }
+        );
         let events = self.apply(command)?;
+        if !keeps {
+            self.live.calm();
+        }
         let harm = self.harm(&self.world());
         self.endure(harm);
         Ok(events)
@@ -874,7 +925,7 @@ impl Core {
                     return Err(CommandError::OutOfReach(item));
                 }
                 let fact = PlayerFact::Took { item: item.clone() };
-                self.state.act(fact, Some(&kind))?;
+                self.state.act(fact, Some(Found::Item(&kind)))?;
                 Event::ItemTaken { item }
             }
             Command::Drop { item } => {
@@ -1314,21 +1365,185 @@ impl Core {
         self.live.throw(&world, item, heading, pitch)
     }
 
+    /// Attacks with `item`, a weapon that the player carries, or with none, toward `heading`
+    /// and `pitch`, which are as those of [`Core::throw`]. This is input and no fact: the next
+    /// live step resolves it, or drops it if that step is refused, and a later call before that
+    /// step takes its place (ADR 0022, C1). A command that passes time or moves the player, and a
+    /// load, drop it too and make every target whole again (C4). Refused with `Dead`, `InTheAir`,
+    /// `Riding`, `Aboard`, `NotCarried`, `NoWeapon`, `NoAim`, `NoSuchPlace`, and with `Lacks` or
+    /// `NoSuchBody` as a step on foot.
+    pub fn attack(
+        &mut self,
+        item: Option<PathId>,
+        heading: f64,
+        pitch: f64,
+    ) -> Result<(), CommandError> {
+        if self.dead() {
+            return Err(CommandError::Dead);
+        }
+        if let Some(item) = &item
+            && self.live.flight(item).is_some()
+        {
+            return Err(CommandError::InTheAir(item.clone()));
+        }
+        self.state.on_foot()?;
+        if self.state.aboard() {
+            return Err(CommandError::Aboard);
+        }
+        if let Some(item) = &item {
+            if !self.player().carried.contains(item) {
+                return Err(CommandError::NotCarried(item.clone()));
+            }
+            if self.weapon(item).is_none() {
+                return Err(CommandError::NoWeapon(item.clone()));
+            }
+        }
+        if !heading.is_finite() || !pitch.is_finite() {
+            return Err(CommandError::NoAim);
+        }
+        let world = World::new(&self.setting, &self.generators, self.state.seed());
+        let aim = self.live.aim(&world, heading, pitch)?;
+        self.live.attack = Some(Attack { weapon: item, aim });
+        Ok(())
+    }
+
+    /// The weapon that an item which the player has taken is.
+    fn weapon(&self, item: &PathId) -> Option<Weapon> {
+        let stored = self.state.items().get(item)?;
+        self.setting.weapon(&stored.item_kind)
+    }
+
+    /// What an attack hits at `time`, from where the player is, if it hits, and what its death
+    /// would then be.
+    fn strike(&self, attack: &Attack, time: GameTime) -> Result<Option<Blow>, CommandError> {
+        let player = self.player();
+        let weapon = match &attack.weapon {
+            None => UNARMED,
+            // It can have left the player's hands since the call.
+            Some(item) if !player.carried.contains(item) => return Ok(None),
+            Some(item) => match self.weapon(item) {
+                Some(weapon) => weapon,
+                None => return Ok(None),
+            },
+        };
+        let world = self.world();
+        let now = Now { time, ..self.now() };
+        // Far enough that whatever a part of is in reach of the eyes has its position within.
+        let radius = weapon.reach + combat::WIDEST + combat::EYES;
+        let found = world.nearby(&player.position, radius, now)?;
+        let species = self.species(&player.position.body);
+        let species = species.map_err(LookupError::from)?;
+        let targets = found.into_iter().filter_map(|one| match one.kind {
+            EntityKind::Resident => Some(Target::resident(one.id, &one.position)),
+            EntityKind::Animal => {
+                let slot = one.parent.slot().strip_prefix("herd-")?;
+                let species = species.iter().find(|species| species.id.slot() == slot)?;
+                Some(Target::animal(one.id, &one.position, species.size))
+            }
+            _ => None,
+        });
+        let eyes = combat::eyes(&player.position);
+        let seed = self.state.seed();
+        let found = combat::hit(seed, time.0, eyes, attack.aim, weapon, targets.collect());
+        let Some(target) = found else { return Ok(None) };
+        let left = match combat::herd_of(&target.id) {
+            Some((herd, _)) => Some(self.left_of(&herd, now)?),
+            None => None,
+        };
+        let death = PlayerFact::Killed {
+            target: target.id.clone(),
+            weapon: attack.weapon.clone(),
+            ranged: weapon.ranged,
+            position: target.position.clone(),
+            left,
+        };
+        let resident = match left {
+            None => world.resident(&target.id).map_err(LookupError::from)?,
+            Some(_) => None,
+        };
+        Ok(Some(Blow {
+            target,
+            damage: weapon.damage,
+            death,
+            resident,
+        }))
+    }
+
+    /// What a kill at `now` leaves of the herd with this ID, which has an animal then.
+    fn left_of(&self, herd: &PathId, now: Now) -> Result<u64, CommandError> {
+        let region = herd
+            .as_str()
+            .rsplit_once('/')
+            .map_or("", |(region, _)| region);
+        let region: PathId = region.parse().expect("the ID of a herd of the game");
+        let herds = self.herds_at(&region, now).map_err(LookupError::from)?;
+        let found = herds.into_iter().find(|found| found.id == *herd);
+        Ok(found.map_or(0, |found| found.count.saturating_sub(1)))
+    }
+
+    /// Whether the world has the kill that this `killed` says, at the time it is (C8). What the
+    /// log alone can tell of it is in [`State::act`].
+    fn check_kill(&self, fact: &PlayerFact) -> Result<(), CommandError> {
+        let PlayerFact::Killed {
+            target,
+            weapon,
+            ranged,
+            position,
+            left,
+        } = fact
+        else {
+            return Ok(());
+        };
+        // `State::act` does not ask this, as a load asks it of the log and `Core::attack` of the
+        // state. A replay goes neither way, so it asks here.
+        if self.state.aboard() {
+            return Err(CommandError::Aboard);
+        }
+        let wrong = || CommandError::BadKill(target.clone());
+        let with = match weapon {
+            None => Some(UNARMED),
+            Some(item) => self.weapon(item),
+        };
+        if with.is_none_or(|with| with.ranged != *ranged) {
+            return Err(wrong());
+        }
+        let found = self.world().entity(target, self.now());
+        let found = found.map_err(LookupError::from)?;
+        let there = found.is_some_and(|found| {
+            matches!(found.kind, EntityKind::Animal | EntityKind::Resident)
+                && found.position == *position
+        });
+        if !there {
+            return Err(wrong());
+        }
+        let herd = combat::herd_of(target);
+        let now = match herd {
+            Some((herd, _)) => Some(self.left_of(&herd, self.now())?),
+            None => None,
+        };
+        if *left != now {
+            return Err(wrong());
+        }
+        Ok(())
+    }
+
     /// Takes one live step, a sixtieth of a second of the player's motion, in which the game
     /// clock moves 24 time units, and says what happened in it, or changes nothing. Aboard the
     /// ship it flies the ship, and the player with it, by the input of
     /// [`Core::set_flight_input`]; the ship holds still over a body that is gone, or has no
     /// `gm`, and without thrust (ADR 0020). On a ride it takes the player along with the vehicle,
-    /// and they walk and hop nowhere. It is refused with `Dead` where the player is dead, with
+    /// and they walk and hop nowhere. It resolves the pending [`Core::attack`], which a refused
+    /// step drops. It is refused with `Dead` where the player is dead, with
     /// `EndOfTime` at the end of time, with `Lacks` for a player on foot on a body without `gm`,
     /// with `NoSuchBody` for one on foot on a body that is gone or has no regions (neither of the
-    /// two on a ride), with `Lookup` where the ground cannot be told, and with `NoSuchPlace` where
+    /// two on a ride), with `Lookup` where the ground, or what an attack could hit, cannot be
+    /// told, and with `NoSuchPlace` where
     /// it leads to no place or, aboard, to a velocity that is no number. The
     /// next command, a save, a [`Core::pump`] with an outcome, or a step that reaches a whole game
     /// hour, the end of the time for an answer or the arrival of a ride, or in which a thrown item
-    /// lands, the player dies or what harms them changes, makes facts of all the steps before it.
-    /// Such a step then runs what is due, makes the arrival, writes where each item lies, and
-    /// writes `endured` where the harm has changed.
+    /// lands, an attack kills, the player dies or what harms them changes, makes facts of all the
+    /// steps before it. Such a step then runs what is due, makes the arrival, writes where each
+    /// item lies, writes `killed`, and writes `endured` where the harm has changed.
     pub fn step(&mut self) -> Result<Vec<Event>, CommandError> {
         if self.dead() {
             return Err(CommandError::Dead);
@@ -1339,8 +1554,14 @@ impl Core {
         let riding = self.state.ride().is_some();
         // At the end of time the step is refused.
         let ride = riding.then(|| self.vehicle_place(GameTime(now.0.saturating_add(live::STEP))));
+        // Taken first, so that one that cannot be resolved does not stop every later step.
+        let blow = match self.live.attack.take() {
+            Some(attack) => self.strike(&attack, GameTime(now.0.saturating_add(live::STEP)))?,
+            None => None,
+        };
         let world = World::new(&self.setting, &self.generators, self.state.seed());
         let (landed, threw) = self.live.step(&world, now, aboard, ride)?;
+        self.live.wounds.keep_near(&self.live.player.position);
         let mut harm = self.harm(&world);
         let to = self.time();
         let consult = self.state.consult();
@@ -1349,8 +1570,21 @@ impl Core {
         let is_due = is_late || arrives || to.0 / GameTime::HOUR.0 > now.0 / GameTime::HOUR.0;
         let mut outcome = Vec::new();
         let mut down = Vec::new();
+        // The step in which the player dies resolves no attack.
+        let mut struck = None;
+        let mut death = None;
+        if let Some(blow) = blow.filter(|_| !self.dead()) {
+            let from = &self.live.player.position;
+            if self.live.wounds.hurt(&blow.target, blow.damage, from) {
+                let target = blow.target.id;
+                death = Some((blow.death, blow.resident, Event::Killed { target }));
+            } else {
+                let target = blow.target.id;
+                struck = Some(Event::Hit { target });
+            }
+        }
         // The step in which the player dies goes into the log.
-        if is_due || !threw.is_empty() || self.dead() {
+        if is_due || !threw.is_empty() || death.is_some() || self.dead() {
             if arrives {
                 // The steps since the last commit are a wait, which the arrival splits.
                 let passed = self.live.take_time();
@@ -1368,11 +1602,17 @@ impl Core {
                 let done = self.state.act(fact, None);
                 done.expect("an item in the air is carried");
             }
+            if let Some((fact, resident, event)) = death {
+                let done = self.state.act(fact, resident.map(Found::Resident));
+                done.expect("a living target, and a weapon that the player carries");
+                struck = Some(event);
+            }
             self.follow();
         }
         self.endure(harm);
         let landed = landed.then_some(Event::Landed);
-        Ok(outcome.into_iter().chain(down).chain(landed).collect())
+        let events = outcome.into_iter().chain(down).chain(struck);
+        Ok(events.chain(landed).collect())
     }
 
     /// Whom a consult asks from now on. `None`, as at the start of a game, after a load and in a
@@ -1501,8 +1741,10 @@ impl Core {
     }
 
     /// How often the game has worked out where a resident is, since it was made or loaded. Only
-    /// [`Core::entity`], [`Core::nearby`] and [`Core::contents`] do that, and a take, which looks
-    /// its item up. A wait does not, however long it is.
+    /// [`Core::entity`], [`Core::nearby`] and [`Core::contents`] do that, a take, which looks
+    /// its item up, a live step that has an attack to resolve, which asks what is near, and
+    /// [`Core::replay`] where it checks the kill of a resident. A wait does not, however long it
+    /// is.
     pub fn schedule_evaluations(&self) -> u64 {
         self.evaluations.get()
     }
@@ -1529,6 +1771,7 @@ impl Core {
         Now {
             time: self.time(),
             evaluations: &self.evaluations,
+            kills: self.state.kills(),
         }
     }
 
@@ -1675,8 +1918,9 @@ impl Core {
 
     /// The save of this game (`docs/adr/0006-save-format.md`), with the live steps in its fact
     /// log, though not in that of the game. How fast the player falls is not in it, nor how fast
-    /// the ship flies, how it is turned or what [`Core::set_flight_input`] set. The caller
-    /// decides where the bytes live.
+    /// the ship flies, how it is turned or what [`Core::set_flight_input`] set. Nor is what a
+    /// target of an attack has lost, or an attack that no step has resolved. The caller decides
+    /// where the bytes live.
     pub fn save(&self) -> Result<Vec<u8>, SaveError> {
         let write = |state: &State| save::write(&self.setting, &self.generators, state);
         self.live.committed(&self.state, write)
@@ -1686,7 +1930,7 @@ impl Core {
     /// an error, and so is one that no game wrote, as far as a load checks that
     /// (`docs/adr/0006-save-format.md`, D13). What this world does not have as the save has it
     /// is no error: the game loads with all that the save has, and the report says what differs,
-    /// with no line for the ship.
+    /// with no line for the ship, a hunted herd or a dead resident.
     pub fn load(setting: Setting, bytes: &[u8]) -> Result<(Self, LoadReport), LoadError> {
         Self::load_with(setting, GeneratorSet::standard(), bytes)
     }
