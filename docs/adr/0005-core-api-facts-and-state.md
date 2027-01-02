@@ -298,6 +298,8 @@ animals that hurt on the same day
   ([ADR 0021](0021-transport-network-and-fast-travel.md), D8;
   `a_vehicle_near_the_player_is_an_entity_under_its_line` and
   `between_two_bodies_a_vehicle_is_on_no_ground` in `crates/core/tests/transport.rs`).
+  While its line is suspended it stays where its run ends
+  ([ADR 0021](0021-transport-network-and-fast-travel.md), D43).
 - **An entity is on the ground,** but for an item in the air
   ([ADR 0022](0022-life-wildlife-and-combat.md), T3), a flier that acts (N2 there) and the ship
   while it is flown
