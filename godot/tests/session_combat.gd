@@ -570,6 +570,7 @@ func _load_and_clear() -> void:
 ## flash ends with the first frame that is drawn `FLASH` of them later. The session draws the frames
 ## itself: physics frames pass without one, and `_process` draws one without them.
 func _limit_the_flash() -> void:
+	_expect("the limit is half a second of live steps", Combat.APART * 2, Engine.physics_ticks_per_second)
 	var grazers := _animals("browser")
 	_expect("there are three grazers", grazers.size() >= 3, true)
 	var first: String = grazers[0]["id"]
@@ -618,8 +619,8 @@ func _limit_the_flash() -> void:
 	_scene._process(0)
 	_expect("the line names the kill", _line(), "KILLED   quadruped")
 	_expect("and the one that was hit before it is white", _coloured(second) > 0, true)
-	# And a kill alone uses up nothing.
-	await _frames(Combat.APART)
+	# And a kill alone uses up nothing. A frame is drawn first, so that no white is left over.
+	await _draw_after(Combat.APART)
 	_kill(third)
 	_scene._process(0)
 	_blow(second)
