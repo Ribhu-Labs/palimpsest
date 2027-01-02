@@ -160,7 +160,8 @@ kind builds its row, and adds here what it decides itself. What the client shows
     file.
   - The colour is a material made by code from the species' colour number; no image.
   - An animal is shown where the core puts it each frame, turned by the key `turn` (D10). The client
-    keeps no animal between frames beyond its node.
+    keeps no animal between frames beyond its node, but for the ID of the one that is white
+    (ADR 0016, D17).
   - At most the number of animals that the core gives are shown; the client adds none (read,
     `show_animals` in `godot/wildlife.gd`).
   - Implementer: the IDs of the parts, their sizes and their joints are in

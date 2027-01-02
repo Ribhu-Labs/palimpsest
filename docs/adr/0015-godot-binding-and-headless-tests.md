@@ -291,9 +291,9 @@ what #134 added, it means run by the implementer of #134.
   - The pattern is in `godot/main.gd`, the script of the main scene, which the gate loads.
     `start` takes what `Core.new_game` or `Core.load` gave. If it `is Core`, it goes into `core`,
     a member of static type `Core`. Else `_stop` shows the reason, or the words of `_why_none` if
-    there is none. `check_answer` takes the answer of a command, a step or a save, and an empty
-    one ends the game. `_stop` shows a text and stops the frames of the scene, so that no call of
-    the game follows.
+    there is none. `check_answer` takes the answer of a command, an attack, a throw, a step or a
+    save, and an empty one ends the game. `_stop` shows a text and stops the frames of the scene,
+    so that no call of the game follows.
     The client gives a command only for the player's input: one that the player did not give
     logs a fact that names the player as its cause, though the player decided nothing
     (AGENTS.md rule 8; [ADR 0005](0005-core-api-facts-and-state.md), D5). A wait of 0 is no way

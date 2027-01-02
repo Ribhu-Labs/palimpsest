@@ -21,8 +21,9 @@ research team's decision in #296, but for the points marked "implementer" there 
 which is #412's. D11 is the research team's decision in #311, but for the points marked
 "implementer" there, which are that Issue's. D12 is the research team's decision in #317, D13
 that in #320, D14 that in #306 and the manager's notes there, D15 that in #321 and the manager's
-notes in #306, and D17 that in #323 and #311, each with the same mark for the points of that Issue's
-implementer. A point that names another Issue is from that one.
+notes in #306, and D17 that in #323, but for the limit on the flash, which is the manager's ruling
+of 2027-01-02, each with the same mark for the points of that Issue's implementer. A point that
+names another Issue is from that one.
 
 ## Decisions
 
@@ -244,11 +245,11 @@ implementer. A point that names another Issue is from that one.
   - Left for later: a menu to change the controls, names of buttons on the screen, vibration, and a
     dead zone or a speed that the player sets.
   - More lines: `Carried`, with the number of items that the player carries and then their kinds, and
-    `In reach`, with that of the item that E would take; `Step` and `Refused`, with the reason why the last
-    step was refused, or the last command, save or load; `Saved`, with the game time of the
-    last save of this run, in the form of `Time`; and `Pieces`, with the first file of a pack that
-    was refused as a piece, and why. `Market` and `News` (M2, M3), `Anomaly` (M5), `Narrator` (M6)
-    and `Loaded` (D9) came with #41.
+    `In reach`, with that of the item that E would take; `Step` and `Refused`, with the reason why
+    the last step was refused, or the last command, attack, throw, save or load; `Saved`, with the
+    game time of the last save of this run, in the form of `Time`; and `Pieces`, with the first
+    file of a pack that was refused as a piece, and why. `Market` and `News` (M2, M3), `Anomaly`
+    (M5), `Narrator` (M6) and `Loaded` (D9) came with #41.
   - **The height** (#41). The overlay stays in the window of 1152 by 648 with all the lines of a game and
     one file with a mistake, `narrator.toml` or a piece. So `Carried` has one row, and `Pieces` and
     `Narrator` have at most 3; the rest is cut (`ROWS` in `godot/overlay.gd`, `_show_all_lines` in
@@ -584,8 +585,8 @@ implementer. A point that names another Issue is from that one.
     start of the setting of `godot/tests/session_combat.gd`, a corner of 1.6 km regions on a body
     of 100 km radius, the two are 0.635 degrees apart (measured by throws of the core), and an
     arrow that the mark is on can miss (`_strike_far_from_the_middle` there).
-  - A throw is not turned. It starts at the player's feet and falls, so it does not go where the
-    mark points.
+  - A throw is not turned (read: no test holds it). It starts at the player's feet and falls, so
+    it does not go where the mark points.
   - The binding keeps what the steps tell of a hit, a kill or a bite until the client takes it,
     and no more than `MOST_OUTCOMES`. A line in the lower right names the last one, until the next,
     a new game or a load.
@@ -597,11 +598,12 @@ implementer. A point that names another Issue is from that one.
     white and not the count. Why: at a bite a hunter can fill half of the window, which goes from
     its colour to near white and back, and several hunters can bite within a second.
   - Implementer: the steps are counted as the physics frames of the engine. `main.gd` takes a live
-    step in each but those that it ends early, as at a load. They go on while the panel is open,
-    and do not depend on how often a frame is drawn.
+    step in each but those that it ends early, as at a load, and runs none under the cover of a
+    take-off, a landing or a jump (D13). The count goes on there too, and while the panel is open,
+    and does not depend on how often a frame is drawn.
   - Implementer: neither a species nor a resident has a name, so the line names an animal by its
     body plan, and says "resident".
-  - `godot/tests/session_combat.gd` holds this (`_limit_the_flash` and
+  - But for what is marked read, `godot/tests/session_combat.gd` holds this (`_limit_the_flash` and
     `_two_bites_close_together` the flash), the test at the end of `combat.rs` the turning of
     the aim, and `_read_while_aiming` in `godot/tests/session_controls.gd` what aim does to `drop`
     and `throw`.
