@@ -367,8 +367,8 @@ On your own machine start a session only with that runner, because Godot alone g
 ([ADR 0017](adr/0017-release-package.md), D6), the container of the verify skill and, on a
 Mac, where the runner does not work, the block in [mac.md](mac.md), "Run one session by hand", and
 the skill `mac-client`, which both set `HOME`. A session that writes to `user://saves` stops if that
-directory is there. Whoever moves the saves changes that check too, and in the A12 session only by the owner's
-decision.
+directory is there. Whoever moves the saves changes that check too, and in the A12 and B26 sessions only by the
+owner's decision.
 The step `acceptance session of the client` does the same with every `.gd` file in
 `godot/tests/acceptance/`, so helpers do not live there. `scripts/test-gate-tests.sh` proves both
 steps with a stand-in for the runner, and
