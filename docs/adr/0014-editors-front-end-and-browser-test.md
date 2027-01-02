@@ -330,9 +330,10 @@ and create none.
   request, so the work for each is bounded.
 - **D1. Preview.** The form has the seed, the parent and the parameters of one generator of
   `GeneratorSet::standard()`, and for `terrain` also the `region` that the map shows. It starts
-  with the parameters of the setting. The page has the hash of the output, and then the entities by
-  slot in a table, or for `terrain` a map of the heights of one region. Seeds and hashes are text
-  on the page.
+  with the parameters of the setting, but that of `region` on a generated body with the chances
+  that the game uses there ([ADR 0019](0019-generated-systems.md), D15). The page has the hash of
+  the output, and then the entities by slot in a table, or for `terrain` a map of the heights of
+  one region. Seeds and hashes are text on the page.
   - **The parent is in the layer in which the game has it.** For `terrain`, `port` and `line`
     that is a body of a pack in the layer `auth`, or a generated one in the layer `gen`
     ([ADR 0019](0019-generated-systems.md), D15, which also has the parent of `system`). For

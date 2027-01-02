@@ -97,7 +97,9 @@ The words "live step" and "commit" are in [CONTEXT.md](../../CONTEXT.md). The co
   for a thrown item that came down ([ADR 0022](0022-life-wildlife-and-combat.md), T4), and
   `Event::Hit` or `Event::Killed` for an attack that hit (C5 there), and `Event::Hurt` for an
   animal that hit the player (N6 there). `nearby` and the other queries of the game follow the
-  player and the clock (D12). Nothing is kept for them.
+  player and the clock (D12), and give an animal that acts where it is
+  ([ADR 0022](0022-life-wildlife-and-combat.md), N1). For them a core keeps the generated lines of
+  one body ([ADR 0021](0021-transport-network-and-fast-travel.md), D23).
 - **D7. Severity** medium, for the reasons in #29.
 - **D8. The time of live steps is live state until the commit.** A step does not move the
   stored clock. The steps since the last commit are counted beside the live position, the

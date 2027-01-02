@@ -1,7 +1,7 @@
 //! The lines of the transport network, those of the packs and the generated ones, where their
 //! vehicles are, and the ports of a body (`docs/adr/0021-transport-network-and-fast-travel.md`).
 
-use std::{collections::BTreeMap, iter};
+use std::{cell::RefCell, collections::BTreeMap, iter};
 
 use serde::{Deserialize, Serialize};
 
@@ -114,6 +114,11 @@ pub(crate) const LINE_KINDS: [LineKind; 5] = [
     LineKind::Shuttle,
     LineKind::Ferry,
 ];
+
+/// The generated lines that were made last, those of one body, which a [`Core`] keeps for its
+/// views of the world. They follow from its setting, generators and seed, none of which it ever
+/// changes, and from the body.
+pub(crate) type KeptLines = RefCell<Option<(PathId, Vec<Line>)>>;
 
 /// A settlement of a body that generated lines join.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -760,8 +765,24 @@ impl World<'_> {
     }
 
     /// The lines that the generator `line` makes between the ports of a body, but for those at
-    /// the path of a line of a pack, which takes their place.
+    /// the path of a line of a pack, which takes their place. A view of a [`Core`] takes them
+    /// from what the core keeps, where that is of this body.
     pub(crate) fn generated_lines(&self, body: &PathId) -> Result<Vec<Line>, GenerateError> {
+        let Some(kept) = self.kept_lines else {
+            return self.make_lines(body);
+        };
+        if let Some((of, lines)) = &*kept.borrow()
+            && of == body
+        {
+            return Ok(lines.clone());
+        }
+        let lines = self.make_lines(body)?;
+        kept.replace(Some((body.clone(), lines.clone())));
+        Ok(lines)
+    }
+
+    /// [`World::generated_lines`], made anew.
+    fn make_lines(&self, body: &PathId) -> Result<Vec<Line>, GenerateError> {
         let Some(shape) = self.bodies().try_shape(body)? else {
             return Ok(Vec::new());
         };
@@ -901,8 +922,8 @@ impl World<'_> {
 
     /// Every vehicle that is on this ground at this time.
     /// shortcut: this looks at every vehicle of every line of the setting and of every generated
-    /// line of the body, which it works out anew; index the lines by their bodies when a setting
-    /// has thousands of vehicles.
+    /// line of the body; index the lines by their bodies when a setting has thousands of
+    /// vehicles.
     pub(crate) fn vehicles_near(
         &self,
         ground: &Ground,

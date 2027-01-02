@@ -502,7 +502,7 @@ another Issue is from that one.
   - **On a ride** a panel in the place of that of the flight (D12) has the line, the stop that the
     ride goes to and the time left, all as the core gives them on every drawn frame. The client
     keeps nothing of how far the ride is (read, `godot/ride.gd`). Implementer: the names are asked
-    once a ride, as the core works a generated line out anew for its name (read, `godot/ride.gd`).
+    once a ride (read, `godot/ride.gd`).
   - **The mode** of a ride (D8, whose actions `godot/tests/session_controls.gd` holds) sends no
     command of play but the wait, which asks for the time that is left, so the ride is skipped to
     its arrival. The core refuses a wait of more than 30 standard days, so a ride with more than
@@ -552,6 +552,27 @@ another Issue is from that one.
     a system that is still refused shows the reason as it is by then, one that is allowed lists its
     bodies, and a body is jumped to with the time and the fuel that its row said. While the panel is
     open nothing of play moves the player to another body (read).
+- **D16. The modules of the ship** (#326). The paged panel has a page "Ship" (`godot/ship_page.gd`),
+  after that of the jumps (D15). What a refit is, and what refuses one, is
+  [ADR 0020](0020-ships-flight-and-the-drive.md), D30 to D34. The lists of page titles in
+  `godot/tests/session_ride.gd`, `session_take_off.gd` and `session_jump.gd` hold its place.
+  `godot/tests/session_refit.gd` holds the points below, in the setting
+  `godot/tests/fixtures/refit/` and on the demo, but for what is marked read.
+  - **The page** has the money, the mass, thrust, fuel capacity and jump range of the ship, and a row
+    for each filled bay and for the first empty one, as only that one takes a module (D30).
+    Choosing a bay lists each module kind of the setting for it, and for a filled bay a line that
+    takes the module out, each with what `Core::refit_plan` gives or why it refuses. The client
+    computes none of it (read). The plan's reach (ADR 0020, D34) is not shown (read).
+  - **Too heavy.** Where the ship could not take off from here after a refit, the line warns. It does
+    not stop the choice (D32).
+  - **A line that the core refuses cannot be chosen**, as on the page of the jumps (D15): it has the
+    core's reason, no row is greyed (read), and choosing it changes nothing and opens the same bay again
+    with the reason in its first rows and in the line `Refused`.
+  - **After a change** the page opens on the bays, with the mark on the bay that was changed, which
+    has what moved into it if a module was taken out. A bay that the page then lists no more, as can
+    be where no pack has the record of the ship, leaves the mark on the first row (read).
+  - **The ship's node** follows the change as it does any other
+    ([ADR 0018](0018-assets-of-milestone-2.md), D2).
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).
 - **P2.** With no game the scene shows the reason that `Core.new_game` gave, and words of its own
   if that was `null` (ADR 0015, D8), over a black background, and asks the core nothing more. It
@@ -617,11 +638,11 @@ What a person needs in the client to check A15. The research team decided M1 to 
     `godot/tests/session_travel_realms.gd`).
   - Implementer (#321): the titles are smaller than the rows, 12 px against 15, with 3 px on each
     side (`godot/panel.gd`). So eight titles are whole in the title bar, without the scroll buttons
-    that hide some: the six of today and "Skills" and "Refit" (#324, #326). At 15 px less room
-    beside them would not do it: the letters of the eight alone take 395 px of the 368. In a
-    Linux container, with its monospace font, the eight take 364 px, so a ninth page, or a wider
-    font, needs another choice. `godot/tests/session_jump.gd` holds the eight, with two pages that
-    it adds, and `godot/tests/session_take_off.gd` the six.
+    that hide some: the seven of today and "Skills" (#324). At 15 px less room beside them would
+    not do it: the letters of the eight alone take 386 px of the 368. In a Linux container, with
+    its monospace font, the eight take 356 px, so a ninth page, or a wider font, may need another
+    choice. `godot/tests/session_jump.gd` holds the eight, with a page that it adds, and
+    `godot/tests/session_take_off.gd` the seven aboard.
 - **M5. An anomaly** has no look of its own: it is shown as a site. The line `Anomaly` and the names in the
   travel panel are how a player finds one. The line shows what is within the core's `ANOMALY_REACH`.
 - **M6. The narrator of `narrator.toml`.** `Core.read_narrator` sets the HTTP provider
@@ -644,6 +665,8 @@ What a person needs in the client to check A15. The research team decided M1 to 
     to walk, take, drop, wait, save and load. No rule that it tests leads to a consult, but a consult
     bound to one of those keys as well would send one. That is accepted for milestone 1 and left to
     review (#41, comment of 2026-12-25, 19:23; [verification.md](../verification.md#review)).
+  - The B26 session (#326) plays the demo's setting in the same way. The keys that it presses are
+    listed in [ADR 0015](0015-godot-binding-and-headless-tests.md), D8, and consulting is not one.
   - The line is cut (D8) and names the file without its path. A message can have the name of an unknown
     field, so what bounds it is the bound of the file, 64 KiB
     ([ADR 0013](0013-http-narrator-provider.md), D5), though escaping can make the name a few times
@@ -651,7 +674,7 @@ What a person needs in the client to check A15. The research team decided M1 to 
     can fill them by itself. The cut line is enough for milestone 1: for a mistake in the text of the
     file it says in which line to look.
 - **M7. The start stays as it was:** the main scene goes straight into the demo's game, the paged
-  panel is closed, and nothing pauses. The A12 session rests on that (ADR 0015, D8).
+  panel is closed, and nothing pauses. The A12 and B26 sessions rest on that (ADR 0015, D8).
 - **M8. The guide** for the check of A15 is [milestone-1-playtest.md](../milestone-1-playtest.md). It has
   no command of its own and points to `README.md`, so that each command stands in one place.
 
@@ -852,6 +875,7 @@ flies by every key and pad control of flight and holds D12. `godot/tests/session
 off and lands by the client's controls, by key and by pad, and holds D13.
 `godot/tests/session_ride.gd` buys, boards, rides and skips by those controls, and holds D14.
 `godot/tests/session_jump.gd` jumps by those controls, and holds D15.
+`godot/tests/session_refit.gd` changes modules by those controls, and holds D16.
 `godot/tests/session_wildlife.gd` holds the nodes of animals
 ([ADR 0018](0018-assets-of-milestone-2.md), D11), and `godot/tests/session_ship_pieces.gd` that of the
 ship (ADR 0018, D2). `godot/tests/session_transport_view.gd` holds the vehicles and the marks of stops
@@ -877,7 +901,8 @@ before the last one from its page, and also gives the scene saves of games that 
 another seed, of a player too far away, and of one in no region.
 `godot/tests/acceptance/a12_client_session.gd` is the acceptance test of A12: it plays the main
 scene from the start with the keys alone, saves twice, loads in a scene made anew, and puts the
-first save back.
+first save back. `godot/tests/acceptance/b26_own_ship.gd` is that of B26 (#326): with the keys
+alone it takes the demo's ship to the moon and back and changes one of its modules.
 
 `session_residents.gd`, `session_market_narrator.gd` and `session_travel_realms.gd` came with #41 and
 check M1 to M6, but for what [Not verified](#not-verified) names. The second one plays in settings
@@ -988,3 +1013,4 @@ beside them.
 - How the page of the trips and the panel of a ride look on a display and feel with a real pad
   (#306).
 - How the page of the jumps looks on a display and feels with a real pad (#321).
+- How the page of the ship looks on a display and feels with a real pad (#326).

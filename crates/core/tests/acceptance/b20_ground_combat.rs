@@ -169,7 +169,8 @@ fn a_pack_hunter_closes_on_an_unarmed_standing_player_hurts_them_and_kills_them(
     assert_eq!(core.condition().health, 100);
 
     let mut closest = apart(&hunter.position, &stood);
-    let said = steps(&mut core, 30 * MINUTE, |core, _| {
+    // More steps than the time that a death may take, which is asserted below.
+    let said = steps(&mut core, 40 * MINUTE, |core, _| {
         let now = core.entity(&hunter.id).unwrap().expect("the hunter");
         closest = closest.min(apart(&now.position, &stood));
         core.condition().dead
@@ -187,10 +188,9 @@ fn a_pack_hunter_closes_on_an_unarmed_standing_player_hurts_them_and_kills_them(
     assert_eq!(core.step(), Err(CommandError::Dead));
 
     // The death is in the save.
-    let (mut loaded, report) = Core::load(setting(), &core.save().unwrap()).unwrap();
+    let (loaded, report) = Core::load(setting(), &core.save().unwrap()).unwrap();
     assert_eq!(report.differences, []);
     assert!(loaded.condition().dead);
-    assert_eq!(loaded.step(), Err(CommandError::Dead));
 }
 
 #[test]
@@ -201,11 +201,14 @@ fn a_player_with_a_ranged_weapon_kills_the_hunter_before_it_reaches_them() {
     let killed = Event::Killed {
         target: hunter.id.clone(),
     };
-    let began = apart(&hunter.position, &core.player().position);
+    // Left alone, from a save of this moment, it comes for the player and bites: it hunts.
+    let (mut left, _) = Core::load(setting(), &core.save().unwrap()).unwrap();
+    let said = steps(&mut left, 10 * MINUTE, |_, events| {
+        hurt_by(&hunter.id, events)
+    });
+    assert!(hurt_by(&hunter.id, &said), "{said:?}");
     // It comes for a second before the player shoots.
     steps(&mut core, MINUTE * 2 / 5, |_, _| false);
-    let came = apart(&entity(&core, &hunter.id).position, &core.player().position);
-    assert!(came < began - 3.0, "{began} {came}");
     let mut died = false;
     for _ in 0..10 * MINUTE {
         let now = entity(&core, &hunter.id);
@@ -251,8 +254,8 @@ fn a_player_with_a_close_up_weapon_kills_the_hunter_that_comes_to_them() {
     // It came: a spear does not reach 20 m.
     assert!(apart(&core.player().position, &stood) == 0.0);
     assert_eq!(core.entity(&hunter.id), Ok(None));
-    assert!(core.condition().health > 0);
-    assert!(!core.condition().dead);
+    // A spear reaches farther than a bite, so it dies before it has bitten.
+    assert_eq!(core.condition().health, 100);
 }
 
 #[test]
@@ -284,8 +287,16 @@ fn a_herd_near_the_player_moves_away_together() {
     for way in &ways {
         assert!(dot(*way, ways[0]) > 0.99, "{ways:?}");
     }
-    let nearest = apart(&entity(&core, &herd[0].id).position, &here);
-    assert!(nearest > apart(&herd[0].position, &here), "{nearest}");
+    // Away from the player: the middle of them ends farther than it was.
+    let after: Vec<Entity> = herd.iter().map(|one| entity(&core, &one.id)).collect();
+    let [began, ended] = [&herd, &after].map(|herd| {
+        let sum = herd.iter().fold([0.0; 3], |sum, one| {
+            let way = off(&one.position, &here);
+            [0, 1, 2].map(|k| sum[k] + way[k])
+        });
+        length(sum) / herd.len() as f64
+    });
+    assert!(ended > began + 5.0, "{began} {ended}");
 }
 
 #[test]

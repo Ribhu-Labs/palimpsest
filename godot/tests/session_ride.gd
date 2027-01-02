@@ -121,7 +121,7 @@ func _see_the_money_and_no_stop() -> void:
 	var pages: Array[String] = []
 	for page: Node in _scene.panel.tabs.get_children():
 		pages.append(str(page.name))
-	_expect("the pages", pages, ["Travel", "Saves", "Sleep", "Trips", "Jump"] as Array[String])
+	_expect("the pages", pages, ["Travel", "Saves", "Sleep", "Trips", "Jump", "Ship"] as Array[String])
 	_expect("away from a stop: the rows", _rows(), ["Money: 20", "No stop of a line is here"] as Array[String])
 	_see_the_page("away from a stop")
 	await _tap(0, "panel")

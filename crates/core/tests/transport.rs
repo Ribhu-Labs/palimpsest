@@ -3,8 +3,10 @@
 //! generated lines between them (`docs/adr/0021-transport-network-and-fast-travel.md`).
 
 use std::{
+    cell::Cell,
     collections::{BTreeMap, BTreeSet},
     path::Path,
+    rc::Rc,
 };
 
 use palimpsest_core::{
@@ -13,8 +15,8 @@ use palimpsest_core::{
     determinism::{Rng, child_seed},
     fact::{Cause, Fact, FactKind, MacroFact, PlayerFact, Position},
     generators::{
-        Body, Content, GeneratorSet, LineParams, LinePort, MOST_PORTS, Params, PortParams,
-        PortSlot, RegionParams, SiteKind,
+        Body, Content, GenerateError, Generator, GeneratorSet, LineParams, LinePort, MOST_PORTS,
+        Params, PortParams, PortSlot, RegionParams, SiteKind,
     },
     life::LEAST_SLEEP,
     lookup::{Entity, EntityKind},
@@ -1633,6 +1635,144 @@ fn a_generated_body_has_lines_between_its_ports() {
         }
     }
     assert!(lines > 0);
+}
+
+// -- the generated lines that a core keeps (issue 410) --------------------------
+
+/// A port of the demo planet, and one of a generated body of the demo that has two or more, so
+/// that both bodies have generated lines.
+fn port_of_a_pack_body_and_of_a_generated_one(core: &Core) -> [PathId; 2] {
+    let first_port = |body: &PathId| {
+        let ports = core.ports(body).unwrap();
+        (ports.len() > 1).then(|| ports[0].site.clone())
+    };
+    let near = core.systems_near(20.0).unwrap();
+    let mut bodies = near.iter().flat_map(|system| core.system(&system.id));
+    let generated = bodies.find_map(|body| {
+        let generated = body.id.as_str().starts_with("gen:") && body.region_grid.is_some();
+        generated.then(|| first_port(&body.id)).flatten()
+    });
+    [
+        first_port(&id(PLANET)).expect("the demo planet has ports"),
+        generated.expect("a generated body with ports"),
+    ]
+}
+
+#[test]
+fn the_lines_of_two_bodies_asked_for_in_turn_are_those_that_a_fresh_core_gives() {
+    let setting = demo_with("");
+    let new = || Core::new_game(setting.clone(), SEED).unwrap();
+    // Queries that ask for the lines of the body of the stop or of that of the player.
+    let answers = |core: &Core, stop: &PathId| {
+        let lines = core.lines_at(stop).unwrap();
+        let line = lines.last().expect("a line stops at a port").id.clone();
+        assert!(line.as_str().starts_with("gen:"), "{line}");
+        let vehicle = line.child("vehicle-0").unwrap();
+        format!(
+            "{:?}",
+            (
+                core.departures(stop, 20),
+                core.line(&line),
+                core.vehicle(&line, 0, GameTime(0)),
+                core.entity(&vehicle),
+                core.contents(&line),
+                core.nearby(250.0),
+                core.trip(stop),
+                lines,
+            )
+        )
+    };
+    let core = new();
+    let [planet, generated] = port_of_a_pack_body_and_of_a_generated_one(&core);
+    for stop in [&planet, &generated, &planet, &generated] {
+        assert_eq!(answers(&core, stop), answers(&new(), stop), "{stop}");
+    }
+}
+
+/// The `line` generator, which counts how often it runs, and fails for a generated body where the
+/// second field says so.
+struct CountsLines(Rc<Cell<u32>>, bool);
+
+impl Generator for CountsLines {
+    fn name(&self) -> &'static str {
+        "line"
+    }
+
+    fn version(&self) -> u32 {
+        1
+    }
+
+    fn generate(
+        &self,
+        world_seed: u64,
+        parent: &PathId,
+        params: &Params,
+    ) -> Result<Content, GenerateError> {
+        self.0.set(self.0.get() + 1);
+        if self.1 && parent.as_str().starts_with("gen:/") {
+            // `GenerateError` has no public constructor, but a bad path ID turns into one.
+            return Err("".parse::<PathId>().unwrap_err().into());
+        }
+        GeneratorSet::standard().generate(world_seed, parent, params)
+    }
+}
+
+/// A game of the demo with that generator, and its count.
+fn counting_lines(fails_for_generated: bool) -> (Core, Rc<Cell<u32>>) {
+    let setting = demo_with("");
+    let runs = Rc::new(Cell::new(0));
+    let mut set = GeneratorSet::standard();
+    set.insert(Box::new(CountsLines(runs.clone(), fails_for_generated)));
+    let save = Core::new_game(setting.clone(), SEED)
+        .unwrap()
+        .save()
+        .unwrap();
+    let (core, _) = Core::load_with(setting, set, &save).unwrap();
+    (core, runs)
+}
+
+#[test]
+fn the_lines_of_a_body_are_made_once_until_those_of_another_are_asked_for() {
+    let (core, runs) = counting_lines(false);
+    let [planet, generated] = port_of_a_pack_body_and_of_a_generated_one(&core);
+
+    runs.set(0);
+    let line = core.lines_at(&planet).unwrap().pop().unwrap().id;
+    let vehicle = line.child("vehicle-0").unwrap();
+    assert!(!core.departures(&planet, 4).is_empty());
+    assert!(core.line(&line).is_some());
+    assert!(core.vehicle(&line, 0, GameTime(0)).unwrap().is_some());
+    assert!(entity(&core, &vehicle).is_some());
+    assert!(!core.contents(&line).unwrap().is_empty());
+    assert!(core.nearby(250.0).is_ok());
+    // A site near the player. A plan has the lines of the body that the player is on.
+    assert!(core.trip(&id(STOPS[0])).is_ok());
+    assert_eq!(runs.get(), 1, "one body");
+
+    assert!(!core.departures(&generated, 4).is_empty());
+    assert!(!core.lines_at(&generated).unwrap().is_empty());
+    assert_eq!(runs.get(), 2, "another body");
+    // Only the lines that were made last are kept.
+    assert!(core.line(&line).is_some());
+    assert_eq!(runs.get(), 3, "the first body again");
+}
+
+#[test]
+fn a_body_whose_lines_fail_is_not_kept() {
+    let (core, runs) = counting_lines(true);
+    let [planet, generated] = port_of_a_pack_body_and_of_a_generated_one(&core);
+
+    let lines = core.lines_at(&planet).unwrap();
+    assert!(
+        lines
+            .iter()
+            .any(|line| line.id.as_str().starts_with("gen:"))
+    );
+    runs.set(0);
+    assert!(core.lines_at(&generated).is_err());
+    assert!(core.lines_at(&generated).is_err(), "asked again");
+    assert_eq!(core.lines_at(&planet).unwrap(), lines);
+    assert_eq!(runs.get(), 2, "the failing body twice, the kept one not");
 }
 
 // -- the purse and the ticket -----------------------------------------------------

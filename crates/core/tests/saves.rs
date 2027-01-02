@@ -3358,9 +3358,11 @@ fn the_parent_of_many_items_is_worked_out_once() {
     assert_eq!(counts[0], counts[1]);
     let [load, _, inside, elsewhere, other] = counts[0];
     assert_eq!((load, inside), (1, 2));
-    // As many as without a promoted item.
+    // As many as without a promoted item, in a game that has the lines of the body too, which a
+    // core keeps (ADR 0021, D23).
     let (mut core, _) = load_changed(&SAMPLE, counted(), &text(&new_game(7)));
     go(&mut core, &far);
+    core.nearby(1.0).unwrap();
     let without = count(&mut || _ = core.nearby(1.0).unwrap());
     assert_eq!((elsewhere, other), (without, 0));
 }

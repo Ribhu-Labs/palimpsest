@@ -683,6 +683,7 @@ building.
   `a_hunter_that_has_arrived_comes_no_nearer`,
   `a_hunter_goes_under_a_player_who_is_out_of_its_reach_above`,
   `an_animal_under_the_player_faces_as_it_did`,
+  `a_grazer_that_has_fled_far_enough_stands_where_it_is`,
   `what_hunts_hurts_and_what_flees_does_not` and `a_generated_species_acts_as_it_says` in
   `crates/core/tests/wildlife.rs`.
 - **N4. The order of a step:** the animals move, by where the player was when the step began; the

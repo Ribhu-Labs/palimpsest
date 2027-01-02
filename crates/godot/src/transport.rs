@@ -148,7 +148,7 @@ impl Core {
 
     /// The name of the line of the ride that the player is on, and that of the stop that they leave
     /// it at: a `PackedStringArray`, empty if they are on none. Apart from `ride`, which the client
-    /// asks on every frame, as the core works a generated line out anew for its name.
+    /// asks on every frame: the names change only with the ride.
     #[func]
     fn ride_names(&self) -> PackedStringArray {
         let names = self.game.ride().map(|ride| {
