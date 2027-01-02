@@ -89,7 +89,8 @@ func _at_a_stop() -> bool:
 	return false
 
 
-## When the ticket's vehicle leaves and arrives if boarded now, or why not. A tick can still stop it.
+## When the ticket's vehicle leaves and arrives, if it is boarded now, or why it cannot be. A tick
+## of the wait can still suspend its line.
 func _add_boarding() -> void:
 	var found: Variant = main.core.boarding()
 	if found is not Dictionary:

@@ -1,10 +1,10 @@
 //! B15: the macro simulation changes the transport network. When the market that supplies a line
-//! runs out, the line stops and a trip avoids it, and when stock returns it runs again. The log
-//! has a rule of the macro tick as the cause, and 720 ticks with the network take less than a
-//! second in a debug build (ADR 0021). The setting is that of a sample save: a line that a market
-//! supplies, a slower way round it, no ship, and a market that the news of the recorded fake
-//! turns both ways. Not looked at: where the vehicles of a stopped line are, who is on one, and
-//! what a trip does when its line stops on the way, or whether a held ticket of it boards.
+//! runs out, the line stops and a trip avoids it, and when stock returns it runs again. The log has
+//! a rule of the macro tick as the cause, and 720 ticks with the network take less than a second in
+//! a debug build (ADR 0021). The setting is that of a sample save: a line that a market supplies, a
+//! slower way round it, no ship, and a market that the news of the recorded fake turns both ways.
+//! Not looked at: where the vehicles of a stopped line are, who is on one, what a trip does when
+//! its line stops on the way, and whether a held ticket of a stopped line boards.
 
 use std::{
     path::Path,
