@@ -2807,7 +2807,7 @@ fn night() -> String {
     line_text(PLANET, "night", &STOPS[..2], [600, 1, 1_000])
 }
 
-/// The longest of the generated lines of the demo's planet from its first port.
+/// A generated line of the demo's planet whose ride is longer than a sleep.
 const LONG_LINE: &str = "gen:/corrowan/dassery/tannerow/line-4";
 
 /// Rides that are long enough for a sleep: on a line of a pack, and on a generated one.

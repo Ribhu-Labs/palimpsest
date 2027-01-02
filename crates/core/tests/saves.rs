@@ -6414,7 +6414,7 @@ fn a_load_refuses_a_ride_that_cannot_be() {
         vec![boarded.clone(), harmed(1_000_000)],
         // A death on the way, which makes no arrival.
         vec![harmed(1), boarded.clone(), wait(2 * takes)],
-        // A sleep in the seat, and one before the arrival.
+        // A sleep on the way, and one that ends just before the arrival.
         vec![boarded.clone(), wait(LEAST_SLEEP.0), PlayerFact::Slept],
         vec![
             boarded.clone(),
