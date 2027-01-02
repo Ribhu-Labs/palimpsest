@@ -1710,7 +1710,7 @@ impl Generator for CountsLines {
     ) -> Result<Content, GenerateError> {
         self.0.set(self.0.get() + 1);
         if self.1 && parent.as_str().starts_with("gen:/") {
-            // A test has no other way to make the error.
+            // `GenerateError` has no public constructor, but a bad path ID turns into one.
             return Err("".parse::<PathId>().unwrap_err().into());
         }
         GeneratorSet::standard().generate(world_seed, parent, params)
