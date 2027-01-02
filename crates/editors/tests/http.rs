@@ -2572,9 +2572,9 @@ fn a_preview_in_a_site_says_how_to_see_whether_the_game_has_it() {
     let editors = Editors::start(&demo());
     let note = "<p>The form takes any ID of a site in a region. In the game there is such a site \
                 only if <a href=\"/preview?generator=region\">the region generator</a> makes it \
-                from the same seed and it is of the kind shown there. The game runs it with the \
-                parameters of the setting, except that for a generated body it takes the chances \
-                from those of the setting and the body's environment.";
+                from the same seed and it is of the kind shown there. The game runs that generator \
+                with the parameters that the preview of the region takes when you change none of \
+                them.";
     // Before "Run", after it, and with a seed that is refused.
     for (seed, status) in [
         (&[][..], 200),
@@ -3719,4 +3719,207 @@ fn the_preview_takes_a_generated_body_as_the_parent() {
             assert_eq!(status, 422, "{generator} {seed} {parent}: {html}");
         }
     }
+}
+
+/// Regions of a generated moon and planet of the demo in which a game of seed 7 has other kinds of
+/// sites than the setting's chances give.
+const MOON_REGION: &str = "gen:/corrowan/s3-4/planet-1-moon-1/r0-0-0";
+const PLANET_REGION: &str = "gen:/corrowan/s3-4/planet-2/r1-2-2";
+
+const CHANCES: [&str; 4] = [
+    "params.settlement",
+    "params.ruin",
+    "params.cave",
+    "params.wild",
+];
+
+/// The kind of each site in the table of a preview of a region, by its slot.
+fn kinds(html: &str) -> BTreeMap<String, String> {
+    let rows = cells(html).into_iter();
+    rows.map(|row| (row[0].clone(), row[1].clone())).collect()
+}
+
+/// The kind of each site that the game has in a region, by its slot.
+fn sites_of(game: &Core, region: &str) -> BTreeMap<String, String> {
+    let sites = game.contents(&region.parse().unwrap()).unwrap();
+    let sites = sites.into_iter().filter_map(|made| match made.kind {
+        EntityKind::Site(kind) => Some((made.id.slot().to_owned(), kind.name().to_owned())),
+        _ => None,
+    });
+    sites.collect()
+}
+
+/// What a browser sends of the form on a page when nothing in it is touched.
+fn sent(html: &str) -> Vec<(String, String)> {
+    let (_, rest) = html.split_once("<form ").unwrap();
+    let (fields, _) = rest.split_once("</form>").unwrap();
+    let inputs = fields.split("<input ").skip(1);
+    let part = |input: &str, name: &str| {
+        let (_, rest) = input.split_once(&format!("{name}=\"")).unwrap();
+        plain(rest.split('"').next().unwrap())
+    };
+    inputs
+        .map(|input| (part(input, "name"), part(input, "value")))
+        .collect()
+}
+
+/// The page that a browser gets when these fields are changed in the form on `html` and it is sent.
+#[track_caller]
+fn send_form(editors: &Editors, html: &str, changed: &[(&str, &str)]) -> (u16, String) {
+    let mut fields = sent(html);
+    for (name, value) in changed {
+        let field = fields.iter_mut().find(|(field, _)| field == name);
+        field.unwrap_or_else(|| panic!("no field {name}: {html}")).1 = value.to_string();
+    }
+    let fields: Vec<_> = fields.iter().map(|(n, v)| (&n[..], &v[..])).collect();
+    get(editors, &format!("/preview?{}", form(&fields)))
+}
+
+/// Issue 441, A1. The expected sites are those of a game of the seed.
+#[test]
+fn a_preview_of_a_region_of_a_generated_body_has_the_sites_of_the_game() {
+    let editors = Editors::start(&demo());
+    let setting = Setting::load(&demo()).unwrap();
+    let game = new_game();
+    for region in [MOON_REGION, PLANET_REGION] {
+        let fields = [("seed", "7"), ("parent", region)];
+        let html = page(&editors, &preview("region", &fields));
+        assert_eq!(kinds(&html), sites_of(&game, region), "{region}");
+
+        // With the setting's chances there would be another kind.
+        let (body, _) = region.rsplit_once('/').unwrap();
+        let body = setting.body_in_game(&GeneratorSet::standard(), 7, &body.parse().unwrap());
+        let params = Params::Region {
+            body: body.unwrap().unwrap(),
+            params: setting.generator_params().region.clone(),
+        };
+        let (Content::Region(sites), _) = made(7, region, params) else {
+            panic!("no sites")
+        };
+        let theirs = sites.iter().map(|site| {
+            let kind = site.kind.name().to_owned();
+            (site.id.slot().to_owned(), kind)
+        });
+        assert_ne!(kinds(&html), theirs.collect(), "{region}");
+        let says = "for a generated body with the chances that the game uses there";
+        assert!(html.contains(says), "{html}");
+    }
+    let terrain = page(&editors, &preview("terrain", &[]));
+    assert!(!terrain.contains("for a generated body"), "{terrain}");
+}
+
+/// Issue 441: a browser sends every field, so a chance that comes back as the form filled it in by
+/// itself is not a typed one.
+#[test]
+fn the_sent_form_shows_the_sites_of_the_game_when_only_the_seed_and_the_parent_are_changed() {
+    let editors = Editors::start(&demo());
+    let game = new_game();
+    let opened = page(&editors, &preview("region", &[]));
+    // It starts on a body of a pack, as before.
+    let ours = Setting::load(&demo()).unwrap();
+    let ours = &ours.generator_params().region;
+    let ours = [ours.settlement, ours.ruin, ours.cave, ours.wild].map(|c| format!("{c:?}"));
+    assert_eq!(CHANCES.map(|chance| held(&opened, chance)), ours);
+    // Beside each chance the form holds, hidden, what it filled it with.
+    for chance in CHANCES {
+        let filled = held(&opened, &format!("filled.{chance}"));
+        assert_eq!(filled, held(&opened, chance), "{chance}");
+    }
+
+    let changed = [("seed", "7"), ("parent", MOON_REGION)];
+    let (status, moon) = send_form(&editors, &opened, &changed);
+    assert_eq!(status, 200, "{moon}");
+    assert_eq!(kinds(&moon), sites_of(&game, MOON_REGION));
+
+    // Only the seed: the chances of that seed's body.
+    let (status, six) = send_form(&editors, &moon, &[("seed", "6")]);
+    assert_eq!(status, 200, "{six}");
+    let of_six = Core::new_game(Setting::load(&demo()).unwrap(), 6).unwrap();
+    assert_eq!(kinds(&six), sites_of(&of_six, MOON_REGION));
+    assert_ne!(
+        held(&six, "params.settlement"),
+        held(&moon, "params.settlement")
+    );
+
+    // From one generated body to another, and back to one of a pack.
+    let (status, planet) = send_form(&editors, &moon, &[("parent", PLANET_REGION)]);
+    assert_eq!(status, 200, "{planet}");
+    assert_eq!(kinds(&planet), sites_of(&game, PLANET_REGION));
+    let pack = held(&opened, "parent");
+    let (status, back) = send_form(&editors, &planet, &[("parent", &pack)]);
+    assert_eq!(status, 200, "{back}");
+    assert_eq!(CHANCES.map(|chance| held(&back, chance)), ours);
+
+    // With a parent that is wrong the form has the setting's, and then the body's again.
+    let (status, wrong) = send_form(&editors, &moon, &[("parent", "nowhere")]);
+    assert_eq!(status, 422, "{wrong}");
+    assert_eq!(CHANCES.map(|chance| held(&wrong, chance)), ours);
+    let (status, html) = send_form(&editors, &wrong, &[("parent", MOON_REGION)]);
+    assert_eq!(status, 200, "{html}");
+    assert_eq!(kinds(&html), sites_of(&game, MOON_REGION));
+}
+
+/// Issue 441, R2.
+#[test]
+fn a_typed_chance_wins_on_a_generated_body_and_stays_when_the_form_is_sent_again() {
+    let editors = Editors::start(&demo());
+    let setting = Setting::load(&demo()).unwrap();
+    let body = "gen:/corrowan/s3-4/planet-1-moon-1".parse().unwrap();
+    let body = setting.body_in_game(&GeneratorSet::standard(), 7, &body);
+    let body = body.unwrap().unwrap();
+    // The hash of what the generator makes there with the chances that a form holds.
+    let hash = |html: &str| {
+        let [settlement, ruin, cave, wild] =
+            CHANCES.map(|chance| held(html, chance).parse().unwrap());
+        let params = RegionParams {
+            settlement,
+            ruin,
+            cave,
+            wild,
+        };
+        made(7, MOON_REGION, Params::Region { body, params }).1
+    };
+    let fields = [("seed", "7"), ("parent", MOON_REGION)];
+    let moon = page(&editors, &preview("region", &fields));
+    let bodys = CHANCES.map(|chance| held(&moon, chance));
+
+    let typed = [("params.settlement", "0.3")];
+    let (status, html) = send_form(&editors, &moon, &typed);
+    assert_eq!(status, 200, "{html}");
+    let mut expected = bodys.clone();
+    expected[0] = "0.3".to_owned();
+    assert_eq!(CHANCES.map(|chance| held(&html, chance)), expected);
+    assert_hash(&html, &hash(&html));
+    let (status, again) = send_form(&editors, &html, &[]);
+    assert_eq!(status, 200, "{again}");
+    assert_eq!(CHANCES.map(|chance| held(&again, chance)), expected);
+    assert_hash(&again, &hash(&html));
+
+    // On another body the typed one stays, and the others are that body's.
+    let (status, planet) = send_form(&editors, &again, &[("parent", PLANET_REGION)]);
+    assert_eq!(status, 200, "{planet}");
+    let of_planet = [("seed", "7"), ("parent", PLANET_REGION)];
+    let fresh = page(&editors, &preview("region", &of_planet));
+    let mut expected = CHANCES.map(|chance| held(&fresh, chance));
+    expected[0] = "0.3".to_owned();
+    assert_eq!(CHANCES.map(|chance| held(&planet, chance)), expected);
+
+    // A URL that does not say what a form was filled with is taken as typed, also where it has
+    // the setting's value.
+    let ours = format!("{:?}", setting.generator_params().region.settlement);
+    assert_ne!(ours, bodys[0]);
+    let fields = [&fields[..], &[("params.settlement", &ours[..])]].concat();
+    let html = page(&editors, &preview("region", &fields));
+    assert_eq!(held(&html, "params.settlement"), ours);
+    assert_hash(&html, &hash(&html));
+
+    // The text counts, not the number: the game's own, written otherwise, is typed.
+    let written = format!("{}0", bodys[0]);
+    let changed = [
+        ("params.settlement", &written[..]),
+        ("parent", PLANET_REGION),
+    ];
+    let (status, html) = send_form(&editors, &moon, &changed);
+    assert_eq!(status, 200, "{html}");
+    assert_eq!(held(&html, "params.settlement"), written);
 }

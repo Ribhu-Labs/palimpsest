@@ -6,7 +6,8 @@ will hold what this surface stores. So we put a game behind one type, change wha
 of it only by the start of a game, by commands, by the live steps that reach a time at which
 something is due or in which something happens to what is stored, and by an answer of the narrator,
 make every such change a fact with a cause, and compute what is generated each time it is asked
-for.
+for (but for the lines that a core keeps,
+[ADR 0021](0021-transport-network-and-fast-travel.md), D23).
 
 The research team made decisions D1 to D12 on 2026-12-22 under AGENTS.md rule 12 (#26; D12 is
 R8 of its comment), and D13 on the same day (#84). The points marked "implementer" were left
@@ -145,7 +146,9 @@ animals that hurt on the same day
     the setting because packs are read-only at play time, the generator set because the
     generated layer is a generator's output for a seed and a generator version
     (`VISION.md`, State model). Code that changes either in a running game is a finding
-    against that, not against rule 8.
+    against that, not against rule 8. Since #410 a core keeps the generated lines of one body
+    ([ADR 0021](0021-transport-network-and-fast-travel.md), D23) and would not make them anew
+    after such a change, nor after a state with another seed takes the place of its own.
 - **D6. The player** is an entity that a pack makes: a `player` record with a `body` and a
   `position` ([ADR 0004](0004-content-pack-format.md)). A position is the path ID of a body
   and three coordinates in metres from its centre, which turn with it. The region comes from
@@ -326,7 +329,8 @@ animals that hurt on the same day
   `habitat`. `sky::position`, `sky::orientation`, `sky::sky`, `Setting::body` and
   `Setting::sites` keep their signatures, for authored systems.
   `Setting::body_in_game` gives the radius and the regions of a body of any system,
-  `Setting::habitat_in_game` the environment of one that can have wildlife, and
+  `Setting::habitat_in_game` the environment of one that can have wildlife,
+  `Setting::region_chances_in_game` the chances of `region` on a body (ADR 0019, D15), and
   `Core::system_position` the place of a generated system in its realm (ADR 0019, D17).
   `Core::body` gives what a body is, not where it is at a time. The test
   `the_core_gives_every_body_and_its_sky_as_sky_and_setting_do` in
