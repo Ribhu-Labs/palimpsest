@@ -1,4 +1,4 @@
-{"format":1,"setting":"sample","seed":"7","time":5616000,"generators":{"galaxy":1,"line":1,"port":1,"region":1,"resident":1,"site":1,"species":1,"system":1,"terrain":1},"packs":[{"id":"pack","version":"1.0.0","hash":"d0cd3ce0f04f4b6b"},{"id":"lines","version":"1.0.0","hash":"b111feea2ae2b6c6"}]}
+{"format":1,"setting":"sample","seed":"7","time":5616000,"generators":{"galaxy":1,"line":1,"port":1,"region":1,"resident":1,"site":1,"species":1,"system":1,"terrain":1},"packs":[{"id":"pack","version":"1.0.0","hash":"d0cd3ce0f04f4b6b"},{"id":"lines","version":"1.0.0","hash":"6379281f931db160"}]}
 {"entity":{"id":"auth:/rim/lode/slate/r0-0-0/depot/market","kind":"demand","state":{"percent":20}}}
 {"entity":{"id":"auth:/rim/lode/slate/r0-0-0/depot/market","kind":"market","state":{"stock":0,"price":1000}}}
 {"entity":{"id":"auth:/rim/lode/slate/shuttle","kind":"line","state":{"since":5616000}}}

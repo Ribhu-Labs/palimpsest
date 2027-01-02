@@ -2,7 +2,7 @@
 # hash of the files of this pack, so one changed byte, here or in pack.toml, and its load
 # report has a line for the pack. The acceptance test of B15 plays here too.
 
-# Large, so that a walk takes days and a line hours or minutes.
+# Large, so that the walk to the mine takes hours.
 [[body]]
 id = "auth:/rim/lode/slate"
 name = "Slate"

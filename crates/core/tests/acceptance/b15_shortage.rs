@@ -4,7 +4,7 @@
 //! second in a debug build (ADR 0021). The setting is that of a sample save: a line that a market
 //! supplies, a slower way round it, no ship, and a market that the news of the recorded fake
 //! turns both ways. Not looked at: where the vehicles of a stopped line are, who is on one, and
-//! why a line stops for a trip on the way.
+//! what a trip does when its line stops on the way.
 
 use std::{
     path::Path,
