@@ -562,8 +562,9 @@ another Issue is from that one.
     capacity that it comes from.
   - **Too heavy.** Where the ship could not take off from here after a refit, the line warns. It does
     not stop the choice (D32).
-  - **A refusal** is as on the page of the trips (D14): no row is greyed, and a refused choice opens
-    the same bay again with the reason in its first rows.
+  - **A line that the core refuses cannot be chosen**, as on the page of the jumps (D15): it has the
+    core's reason, no row is greyed, and choosing it changes nothing and opens the same bay again
+    with the reason in its first rows and in the line `Refused`.
   - **After a change** the page opens on the bays, with the mark on the bay that was changed, which
     has what moved into it if a module was taken out.
   - **The ship's node** follows the change as it does any other
