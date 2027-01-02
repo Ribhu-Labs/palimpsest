@@ -443,6 +443,9 @@ const REGION: &str = "region";
 /// outside the range that its field names. It also refuses chances that add up to
 /// more than 1 + 1e-9: they may add up to 1, and the 1e-9 is for rounding.
 ///
+/// What a setting has here is what a body of a pack gets. A generated body has fewer settlements
+/// where its environment harms, and more ruins in their place (ADR 0019, D21).
+///
 /// The sum is over all four chances as a setting has them after its packs are merged,
 /// and a chance that no pack sets has its default. So a pack that raises one chance may
 /// have to lower another: a setting whose packs set only `params.settlement = 0.6` for

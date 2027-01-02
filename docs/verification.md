@@ -110,8 +110,10 @@ Pick the hardest test to fool that fits.
    which does nothing yet, is deleted: nearly any input fails there, so it says
    nothing of the code to come. One saved after the PR's own code took the place
    of the stub is committed, however unfinished that code was. One saved while the
-   property itself was wrong is deleted. The PR body says which were deleted, and
-   why. One property test does not use `proptest`:
+   PR was still writing the property, and had it wrong, is deleted. A case on which a
+   property, as `main` has it, failed is committed, whichever side was wrong, the
+   property or the code. The PR body says which were deleted, and why. One property
+   test does not use `proptest`:
    `a_save_changes_only_the_field_or_nothing` in `crates/editors/tests/http.rs`
    has a generator, a seed and a case count of its own. The gate's seed and case
    count do not reach it, and it saves no counterexample.

@@ -177,8 +177,11 @@ of `crates/core/src/generators/`. A test named here without a file is in
   - Implementer: the editors' preview shows the candidates of each slot and says that it shows no
     ports (`a_preview_shows_what_the_core_makes_of_the_values_of_the_setting` in
     `crates/editors/tests/http.rs`).
-  - A generated body has ports too (`a_generated_body_has_ports`).
-  - At the demo's chances all 32 miss about once in 700,000. The slot then has no port
+  - A generated body can have ports too (`a_generated_body_has_ports`). A harsh one has fewer
+    settlements ([ADR 0019](0019-generated-systems.md), D21), so a slot of it misses more often,
+    and one where nobody could live has no port.
+  - On a body of a pack, at the demo's chances (`settlement` 0.1 in each of the 4 site slots of a
+    region), all 32 miss about once in 700,000. The slot then has no port
     (`a_slot_whose_candidates_have_no_settlement_has_no_port`), and a place with no stop has no
     transport, which `VISION.md` allows.
   - A port keeps the number of its slot, so a body can have ports and no `port-1` (D21).

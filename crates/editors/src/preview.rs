@@ -47,8 +47,9 @@ pub fn answer(setting: &Setting, query: &Query) -> Option<Answer> {
     );
     let any = format!(
         "<p>The form takes any ID of a site in a region. In the game there is such a site only if \
-         {region} makes it from the same seed, with the parameters of the setting, and it is of \
-         the kind shown there."
+         {region} makes it from the same seed and it is of the kind shown there. The game runs it \
+         with the parameters of the setting, except that for a generated body it takes the chances \
+         from those of the setting and the body's environment."
     );
     let notes = match generator.name() {
         "site" => format!("{any}</p>\n"),
@@ -62,9 +63,8 @@ pub fn answer(setting: &Setting, query: &Query) -> Option<Answer> {
                    has a settlement.</p>\n"
             .to_owned(),
         "line" => "<p>The lines join the ports that a game of this seed has on the body, with \
-                   the parameters of the setting for all but the line generator: at most 31 \
-                   ports, so at most 30 lines. A line of a pack that takes the place of one is \
-                   not shown.</p>\n"
+                   all but the line generator run as in the game: at most 31 ports, so at most \
+                   30 lines. A line of a pack that takes the place of one is not shown.</p>\n"
             .to_owned(),
         "system" => "<p>In the game only a cell of a realm with a system_grid has a generated \
                      system, and none where a pack has a system. The form does not look up \

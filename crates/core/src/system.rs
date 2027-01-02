@@ -10,7 +10,11 @@ use crate::{
     command::Core,
     environment::Environment,
     galaxy_map::designation,
-    generators::{self, BodyKind, Cell, Content, GenerateError, GeneratorSet, Params, SystemBody},
+    generators::{
+        self, BodyKind, Cell, Content, GenerateError, GeneratorSet, Params, RegionParams,
+        SystemBody,
+    },
+    life::harm_of,
     lookup::{LookupError, World},
     path_id::{InvalidPathId, Layer, PathId},
     record::RecordType,
@@ -140,6 +144,17 @@ impl<'a> Bodies<'a> {
     pub fn environment(self, id: &PathId) -> Option<Environment> {
         let authored = self.setting.environment(id.as_str());
         authored.or_else(|| self.one(id, |_, body| body.environment))
+    }
+
+    /// The chances of the generator `region` on the body with this ID: on a generated one those
+    /// that its environment leaves of the setting's, and on any other those of the setting.
+    pub fn region_chances(self, id: &PathId) -> Result<RegionParams, GenerateError> {
+        let chances = &self.setting.generator_params().region;
+        let found = self.generated(id)?;
+        Ok(found.map_or_else(
+            || chances.clone(),
+            |(bodies, at)| settled(chances, &bodies[at].environment),
+        ))
     }
 
     /// The environment of a body that can have wildlife: one with regions, so that it has
@@ -309,6 +324,26 @@ impl<'a> Bodies<'a> {
     }
 }
 
+/// On a generated body nobody settles where the environment takes this much health in an hour
+/// from somebody whom nothing protects.
+const UNLIVABLE: u32 = 500;
+
+/// The chances of the generator `region` on a generated body with this environment: of `chances`,
+/// the settlements lose more the more the environment harms, and what they lose goes to ruins
+/// (`docs/adr/0019-generated-systems.md`, D21).
+fn settled(chances: &RegionParams, environment: &Environment) -> RegionParams {
+    let harm: u32 = harm_of(environment).iter().sum();
+    let share = f64::from(UNLIVABLE.saturating_sub(harm)) / f64::from(UNLIVABLE);
+    let settlement = chances.settlement * share;
+    let ruin = chances.ruin + (chances.settlement - settlement);
+    RegionParams {
+        settlement,
+        // At most 1: the two of the setting can add up to a little more, for rounding.
+        ruin: if ruin > 1.0 { 1.0 } else { ruin },
+        ..chances.clone()
+    }
+}
+
 /// The body that this one goes round.
 fn parent(record: &Record) -> Option<PathId> {
     record.get("parent").and_then(Value::as_str)?.parse().ok()
@@ -414,6 +449,107 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+
+    const CHANCES: RegionParams = RegionParams {
+        settlement: 0.2,
+        ruin: 0.4,
+        cave: 0.3,
+        wild: 0.1,
+    };
+    const CALM: Environment = Environment {
+        pressure: 100_000.0,
+        oxygen: 0.2,
+        temperature: 290.0,
+        radiation: 0.0,
+        toxicity: 0.0,
+    };
+
+    /// What each environment takes in an hour is worked out by hand from ADR 0022, E1.
+    #[test]
+    fn settlements_lose_a_500th_of_their_chance_for_each_point_of_harm_and_ruins_take_it() {
+        let hot = |temperature| Environment {
+            temperature,
+            ..CALM
+        };
+        let airless = Environment {
+            pressure: 0.0,
+            ..CALM
+        };
+        let cases = [
+            ("nothing harms", CALM, 0),
+            ("no air: 120", airless, 120),
+            ("130 K: 100", hot(130.0), 100),
+            ("370 K: 50", hot(370.0), 50),
+            (
+                "radiation: 200",
+                Environment {
+                    radiation: 2.005e-3,
+                    ..CALM
+                },
+                200,
+            ),
+            (
+                "toxins: 100",
+                Environment {
+                    toxicity: 1.0,
+                    ..CALM
+                },
+                100,
+            ),
+            (
+                "no air at 370 K: 170",
+                Environment {
+                    temperature: 370.0,
+                    ..airless
+                },
+                170,
+            ),
+            ("819 K: 499", hot(819.0), 499),
+            ("820 K: 500", hot(820.0), 500),
+            ("2000 K: more", hot(2_000.0), 500),
+        ];
+        for (name, environment, harm) in cases {
+            let found = settled(&CHANCES, &environment);
+            let settlement = 0.2 * f64::from(500 - harm) / 500.0;
+            assert!(
+                (found.settlement - settlement).abs() < 1e-12,
+                "{name}: {found:?}"
+            );
+            assert!(
+                (found.ruin - (0.6 - settlement)).abs() < 1e-12,
+                "{name}: {found:?}"
+            );
+            assert_eq!((found.cave, found.wild), (0.3, 0.1), "{name}");
+        }
+        // Exactly, so that no site of such a body is another than with the setting's chances.
+        assert_eq!(settled(&CHANCES, &CALM), CHANCES);
+    }
+
+    /// The setting's chances can add up to a little more than 1, and `region` takes no chance
+    /// above 1.
+    #[test]
+    fn the_generator_takes_the_chances_of_a_deadly_body_when_those_of_the_setting_are_full() {
+        let full = RegionParams {
+            settlement: 0.5,
+            ruin: 0.5 + 5e-10,
+            cave: 0.0,
+            wild: 0.0,
+        };
+        let deadly = Environment {
+            temperature: 2_000.0,
+            ..CALM
+        };
+        let params = Params::Region {
+            body: generators::Body {
+                radius: 1_500.0,
+                region_grid: NonZeroU32::MIN,
+            },
+            params: settled(&full, &deadly),
+        };
+        let region = "gen:/a/b/c/r0-0-0".parse().unwrap();
+        let made = GeneratorSet::standard().generate(7, &region, &params);
+        assert!(matches!(made, Ok(Content::Region(_))), "{made:?}");
+    }
 
     /// One view is asked for a body of one system, then of another, then of the first again, and
     /// gives each as a view that was asked nothing before does.

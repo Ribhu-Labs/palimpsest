@@ -372,7 +372,7 @@ func _find_faults() -> void:
 		# The module kinds of the demo, also one that its ship does not have.
 		"module": "", "module/engine": "", "module/heavy-engine": "",
 		"module/warp-core": UNLISTED, "module/engine/nozzle": "the client has no such kind",
-		# The vehicles of the lines of the demo, and of a kind that no line can have.
+		# A vehicle of the kind of the demo's pack line, and of a kind that no line can have.
 		"vehicle": "", "vehicle/train": "", "vehicle/rocket": UNLISTED, "vehicle/train/wheel": "the client has no such kind",
 	}
 	# The corners of a part are about its middle, and those of `good` above its place.
