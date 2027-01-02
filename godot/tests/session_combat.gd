@@ -526,7 +526,7 @@ func _load_and_clear() -> void:
 	await _tap("load")
 	_expect("the load gives the game of the camp", _scene.core.condition()["dead"], false)
 	_expect("and clears the line", _line(), "")
-	_expect("with what was in hand", _carried().size(), 4)
+	_expect("with all that was carried", _carried().size(), 4)
 
 
 ## An animal of a generated species is called by its body plan, as one of a record is.

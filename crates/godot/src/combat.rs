@@ -157,11 +157,7 @@ mod tests {
             let [east, north, above] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
                 .map(|axis| frame.to_parent(axis))
                 .map(|end| [0, 1, 2].map(|k| end[k] - start[k]));
-            for off in [
-                [0.0; 3],
-                [800.0, -800.0, 0.0],
-                [3_000.0, 2_000.0, 500.0],
-            ] {
+            for off in [[0.0; 3], [800.0, -800.0, 0.0], [3_000.0, 2_000.0, 500.0]] {
                 let place = frame.to_parent(off);
                 let up = place.map(|part| part / dot(place, place).sqrt());
                 for heading in [-3.0_f64, -1.0, 0.0, 0.7, 2.5] {
@@ -170,17 +166,18 @@ mod tests {
                         let camera = [0, 1, 2].map(|k| {
                             (east[k] * sin + north[k] * cos) * pitch.cos() + above[k] * pitch.sin()
                         });
-                        let (heading, pitch) =
-                            from_the_horizon_at(place, frame, [heading, pitch]);
+                        let (heading, pitch) = from_the_horizon_at(place, frame, [heading, pitch]);
                         let [sin, cos] = [heading.sin(), heading.cos()];
                         let way = [0, 1, 2].map(|k| east[k] * sin + north[k] * cos);
                         let rise = dot(way, up);
                         let level = [0, 1, 2].map(|k| way[k] - rise * up[k]);
                         let level = level.map(|part| part / dot(level, level).sqrt());
-                        let core =
-                            [0, 1, 2].map(|k| level[k] * pitch.cos() + up[k] * pitch.sin());
+                        let core = [0, 1, 2].map(|k| level[k] * pitch.cos() + up[k] * pitch.sin());
                         let off_by = [0, 1, 2].map(|k| core[k] - camera[k]);
-                        assert!(dot(off_by, off_by) < 1e-18, "{middle:?} {place:?}: {off_by:?}");
+                        assert!(
+                            dot(off_by, off_by) < 1e-18,
+                            "{middle:?} {place:?}: {off_by:?}"
+                        );
                     }
                 }
             }
