@@ -693,8 +693,8 @@ impl World<'_> {
     }
 
     /// The lines that the generator `line` makes between the ports of a body, but for those at
-    /// the path of a line of a pack, which takes their place. A view of a [`Core`] makes them
-    /// only where those of another body were made last.
+    /// the path of a line of a pack, which takes their place. A view of a [`Core`] takes them
+    /// from what the core keeps, where that is of this body.
     pub(crate) fn generated_lines(&self, body: &PathId) -> Result<Vec<Line>, GenerateError> {
         let Some(kept) = self.kept_lines else {
             return self.make_lines(body);

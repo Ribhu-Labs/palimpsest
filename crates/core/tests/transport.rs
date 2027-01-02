@@ -1662,8 +1662,7 @@ fn port_of_a_pack_body_and_of_a_generated_one(core: &Core) -> [PathId; 2] {
 fn the_lines_of_two_bodies_asked_for_in_turn_are_those_that_a_fresh_core_gives() {
     let setting = demo_with("");
     let new = || Core::new_game(setting.clone(), SEED).unwrap();
-    // What asks for the lines of the body of the stop, and `nearby`, which asks for those of the
-    // body of the player.
+    // Queries that ask for the lines of the body of the stop or of that of the player.
     let answers = |core: &Core, stop: &PathId| {
         let lines = core.lines_at(stop).unwrap();
         let line = lines.last().expect("a line stops at a port").id.clone();

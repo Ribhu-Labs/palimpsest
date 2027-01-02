@@ -246,14 +246,14 @@ of `crates/core/src/generators/`. A test named here without a file is in
   - Implementer (#410): a `Core` keeps the generated lines of the body that was asked for last, and
     makes those of a body again only after those of another were asked for
     (`the_lines_of_a_body_are_made_once_until_those_of_another_are_asked_for` and
-    `the_lines_of_two_bodies_asked_for_in_turn_are_those_that_a_fresh_core_gives`). The client asks
-    for lines many times for one body, and making them is most of what those queries took. They
-    follow from the setting, the generators and the seed of the core and from the body, through its
-    environment too ([ADR 0019](0019-generated-systems.md), D21), and a core changes none of the
-    first three (read). So nothing makes the kept lines stale, and no save has them. The PR of #410
-    has the measured times.
-  - Rejected: keeping only the lines near the player, as every line of a body joins the port of the
-    lowest slot (D21), so its buildings are needed for any of them.
+    `the_lines_of_two_bodies_asked_for_in_turn_are_those_that_a_fresh_core_gives`). Before, each
+    query of a generated line made them, and the client makes many for one body. They follow from
+    the setting, the generators and the seed of the core and from the body, through its environment
+    too ([ADR 0019](0019-generated-systems.md), D21), and a core changes none of the first three
+    (read). So nothing makes the kept lines stale, and no save has them. The PR of #410 has the
+    measured times.
+  - Rejected: making only the lines near the player. Every line of a body joins the port of the
+    lowest slot (D21), so at that port it saves nothing.
   - The stops of the kept lines are looked up again at each query, which costs little beside what
     making the lines did.
 - **D24. Implementer: a plan has the generated lines of the bodies that it can ride on:** the
