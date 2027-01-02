@@ -12,7 +12,9 @@ const Wildlife := preload("res://wildlife.gd")
 
 ## What the line says of an outcome, before what a person sees of whom it names.
 const WORDS: Dictionary[String, String] = {"hit": "HIT", "killed": "KILLED", "hurt": "HURT BY"}
-## On how many drawn frames whoever an outcome names is white.
+## The least live steps from the start of one flash to the next, whomever each is on: half a second.
+const APART := 30
+## For how many live steps whoever an outcome names is white.
 const FLASH := 12
 ## How far the line is from the bottom of the window, in pixels: above the mark of the take-off, and
 ## the panels of a flight and a ride, which are in its column.
@@ -23,8 +25,11 @@ var _mark: ColorRect
 var _line: PanelContainer
 var _text: Label
 var _white: StandardMaterial3D
-## The drawn frames that each animal or resident is still white, by its path ID.
-var _white_for: Dictionary[String, int] = {}
+## Whom the last flash was on, by its path ID.
+var _flashed := ""
+## The physics frame in which the last flash began, also one of a game that was left. Each takes a
+## live step, but one that a load or a refusal ends.
+var _began := -APART
 ## The game that the line is of.
 var _of: Core
 
@@ -79,27 +84,34 @@ func show_lines() -> void:
 	if main.core != _of:
 		_of = main.core
 		_line.hide()
-		_white_for.clear()
+		_flashed = ""
+	var named := ""
 	for outcome: Dictionary in main.core.take_outcomes():
 		var kind: String = outcome["outcome"]
 		var id: String = outcome["id"]
 		_text.text = "%-9s%s" % [WORDS[kind], outcome["what"]]
 		_line.show()
-		_white_for[id] = FLASH
-	_colour_the_named()
+		# One that was killed has no node any more, and its outcome gives no flash.
+		if _node(id) != null:
+			named = id
+	var now := Engine.get_physics_frames()
+	if named != "" and now - _began >= APART:
+		# The last one is still white where no frame was drawn since it ended.
+		_colour(false)
+		_flashed = named
+		_began = now
+	_colour(now - _began < FLASH)
 
 
-## Makes those white that an outcome named in the last frames, over whatever colour their nodes have.
-func _colour_the_named() -> void:
+## The node of an animal or a resident, or `null`.
+func _node(id: String) -> Node3D:
 	var wildlife: Wildlife = main.get_node("Wildlife")
-	for id: String in _white_for.keys():
-		var left := _white_for[id]
-		var node: Node3D = wildlife.nodes.get(id, main.nodes.get(id))
-		# One that was killed has no node any more.
-		if node != null:
-			for mesh: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
-				mesh.material_overlay = _white if left > 0 else null
-		if left > 0:
-			_white_for[id] = left - 1
-		else:
-			_white_for.erase(id)
+	return wildlife.nodes.get(id, main.nodes.get(id))
+
+
+## Makes the whole of whom the flash is on white, over whatever colour its node has, or takes that off.
+func _colour(white: bool) -> void:
+	var node := _node(_flashed)
+	if node != null:
+		for mesh: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
+			mesh.material_overlay = _white if white else null

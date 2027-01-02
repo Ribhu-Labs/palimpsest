@@ -54,6 +54,8 @@ func _initialize() -> void:
 	await _die()
 	await _hit_a_resident()
 	await _load_and_clear()
+	await _limit_the_flash()
+	await _two_bites_close_together()
 	await _hit_a_generated_species()
 	if _failed:
 		quit(1)
@@ -87,7 +89,7 @@ func _hit_with_nothing_in_hand() -> void:
 	await _tap("attack")
 	_expect("an unarmed blow", _line(), "HIT      quadruped")
 	_expect("no reason is shown for it", _readout("Refused"), "")
-	_see_the_colour(id)
+	await _see_the_colour(id)
 	_scene.set_process(true)
 
 
@@ -111,17 +113,17 @@ func _is_white(entity: Dictionary) -> bool:
 	return _coloured(id) > 0
 
 
-## The whole of whom an outcome names is white for `FLASH` drawn frames, of which `_tap` drew the
-## first, and then has its own colour again.
+## The whole of whom an outcome names is white for `FLASH` live steps from the frame that `_tap` drew
+## last, and then has its own colour again.
 func _see_the_colour(id: String) -> void:
 	var wildlife: Wildlife = _scene.get_node("Wildlife")
 	var parts := wildlife.nodes[id].find_children("*", "MeshInstance3D", true, false).size()
 	_expect("an animal has more than one part", parts > 1, true)
 	_expect("all of the animal is white", _coloured(id), parts)
-	for frame: int in Combat.FLASH - 1:
-		_scene._process(0)
+	for step: int in Combat.FLASH - 1:
+		await _draw_after(1)
 		_expect("and stays so", _coloured(id), parts)
-	_scene._process(0)
+	await _draw_after(1)
 	_expect("after that it has its own colour", _coloured(id), 0)
 
 
@@ -504,6 +506,8 @@ func _hit_a_resident() -> void:
 	var first: String = residents[0]["id"]
 	_go_to(first, Vector3(1.2, 0, 0))
 	_scene.set_process(false)
+	# So long after the last bite that the blow has its flash.
+	await _frames(Combat.APART)
 	_aim_above(first, 0.9)
 	var time: int = _scene.core.time()
 	var place: Vector3 = _place(first)
@@ -556,8 +560,163 @@ func _load_and_clear() -> void:
 	_scene.set_process(true)
 
 
+## No flash begins sooner than `APART` live steps after the last one began, whomever it is on, and a
+## flash lasts `FLASH` of them, however often a frame is drawn. The session draws the frames itself:
+## physics frames pass without one, and `_process` draws one without them.
+func _limit_the_flash() -> void:
+	var grazers := _animals("browser")
+	_expect("there are three grazers", grazers.size() >= 3, true)
+	var first: String = grazers[0]["id"]
+	var second: String = grazers[1]["id"]
+	var third: String = grazers[2]["id"]
+	_scene.set_process(false)
+	await _frames(Combat.APART)
+	_blow(first)
+	_expect("a flash begins", _coloured(first) > 0, true)
+	for i: int in 3 * Combat.FLASH:
+		_scene._process(0)
+	_expect("drawn frames do not end it", _coloured(first) > 0, true)
+	await _frames(Combat.FLASH - 2)
+	_blow(second)
+	_expect("a blow soon after starts no flash", [_coloured(first) > 0, _coloured(second)], [true, 0])
+	await _draw_after(1)
+	_expect("and the first is still white", _coloured(first) > 0, true)
+	await _draw_after(1)
+	_expect("for no longer than it would have been", [_coloured(first), _coloured(second)], [0, 0])
+	await _frames(Combat.APART - Combat.FLASH - 1)
+	_blow(second)
+	_expect("none begins a step too soon", _coloured(second), 0)
+	await _draw_after(1)
+	_expect("and none was kept for later", [_coloured(first), _coloured(second)], [0, 0])
+	_blow(second)
+	_expect("one begins as soon as it may", _coloured(second) > 0, true)
+	# No frame is drawn before the next flash, which still ends this one.
+	await _frames(Combat.APART)
+	_blow(first)
+	_expect("only one is white", [_coloured(first) > 0, _coloured(second)], [true, 0])
+	# Two blows before a frame is drawn: the one that the line names has the flash.
+	await _frames(Combat.APART)
+	_strike_beside(first)
+	_strike_beside(second)
+	_scene._process(0)
+	_expect("of two in a frame, one is white", [_coloured(first), _coloured(second) > 0], [0, true])
+	# A kill has no node to colour, so the hit before it in the same frame has the flash.
+	await _take_in_hand("bow")
+	await _frames(Combat.APART)
+	_strike_beside(second)
+	_kill(first)
+	_scene._process(0)
+	_expect("the line names the kill", _line(), "KILLED   quadruped")
+	_expect("and the one that was hit before it is white", _coloured(second) > 0, true)
+	# And a kill alone uses up nothing.
+	await _frames(Combat.APART)
+	_kill(third)
+	_scene._process(0)
+	_blow(second)
+	_expect("a blow right after a kill has its flash", _coloured(second) > 0, true)
+	# The count goes on with the panel open.
+	await _tap("panel")
+	await _frames(Combat.APART)
+	_blow(second)
+	_expect("a flash with the panel open", _coloured(second) > 0, true)
+	await _tap("panel")
+	# A load ends the white, and not the count.
+	await _tap("load")
+	_blow(second)
+	_expect("none begins right after a load", _coloured(second), 0)
+	await _frames(Combat.APART)
+	_blow(second)
+	_expect("and one later", _coloured(second) > 0, true)
+	_scene.set_process(true)
+
+
+## Lets so many physics frames pass and then draws one.
+func _draw_after(steps: int) -> void:
+	await _frames(steps)
+	_scene._process(0)
+
+
+## An unarmed blow from beside a grazer, which lands in a step of the session's own, and the drawn
+## frame that takes what it did.
+func _blow(id: String) -> void:
+	_text().text = ""
+	_strike_beside(id)
+	_scene._process(0)
+	_expect("the blow lands and is on the line", _line(), "HIT      quadruped")
+
+
+## `_go_to` by way of the camp, which is near every grazer, with no frame drawn. The teleport to it
+## puts back one that has fled, so that `_go_to` reads where it roams.
+func _go_beside(id: String) -> void:
+	_expect("back to the camp", _scene.core.teleport(_scene.core.player_body(), _camp), "ok")
+	_go_to(id, Vector3(1.2, 0, 0), false)
+
+
+## An unarmed blow from beside a grazer. No frame is drawn.
+func _strike_beside(id: String) -> void:
+	_go_beside(id)
+	_strike("", id)
+
+
+## An attack on an animal, and the step that resolves it. No frame is drawn.
+func _strike(weapon: String, id: String) -> void:
+	_aim_at(id)
+	_expect("an attack", _scene.core.attack(weapon, _scene.origin, _scene.heading, _scene.pitch), "ok")
+	_expect("a step", _scene.core.step(), "ok")
+
+
+## Arrows of the bow from beside a grazer until it is dead. No frame is drawn.
+func _kill(id: String) -> void:
+	_go_beside(id)
+	for i: int in 20:
+		if _place(id) == null:
+			return
+		_strike(_carried_id("bow"), id)
+	_expect("the grazer dies", false, true)
+
+
+## Two pack hunters that bite within half a second give one flash, and the line and the health tell
+## both bites. Where the player stands was found by trying: south of the camp, between a herd of one
+## region and a herd of the next.
+func _two_bites_close_together() -> void:
+	_scene.set_process(false)
+	await _frames(Combat.APART)
+	_scene.start(Core.new_game(ProjectSettings.globalize_path(SETTING), Main.SEED))
+	_scene._process(0)
+	_go(Vector3(0, 0, -450))
+	var at: Vector3 = _scene.core.player_place(_scene.origin)
+	_go(at + Vector3(-40, 2, 55))
+	var hunters := _animals("stalker")
+	var health: int = _scene.core.condition()["health"]
+	var bites := 0
+	var since := 0
+	for step: int in 1500:
+		await _frames(1)
+		since += 1
+		if _scene.core.condition()["health"] == health:
+			continue
+		# So that the line has what this bite writes, and not the words of the last one.
+		_text().text = ""
+		_scene._process(0)
+		_see_the_bite(health)
+		health = _scene.core.condition()["health"]
+		bites += 1
+		if bites > 1 and since < Combat.APART:
+			break
+		_expect("whoever bit is white", hunters.filter(_is_white).size(), 1)
+		since = 0
+	_expect("two bites came within half a second", bites > 1 and since < Combat.APART, true)
+	_expect("the second has no flash", hunters.filter(_is_white).size(), 0)
+	await _draw_after(Combat.APART - since)
+	_expect("also not later", hunters.filter(_is_white).size(), 0)
+	print("Two bites %d steps apart" % since)
+	_scene.set_process(true)
+
+
 ## An animal of a generated species is called by its body plan, as one of a record is.
 func _hit_a_generated_species() -> void:
+	# So long after the last flash, of the game before this one, that the blow has its own.
+	await _frames(Combat.APART)
 	_scene.start(Core.new_game(ProjectSettings.globalize_path(GENERATED), Main.SEED))
 	var species: Dictionary = _scene.core.species(_scene.core.player_body())
 	var near: Array[Dictionary] = _scene.core.nearby(300.0, _scene.origin)
@@ -669,7 +828,7 @@ func _place(id: String) -> Variant:
 
 ## Teleports the player to a place in the view. The core has no way from the view to the body, so
 ## the axes of the view are seen by three teleports of 100 m.
-func _go(to: Vector3) -> void:
+func _go(to: Vector3, draw: bool = true) -> void:
 	var core := _scene.core
 	var origin := _scene.origin
 	var body := core.player_body()
@@ -682,14 +841,15 @@ func _go(to: Vector3) -> void:
 		axes.append(seen / 100.0)
 	var way := Basis(axes[0], axes[1], axes[2]).transposed() * to
 	_expect("a teleport", core.teleport(body, PackedFloat64Array([origin[0] + way.x, origin[1] + way.y, origin[2] + way.z])), "ok")
-	_scene._process(0)
+	if draw:
+		_scene._process(0)
 
 
 ## Teleports the player to so far from an animal. A teleport ends every wound and puts the animals
 ## back where they roam.
-func _go_to(id: String, off: Vector3) -> void:
+func _go_to(id: String, off: Vector3, draw: bool = true) -> void:
 	var there: Vector3 = _place(id)
-	_go(there + off)
+	_go(there + off, draw)
 
 
 ## Turns the view, which is the aim, to the middle of an animal of the fight setting.
@@ -747,6 +907,11 @@ func _frames(count: int) -> void:
 		if _watched != "":
 			_aim_at(_watched)
 		await physics_frame
+
+
+func _text() -> Label:
+	var text: Label = _scene.get_node("Features/Combat/Line").get_child(0)
+	return text
 
 
 ## What the line of the last outcome says, or nothing where it does not show.

@@ -567,11 +567,21 @@ implementer. A point that names another Issue is from that one.
     mark points.
   - The binding keeps what the steps tell of a hit, a kill or a bite until the client takes it,
     and no more than `MOST_OUTCOMES`. A line in the lower right names the last one, until the next,
-    a new game or a load. Whoever an outcome names is white for `FLASH` drawn frames, and a new
-    game or a load ends that too.
+    a new game or a load.
+  - An outcome makes whom it names white for `FLASH` live steps, but no flash begins sooner than
+    `APART` live steps (half a second) after the last one began, whomever it is on. An outcome in
+    between has no flash, then or later, and does not prolong the one that runs. Of the outcomes
+    that one drawn frame takes, the last whose target has a node counts; one that was killed has
+    none, so it uses up no flash. A new game or a load ends the white and not the count. Why: at a
+    bite a hunter can fill half of the window, which goes from its colour to near white and back,
+    and several hunters can bite within a second.
+  - Implementer: the steps are counted as the physics frames of the engine. `main.gd` takes a live
+    step in each but those that it ends early, as at a load. They go on while the panel is open,
+    and do not depend on how often a frame is drawn.
   - Implementer: neither a species nor a resident has a name, so the line names an animal by its
     body plan, and says "resident".
-  - `godot/tests/session_combat.gd` holds this, the test at the end of `combat.rs` the turning of
+  - `godot/tests/session_combat.gd` holds this (`_limit_the_flash` and
+    `_two_bites_close_together` the flash), the test at the end of `combat.rs` the turning of
     the aim, and `_read_while_aiming` in `godot/tests/session_controls.gd` what aim does to `drop`
     and `throw`.
 - **P1.** The scene gives a command only for a key or its control on a pad (K2).
