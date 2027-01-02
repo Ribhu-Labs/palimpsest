@@ -489,8 +489,8 @@ func _die() -> void:
 
 
 ## A new game clears the line. A resident has no name, and no body plan. The blow is pressed in the
-## same frame as a wait, which would drop an attack that was sent before it. A resident is one whom
-## the hour of the wait leaves in place.
+## same frame as a wait, which would drop an attack that was sent before it. The hour of the wait
+## leaves the resident in place.
 func _hit_a_resident() -> void:
 	_expect("there is a line", _line() != "", true)
 	_scene.start(Core.new_game(ProjectSettings.globalize_path(DEMO), Main.SEED))
