@@ -18,6 +18,7 @@ mod b13_one_universe;
 mod b14_generated_network;
 mod b18_life_systems;
 mod b19_wildlife_and_hunting;
+mod b20_ground_combat;
 mod b23_gravity_and_walking;
 mod b24_thrown_objects;
 mod b2_sound_systems;

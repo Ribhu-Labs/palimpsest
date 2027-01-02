@@ -33,7 +33,9 @@ with exposure and death on 2026-12-30, and D8 on 2026-12-31;
 [ADR 0022](0022-life-wildlife-and-combat.md#exposure-protection-and-death) says what they are. #303
 added the direction of an entity to that section on 2026-12-31. #285 added the purse to D10 on
 2026-12-31. #310 brought D1, D5, D10 and D12 in line with attack and hunting on 2027-01-01
-([ADR 0022](0022-life-wildlife-and-combat.md#attack-and-hunting)).
+([ADR 0022](0022-life-wildlife-and-combat.md#attack-and-hunting)). #314 brought D1 in line with
+animals that hurt on the same day
+([ADR 0022](0022-life-wildlife-and-combat.md#animals-near-the-player)).
 
 ## Decisions
 
@@ -53,7 +55,9 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
   - in a live step that reaches the arrival of a ride, by the wait of a commit and the arrival
     ([ADR 0021](0021-transport-network-and-fast-travel.md), D37);
   - in a live step that changes what harms the player or in which they die, by a commit and, for a
-    change, the fact `endured` ([ADR 0022](0022-life-wildlife-and-combat.md), E3 and E5).
+    change, the fact `endured` ([ADR 0022](0022-life-wildlife-and-combat.md), E3 and E5);
+  - in a live step in which an animal hurts the player, by a commit and the fact `endured` (N6
+    there).
 
   A new game in a harm starts with an `endured` (E3 there).
 
@@ -167,10 +171,10 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
   ([ADR 0020](0020-ships-flight-and-the-drive.md), D13), and jump to another body (D24 there).
 - **D8. A move right after a move replaces it.** A `Moved` fact says where the player is
   since when. While it is the last fact, the next move takes its place and its `seq`.
-  `VISION.md` A3 needs it: a player who visits many regions, meets no harm and touches nothing
-  leaves one fact. That is not enough when time passes between the visits, so D13 says the same
-  for moves with waits in between, and for waits. Together they are the one exception to a log
-  that only grows.
+  `VISION.md` A3 needs it: a player who visits many regions, meets no harm, is hurt by no
+  animal and touches nothing leaves one fact. That is not enough when time passes between the
+  visits, so D13 says the same for moves with waits in between, and for waits. Together they are
+  the one exception to a log that only grows.
 - **D9. Lookup through layers.** `Core::entity(id)` and `Core::nearby(radius)` build an
   entity from the generators, with the setting's parameters, or from the authored records.
   Nothing generated is stored, and no query changes the state or adds a fact. The saved
@@ -209,7 +213,8 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
     and checked ([ADR 0011](0011-narrator-interface.md), "Save, load and replay"). Where a thrown
     item landed is taken from the log too
     ([ADR 0022](0022-life-wildlife-and-combat.md), T5), and so is what an `endured` says (E3
-    there). What a `killed` says is checked against the world (C8 there).
+    there). What a `killed` says is checked against the world, but for where an animal was
+    (C8 there).
     A fact that is missing, has another time or `seq`, or goes to a place that the setting
     does not have is an error with its place in the log. So is a fact that D13 would have
     replaced or joined to another.
@@ -292,7 +297,8 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
   `a_vehicle_near_the_player_is_an_entity_under_its_line` and
   `between_two_bodies_a_vehicle_is_on_no_ground` in `crates/core/tests/transport.rs`).
 - **An entity is on the ground,** but for an item in the air
-  ([ADR 0022](0022-life-wildlife-and-combat.md), T3) and the ship while it is flown
+  ([ADR 0022](0022-life-wildlife-and-combat.md), T3), a flier that acts (N2 there) and the ship
+  while it is flown
   ([ADR 0020](0020-ships-flight-and-the-drive.md), D11). Generators and packs give a place in a site in metres from
   its centre, on a plane without a height (ADR 0003, Consequences). The core puts that plane
   against the reference sphere at the centre of the site, and moves each place straight up or

@@ -152,9 +152,10 @@ AGENTS.md rule 12, and the owner decided E8 to E10 on 2026-12-30. E4 and the poi
     an authored one; with a suit that keeps every harm off, 7.8 and 1.1 (run, 100,000 steps
     each). No answer of the lookup is kept from one step to the next.
 - **E3. One fact of the player, `endured`,** holds what is left of their health and what each of
-  the four takes, as whole numbers. It is written when what harms them changes: they come into or
-  out of a harm or its protection. Between two such facts that does not change, so the condition is
-  a closed form of the game time (`the_condition_equals_that_of_a_reference_that_steps`,
+  the four takes, as whole numbers. It is written when what harms them changes, as they come into
+  or out of a harm or its protection, and when an animal hurts them (N6). Between two such facts
+  what harms them does not change and no animal hurts them, so the condition is a closed form of
+  the game time (`the_condition_equals_that_of_a_reference_that_steps`,
   `many_waits_harm_as_much_as_one`).
   - Implementer: hunger, thirst and fatigue are not in it, which departs from the words of #286,
     "holds the whole condition". A `used` says whether it fed and watered, and a `slept` ends the
@@ -165,12 +166,11 @@ AGENTS.md rule 12, and the owner decided E8 to E10 on 2026-12-30. E4 and the poi
     ([ADR 0005](0005-core-api-facts-and-state.md), D13), so however often the player crosses in and
     out, the tail holds one (`however_often_the_player_crosses_the_tail_holds_one_endured`).
   - A replay and a load take its values from the log and check their range, as of an outcome of the
-    narrator: health from one part to what the needs leave, and each harm up to what the ranges of
+    narrator: health from none (N6) to what the needs leave, and each harm up to what the ranges of
     an environment can give (`a_replay_takes_the_harm_from_the_log`,
     `a_load_and_a_replay_refuse_a_harm_that_no_world_has`).
-  - A hurt from the live level will be a fact of the player too: rule 8 bars a rule or an NPC from
-    changing an individual, and the player is one. Nothing but the environment hurts the
-    player yet (C10).
+  - A hurt from the live level is a fact of the player too (N6): rule 8 bars a rule or an NPC from
+    changing an individual, and the player is one.
   - Implementer: health is counted in 216,000ths of a point, the number of time units of an hour,
     so that no harm is rounded and no crossing forgives any.
   - Implementer: the core writes it at the start of a game, behind a command and a live step, and
@@ -430,8 +430,8 @@ The research team decided for #304 what follows in W7 to W9, but for the points 
     `herd-` before it has no herd (`a_species_with_a_slot_too_long_for_a_herd_has_none`).
 - **W9. `Core::nearby` gives animals only near the player,** within
   `wildlife::ANIMAL_DISTANCE`, 300 m, and never more than `wildlife::MOST_ANIMALS`, 64
-  (`the_bounds_are_as_decided`). Each is at a roaming place that is a closed form of the time,
-  and has a direction (#303).
+  (`the_bounds_are_as_decided`). Each that does not act (N1) is at its roaming place, which is a
+  closed form of the time, and each has a direction (#303).
   - Implementer: the bound does not depend on the radius that is asked for, so that the answer
     for a narrow radius is that for a wide one, cut. Of all animals of the body the 64 nearest
     under the player are taken, by their directions from its centre, and then cut by distance and
@@ -444,20 +444,20 @@ The research team decided for #304 what follows in W7 to W9, but for the points 
     multiplication that can be undone. The search opens the squares of cells that can hold a
     nearer animal (`crates/core/src/wildlife.rs`). No animal moves house when the count changes
     (`an_animal_keeps_its_home_when_the_count_changes`).
-  - Implementer: an animal goes round a circle of 20 m at most about its home, in 1 to 2
+  - Implementer: a roaming animal goes round a circle of 20 m at most about its home, in 1 to 2
     minutes, at no more than a quarter of its species' `speed` over the sphere of its body; the
-    heights of the ground come on top. So none moves faster than 2.1 m/s over that sphere,
+    heights of the ground come on top. So none of them moves faster than 2.1 m/s over that sphere,
     whatever its `speed` is, and one with a `speed` of 0 stands
     (`an_animal_roams_slower_than_its_species_can_move`,
     `an_animal_does_not_jump_between_two_steps`).
-  - Implementer: it stands on the ground of its body. The biomes of its species decide the count
-    and the tiles that its home can be in; it keeps to its circle also where that leads out of
-    them (`an_animal_lives_in_the_tiles_of_its_species_biomes`).
+  - Implementer: a roaming one stands on the ground of its body. The biomes of its species decide the
+    count and the tiles that its home can be in; it keeps to its circle also where that leads
+    out of them (`an_animal_lives_in_the_tiles_of_its_species_biomes`).
 
 Left out: destruction of habitat, which `VISION.md` has among what changes populations. Research
 found nothing in milestone 2 that destroys habitat, as building is milestone 3 (#294, Open
-questions). Hunting is in the next section, and no animal acts on where the player is. The demo's
-packs give no body an environment, so no body of its records has wildlife
+questions). Hunting is in the next section, and what animals do near the player in the one after.
+The demo's packs give no body an environment, so no body of its records has wildlife
 (`a_body_without_an_environment_or_without_ground_has_no_wildlife`,
 `the_demo_has_no_herd_on_its_planet_or_moon`).
 
@@ -471,13 +471,13 @@ holds the resident's state, as `VISION.md` has it (C7), and that a herd is macro
 promoted (C6). The manager's record on #310 of 2027-01-01, before the fifth audit round, adds that
 no version covers `schedule.rs` or the walking speed either, that a later Issue has only to say in
 its PR that it has this effect, and that the replay's comparison of the place stays although it goes
-beyond one sentence of the plan (C6). What is marked "Implementer" was settled while building.
+beyond one sentence of the plan (C6). #314 ended that comparison for animals. What is marked "Implementer" was settled while building.
 
-- **C1. An attack is input, as a jump is, and no fact.** `Core::attack(item, heading, pitch)` takes
-  a carried weapon or no item, which is an attack without one, and aims as a throw does. The next
-  live step resolves it, or drops it if that step is refused. There is one attack a step at most, a
-  later call takes the place of the one before, and nothing else limits how often the player
-  attacks.
+- **C1. An attack of the player is input, as a jump is, and no fact.** `Core::attack(item,
+  heading, pitch)` takes a carried weapon or no item, which is an attack without one, and aims
+  as a throw does. The next live step resolves it, or drops it if that step is refused. There is one
+  attack a step at most, a later call takes the place of the one before, and nothing else limits
+  how often the player attacks.
   - It is refused with `Dead`, `InTheAir`, `Riding`, `Aboard`, `NotCarried`, `NoAim`, with
     `NoWeapon` for an item that is no weapon, with `Lacks` or `NoSuchBody` as a step on foot is,
     and with `NoSuchPlace` where the place of the player has no horizon to aim along, as on a
@@ -543,8 +543,9 @@ beyond one sentence of the plan (C6). What is marked "Implementer" was settled w
 - **C5. An outcome is the fact `killed`, which is the player's.** It holds `target`, `weapon` (the
   ID of the carried item, absent without one), `ranged`, `position` (where the target was) and, of
   an animal only, `left`, the count that its herd has left at the time of the fact. The step that
-  kills writes it, behind what was due and behind the items that landed. The step in which the
-  player dies kills nothing, and a player who is aboard or riding makes none. A step says `Hit` or
+  kills writes it, behind what was due and behind the items that landed. A step in which a harm
+  kills the player kills nothing, while one in which a bite does can (N4). A player who is aboard
+  or riding makes none. A step says `Hit` or
   `Killed`. There is no loot and no meat.
   `a_kill_is_a_fact_of_the_player_with_the_place_and_the_count_left`,
   `a_kill_counts_what_the_herd_has_at_the_end_of_its_step`,
@@ -568,10 +569,10 @@ beyond one sentence of the plan (C6). What is marked "Implementer" was settled w
   - The count of W7 and `mean` follow from the generators and packs of the world that the game is
     in, so a change of one can change how many a hunted herd has.
   - A `killed` holds the place where the target died and, for an animal, the count left. A replay
-    works both out again and compares them (C8). The comparison of the place goes beyond one
-    sentence of the plan, that only "this number of this herd is dead" is asked of the number later,
-    never where it was, and follows note 8 of the plan, that a replay also checks the target against
-    the world. #314, in which animals flee, is to drop it for animals.
+    works the count left out again, and the place of a resident, and compares them (C8), as note 8
+    of the plan says that a replay also checks the target against the world. The place of an animal
+    is not compared: one that acts dies elsewhere than where it roams, and acting is in no fact
+    (N1).
   - No version covers `wildlife.rs`, `schedule.rs` or the walking speed, because a load reports a
     changed version and does not run the old one. So a later change of any of the three can make a
     replay refuse a log from before it. A later Issue has to do no more about it than say in its PR
@@ -606,26 +607,118 @@ beyond one sentence of the plan (C6). What is marked "Implementer" was settled w
   their `dead` line; and a `dead` line with a state that no resident can have, which is a home or a
   work that is not directly in the resident's own generated site, or a shift that does not start in
   the day and end on it. A replay checks what is said of a `killed`, and against the world: that the
-  target is there, alive, at that place and time, that `left` is one less than the herd has, and
-  that the weapon is one and `ranged` as it says. It does not check that the weapon reaches the
+  target is there and alive at that time, a resident at that place, that `left` is one less than the
+  herd has, and that the weapon is one and `ranged` as it says. It does not check that the weapon reaches the
   target, that the player is on the target's body, or that the damage would kill, as how the fight
   went is not in the log. A load asks the world nothing about a `killed`, and compares no place
   (C6). So it takes a `killed` without `left` of an ID that does not have the form of an animal's,
   and the `dead` line of it, as those of a resident, and it takes the line's state as it is, without
   knowing whether the world's resident had it; a replay refuses a `killed` whose ID is no
   resident's, and takes the state from the world. The tests of `mod kill` in
-  `crates/core/tests/saves.rs`. A replay works the place, of an animal or of a resident, and the
-  count left out again, so a later change can make it refuse an older log (C6).
+  `crates/core/tests/saves.rs`. A replay works the place of a resident and the count left out
+  again, so a later change can make it refuse an older log (C6).
 - **C9. Herds, killed numbers and the dead, with their state, are in the state hash only when
   there are any.** `the_state_hash_covers_what_was_killed` in `crates/core/tests/combat.rs`,
   `the_state_hash_covers_the_state_of_a_dead_resident` in `crates/core/tests/saves.rs`, and the
   recorded hashes of `crates/core/tests/determinism.rs`, of games without a kill.
-- **C10. There is no injury.** Nothing but the environment hurts the player (E1). This Issue brings
-  none, and on 2027-01-01 no open Issue was written to bring one: what #314 takes from the player
+- **C10. There is no injury.** What the environment (E1) and the animals (N6) take from the player
   is health.
+
+## Animals near the player
+
+The research team decided for #314, under AGENTS.md rule 12, what the Issue lists: an animal acts
+only as live state near the player; a grazer flees, a herd moves together, a pack hunter closes and
+attacks in reach, and a flier keeps a height and otherwise does as its diet says; whether an attack
+hits is drawn from a child seed of the animal's ID and the game time; a hurt is the fact
+`endured`; and residents do not fight in milestone 2, as hostile people need factions. The notes of
+the plan of iteration 39, on #314, made it exact. What is marked "Implementer" was settled while
+building.
+
+- **N1. Acting is live state alone,** kept where the wounds are (C4). It ends with the commands
+  that C4 names and with a load, and for one animal when a step begins with it farther than 300 m
+  from the player.
+  It is in no save, no fact and no hash, and no herd changes by it. An animal that no rule
+  has moved stays on its roaming place (W9), which does not change. Nothing acts while the player
+  is aboard or on a ride. At most `wildlife::MOST_ANIMALS` act: the animals of `Core::nearby` are
+  the nearest, of those that act where they are and of the others where they roam, and one that a
+  step no longer finds among them acts no more and is on its roaming place again. The same live
+  place is the one that `Core::nearby` and `Core::entity` give and that an attack of the player aims at.
+  `acting_ends_with_what_ends_a_wound`,
+  `a_hunter_follows_who_it_has_noticed_until_it_is_300_m_behind`,
+  `only_the_animals_that_nearby_gives_act`, `where_nearby_gives_no_animal_none_attacks`,
+  `an_animal_that_64_others_are_nearer_than_acts_no_more`,
+  `an_animal_that_the_season_takes_away_acts_no_more` and `nothing_acts_aboard_or_riding` in
+  `crates/core/tests/wildlife.rs`, and
+  `a_save_in_the_middle_of_a_fight_has_the_hits_and_no_acting_animal` in
+  `crates/core/tests/saves.rs`.
+- **N2. The numbers (implementer).** `size` and `speed` are those of the species. A distance is a
+  straight line from the player to the ground under the animal.
+
+  | What | Value |
+  | --- | --- |
+  | an animal that flees does so within | 5 s of its `speed`: 5 × `speed` m |
+  | the animals of a herd that move with one that flees are those within | twice that |
+  | a hunter notices the player within | 10 s of its `speed`: 10 × `speed` m |
+  | a hunter comes as near as | half its `size` and 0.5 m |
+  | an animal attacks within | half its `size` and 1 m |
+  | it attacks once in | 2 s of motion, 120 live steps, at a moment drawn from its ID |
+  | an attack hits | one time in 2 |
+  | a hit takes | 10 × `size` points of health, rounded up |
+  | a flier that acts keeps | 2 m above the ground |
+
+- **N3. What each behaviour does.** A pack hunter and a flier that eats meat hunt: once one has
+  noticed the player it follows, and stands when it is near enough. One that is as near over the
+  ground as it comes and still out of reach, as below a player high above it, goes on until it is
+  under them. A grazer and any other flier
+  flee: away from the player while they are within its distance, and once they are farther, one
+  that has fled stands where it is. A
+  herd flees together: once one of it is within that distance, those of N2 go the same way, away
+  from the player as seen from the middle of them. A flier rises toward its height as it goes,
+  and spends its speed on that first. An animal moves at most at its `speed` in the time of
+  motion, as the player does ([ADR 0008](0008-live-level-and-gravity.md)), over the sphere of its body; the heights of the
+  ground come on top. A roaming animal goes by game time, which runs 24 times as fast, and so can
+  look faster than one that acts. An animal with a `speed` of 0 does not move; a hunter of it
+  attacks whoever comes within its reach.
+  `a_step_moves_each_animal_as_its_species_says`,
+  `an_animal_that_acts_keeps_to_the_ground_of_its_body`,
+  `a_hunter_that_has_arrived_comes_no_nearer`,
+  `a_hunter_goes_under_a_player_who_is_out_of_its_reach_above`,
+  `an_animal_under_the_player_faces_as_it_did`,
+  `a_grazer_that_has_fled_far_enough_stands_where_it_is`,
+  `what_hunts_hurts_and_what_flees_does_not` and `a_generated_species_acts_as_it_says` in
+  `crates/core/tests/wildlife.rs`.
+- **N4. The order of a step:** the animals move, by where the player was when the step began; the
+  attack of the player is resolved (C1); then the hunters that are alive and in reach attack, but not a
+  player whom a harm has killed in that step. So the fact `killed` of a step comes before its
+  `endured`. A step that is refused changes nothing, animals included. `a_kill_comes_before_the_bites_of_its_step`,
+  `an_attack_is_at_where_the_step_brings_an_animal`,
+  `a_hunter_bites_from_where_the_step_has_brought_it`, `the_step_of_a_death_by_harm_has_no_bite`,
+  `a_step_past_the_end_of_time_moves_no_animal` and `a_refused_step_moves_no_animal` in `crates/core/tests/wildlife.rs`.
+- **N5. An attack of an animal** is due by its ID and the game time alone, and whether it hits is
+  drawn from a child seed of both. No cool-down is kept or stored. The player
+  is hurt where they are, whatever they carry: what protects keeps off harms (E2), not bites.
+  `a_bite_has_its_reach_its_interval_its_chance_and_its_damage` and
+  `animals_attack_at_moments_of_their_own` there.
+- **N6. A hurt is the player's fact** `endured` (E3), whose `health` is what the hit left. The
+  cause of a live outcome is the player's play ([ADR 0008](0008-live-level-and-gravity.md), D9).
+  The step that hurts the player makes a commit and says `Hurt` with the animal, once for each
+  that hit. So a death by a bite is the death of E5, and its `endured` has a `health` of 0, which a
+  load and a replay take since #314. `each_animal_that_hits_in_a_step_is_said_once` there,
+  `an_endured_with_no_health_left_loads_and_replays_and_leaves_the_player_dead` in
+  `crates/core/tests/life.rs`, and `the_log_of_a_fight_does_not_depend_on_where_the_commits_fell`
+  in `crates/core/tests/core_api.rs`.
+- **N7. Limits.** Walls, the ground and ships stop no animal, as they stop no shot (C3, #437). An
+  animal does not turn from another: two can stand in one place. Animals hunt no animals. A kill
+  of one hunter leaves the others of its pack as they are, one fewer
+  (`a_killed_hunter_attacks_no_more_and_its_pack_goes_on` in `crates/core/tests/wildlife.rs`).
+  There is no injury beyond the health that a hit takes (C10).
 
 **What the acceptance test of B19 relies on,** beside the public API: the setting
 `crates/core/tests/fixtures/saves/v1-kill/setting.toml`, whose packs never change a byte
 ([ADR 0006](0006-save-format.md), D15), with its game of seed 7, its species, its two weapons,
 which kill anything there with one hit, and its settlements with residents; the forms of the IDs of
 animals and residents; and the period and formula of C6.
+
+**What the acceptance test of B20 relies on,** beside the public API: the setting
+`crates/core/tests/fixtures/fight/setting.toml` with its game of seed 7, its species and its two
+weapons.

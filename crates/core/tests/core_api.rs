@@ -8384,3 +8384,149 @@ fn the_plan_of_a_refit_gives_the_reach_of_the_drive_after_it() {
         );
     }
 }
+
+// -- animals that act (docs/adr/0022-life-wildlife-and-combat.md) ------------------------
+
+/// The setting of `fixtures/fight/` with one species of pack hunter, of this size and density,
+/// which goes at 0.5 m/s, in place of its species.
+fn hunted(size: f64, density: f64) -> Setting {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fight");
+    let records = include_str!("fixtures/fight/pack/records/world.toml");
+    let (start, rest) = records.split_once("[[species]]").unwrap();
+    let (_, end) = rest.split_once("[[item_kind]]").unwrap();
+    let crowd = format!(
+        "[[species]]\nid = 'auth:/run/home/flat/stalker'\nbody_plan = 'quadruped'\n\
+         size = {size:?}\ndiet = 'meat'\nbehaviour = 'pack-hunter'\nspeed = 0.5\n\
+         density = {density:?}\nbiomes = ['equatorial-lowland']\n\
+         proportions = [0.4, 0.5, 0.3]\ncolour = 1\n\n"
+    );
+    let text = format!("{start}{crowd}[[item_kind]]{end}");
+    let path = fixtures.join("setting.toml");
+    let setting = Setting::load_with_text(&path, "fight", "records/world.toml", &text);
+    setting.unwrap_or_else(|error| panic!("{error}"))
+}
+
+/// Small hunters, which a blow without a weapon kills and of which many hits are needed to kill
+/// the player, and huge ones, which attack from 51 m, so that many are in reach and the first hit
+/// comes in a few steps, and which kill with one.
+static HUNTED: LazyLock<[Setting; 2]> =
+    LazyLock::new(|| [hunted(0.2, 100.0), hunted(100.0, 10_000.0)]);
+
+/// Issue 314, A3: a fight leaves the same log and the same state wherever the commits fell. In
+/// each the player is hurt. With small hunters they are hurt once or more and then kill one; huge
+/// ones kill them. About half of the cases have each.
+#[test]
+fn the_log_of_a_fight_does_not_depend_on_where_the_commits_fell() {
+    // A count of its own, which the gate's does not reach: a long fight takes half a second in a
+    // debug build. The gate's seed reaches it.
+    let mut runner = proptest::test_runner::TestRunner::new(ProptestConfig {
+        cases: 56,
+        source_file: Some(file!()),
+        ..ProptestConfig::default()
+    });
+    let inputs = (
+        any::<u64>(),
+        proptest::bool::weighted(0.5),
+        0.0..std::f64::consts::TAU,
+        0.0..0.9,
+        1..200 * STEP,
+        1..40_u32,
+        vec((0..70_u32, any::<bool>()), 2..4),
+        any::<bool>(),
+        any::<f64>().prop_filter("finite", |x| x.is_finite()),
+        any::<bool>(),
+    );
+    let result = runner.run(
+        &inputs,
+        |(seed, small, way, by, before, every, parts, twice, heading, walks)| {
+            let setting = &HUNTED[usize::from(!small)];
+            let run = |commits: bool| {
+                let mut core = new_game(setting, seed);
+                let now = core.time().0;
+                wait(&mut core, 2 * HOUR - now % HOUR - before);
+                // Beside the nearest of the crowd, as it is now.
+                let here = core.player().position.coordinates;
+                let off = |one: &Entity| {
+                    let [a, b] = [one.position.coordinates, here];
+                    (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>()
+                };
+                let near = core.nearby(300.0).unwrap().into_iter();
+                let hunters = near.filter(|one| one.kind == EntityKind::Animal);
+                let mut to = hunters
+                    .min_by(|a, b| off(a).total_cmp(&off(b)))
+                    .unwrap()
+                    .position;
+                to.coordinates[1] += by * way.cos();
+                to.coordinates[2] += by * way.sin();
+                let to = core.ground(&to).unwrap().unwrap();
+                teleport(&mut core, &to);
+                if walks {
+                    core.set_move_input([0.0, 0.1], heading);
+                }
+                let cut = |core: &mut Core| {
+                    if commits {
+                        // A command that is refused still logs the steps before it, and ends no
+                        // fight. A dead player is refused it too.
+                        assert!(core.command(refused()).is_err());
+                        core.save().unwrap();
+                    }
+                };
+                let mut steps = 0;
+                let mut step = |core: &mut Core| {
+                    let events = core.step().unwrap();
+                    steps += 1;
+                    if steps % every == 0 {
+                        cut(core);
+                    }
+                    events
+                };
+                let hurts = |events: Vec<Event>| {
+                    let hurt = |one: &&Event| matches!(one, Event::Hurt { .. });
+                    events.iter().filter(hurt).count()
+                };
+                let mut hurt = 0;
+                let wanted = if small && twice { 2 } else { 1 };
+                for _ in 0..3_000 {
+                    if hurt < wanted && !core.condition().dead {
+                        hurt += hurts(step(&mut core));
+                    }
+                }
+                assert!(hurt >= wanted);
+                for &(count, commit) in &parts {
+                    for _ in 0..count {
+                        if !core.condition().dead {
+                            step(&mut core);
+                        }
+                    }
+                    if commit {
+                        cut(&mut core);
+                    }
+                }
+                let mut kills = 0;
+                if !core.condition().dead {
+                    // Without a weapon, at the nearest in reach.
+                    core.attack(None, 0.0, 0.0).unwrap();
+                    let events = step(&mut core);
+                    let killed = |one: &&Event| matches!(one, Event::Killed { .. });
+                    kills += events.iter().filter(killed).count();
+                }
+                if small {
+                    assert_eq!((kills, core.condition().dead), (1, false));
+                } else {
+                    assert_eq!((kills, core.condition().dead), (0, true));
+                }
+                assert!(core.command(refused()).is_err());
+                core
+            };
+            let (whole, cut) = (run(false), run(true));
+            prop_assert_eq!(cut.facts(), whole.facts());
+            prop_assert_eq!(cut.state_hash(), whole.state_hash());
+            prop_assert_eq!(cut.save().unwrap(), whole.save().unwrap());
+            prop_assert_eq!(cut.nearby(300.0), whole.nearby(300.0));
+            let replayed = replay(setting, seed, whole.facts()).unwrap();
+            prop_assert_eq!(replayed.state_hash(), whole.state_hash());
+            Ok(())
+        },
+    );
+    result.unwrap_or_else(|error| panic!("{error}"));
+}

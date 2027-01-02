@@ -10,7 +10,8 @@ on 2026-12-23, and P1 to P17 on 2026-12-24, in comments there. The last of them,
 16:48, settled what P4 and P14 say of a move. #33 brought P2, P4, P6, P7, P11, P16, D4, "What A9
 relies on", one of the considered options and Consequences in line with the narrator's shift on
 2026-12-24 and 2026-12-25 ([ADR 0011](0011-narrator-interface.md)). The numbers are those of the
-Issue. #286 brought D11 in line with exposure on 2026-12-31. "Run" and "read" mean what they mean in
+Issue. #286 brought D11 in line with exposure on 2026-12-31, and #314 with animals
+that hurt on 2027-01-01. "Run" and "read" mean what they mean in
 [ADR 0002](0002-rust-workspace-determinism-and-ci-installs.md), and "worked out" is arithmetic.
 
 The words "macro tick" and "macro state" are in [CONTEXT.md](../../CONTEXT.md). The code is in
@@ -140,8 +141,8 @@ load checks (P13 to P15).
 
 - **D11, D12. How the ticks make a save grow.** By at most one fact for each rule and tick, so with
   game time and not with the places that the player visits. A year is 13 waits and 8,760 ticks. A
-  player who only walks and meets no harm leaves up to three lines an hour: a `Waited`, a `Moved`
-  and the rule's fact. A harm adds `endured`s ([ADR 0005](0005-core-api-facts-and-state.md), D13).
+  player who only walks, meets no harm and is hurt by no animal leaves up to three lines an hour: a
+  `Waited`, a `Moved` and the rule's fact. A harm and a hurt add `endured`s ([ADR 0005](0005-core-api-facts-and-state.md), D13).
   Merging old facts is milestone 3.
   - The market of this rule comes to rest: with fixed rates the stock reaches 0 or the capacity, or
     never moves. From then on no tick makes a fact. That of the demo has no stock left after 1,334

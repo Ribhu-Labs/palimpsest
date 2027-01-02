@@ -1911,7 +1911,7 @@ fn a_load_and_a_replay_refuse_a_harm_that_no_world_has() {
     assert_eq!(load(0, &[(0, kind(1, most))]), Ok(()));
     assert_eq!(load(0, &[(0, kind(full, NONE))]), Ok(()));
 
-    let mut refused = vec![(0, kind(0, NONE), 0), (0, kind(full + 1, NONE), 0)];
+    let mut refused = vec![(0, kind(full + 1, NONE), 0)];
     for k in 0..4 {
         let mut harm = most;
         harm[k] += 1;
@@ -1942,11 +1942,27 @@ fn a_load_and_a_replay_refuse_a_harm_that_no_world_has() {
         Core::replay(ENDURED.clone(), 7, &[fact]).map(drop)
     };
     assert_eq!(replayed(1, most), Ok(()));
-    assert_eq!(replayed(0, NONE), Err(ReplayError::Fact { seq: 0 }));
     assert_eq!(
         CommandError::BadCondition.to_string(),
         "no game has a condition like this"
     );
+}
+
+/// N6: an `endured` with no health left, which a death by a bite has, is taken by a load and a
+/// replay, also where nothing harms the player, and leaves them dead.
+#[test]
+fn an_endured_with_no_health_left_loads_and_replays_and_leaves_the_player_dead() {
+    let none = r#"{"endured":{"health":0,"oxygen":0,"temperature":0,"radiation":0,"toxins":0}}"#;
+    let save = forged(&text(&new_game(&ENDURED)), 0, &[(0, none.to_owned())]);
+    let (loaded, _) = Core::load(ENDURED.clone(), save.as_bytes()).unwrap();
+    assert_eq!(text(&loaded), save);
+    let replayed = Core::replay(ENDURED.clone(), 7, loaded.facts()).unwrap();
+    for mut core in [loaded, replayed] {
+        assert_eq!((health(&core), core.condition().dead), (0, true));
+        assert_eq!(harms(&core), NONE);
+        assert_eq!(core.step(), Err(CommandError::Dead));
+        assert_eq!(core.command(duration(1)), Err(CommandError::Dead));
+    }
 }
 
 /// E3: the values of an `endured` are taken from the log, not from the world of today.

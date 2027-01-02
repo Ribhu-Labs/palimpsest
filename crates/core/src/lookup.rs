@@ -38,13 +38,13 @@ pub struct Entity {
     /// is their home or the building they work in, or the site when they are on the way between
     /// the two.
     pub parent: PathId,
-    /// On the ground, but for an item in the air and the ship while it is flown, which is where
-    /// the player is. That of a site or a building is its centre.
+    /// On the ground, but for an item in the air, a flier that acts and the ship while it is flown,
+    /// which is where the player is. That of a site or a building is its centre.
     /// An item that the player dropped is where it was dropped, one that they threw is where it
     /// landed, or where its flight has brought it, and one that they carry is where they are. A
     /// resident is where their schedule puts them at the time of the query: at the centre of a
     /// building, or on the straight line between two. A vehicle is where its timetable puts it
-    /// then, and an animal where it has roamed to.
+    /// then, and an animal where it has roamed to, or, while it acts, where it has gone.
     pub position: Position,
     /// Which way it faces: the unit quaternion `[x, y, z, w]` that turns its own axes, right,
     /// forward and up, onto those of its body, as
@@ -52,8 +52,9 @@ pub struct Entity {
     /// direction: all but the ship, the animals and the vehicles. That of the ship that is flown
     /// is its attitude. A landed one is level on the plane of its site, or where it stands if the
     /// world no longer has the site. An animal is level where it is and faces the way that it
-    /// goes; one that stands still faces a way of its own. A vehicle is level where it is and faces
-    /// the way that it goes, and while it waits at a stop the way that it will leave.
+    /// goes, and a hunter that acts faces the player. Another animal that stands still faces as it
+    /// did if it acts, and a way of its own if it only roams. A vehicle is level where it is and
+    /// faces the way that it goes, and while it waits at a stop the way that it will leave.
     pub direction: Option<[f64; 4]>,
 }
 
@@ -347,7 +348,7 @@ impl World<'_> {
         }
         let vehicles = self.vehicles_near(&ground, now.time)?.into_iter();
         found.extend(vehicles.filter(near));
-        let animals = self.animals_near(&ground, from.coordinates, now)?;
+        let animals = self.animals_near(&ground, from.coordinates, ANIMAL_DISTANCE, now)?;
         let close = |e: &Entity| near(e) && within(&e.position, from, ANIMAL_DISTANCE);
         found.extend(animals.into_iter().filter(close));
         Ok(found)

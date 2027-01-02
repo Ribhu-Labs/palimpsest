@@ -1,0 +1,141 @@
+# One smooth planet, so wide that nothing of its ground is between the player and what is within
+# 300 m, with one species of each behaviour, and two weapons in a camp.
+
+[[realm]]
+id = "auth:/run"
+name = "Run"
+
+[[system]]
+id = "auth:/run/home"
+name = "Home"
+
+[[body]]
+id = "auth:/run/home/sun"
+name = "Sun"
+kind = "star"
+radius = 40_000.0
+gm = 3.2e9
+rotation_period = 50_000.0
+axial_tilt = 0.0
+
+[[body]]
+id = "auth:/run/home/flat"
+name = "Flat"
+kind = "planet"
+parent = "auth:/run/home/sun"
+radius = 100_000.0
+region_grid = 100
+gm = 9.81e10
+rotation_period = 1.0e8
+axial_tilt = 0.0
+orbit.semi_major_axis = 1.0e7
+orbit.eccentricity = 0.0
+orbit.inclination = 0.0
+orbit.ascending_node = 0.0
+orbit.argument_of_periapsis = 0.0
+orbit.mean_anomaly_at_epoch = 0.0
+
+[body.environment]
+pressure = 60_000.0
+oxygen = 0.21
+temperature = 285.0
+radiation = 0.0
+toxicity = 0.0
+
+[[player]]
+id = "auth:/run/player"
+body = "auth:/run/home/flat"
+position = [100_000.0, 0.0, 0.0]
+
+[[generator_params]]
+id = "terrain"
+params = { amplitude = 0.0, wavelength = 500.0, octaves = 1 }
+
+# No generated species and no generated site: what lives and stands here is below.
+[[generator_params]]
+id = "species"
+params.species = 0
+
+[[generator_params]]
+id = "region"
+params.settlement = 0.0
+params.ruin = 0.0
+params.cave = 0.0
+params.wild = 0.0
+
+[[species]]
+id = "auth:/run/home/flat/stalker"
+body_plan = "quadruped"
+size = 2.0
+diet = "meat"
+behaviour = "pack-hunter"
+speed = 6.0
+density = 10.0
+biomes = ["equatorial-lowland"]
+proportions = [0.4, 0.5, 0.3]
+colour = 0xaa3322
+
+[[species]]
+id = "auth:/run/home/flat/browser"
+body_plan = "quadruped"
+size = 1.2
+diet = "plants"
+behaviour = "grazer"
+speed = 5.0
+density = 10.0
+biomes = ["equatorial-lowland"]
+proportions = [0.4, 0.5, 0.3]
+colour = 0x886644
+
+[[species]]
+id = "auth:/run/home/flat/drover"
+body_plan = "quadruped"
+size = 1.5
+diet = "plants"
+behaviour = "herd"
+speed = 8.0
+density = 600.0
+biomes = ["equatorial-lowland"]
+proportions = [0.4, 0.5, 0.3]
+colour = 0x996633
+
+[[species]]
+id = "auth:/run/home/flat/glider"
+body_plan = "winged"
+size = 0.5
+diet = "plants"
+behaviour = "flier"
+speed = 8.0
+density = 10.0
+biomes = ["equatorial-lowland"]
+proportions = [0.3, 0.4, 0.3]
+colour = 0xddcc33
+
+[[item_kind]]
+id = "bow"
+name = "Bow"
+damage = 40
+reach = 200.0
+ranged = true
+
+[[item_kind]]
+id = "spear"
+name = "Spear"
+damage = 40
+reach = 2.5
+
+[[site]]
+id = "auth:/run/home/flat/r0-50-50/site-1"
+name = "Camp"
+kind = "ruin"
+position = [0.02, 0.02]
+
+[[item]]
+id = "auth:/run/home/flat/r0-50-50/site-1/bow"
+kind = "bow"
+position = [-1.0, 1.0]
+
+[[item]]
+id = "auth:/run/home/flat/r0-50-50/site-1/spear"
+kind = "spear"
+position = [-1.0, -1.0]

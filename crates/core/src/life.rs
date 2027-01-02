@@ -1,6 +1,6 @@
 //! The condition of the player: what eating, drinking, sleeping and medicine give, and what the
-//! time and a harmful environment take (`docs/adr/0022-life-wildlife-and-combat.md`). It follows
-//! from the facts and the game time, and is never stored.
+//! time, a harmful environment and animals take (`docs/adr/0022-life-wildlife-and-combat.md`). It
+//! follows from the facts and the game time, and is never stored.
 
 use crate::{clock::GameTime, environment::Environment};
 
@@ -75,8 +75,8 @@ pub struct Condition {
     pub dead: bool,
 }
 
-/// What the facts of use, sleep and exposure leave, from which [`Condition`] follows at any later
-/// time.
+/// What the facts of use, sleep, exposure and hurts leave, from which [`Condition`] follows at any
+/// later time.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Life {
     /// When the player last ate, drank and slept: the start of the game where they never did.
@@ -188,6 +188,10 @@ impl Life {
 
     /// When the health reaches 0 by the closed form of [`Life::health_at`].
     fn death(&self) -> Option<GameTime> {
+        // Of a bite, with no harm to take the rest (N6).
+        if self.health == 0 {
+            return Some(self.since);
+        }
         let rate = self.rate();
         if rate == 0 {
             return None;
@@ -198,7 +202,7 @@ impl Life {
         Some(GameTime(death))
     }
 
-    /// When the player dies, unless something protects them or mends them first.
+    /// When the player dies, unless something protects, mends or hurts them first.
     pub fn dies(&self) -> Option<GameTime> {
         self.dies
     }
@@ -221,10 +225,15 @@ impl Life {
         self.dies = self.death();
     }
 
+    /// What is left of the health at `now`, in parts, after hits that take `points`.
+    pub fn health_after(&self, now: GameTime, points: u32) -> u64 {
+        let taken = u64::from(points) * POINT;
+        self.health_at(now).saturating_sub(taken)
+    }
+
     /// Takes what an `endured` at `now` says, if a game can have it: says whether it can.
     pub fn endured(&mut self, now: GameTime, health: u64, harm: Harm) -> bool {
-        let fits = health > 0
-            && health <= u64::from(self.ceiling(now)) * POINT
+        let fits = health <= u64::from(self.ceiling(now)) * POINT
             && harm.iter().zip(MOST_HARM).all(|(&harm, most)| harm <= most);
         if fits {
             self.set(now, health, harm);

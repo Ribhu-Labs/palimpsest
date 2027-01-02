@@ -265,7 +265,8 @@ pub enum PlayerFact {
         parent: PathId,
         position: Position,
     },
-    /// What harms the player changed at the time of the fact, or the game started in a harm
+    /// What harms the player changed at the time of the fact, or an animal hurt them then, or the
+    /// game started in a harm
     /// (`docs/adr/0022-life-wildlife-and-combat.md`, E3). `health` is what they had left then, in
     /// 216,000ths of a point, and the others what each takes from then on, in points of health
     /// per standard hour.

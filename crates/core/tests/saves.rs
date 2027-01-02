@@ -9769,7 +9769,6 @@ mod kill {
         for (what, changed) in [
             ("a count", kill(&target, &weapon, ranged, &position, fewer)),
             ("no count", kill(&target, &weapon, ranged, &position, None)),
-            ("a place", kill(&target, &weapon, ranged, &moved, left)),
             ("nobody", kill(&nobody, &weapon, ranged, &position, left)),
             ("no weapon", kill(&target, &lamp, ranged, &position, left)),
             ("not ranged", kill(&target, &gun, false, &position, left)),
@@ -9777,6 +9776,11 @@ mod kill {
         ] {
             assert_eq!(replay_of(&core, *at, changed), refused(*at), "{what}");
         }
+
+        // N1 of ADR 0022: an animal that acts dies elsewhere than where it roams, so its place is
+        // not compared.
+        let elsewhere = kill(&target, &weapon, ranged, &moved, left);
+        assert_eq!(replay_of(&core, *at, elsewhere), Ok(()));
 
         // A site is there too, and is nobody.
         let site = entity(&core, &id(CAMP));
@@ -9795,6 +9799,11 @@ mod kill {
         };
         let counted = kill(&target, &weapon, false, &position, Some(5));
         assert_eq!(replay_of(&core, *third, counted), refused(*third));
+        // Nor the resident at another place.
+        let mut moved = position.clone();
+        moved.coordinates[0] += 1.0;
+        let elsewhere = kill(&target, &weapon, false, &moved, None);
+        assert_eq!(replay_of(&core, *third, elsewhere), refused(*third));
     }
 
     #[test]
@@ -9833,5 +9842,85 @@ mod kill {
             left,
         };
         replay(&core, kill);
+    }
+}
+
+/// Animals that act near the player and hurt them (ADR 0022, "Animals near the player"), in the
+/// setting of `fixtures/fight/`.
+mod fight {
+    use std::path::Path;
+
+    use palimpsest_core::{
+        command::{Command, Core, Event},
+        fact::{Cause, FactKind, PlayerFact},
+        lookup::{Entity, EntityKind},
+        setting::Setting,
+    };
+
+    fn setting() -> Setting {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fight");
+        let setting = Setting::load(&fixtures.join("setting.toml"));
+        setting.unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    fn animals(core: &Core) -> Vec<Entity> {
+        let mut near = core.nearby(300.0).unwrap();
+        near.retain(|one| one.kind == EntityKind::Animal);
+        near
+    }
+
+    /// N1 and N6: a save in the middle of a fight has the hits as facts of the player's play,
+    /// and nothing of the animals that act.
+    #[test]
+    fn a_save_in_the_middle_of_a_fight_has_the_hits_and_no_acting_animal() {
+        let mut core = Core::new_game(setting(), 7).unwrap();
+        let hunter = loop {
+            let found = animals(&core).into_iter();
+            let mut hunters = found.filter(|one| one.parent.slot() == "herd-stalker");
+            if let Some(hunter) = hunters.next() {
+                break hunter;
+            }
+            let mut to = core.player().position.clone();
+            to.coordinates[1] += 400.0;
+            let to = core.ground(&to).unwrap().unwrap();
+            core.command(Command::Teleport { to }).unwrap();
+        };
+        let mut to = hunter.position.clone();
+        to.coordinates[1] += 10.0;
+        let to = core.ground(&to).unwrap().unwrap();
+        core.command(Command::Teleport { to }).unwrap();
+        let mut hits = 0;
+        for _ in 0..3_000 {
+            let events = core.step().unwrap();
+            hits += events
+                .iter()
+                .filter(|one| matches!(one, Event::Hurt { .. }))
+                .count();
+            if hits == 2 {
+                break;
+            }
+        }
+        assert_eq!(hits, 2);
+        let health = core.condition().health;
+        assert_eq!(health, 60);
+        let endured: Vec<_> = (core.facts().iter())
+            .filter(|fact| matches!(fact.kind(), FactKind::Player(PlayerFact::Endured { .. })))
+            .collect();
+        assert!(!endured.is_empty());
+        assert!(endured.iter().all(|fact| *fact.cause() == Cause::Player));
+
+        let saved = core.save().unwrap();
+        let (loaded, report) = Core::load(setting(), &saved).unwrap();
+        assert_eq!(report.differences, []);
+        assert_eq!(loaded.save().unwrap(), saved);
+        let replayed = Core::replay(setting(), 7, core.facts()).unwrap();
+        for game in [&loaded, &replayed] {
+            assert_eq!(game.condition().health, health);
+            assert_eq!(game.facts(), core.facts());
+            assert_eq!(game.state_hash(), core.state_hash());
+        }
+        // The played game has animals elsewhere than they roam; the two others do not.
+        assert_ne!(animals(&core), animals(&loaded));
+        assert_eq!(animals(&loaded), animals(&replayed));
     }
 }

@@ -1,22 +1,25 @@
-//! The wildlife of a body (`docs/adr/0022-life-wildlife-and-combat.md`, "Wildlife"): its species
-//! and biomes, the herds of its regions, and the animals near a place. All of it is computed
-//! from the seed, the setting, the game time and what the player killed, which alone of it is
-//! stored (C6).
+//! The wildlife of a body (`docs/adr/0022-life-wildlife-and-combat.md`, "Wildlife" and "Animals
+//! near the player"): its species and biomes, the herds of its regions, the animals near a place
+//! and how they act near the player. All of it is computed from the seed, the setting, the game
+//! time and what the player killed, which alone of it is stored (C6), but for where the animals
+//! that act are, which is live state and not stored (N1).
 
 use std::{
     array,
     cmp::Reverse,
-    collections::{BTreeSet, BinaryHeap},
+    collections::{BTreeMap, BTreeSet, BinaryHeap},
     f64::consts::{FRAC_PI_2, TAU},
     num::NonZeroU32,
 };
 
 use crate::{
     clock::GameTime,
+    combat::herd_of,
     command::Core,
     determinism::{Rng, child_seed},
     flight,
-    generators::{Biome, BiomeKind, Content, GenerateError, Params, Species},
+    generators::{Behaviour, Biome, BiomeKind, Content, Diet, GenerateError, Params, Species},
+    live::SECONDS,
     lookup::{
         Entity, EntityKind, Ground, World, dot, length, plane_at, reach, regions_near, unit, way,
     },
@@ -64,6 +67,90 @@ pub const ANIMAL_DISTANCE: f64 = 300.0;
 /// directions from its centre are nearest to the player's, and of equally near ones those whose
 /// IDs come first. Then it cuts these by distance and radius.
 pub const MOST_ANIMALS: usize = 64;
+
+/// The numbers of the animals that act (ADR 0022, N2): seconds of its species' speed within which
+/// one flees and notices the player, and metres.
+const FLEES_WITHIN: f64 = 5.0;
+const NOTICES_WITHIN: f64 = 10.0;
+const HERD_WITHIN: f64 = 2.0 * FLEES_WITHIN;
+const STOPS_SHORT: f64 = 0.5;
+pub(crate) const BITES_WITHIN: f64 = 1.0;
+const FLIES_AT: f64 = 2.0;
+
+/// The animals that a rule has moved (ADR 0022, N1): each where it is now. It is part of the live
+/// level alone.
+pub(crate) type Acting = BTreeMap<PathId, Entity>;
+
+/// An animal that attacks whoever is in its reach.
+pub(crate) struct Hunter {
+    pub id: PathId,
+    /// Of its species.
+    pub size: f64,
+    /// The ground under it.
+    pub ground: [f64; 3],
+}
+
+/// What a species does when the player is near (ADR 0022, N3).
+#[derive(Clone, Copy, PartialEq)]
+enum Manner {
+    Hunts,
+    Flees,
+    Herds,
+}
+
+fn manner(species: &Species) -> Manner {
+    match species.behaviour {
+        Behaviour::PackHunter => Manner::Hunts,
+        Behaviour::Flier if species.diet == Diet::Meat => Manner::Hunts,
+        Behaviour::Herd => Manner::Herds,
+        Behaviour::Grazer | Behaviour::Flier => Manner::Flees,
+    }
+}
+
+fn less(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [0, 1, 2].map(|i| a[i] - b[i])
+}
+
+/// The unit vector along the horizon, at the zenith `up`, toward `way`, if `way` leads that way
+/// at all.
+fn level(way: [f64; 3], up: [f64; 3]) -> Option<[f64; 3]> {
+    let rise = dot(way, up);
+    let along = [0, 1, 2].map(|i| way[i] - rise * up[i]);
+    (length(along) > 0.0).then(|| unit(along))
+}
+
+/// Where one step brings an animal of `species`: at most `most` metres over the sphere toward
+/// `way`, and no faster than its species. A flier spends its speed on its height first.
+fn moved(ground: &Ground, species: &Species, one: &Entity, way: [f64; 3], most: f64) -> Entity {
+    let up = unit(one.position.coordinates);
+    let radius = ground.radius_at(up);
+    let budget = species.speed * SECONDS;
+    let (mut height, mut run) = (0.0, budget);
+    if species.behaviour == Behaviour::Flier {
+        height = length(one.position.coordinates) - radius;
+        let missing = FLIES_AT - height;
+        let rise = if missing < budget { missing } else { budget };
+        height += rise;
+        let left = budget * budget - rise * rise;
+        run = if left > 0.0 { left.sqrt() } else { 0.0 };
+    }
+    let run = if most < run { most } else { run };
+    let along = level(way, up);
+    let next = match along {
+        Some(along) => unit([0, 1, 2].map(|i| up[i] + along[i] * (run / radius))),
+        None => up,
+    };
+    let above = ground.radius_at(next) + height;
+    let mut position = one.position.clone();
+    position.coordinates = next.map(|x| x * above);
+    let ahead = along.and_then(|along| level(along, next));
+    let direction = ahead.map(|ahead| facing(ahead, next));
+    Entity {
+        position,
+        direction: direction.or(one.direction),
+        ..one.clone()
+    }
+}
 
 /// What a herd of this mean count has regrown to, `since` after a kill that left it with
 /// `left`, if the season allows as many. A herd at zero stays there.
@@ -340,18 +427,22 @@ impl World<'_> {
         let Some(herd) = herds.first().filter(|herd| herd.lives(k)) else {
             return Ok(None);
         };
+        if let Some(one) = now.acting.get(id) {
+            return Ok(Some(one.clone()));
+        }
         // `00` is no number of an animal, and there is nothing under one.
         Ok(Some(self.animal(&ground, herd, k, now.time)?).filter(|animal| animal.id == *id))
     }
 
     /// The [`MOST_ANIMALS`] of the body that are nearest under `from`, of those that can be
-    /// within [`ANIMAL_DISTANCE`] of it. None where that reaches more regions than a query
-    /// reads. It does not take a radius: what `nearby` gives for one radius has to be what it
-    /// gives for a wider one, cut.
+    /// within `radius` of it, each where it acts or else where it roams. None where
+    /// [`ANIMAL_DISTANCE`] reaches more regions than a query reads. `nearby` does not pass its
+    /// own radius: what it gives for one has to be what it gives for a wider one, cut.
     pub(crate) fn animals_near(
         &self,
         ground: &Ground,
         from: [f64; 3],
+        radius: f64,
         now: Now,
     ) -> Result<Vec<Entity>, GenerateError> {
         let time = now.time;
@@ -359,9 +450,20 @@ impl World<'_> {
         if species.is_empty() {
             return Ok(Vec::new());
         }
-        let Ok(regions) = regions_near(ground, from, ANIMAL_DISTANCE) else {
+        let widest = regions_near(ground, from, ANIMAL_DISTANCE);
+        let (Ok(_), Ok(regions)) = (widest, regions_near(ground, from, radius)) else {
             return Ok(Vec::new());
         };
+        let acting = || {
+            let all = now.acting.values();
+            all.filter(|one| one.position.body == ground.body)
+        };
+        // Those of the animals that act too, which can be far from their homes.
+        let mut regions: BTreeSet<Region> = regions.into_iter().collect();
+        regions.extend(acting().filter_map(|one| {
+            let (_, region, _) = way(&one.parent)?;
+            Region::from_slot(region, ground.region_grid)
+        }));
         // shortcut: every call reads up to 64 heights of each region in reach, of at most as
         // many regions as a query reads. Keep or thin them out if a setting has regions far
         // smaller than the distance.
@@ -372,7 +474,7 @@ impl World<'_> {
 
         let here = unit(from);
         let apart = |direction: [f64; 3]| length([0, 1, 2].map(|i| direction[i] - here[i]));
-        let limit = reach(ANIMAL_DISTANCE, length(from));
+        let limit = reach(radius, length(from));
         // Squares of cells, the one that can hold the nearest animal first. A herd can have
         // more animals than can be looked at, so only the cells near the place are.
         let mut open = BinaryHeap::new();
@@ -411,18 +513,153 @@ impl World<'_> {
                 if !herd.lives(k) {
                     continue;
                 }
-                let at = self.roaming(ground, herd, k, time);
                 let id = herd.id.child(&k.to_string())?;
+                if now.acting.contains_key(&id) {
+                    continue;
+                }
+                let at = self.roaming(ground, herd, k, time);
                 found.push((apart(at.direction).to_bits(), id, h, k));
                 if found.len() > MOST_ANIMALS {
                     found.pop();
                 }
             }
         }
-        let found = found.into_iter();
-        found
-            .map(|(_, _, h, k)| self.animal(ground, &herds[h], k, time))
-            .collect()
+        let mut all = Vec::new();
+        for (away, id, h, k) in found {
+            all.push((away, id, self.animal(ground, &herds[h], k, time)?));
+        }
+        for one in acting() {
+            // The season or a kill can have taken it from its herd.
+            let lives = herd_of(&one.id).is_some_and(|(herd, k)| {
+                let found = herds.iter().find(|found| found.id == herd);
+                found.is_some_and(|found| found.lives(k))
+            });
+            if lives {
+                let away = apart(unit(one.position.coordinates)).to_bits();
+                all.push((away, one.id.clone(), one.clone()));
+            }
+        }
+        all.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+        all.truncate(MOST_ANIMALS);
+        Ok(all.into_iter().map(|(_, _, one)| one).collect())
+    }
+
+    /// What one step makes of the animals near a player at `from`, at the time of `now`
+    /// (ADR 0022, N3): those that act after it, and those that can attack.
+    pub(crate) fn act(
+        &self,
+        ground: &Ground,
+        from: [f64; 3],
+        now: Now,
+    ) -> Result<(Acting, Vec<Hunter>), GenerateError> {
+        let species = self.species(&ground.body)?;
+        let of = |herd: &PathId| {
+            let slot = herd.slot().strip_prefix("herd-")?;
+            species.iter().find(|one| one.id.slot() == slot)
+        };
+        // As far as something can happen to an animal.
+        let far = species.iter().map(|one| match manner(one) {
+            Manner::Hunts => {
+                let notices = NOTICES_WITHIN * one.speed;
+                let bites = one.size / 2.0 + BITES_WITHIN;
+                if notices > bites { notices } else { bites }
+            }
+            Manner::Flees => FLEES_WITHIN * one.speed,
+            Manner::Herds => HERD_WITHIN * one.speed,
+        });
+        let acting = now.acting.values();
+        let acting = acting.map(|one| length(less(one.position.coordinates, from)));
+        let mut radius = 0.0;
+        for far in far.chain(acting) {
+            if far > radius {
+                radius = far;
+            }
+        }
+        let radius = if radius < ANIMAL_DISTANCE {
+            radius
+        } else {
+            ANIMAL_DISTANCE
+        };
+        let (mut next, mut hunters) = (Acting::new(), Vec::new());
+        if radius == 0.0 {
+            return Ok((next, hunters));
+        }
+        let mut near = self.animals_near(ground, from, radius, now)?;
+        // The search gives some that are farther than `nearby` does.
+        near.retain(|one| length(less(one.position.coordinates, from)) <= ANIMAL_DISTANCE);
+        near.sort_by(|a, b| a.id.cmp(&b.id));
+        let under = |one: &Entity| ground.at(unit(one.position.coordinates)).coordinates;
+        let away = |one: &Entity| length(less(under(one), from));
+        // Of each herd: the way from the player to those that go together, added up, and
+        // whether one of them is near enough to flee.
+        let mut herds: BTreeMap<&PathId, ([f64; 3], bool)> = BTreeMap::new();
+        for one in &near {
+            let Some(species) = of(&one.parent).filter(|one| manner(one) == Manner::Herds) else {
+                continue;
+            };
+            let far = away(one);
+            if far <= HERD_WITHIN * species.speed {
+                let (sum, flees) = herds.entry(&one.parent).or_default();
+                let way = less(under(one), from);
+                *sum = [0, 1, 2].map(|i| sum[i] + way[i]);
+                *flees |= far <= FLEES_WITHIN * species.speed;
+            }
+        }
+        for one in &near {
+            let Some(species) = of(&one.parent) else {
+                continue;
+            };
+            let far = away(one);
+            let speed = species.speed;
+            let manner = manner(species);
+            if manner == Manner::Hunts {
+                hunters.push(Hunter {
+                    id: one.id.clone(),
+                    size: species.size,
+                    ground: under(one),
+                });
+            }
+            let acted = now.acting.contains_key(&one.id);
+            // The way that it goes, and how far at most.
+            let step = match manner {
+                Manner::Hunts if acted || far <= NOTICES_WITHIN * speed => {
+                    let up = unit(one.position.coordinates);
+                    let over = ground.radius_at(up) * length(less(unit(from), up));
+                    let stop = species.size / 2.0 + STOPS_SHORT;
+                    // As near over the ground as it comes and still out of reach, as under a player
+                    // high above it: it goes on until it is under them.
+                    let most = if over > stop {
+                        over - stop
+                    } else if far <= species.size / 2.0 + BITES_WITHIN {
+                        0.0
+                    } else {
+                        over
+                    };
+                    Some((less(from, under(one)), most))
+                }
+                Manner::Flees if far <= FLEES_WITHIN * speed => {
+                    Some((less(under(one), from), f64::INFINITY))
+                }
+                Manner::Herds
+                    if far <= HERD_WITHIN * speed
+                        && herds.get(&one.parent).is_some_and(|(_, flees)| *flees) =>
+                {
+                    Some((herds[&one.parent].0, f64::INFINITY))
+                }
+                _ => None,
+            };
+            let now_at = match step {
+                Some((way, most)) => moved(ground, species, one, way, most),
+                // It stands where it is.
+                None if acted => one.clone(),
+                None => continue,
+            };
+            if let Some(hunter) = hunters.last_mut().filter(|hunter| hunter.id == one.id) {
+                hunter.ground = under(&now_at);
+            }
+            next.insert(one.id.clone(), now_at);
+        }
+        Ok((next, hunters))
     }
 }
 
