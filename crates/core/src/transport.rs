@@ -114,8 +114,8 @@ pub(crate) const LINE_KINDS: [LineKind; 5] = [
     LineKind::Ferry,
 ];
 
-/// The generated lines of the body that was asked for last, which a [`Core`] keeps for its views
-/// of the world. They follow from its setting, generators and seed, none of which it ever
+/// The generated lines that were made last, those of one body, which a [`Core`] keeps for its
+/// views of the world. They follow from its setting, generators and seed, none of which it ever
 /// changes, and from the body.
 pub(crate) type KeptLines = RefCell<Option<(PathId, Vec<Line>)>>;
 

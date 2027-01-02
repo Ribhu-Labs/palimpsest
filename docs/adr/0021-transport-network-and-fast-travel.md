@@ -243,12 +243,14 @@ of `crates/core/src/generators/`. A test named here without a file is in
   `a_generated_body_has_lines_between_its_ports`). A `line` record of a pack at the path of a
   generated line replaces it, as a whole, and the others stay
   (`an_authored_line_replaces_the_generated_one_at_its_path` in `crates/core/tests/packs.rs`).
-  - Implementer (#410): a `Core` keeps the generated lines of one body, the one that was asked for
-    last, and makes those of a body again only after those of another were asked for
+  - Implementer (#410): a `Core` keeps the generated lines of one body, the one whose lines were
+    made last, and makes those of a body again only after those of another were made
     (`the_lines_of_a_body_are_made_once_until_those_of_another_are_asked_for` and
-    `the_lines_of_two_bodies_asked_for_in_turn_are_those_that_a_fresh_core_gives`). Before, each
-    query of a generated line made them, and the client makes many for one body. They follow from
-    the setting, the generators and the seed of the core and from the body, through its environment
+    `the_lines_of_two_bodies_asked_for_in_turn_are_those_that_a_fresh_core_gives`). Where a
+    generator fails for a body, nothing is kept of it, the kept lines stay, and the next query of
+    that body tries again (`a_body_whose_lines_fail_is_not_kept`). Before, each query of a
+    generated line made them, and the client makes many for one body. They follow from the
+    setting, the generators and the seed of the core and from the body, through its environment
     too ([ADR 0019](0019-generated-systems.md), D21), and a core changes none of the first three
     (read). So nothing makes the kept lines stale, and no save has them. The PR of #410 has the
     measured times.
@@ -262,8 +264,8 @@ of `crates/core/src/generators/`. A test named here without a file is in
     number again.
   - Rejected: making only the lines near the player. Every line of a body joins the port of the
     lowest slot (D21), so at that port it saves nothing.
-  - The stops of the kept lines are looked up again at each query, which costs little beside what
-    making the lines did.
+  - The stops are not kept: a query that needs one looks it up again, which costs little beside
+    what making the lines did.
 - **D24. Implementer: a plan has the generated lines of the bodies that it can ride on:** the
   one where the player is, the one that the trip goes to, and those that a line with seats of a
   pack joins to another body. A generated line stays on its body, so no line of another body can
