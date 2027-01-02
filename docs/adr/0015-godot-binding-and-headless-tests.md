@@ -179,7 +179,7 @@ what #134 added, it means run by the implementer of #134.
   acceptance test rests on them, and so are the four warnings set to error and what they leave
   to review (#134). The rest is by the implementer, as first choices: only scripts under
   `godot/` call the binding, so a later client Issue can change a method together with its
-  callers, but for what the A12 session uses, which the next point lists.
+  callers, but for what the acceptance sessions use, which the next two points list.
   - **The contract of the A12 session.** `godot/tests/acceptance/a12_client_session.gd` is an
     acceptance test, so once it is on main it changes only by the owner's decision, and in two
     PRs. A change to something in this list needs both too (AGENTS.md, rule 10;
@@ -213,6 +213,42 @@ what #134 added, it means run by the implementer of #134.
       game as it was at the save. So whoever puts back the files of an older save loads that one.
       The session does not start if there is a directory `user://saves`, so nothing makes one
       before it.
+  - **The contract of the B26 session** (#326). `godot/tests/acceptance/b26_own_ship.gd` is an
+    acceptance test too, and what it uses changes as the list above does. It relies on:
+    - The main scene and its property `core`, the demo's setting, and no directory `user://saves`,
+      as above.
+    - The actions `look_left`, `look_right`, `move_forward`, `move_back`, `take_off`, `ascend`,
+      `land`, `panel`, `page_right`, `ui_down`, `ui_accept`, `ui_cancel`, `save` and `load`, each
+      with a key event of its own, and none of them consults the narrator. A key held for 4 physics
+      frames counts as one press.
+    - On foot the camera of the window looks where `move_forward` goes, and the keys of looking turn
+      it. Aboard, `ascend` raises the ship by 100 m within 1,200 physics frames.
+    - After a take-off, a landing or a jump the game time goes on again within 600 physics frames.
+    - The panel: while it is open, the one `ItemList` of the scene that is seen is its page, and the
+      name of that node is the page's title. It opens on a page left of "Jump" and "Ship", with the
+      mark on the first row, and `page_right` reaches both. `ui_down` moves the mark down a row,
+      `ui_accept` chooses and `ui_cancel` closes. Aboard, `land` opens the page of the landing with
+      the mark on the first site.
+    - The rows, by how they start or end. On "Jump" that of a body starts with its name and a comma.
+      On the page of the landing that of a named site starts with its name. On "Ship" that of a
+      filled bay starts with `Bay ` and ends with `: ` and the module's name, and that of a module
+      kind starts with its name and a comma.
+    - Of `Core`: `new_game`; `time`; `player_body`; `player_position`, taken as the origin by
+      `player_place`, `nearby` and `flight`; in the answer of `nearby` the `kind` `ship` and
+      `place`; `at_ship` and `aboard`, a `bool`; of `ship` the `id`, `body`, `site`, `position`,
+      `modules`, `fuel` and the `name` of each entry of `layout`; `money`; of `system_bodies`, with
+      an empty text, the `id`, `name` and `kind`; of `landing_sites` the `id` and `name`; and of
+      `flight` the `height`.
+    - The demo: the ship is not at the player's start but a walk of at most 1,800 physics frames
+      away, turning included, with nothing in the straight way. The planet is "Tannerow", its moon
+      "Pellerby" and of the kind `moon`. Where a jump arrives at the moon there is a site to land at
+      and to take off from. A settlement of the planet has a name that starts with "Gantry Nine"
+      (with the demo's second pack it is "Gantry Nine Depot"). The ship has one "Engine", the player
+      can pay for a "Heavy engine" in its place, and the change back is allowed.
+    - It picks the bodies, the settlement and the modules by these names, and the site on the moon
+      as the first row. It names no generated ID.
+    - It asks nothing of the events of a step, of which pages the panel has besides, of the time
+      that a take-off, a landing or a jump takes, or of the player's condition.
   - There is no `Core` without a game: `Core.new_game` gives a game, or the reason why
     none starts as a `String`. It worked only if the result `is Core`. A script never tests
     that it is not a `String`: after a panic it is `null` (D5). The same holds for
