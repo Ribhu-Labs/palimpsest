@@ -161,7 +161,9 @@ func _physics_process(delta: float) -> void:
 		if not feature.act(delta):
 			return
 	stepping.emit()
-	_step()
+	# A feature's command can have stopped the game.
+	if is_physics_processing():
+		_step()
 
 
 func _step() -> void:
