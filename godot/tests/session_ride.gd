@@ -105,6 +105,7 @@ func _initialize() -> void:
 	await _have_too_little_money()
 	await _ride_a_generated_line()
 	await _buy_by_each_row_of_a_trip()
+	await _see_a_suspended_line()
 	await _show_why_there_is_no_answer()
 	if _failed:
 		quit(1)
@@ -545,6 +546,23 @@ func _see_the_reason(by: String, reason: String) -> void:
 
 
 ## Another game of the setting in place of the one before.
+## At a stop of a line that is suspended the page says that no vehicle leaves, and not that no stop
+## is here. The demo's market that supplies its line is dry after 56 days.
+func _see_a_suspended_line() -> void:
+	_scene.start(Core.new_game(ProjectSettings.globalize_path(DEMO), 1))
+	await _frames(2)
+	await _open_trips(0)
+	_expect("at Gantry Nine: a vehicle leaves", _rows().has("No vehicle leaves here"), false)
+	await _tap(0, "panel")
+	for i: int in 2:
+		_expect("30 days pass", _scene.core.wait(30 * 24 * 60 * MINUTE), "ok")
+	await _frames(2)
+	await _open_trips(0)
+	_expect("at the stop of the suspended line: the rows", _rows(), ["Money: %d" % _scene.core.money(), "No vehicle leaves here"] as Array[String])
+	_see_the_page("a suspended line")
+	await _tap(0, "panel")
+
+
 func _new_game() -> void:
 	_scene.start(Core.new_game(ProjectSettings.globalize_path(SETTING), 1))
 
