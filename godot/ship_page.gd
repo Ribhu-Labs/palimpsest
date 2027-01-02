@@ -11,11 +11,7 @@ var _bay := -1
 func fill() -> bool:
 	clear()
 	_asks = []
-	var found: Variant = main.core.ship()
-	if found is not Dictionary:
-		_add(str(found))
-		return false
-	var ship: Dictionary = found
+	var ship: Dictionary = main.core.ship()
 	if ship.is_empty():
 		_add("There is no ship")
 		return true
