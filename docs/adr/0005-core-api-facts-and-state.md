@@ -278,8 +278,8 @@ added the direction of an entity to that section on 2026-12-31. #285 added the p
 - **Eight kinds of entity:** sites, buildings, containers, items, residents, vehicles, the ship
   ([ADR 0020](0020-ships-flight-and-the-drive.md), D11) and animals
   ([ADR 0022](0022-life-wildlife-and-combat.md), W8), each with its ID, kind and position, and the
-  ship and an animal with their direction ([ADR 0018](0018-assets-of-milestone-2.md), D10). For
-  any other ID `entity` gives `None`, also for that of a body, a
+  ship, an animal and a vehicle with their direction
+  ([ADR 0018](0018-assets-of-milestone-2.md), D10). For any other ID `entity` gives `None`, also for that of a body, a
   region, a herd, a market or the player, which exist. The player and a market have queries of their own
   (`Core::player`, and `Core::market` of [ADR 0010](0010-macro-tick-and-market.md), P11), and
   `sky::position` says where a body is ([ADR 0007](0007-frames-and-celestial-motion.md), D4). Where a
