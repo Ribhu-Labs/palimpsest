@@ -623,6 +623,66 @@ beyond one sentence of the plan (C6). What is marked "Implementer" was settled w
   none, and on 2027-01-01 no open Issue was written to bring one: what #314 takes from the player
   is health.
 
+## Animals near the player
+
+The research team decided for #314, under AGENTS.md rule 12, what the Issue lists: an animal acts
+only as live state near the player; a grazer flees, a herd moves together, a pack hunter closes and
+attacks in reach, and a flier keeps a height and otherwise does as its diet says; whether an attack
+hits is drawn from a child seed of the animal's ID and the game time; a hurt is the fact
+`endured`; and residents do not fight in milestone 2, as hostile people need factions. The notes of
+the plan of iteration 39, on #314, made it exact. What is marked "Implementer" was settled while
+building.
+
+- **N1. Acting is live state alone,** kept where the wounds are (C4) and ended as they are: by the
+  commands that C4 names, by a load, and for one animal when it is farther than 300 m from the
+  player. It is in no save, no fact and no hash, and no herd changes by it. An animal that no rule
+  has moved stays on its roaming place (W9), which does not change. Nothing acts while the player
+  is aboard or on a ride. At most `wildlife::MOST_ANIMALS` act: the animals of `Core::nearby` are
+  the nearest, of those that act where they are and of the others where they roam, and one that is
+  no longer among them acts no more. The same live place is the one that `Core::nearby` and
+  `Core::entity` give and that an attack of the player aims at.
+- **N2. The numbers (implementer).** `size` and `speed` are those of the species. A distance is a
+  straight line from the player to the ground under the animal.
+
+  | What | Value |
+  | --- | --- |
+  | an animal that flees does so within | 5 s of its `speed`: 5 × `speed` m |
+  | the animals of a herd that move with one that flees are those within | twice that |
+  | a hunter notices the player within | 10 s of its `speed`: 10 × `speed` m |
+  | a hunter comes as near as | half its `size` and 0.5 m |
+  | an animal attacks within | half its `size` and 1 m |
+  | it attacks once in | 2 s of motion, 120 live steps, at a moment drawn from its ID |
+  | an attack hits | one time in 2 |
+  | a hit takes | 10 × `size` points of health, rounded up |
+  | a flier that acts keeps | 2 m above the ground |
+
+- **N3. What each behaviour does.** A pack hunter and a flier that eats meat hunt: once one has
+  noticed the player it follows, and stands when it is near enough. A grazer and any other flier
+  flee: away from the player while they are within its distance, and else it stands where it is. A
+  herd flees together: once one of it is within that distance, those of N2 go the same way, away
+  from the player as seen from the middle of them. A flier that acts rises to its height as it
+  goes. An animal moves at most at its `speed` in the time of motion, as the player does
+  ([ADR 0008](0008-live-level-and-gravity.md)), over the sphere of its body; the heights of the
+  ground come on top. A roaming animal goes by game time, which runs 24 times as fast, and so can
+  look faster than one that acts. An animal with a `speed` of 0 does not move; a hunter of it
+  attacks whoever comes within its reach.
+- **N4. The order of a step:** the animals move, by where the player was when the step began; the
+  attack of the player is resolved (C1); then those that are alive and in reach attack. So the
+  fact `killed` of a step comes before its `endured`. A step that is refused changes nothing,
+  animals included.
+- **N5. An attack of an animal** is due by its ID and the game time alone, and whether it hits is
+  drawn from a child seed of both. No cool-down is kept, and nothing is stored of it. The player
+  is hurt where they are, whatever they carry: what protects keeps off harms (E2), not bites.
+- **N6. A hurt is the player's fact** `endured` (E3), whose `health` is what the hit left. The
+  cause of a live outcome is the player's play ([ADR 0008](0008-live-level-and-gravity.md), D9).
+  The step that hurts the player makes a commit and says `Hurt` with the animal, once for each
+  that hit. So a death by a bite is the death of E5, and its `endured` has a `health` of 0, which a
+  load and a replay take since #314.
+- **N7. Limits.** Walls, the ground and ships stop no animal, as they stop no shot (C3, #437). An
+  animal does not turn from another: two can stand in one place. Animals hunt no animals. A kill
+  of one hunter leaves the others of its pack as they are, one fewer. There is no injury beyond
+  the health that a hit takes (C10).
+
 **What the acceptance test of B19 relies on,** beside the public API: the setting
 `crates/core/tests/fixtures/saves/v1-kill/setting.toml`, whose packs never change a byte
 ([ADR 0006](0006-save-format.md), D15), with its game of seed 7, its species, its two weapons,
