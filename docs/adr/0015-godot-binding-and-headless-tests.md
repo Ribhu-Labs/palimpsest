@@ -293,7 +293,10 @@ what #134 added, it means run by the implementer of #134.
     a member of static type `Core`. Else `_stop` shows the reason, or the words of `_why_none` if
     there is none. `check_answer` takes the answer of a command, an attack, a throw, a step or a
     save, and an empty one ends the game. `_stop` shows a text and stops the frames of the scene,
-    so that no call of the game follows.
+    so that no later frame calls the game. What is left of the frame in which it stops asks the
+    game nothing but queries (read): those of a page of the panel that opens again before its
+    answer is checked, as in `godot/trips_page.gd`, and of the mode after the panel, in
+    `godot/main.gd`.
     The client gives a command only for the player's input: one that the player did not give
     logs a fact that names the player as its cause, though the player decided nothing
     (AGENTS.md rule 8; [ADR 0005](0005-core-api-facts-and-state.md), D5). A wait of 0 is no way

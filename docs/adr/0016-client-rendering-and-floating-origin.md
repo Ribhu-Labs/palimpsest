@@ -22,8 +22,8 @@ which is #412's. D11 is the research team's decision in #311, but for the points
 "implementer" there, which are that Issue's. D12 is the research team's decision in #317, D13
 that in #320, D14 that in #306 and the manager's notes there, D15 that in #321 and the manager's
 notes in #306, and D17 that in #323, but for the limit on the flash, which is the manager's ruling
-of 2027-01-02, each with the same mark for the points of that Issue's implementer. A point that
-names another Issue is from that one.
+in a comment there (2027-01-02), each with the same mark for the points of that Issue's
+implementer. A point that names another Issue is from that one.
 
 ## Decisions
 
