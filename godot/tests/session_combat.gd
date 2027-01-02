@@ -2,8 +2,9 @@
 ## and the throw by key and by pad, the mark of the aim, and what the client shows of an outcome. It
 ## plays in a setting with a grazer, a pack hunter and three weapons, and for a resident and a
 ## generated species in two other settings, and compares the scene with what the core says. It
-## teleports the player to the animals, and turns the view by the scene's `heading` and `pitch`. Its
-## last frames of the first setting show a fight from its start to its end.
+## teleports the player to the animals, and turns the view by the scene's `heading` and `pitch`. For
+## whoever writes the frames it prints the numbers of those that show a grazer's flight and a fight
+## with a hunter.
 extends "res://tests/client_session.gd"
 
 const Combat := preload("res://combat.gd")
@@ -502,8 +503,8 @@ func _hit_a_resident() -> void:
 	_scene.set_process(true)
 
 
-## The generated settlement that is nearest to a place 120 km from the start of the demo, which has
-## no resident within 300 m of its own.
+## Goes to the generated settlement that is nearest to a place 120 km from the start of the demo. No
+## resident is within 300 m of the start itself.
 func _go_to_a_settlement() -> void:
 	var start: Vector3 = _scene.core.player_place(_scene.origin)
 	_go(start + Vector3(120_000, 0, 30_000))

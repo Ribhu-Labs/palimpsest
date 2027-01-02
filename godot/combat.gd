@@ -61,8 +61,8 @@ func _ready() -> void:
 	_white.albedo_color = Palette.WARM_WHITE
 
 
-## The attack and the throw for the live step. They follow the commands of every feature, which would
-## drop an attack.
+## The attack and the throw for the live step, sent after the commands of every feature, as the
+## walk's input is: one that passes time or moves the player would drop the attack.
 func _fight() -> void:
 	if main.controls.just_pressed("attack"):
 		main.check_answer("Refused", main.core.attack(vitals.in_hand(), main.origin, main.heading, main.pitch))

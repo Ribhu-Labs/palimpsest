@@ -54,7 +54,8 @@ impl Core {
         }))
     }
 
-    /// What the steps since the last call told of a fight, in their order: an `Array[Dictionary]`,
+    /// What the steps since the last call told of a fight, in their order, and no more than the
+    /// newest `MOST_OUTCOMES`: an `Array[Dictionary]`,
     /// each with `outcome` (`hit`, `killed` or `hurt`), the path ID `id` of the animal or resident
     /// that was hit or killed, or of the animal that hurt the player, and `what` a person sees of
     /// it: the body plan of an animal, or `resident`. A species and a resident have no name.
@@ -105,7 +106,7 @@ impl Core {
 
 /// The heading and the pitch, as the core takes them from a player at `place`, of the way that has
 /// these along the axes of `frame`. The core aims from the horizon under the player, and the view
-/// has that of the middle of a region (ADR 0016, D16).
+/// is level in the middle of a region (ADR 0016, D16).
 fn from_the_horizon_at(place: [f64; 3], frame: Frame, [heading, pitch]: [f64; 2]) -> (f64, f64) {
     let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
     // The axes of the frame, east, north and up, in those of the body.
@@ -136,10 +137,10 @@ mod tests {
 
     use super::*;
 
-    /// What the core makes of the heading and the pitch that it is given is the way of the camera:
-    /// at any tilt between the player's horizon and that of the view, at any heading, and straight
-    /// up and down. As the core does (`Live::aim`), it lays the way of the heading along the axes
-    /// of the frame down on the player's horizon.
+    /// What the core makes of the heading and the pitch that it is given is the way of the camera,
+    /// at several tilts between the player's horizon and that of the view, headings and pitches,
+    /// straight up and down among them. As the core does (`Live::aim`), it lays the way of the
+    /// heading along the axes of the frame down on the player's horizon.
     #[test]
     fn what_the_core_aims_at_is_where_the_camera_looks() {
         let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];

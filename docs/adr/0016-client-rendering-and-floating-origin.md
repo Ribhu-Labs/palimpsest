@@ -590,11 +590,12 @@ implementer. A point that names another Issue is from that one.
     mark points.
   - The binding keeps what the steps tell of a hit, a kill or a bite until the client takes it,
     and no more than `MOST_OUTCOMES`. A line in the lower right names the last one, until the next,
-    a new game or a load. Whoever it names is white for `FLASH` drawn frames.
-  - Implementer: a generated species and a resident have no name, so the line names an animal by
-    its body plan, and says "resident".
-  - `godot/tests/session_combat.gd` holds this, and `_read_while_aiming` in
-    `godot/tests/session_controls.gd` what aim does to `drop` and `throw`.
+    a new game or a load. Whoever an outcome names is white for `FLASH` drawn frames.
+  - Implementer: neither a species nor a resident has a name, so the line names an animal by its
+    body plan, and says "resident".
+  - `godot/tests/session_combat.gd` holds this, the test at the end of `combat.rs` the turning of
+    the aim, and `_read_while_aiming` in `godot/tests/session_controls.gd` what aim does to `drop`
+    and `throw`.
 
 ## The rest of milestone 1
 
