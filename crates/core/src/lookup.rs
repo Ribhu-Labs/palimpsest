@@ -17,7 +17,7 @@ use crate::{
     schedule::{LocalHour, Now},
     setting::{Record, Setting},
     system::Made,
-    transport::LineKind,
+    transport::{KeptLines, LineKind},
     wildlife::ANIMAL_DISTANCE,
 };
 
@@ -110,6 +110,8 @@ pub(crate) struct World<'a> {
     pub seed: u64,
     /// The generated bodies made last, for as long as this is there.
     pub made: Made,
+    /// Where a view of a [`Core`](crate::command::Core) has the generated lines that the core keeps.
+    pub kept_lines: Option<&'a KeptLines>,
 }
 
 impl<'a> World<'a> {
@@ -119,6 +121,7 @@ impl<'a> World<'a> {
             generators,
             seed,
             made: Made::default(),
+            kept_lines: None,
         }
     }
 }
