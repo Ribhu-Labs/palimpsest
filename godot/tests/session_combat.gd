@@ -694,10 +694,11 @@ func _two_bites_close_together() -> void:
 	var hunters := _animals("stalker")
 	var health: int = _scene.core.condition()["health"]
 	var bites := 0
+	var last := Engine.get_physics_frames()
 	var since := 0
+	var flashed: Array[Dictionary] = []
 	for step: int in 1500:
 		await _frames(1)
-		since += 1
 		if _scene.core.condition()["health"] == health:
 			continue
 		# So that the line has what this bite writes, and not the words of the last one.
@@ -706,16 +707,35 @@ func _two_bites_close_together() -> void:
 		_see_the_bite(health)
 		health = _scene.core.condition()["health"]
 		bites += 1
+		since = Engine.get_physics_frames() - last
 		if bites > 1 and since < Combat.APART:
 			break
-		_expect("whoever bit is white", hunters.filter(_is_white).size(), 1)
-		since = 0
+		last = Engine.get_physics_frames()
+		flashed = hunters.filter(_is_white)
+		_expect("whoever bit is white", flashed.size(), 1)
+		if flashed.size() == 1:
+			var biter: String = flashed[0]["id"]
+			await _look_at(biter, "one of two hunters bites")
 	_expect("two bites came within half a second", bites > 1 and since < Combat.APART, true)
 	_expect("the second has no flash", hunters.filter(_is_white).size(), 0)
-	await _draw_after(Combat.APART - since)
+	# The other one that is at the player bit the second time.
+	var here: Vector3 = _scene.core.player_place(_scene.origin)
+	for hunter: Dictionary in hunters:
+		var id: String = hunter["id"]
+		var place: Vector3 = hunter["place"] if _place(id) == null else _place(id)
+		if flashed.size() == 1 and id != flashed[0]["id"] and here.distance_to(place) < 3.0:
+			await _look_at(id, "the other hunter has bitten %d steps after: no flash" % since)
+	await _draw_after(Combat.APART)
 	_expect("also not later", hunters.filter(_is_white).size(), 0)
 	print("Two bites %d steps apart" % since)
 	_scene.set_process(true)
+
+
+## Turns the view to a hunter and draws that, for whoever writes the frames.
+func _look_at(id: String, what: String) -> void:
+	_aim_at(id)
+	_scene._process(0)
+	await _picture(what)
 
 
 ## An animal of a generated species is called by its body plan, as one of a record is.

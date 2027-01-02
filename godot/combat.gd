@@ -1,6 +1,7 @@
 ## Fighting on the ground (docs/adr/0016-client-rendering-and-floating-origin.md, D17): the attack and
 ## the throw, which go with the live step, the mark of the aim, and the last outcome that the core tells:
-## a line, and a colour on whom it names. It decides no hit and keeps no health.
+## a line, and a white flash on whom it names, no two within half a second. It decides no hit and
+## keeps no health.
 extends "res://main.gd".Feature
 
 const Main := preload("res://main.gd")
@@ -14,7 +15,7 @@ const Wildlife := preload("res://wildlife.gd")
 const WORDS: Dictionary[String, String] = {"hit": "HIT", "killed": "KILLED", "hurt": "HURT BY"}
 ## The least live steps from the start of one flash to the next, whomever each is on: half a second.
 const APART := 30
-## For how many live steps whoever an outcome names is white.
+## For how many live steps a flash lasts.
 const FLASH := 12
 ## How far the line is from the bottom of the window, in pixels: above the mark of the take-off, and
 ## the panels of a flight and a ride, which are in its column.
@@ -27,8 +28,8 @@ var _text: Label
 var _white: StandardMaterial3D
 ## Whom the last flash was on, by its path ID.
 var _flashed := ""
-## The physics frame in which the last flash began, also one of a game that was left. Each takes a
-## live step, but one that a load or a refusal ends.
+## The physics frame in which the last flash began, also one of a game that was left. `main.gd`
+## takes a live step in each physics frame but those that it ends early, as at a load.
 var _began := -APART
 ## The game that the line is of.
 var _of: Core
