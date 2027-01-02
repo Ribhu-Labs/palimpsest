@@ -3656,9 +3656,10 @@ fn the_preview_takes_a_generated_body_as_the_parent() {
         body: shape,
         params: ours.generator_params().terrain.clone(),
     };
+    let chances = ours.region_chances_in_game(&GeneratorSet::standard(), 7, &body.id);
     let sites = Params::Region {
         body: shape,
-        params: ours.generator_params().region.clone(),
+        params: chances.unwrap(),
     };
     let ports = Params::Port {
         body: shape,
@@ -3721,8 +3722,8 @@ fn the_preview_takes_a_generated_body_as_the_parent() {
     }
 }
 
-/// Regions of generated bodies of the demo in which a game of seed 7 has other kinds of sites than
-/// the setting's chances give: on the moon no settlement is left, on the planet some are.
+/// Regions of a generated moon and planet of the demo in which a game of seed 7 has other kinds of
+/// sites than the setting's chances give.
 const MOON_REGION: &str = "gen:/corrowan/s3-4/planet-1-moon-1/r0-0-0";
 const PLANET_REGION: &str = "gen:/corrowan/s3-4/planet-2/r1-2-2";
 
@@ -3825,6 +3826,16 @@ fn the_sent_form_shows_the_sites_of_the_game_when_only_the_seed_and_the_parent_a
     let (status, moon) = send_form(&editors, &opened, &changed);
     assert_eq!(status, 200, "{moon}");
     assert_eq!(kinds(&moon), sites_of(&game, MOON_REGION));
+
+    // Only the seed: the chances of that seed's body.
+    let (status, six) = send_form(&editors, &moon, &[("seed", "6")]);
+    assert_eq!(status, 200, "{six}");
+    let of_six = Core::new_game(Setting::load(&demo()).unwrap(), 6).unwrap();
+    assert_eq!(kinds(&six), sites_of(&of_six, MOON_REGION));
+    assert_ne!(
+        held(&six, "params.settlement"),
+        held(&moon, "params.settlement")
+    );
 
     // From one generated body to another, and back to one of a pack.
     let (status, planet) = send_form(&editors, &moon, &[("parent", PLANET_REGION)]);
