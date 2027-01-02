@@ -157,7 +157,7 @@ what #134 added, it means run by the implementer of #134.
   not notice an acceptance session that is removed while another stays: that is left to review.
   `docs/verification.md`, "Skipped is not passed", says how this is proven and what else it leaves
   to review.
-- **D7. The binding is tested in a headless session, but for three questions.** Under plain
+- **D7. The binding is tested in a headless session, but for four questions.** Under plain
   `cargo test`, a test that touches a Godot type panics or aborts the test binary (run).
   - One exception (research team, #249): which provider the game of a setting gets is held by the
     Rust tests at the end of `crates/godot/src/lib.rs`. A session is kept from the HTTP provider
@@ -169,6 +169,9 @@ what #134 added, it means run by the implementer of #134.
   - The third (#384): that what the binding keeps of `nearby` answers as the core does is held by
     the Rust tests at the end of `crates/godot/src/shared.rs`. They use a type that takes no Godot
     type.
+  - The fourth (#323): that an attack goes the way that the camera looks, at every heading and
+    pitch, is held by the Rust test at the end of `crates/godot/src/combat.rs`. It calls a function
+    that takes no Godot type.
 - **D8. The binding's shape.** One Godot class, `Core`, which owns one game. Each method
   calls the core's public API and converts values. Beside the game it keeps only how many differences
   the load that made it found ([ADR 0016](0016-client-rendering-and-floating-origin.md), D9),

@@ -236,7 +236,7 @@ func _strike_far_from_the_middle() -> void:
 	await _picture("a grazer flees from the player, 20 m off")
 	var last: Variant = null
 	for i: int in 300:
-		await physics_frame
+		await _frames(1)
 		if _place(id) == last:
 			break
 		last = _place(id)
@@ -398,6 +398,9 @@ func _fight_a_hunter() -> void:
 	await _picture("it follows")
 	await _wait_for_a_bite(id)
 	await _picture("it has arrived and bitten")
+	# Both of these are over long before it bites again.
+	await _frames(40)
+	await _picture("between two bites, in its own colour")
 	await _fits("after a bite")
 	await _tap("panel")
 	await _wait_for_a_bite(id)
@@ -595,8 +598,11 @@ func _fits(when: String) -> void:
 	await physics_frame
 
 
-## For whoever writes the frames: the number of the frame that shows this.
+## For whoever writes the frames: the number of the frame that shows this, and the view follows
+## whom it is of.
 func _picture(what: String) -> void:
+	if _watched != "":
+		_aim_at(_watched)
 	for i: int in 2:
 		await process_frame
 	print("Frame %d: %s" % [Engine.get_frames_drawn() - 1, what])

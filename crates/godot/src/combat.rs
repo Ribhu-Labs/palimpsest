@@ -129,3 +129,67 @@ fn from_the_horizon_at(place: [f64; 3], frame: Frame, [heading, pitch]: [f64; 2]
     let heading = libm::atan2(dot(level, east), dot(level, north));
     (heading, libm::atan2(height, libm::sqrt(dot(along, along))))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::f64::consts::FRAC_PI_2;
+
+    use super::*;
+
+    /// What the core makes of the heading and the pitch that it is given is the way of the camera:
+    /// at any tilt between the player's horizon and that of the view, at any heading, and straight
+    /// up and down. As the core does (`Live::aim`), it lays the way of the heading along the axes
+    /// of the frame down on the player's horizon.
+    #[test]
+    fn what_the_core_aims_at_is_where_the_camera_looks() {
+        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let middles = [
+            [1.0, 0.0, 0.0],
+            [0.3, -0.8, 0.5],
+            [0.0, 0.0, -1.0],
+            [-0.6, 0.6, 0.5],
+        ];
+        for middle in middles {
+            let frame = Frame::over(middle, 100_000.0).unwrap();
+            let start = frame.to_parent([0.0; 3]);
+            // The place in the view, and the axes of the view in the body.
+            let [east, north, above] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+                .map(|axis| frame.to_parent(axis))
+                .map(|end| [0, 1, 2].map(|k| end[k] - start[k]));
+            for off in [
+                [0.0; 3],
+                [800.0, -800.0, 0.0],
+                [3_000.0, 2_000.0, 500.0],
+            ] {
+                let place = frame.to_parent(off);
+                let up = place.map(|part| part / dot(place, place).sqrt());
+                for heading in [-3.0_f64, -1.0, 0.0, 0.7, 2.5] {
+                    for pitch in [-FRAC_PI_2, -1.2, -0.04, 0.0, 0.9, FRAC_PI_2] {
+                        let [sin, cos] = [heading.sin(), heading.cos()];
+                        let camera = [0, 1, 2].map(|k| {
+                            (east[k] * sin + north[k] * cos) * pitch.cos() + above[k] * pitch.sin()
+                        });
+                        let (heading, pitch) =
+                            from_the_horizon_at(place, frame, [heading, pitch]);
+                        let [sin, cos] = [heading.sin(), heading.cos()];
+                        let way = [0, 1, 2].map(|k| east[k] * sin + north[k] * cos);
+                        let rise = dot(way, up);
+                        let level = [0, 1, 2].map(|k| way[k] - rise * up[k]);
+                        let level = level.map(|part| part / dot(level, level).sqrt());
+                        let core =
+                            [0, 1, 2].map(|k| level[k] * pitch.cos() + up[k] * pitch.sin());
+                        let off_by = [0, 1, 2].map(|k| core[k] - camera[k]);
+                        assert!(dot(off_by, off_by) < 1e-18, "{middle:?} {place:?}: {off_by:?}");
+                    }
+                }
+            }
+        }
+        // What is no number stays none, and the core refuses it.
+        let frame = Frame::over([1.0, 0.0, 0.0], 100_000.0).unwrap();
+        let place = [100_000.0, 0.0, 0.0];
+        for angles in [[f64::NAN, 0.0], [0.0, f64::INFINITY]] {
+            let (heading, pitch) = from_the_horizon_at(place, frame, angles);
+            assert!(!(heading.is_finite() && pitch.is_finite()), "{angles:?}");
+        }
+    }
+}
