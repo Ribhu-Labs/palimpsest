@@ -182,7 +182,7 @@ load checks (P13 to P15).
   - Measured on the development host, for the wait of 30 days in A9: 0.32 to 0.57 ms in a debug
     build, and 0.12 ms in a release build (run). That is at least 1,700 times under the limit.
   - 13 such waits in the demo left 1,338 facts, and a save of 238 KB. In a debug build the save took
-    17 ms, the load 16 ms and the replay 4 ms (run).
+    9 ms, the load 15 ms and the replay 3 ms (run).
 - **D6. The same facts on both architectures.** `crates/core/tests/determinism.rs` compares a hash of
   the fact lines after 720 ticks with a constant, in the setting of the sample save and not in the
   demo, whose log later Issues change.
