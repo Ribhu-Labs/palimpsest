@@ -150,10 +150,13 @@ D10 on 2026-12-31.
   `scripts/test-gate-tests.sh` goes red if the step drops either, or runs them
   on aarch64.
 - **D11. Property tests.** The gate exports `PROPTEST_CASES=512` and
-  `PROPTEST_RNG_SEED=20261222`. They override a count set in code (run), so a
-  test cannot lower it. Regression files are committed, never ignored. One
-  property test does not use `proptest`, so neither variable reaches it and it has
-  no regression file: the one of the editors
+  `PROPTEST_RNG_SEED=20261222`. They override a count that `proptest!` is given
+  (run), so such a test cannot lower it. A test whose case costs so much that the
+  gate's count would take minutes may set its own: it calls `TestRunner` itself
+  and says so beside the test, and the gate's seed still reaches it. Regression
+  files are committed, never ignored. One property test does not use `proptest`,
+  so neither variable reaches it and it has no regression file: the one of the
+  editors
   ([ADR 0014](0014-editors-front-end-and-browser-test.md), "Changing a field").
 - **D12. No `.cargo` directory.** The gate fails if the repository root has one.
   With `-D warnings` on its command line, the workspace clippy step still passed

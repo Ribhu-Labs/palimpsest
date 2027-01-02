@@ -1,7 +1,8 @@
-//! The wildlife of a body (`docs/adr/0022-life-wildlife-and-combat.md`, "Wildlife"): its species
-//! and biomes, the herds of its regions, and the animals near a place. All of it is computed
-//! from the seed, the setting, the game time and what the player killed, which alone of it is
-//! stored (C6).
+//! The wildlife of a body (`docs/adr/0022-life-wildlife-and-combat.md`, "Wildlife" and "Animals
+//! near the player"): its species and biomes, the herds of its regions, the animals near a place
+//! and how they act near the player. All of it is computed from the seed, the setting, the game
+//! time and what the player killed, which alone of it is stored (C6), but for where the animals
+//! that act are, which is live state and not stored (N1).
 
 use std::{
     array,

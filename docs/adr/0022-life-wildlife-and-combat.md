@@ -444,15 +444,15 @@ The research team decided for #304 what follows in W7 to W9, but for the points 
     multiplication that can be undone. The search opens the squares of cells that can hold a
     nearer animal (`crates/core/src/wildlife.rs`). No animal moves house when the count changes
     (`an_animal_keeps_its_home_when_the_count_changes`).
-  - Implementer: an animal goes round a circle of 20 m at most about its home, in 1 to 2
+  - Implementer: a roaming animal goes round a circle of 20 m at most about its home, in 1 to 2
     minutes, at no more than a quarter of its species' `speed` over the sphere of its body; the
-    heights of the ground come on top. So none moves faster than 2.1 m/s over that sphere,
+    heights of the ground come on top. So none of them moves faster than 2.1 m/s over that sphere,
     whatever its `speed` is, and one with a `speed` of 0 stands
     (`an_animal_roams_slower_than_its_species_can_move`,
     `an_animal_does_not_jump_between_two_steps`).
-  - Implementer: it stands on the ground of its body. The biomes of its species decide the count
-    and the tiles that its home can be in; it keeps to its circle also where that leads out of
-    them (`an_animal_lives_in_the_tiles_of_its_species_biomes`).
+  - Implementer: a roaming one stands on the ground of its body. The biomes of its species decide the
+    count and the tiles that its home can be in; it keeps to its circle also where that leads
+    out of them (`an_animal_lives_in_the_tiles_of_its_species_biomes`).
 
 Left out: destruction of habitat, which `VISION.md` has among what changes populations. Research
 found nothing in milestone 2 that destroys habitat, as building is milestone 3 (#294, Open
@@ -473,11 +473,11 @@ no version covers `schedule.rs` or the walking speed either, that a later Issue 
 its PR that it has this effect, and that the replay's comparison of the place stays although it goes
 beyond one sentence of the plan (C6). #314 ended that comparison for animals. What is marked "Implementer" was settled while building.
 
-- **C1. An attack is input, as a jump is, and no fact.** `Core::attack(item, heading, pitch)` takes
-  a carried weapon or no item, which is an attack without one, and aims as a throw does. The next
-  live step resolves it, or drops it if that step is refused. There is one attack a step at most, a
-  later call takes the place of the one before, and nothing else limits how often the player
-  attacks.
+- **C1. An attack of the player is input, as a jump is, and no fact.** `Core::attack(item,
+  heading, pitch)` takes a carried weapon or no item, which is an attack without one, and aims
+  as a throw does. The next live step resolves it, or drops it if that step is refused. There is one
+  attack a step at most, a later call takes the place of the one before, and nothing else limits
+  how often the player attacks.
   - It is refused with `Dead`, `InTheAir`, `Riding`, `Aboard`, `NotCarried`, `NoAim`, with
     `NoWeapon` for an item that is no weapon, with `Lacks` or `NoSuchBody` as a step on foot is,
     and with `NoSuchPlace` where the place of the player has no horizon to aim along, as on a
@@ -543,8 +543,9 @@ beyond one sentence of the plan (C6). #314 ended that comparison for animals. Wh
 - **C5. An outcome is the fact `killed`, which is the player's.** It holds `target`, `weapon` (the
   ID of the carried item, absent without one), `ranged`, `position` (where the target was) and, of
   an animal only, `left`, the count that its herd has left at the time of the fact. The step that
-  kills writes it, behind what was due and behind the items that landed. The step in which the
-  player dies kills nothing, and a player who is aboard or riding makes none. A step says `Hit` or
+  kills writes it, behind what was due and behind the items that landed. A step in which a harm
+  kills the player kills nothing, while one in which a bite does can (N4). A player who is aboard
+  or riding makes none. A step says `Hit` or
   `Killed`. There is no loot and no meat.
   `a_kill_is_a_fact_of_the_player_with_the_place_and_the_count_left`,
   `a_kill_counts_what_the_herd_has_at_the_end_of_its_step`,
@@ -687,9 +688,9 @@ building.
   `what_hunts_hurts_and_what_flees_does_not` and `a_generated_species_acts_as_it_says` in
   `crates/core/tests/wildlife.rs`.
 - **N4. The order of a step:** the animals move, by where the player was when the step began; the
-  attack of the player is resolved (C1); then those that are alive and in reach attack, but not a player whom
-  a harm has killed in that step. So the fact `killed` of a step comes before its `endured`. A
-  step that is refused changes nothing, animals included. `a_kill_comes_before_the_bites_of_its_step`,
+  attack of the player is resolved (C1); then the hunters that are alive and in reach attack, but not a
+  player whom a harm has killed in that step. So the fact `killed` of a step comes before its
+  `endured`. A step that is refused changes nothing, animals included. `a_kill_comes_before_the_bites_of_its_step`,
   `an_attack_is_at_where_the_step_brings_an_animal`,
   `a_hunter_bites_from_where_the_step_has_brought_it`, `the_step_of_a_death_by_harm_has_no_bite`,
   `a_step_past_the_end_of_time_moves_no_animal` and `a_refused_step_moves_no_animal` in `crates/core/tests/wildlife.rs`.
