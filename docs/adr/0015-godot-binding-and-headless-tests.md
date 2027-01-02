@@ -176,9 +176,9 @@ what #134 added, it means run by the implementer of #134.
 - **D8. The binding's shape.** One Godot class, `Core`, which owns one game. Each method
   calls the core's public API and converts values. Beside the game it keeps only how many differences
   the load that made it found ([ADR 0016](0016-client-rendering-and-floating-origin.md), D9),
-  until the game next changes, what is near the player (ADR 0016, "Fewer calls of `nearby` and
-  `sky`") and, until the client takes it, what the steps told of a fight (ADR 0016, D17). GDScript
-  keeps none that a save needs (AGENTS.md, rule 2). How a script tells that a call worked,
+  and, until the game next changes, what is near the player (ADR 0016, "Fewer calls of `nearby`
+  and `sky`"), and, until the client takes it, what the steps told of a fight (ADR 0016, D17).
+  GDScript keeps none that a save needs (AGENTS.md, rule 2). How a script tells that a call worked,
   and how it holds the game, are decisions of the research team (#120), made before an
   acceptance test rests on them, and so are the four warnings set to error and what they leave
   to review (#134). The rest is by the implementer, as first choices: only scripts under
@@ -293,10 +293,10 @@ what #134 added, it means run by the implementer of #134.
     a member of static type `Core`. Else `_stop` shows the reason, or the words of `_why_none` if
     there is none. `check_answer` takes the answer of a command, an attack, a throw, a step or a
     save, and an empty one ends the game. `_stop` shows a text and stops the frames of the scene,
-    so that no later frame calls the game. What is left of the frame in which it stops asks the
-    game nothing but queries (read): those of a page of the panel that opens again before its
-    answer is checked, as in `godot/trips_page.gd`, and of the mode after the panel, in
-    `godot/main.gd`.
+    so that no later frame calls the game. After an empty answer, the rest of its frame asks the
+    game nothing but queries (read): a page of the panel that opens again before the answer is
+    checked asks its own, as `godot/trips_page.gd` does, and `godot/main.gd` asks for the mode
+    after the panel.
     The client gives a command only for the player's input: one that the player did not give
     logs a fact that names the player as its cause, though the player decided nothing
     (AGENTS.md rule 8; [ADR 0005](0005-core-api-facts-and-state.md), D5). A wait of 0 is no way

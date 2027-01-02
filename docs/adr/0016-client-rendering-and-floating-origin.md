@@ -576,7 +576,8 @@ implementer. A point that names another Issue is from that one.
     ([ADR 0018](0018-assets-of-milestone-2.md), D2).
 - **D17. Fighting on the ground** (#323). `godot/combat.gd` is the feature (D1). It attacks with
   what is in hand, or unarmed with nothing in hand, and throws what is in hand. The core decides
-  every hit ([ADR 0022](0022-life-wildlife-and-combat.md)); the client shows what it tells.
+  every hit ([ADR 0022](0022-life-wildlife-and-combat.md); read: no assertion shows that the client
+  decides none); the client shows what it tells.
   - The aim is the way that the camera looks. While a living player holds `aim`, a mark shows the
     middle of the window, and what drops throws (D8). An attack without it goes the same way.
   - The camera looks along the axes of the view (D2), and the core aims from the horizon under
@@ -585,8 +586,8 @@ implementer. A point that names another Issue is from that one.
     start of the setting of `godot/tests/session_combat.gd`, a corner of 1.6 km regions on a body
     of 100 km radius, the two are 0.635 degrees apart (measured by throws of the core), and an
     arrow that the mark is on can miss (`_strike_far_from_the_middle` there).
-  - A throw is not turned (read: no test holds it). It starts at the player's feet and falls, so
-    it does not go where the mark points.
+  - A throw is not turned. It starts at the player's feet and falls, so it does not go where the
+    mark points (read: no test holds either sentence).
   - The binding keeps what the steps tell of a hit, a kill or a bite until the client takes it,
     and no more than `MOST_OUTCOMES`. A line in the lower right names the last one, until the next,
     a new game or a load.
@@ -595,14 +596,16 @@ implementer. A point that names another Issue is from that one.
     whomever it is on. An outcome in between has no flash, then or later, and does not prolong the
     one that runs. Of the outcomes that one drawn frame takes, the last whose target has a node
     counts; one that was killed has none, so it uses up no flash. A new game or a load ends the
-    white and not the count. Why: at a bite a hunter can fill half of the window, which goes from
-    its colour to near white and back, and several hunters can bite within a second.
+    white and not the count (the session holds it for a load; a new game goes the same way, read).
+    Why (read): at a bite a hunter can fill half of the window, which goes from its colour to near
+    white and back, several hunters can bite within a second, and such a flash can harm people who
+    are sensitive to flashes (the manager's ruling in a comment on #323).
   - Implementer: the steps are counted as the physics frames of the engine. `main.gd` takes a live
-    step in each but those that it ends early, as at a load. Under the cover of a take-off, a
-    landing or a jump (D13) its `_physics_process` does not run, and the count goes on. It goes on
-    while the panel is open too, and does not depend on how often a frame is drawn.
-  - Implementer: neither a species nor a resident has a name, so the line names an animal by its
-    body plan, and says "resident".
+    step in each but those that it ends early, as at a load (read). Under the cover of a take-off,
+    a landing or a jump (D13) its `_physics_process` does not run, and the count goes on (read).
+    It goes on while the panel is open too, and does not depend on how often a frame is drawn.
+  - Implementer: neither a species nor a resident has a name (read), so the line names an animal
+    by its body plan, and says "resident".
   - But for what is marked read, `godot/tests/session_combat.gd` holds this (`_limit_the_flash` and
     `_two_bites_close_together` the flash), the test at the end of `combat.rs` the turning of
     the aim, and `_read_while_aiming` in `godot/tests/session_controls.gd` what aim does to `drop`
