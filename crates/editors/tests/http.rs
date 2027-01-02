@@ -3809,8 +3809,8 @@ fn a_preview_of_a_region_of_a_generated_body_has_the_sites_of_the_game() {
     assert!(!terrain.contains("for a generated body"), "{terrain}");
 }
 
-/// Issue 441: a browser sends every field, so a chance that comes back as the form was filled with
-/// it is not a typed one.
+/// Issue 441: a browser sends every field, so a chance that comes back as the form filled it in by
+/// itself is not a typed one.
 #[test]
 fn the_sent_form_shows_the_sites_of_the_game_when_only_the_seed_and_the_parent_are_changed() {
     let editors = Editors::start(&demo());
