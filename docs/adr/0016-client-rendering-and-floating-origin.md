@@ -598,9 +598,9 @@ names another Issue is from that one.
     white and not the count. Why: at a bite a hunter can fill half of the window, which goes from
     its colour to near white and back, and several hunters can bite within a second.
   - Implementer: the steps are counted as the physics frames of the engine. `main.gd` takes a live
-    step in each but those that it ends early, as at a load, and runs none under the cover of a
-    take-off, a landing or a jump (D13). The count goes on there too, and while the panel is open,
-    and does not depend on how often a frame is drawn.
+    step in each but those that it ends early, as at a load. Under the cover of a take-off, a
+    landing or a jump (D13) its `_physics_process` does not run, and the count goes on. It goes on
+    while the panel is open too, and does not depend on how often a frame is drawn.
   - Implementer: neither a species nor a resident has a name, so the line names an animal by its
     body plan, and says "resident".
   - But for what is marked read, `godot/tests/session_combat.gd` holds this (`_limit_the_flash` and

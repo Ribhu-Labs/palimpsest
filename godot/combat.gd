@@ -29,8 +29,8 @@ var _white: StandardMaterial3D
 ## Whom the flash is on, by its path ID, until its white is taken off.
 var _flashed := ""
 ## The physics frame in which the last flash began, also one of a game that was left. `main.gd`
-## takes a live step in each physics frame but those that it ends early, as at a load, and runs none
-## under the cover of a take-off, a landing or a jump. The count goes on there too.
+## takes a live step in each physics frame but those that it ends early, as at a load. Under the cover
+## of a take-off, a landing or a jump its `_physics_process` does not run, and the count goes on.
 var _began := -APART
 ## The game that the line is of.
 var _of: Core
@@ -73,7 +73,7 @@ func _ready() -> void:
 ## else drop the attack.
 func _fight() -> void:
 	if main.controls.just_pressed("attack"):
-		# An empty answer has stopped the game, which is then asked nothing more.
+		# An empty answer has stopped the game: no throw goes after it.
 		if not main.check_answer("Refused", main.core.attack(vitals.in_hand(), main.origin, main.heading, main.pitch)):
 			return
 	if main.controls.just_pressed("throw"):
